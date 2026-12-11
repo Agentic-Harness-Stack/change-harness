@@ -71,6 +71,24 @@ BINDING = {
     "context": "ctx-a",
     "key_id": "key-alpha",
 }
+SECOND_IDENTITY = SeatIdentity(
+    principal="agent:beta",
+    vendor="vendor-b",
+    model_family="model-b",
+    framework="framework-b",
+    context="ctx-b",
+)
+SECOND_BINDING = {
+    "seat": "secondary_reviewer",
+    "principal": "agent:beta",
+    "vendor": "vendor-b",
+    "model_family": "model-b",
+    "framework": "framework-b",
+    "context": "ctx-b",
+    "key_id": "key-beta",
+}
+SECOND_SECRET = b"fixture-reviewer-beta-key"
+SECOND_PUBLIC = b"-----BEGIN PUBLIC KEY-----\nQkVUQQ==\n-----END PUBLIC KEY-----\n"
 SPEC_DOCUMENT = {
     "schema": QUORUM_SPEC_SCHEMA,
     "seats": [
@@ -168,14 +186,19 @@ def make_connector(**overrides: object) -> FixtureReviewerConnector:
     return FixtureReviewerConnector(**values)  # type: ignore[arg-type]
 
 
-def make_registry_document(principal: str = "agent:alpha") -> dict:
+def make_registry_document(
+    principal: str = "agent:alpha", *, second_seat: bool = False
+) -> dict:
     binding = dict(BINDING)
     binding["principal"] = principal
+    bindings = [binding]
+    if second_seat:
+        bindings.append(dict(SECOND_BINDING))
     return {
         "schema": "change-harness/seat-registry/v0.1",
         "version": 1,
         "epoch": 1,
-        "bindings": [binding],
+        "bindings": bindings,
     }
 
 
@@ -246,9 +269,11 @@ class R1FixtureAdmissionTests(unittest.TestCase):
         self.connector = make_connector()
         self.request = make_request()
 
-    def write_registry(self, principal: str = "agent:alpha") -> dict:
+    def write_registry(
+        self, principal: str = "agent:alpha", *, second_seat: bool = False
+    ) -> dict:
         signed = seat_registry.sign_registry(
-            make_registry_document(principal),
+            make_registry_document(principal, second_seat=second_seat),
             key_id=self.root_signer.key_id(),
             signer=self.root_signer,
         )
@@ -263,7 +288,7 @@ class R1FixtureAdmissionTests(unittest.TestCase):
         ]
         self.attestations_path.write_text(json.dumps(payload), encoding="utf-8")
 
-    def evaluate(self, **kwargs: object) -> dict:
+    def evaluate(self, risk: str = "R1", **kwargs: object) -> dict:
         values: dict[str, object] = {
             "registry_path": self.registry_path,
             "attestations_path": self.attestations_path,
@@ -271,10 +296,13 @@ class R1FixtureAdmissionTests(unittest.TestCase):
             "change_id": "7",
             "base_sha": BASE,
             "head_sha": HEAD,
-            "required_seats": self.spec.to_quorum_policy("R1").required_seats,
+            "required_seats": self.spec.to_quorum_policy(risk).required_seats,
             "registry_verifier": self.root_verifier,
             "attestation_signature_verifier": self.module.attestation_verifier(
-                self.reviewer_verifier
+                lambda payload, signature: (
+                    self.reviewer_verifier(payload, signature)
+                    or make_verifier(SECOND_SECRET)(payload, signature)
+                )
             ),
             "now": NOW,
             "tree_sha": TREE,
@@ -387,6 +415,72 @@ class R1FixtureAdmissionTests(unittest.TestCase):
         self.attestations_path.write_text("[]", encoding="utf-8")
         with self.assertRaises(self.module.InputError):
             self.evaluate()
+
+    def test_r2_two_independent_fixture_seats_reach_quorum(self) -> None:
+        second = make_connector(
+            seat="secondary_reviewer",
+            identity=SECOND_IDENTITY,
+            key_id="key-beta",
+            public_key=SECOND_PUBLIC,
+            signer=make_signer(SECOND_SECRET),
+        )
+        self.write_registry(second_seat=True)
+        self.write_attestations(
+            self.connector.review(self.request),
+            second.review(self.request),
+        )
+        result = self.evaluate(risk="R2")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["required_seats"], 2)
+        self.assertEqual(result["accepted_principals"], ["agent:alpha", "agent:beta"])
+        self.assertEqual(result["missing_seats"], 0)
+
+        signed = seat_registry.verify_registry(self.write_registry(second_seat=True), self.root_verifier)
+        reviewers = (
+            Reviewer(
+                principal=IDENTITY.principal,
+                vendor=IDENTITY.vendor,
+                model_family=IDENTITY.model_family,
+                framework=IDENTITY.framework,
+                context=IDENTITY.context,
+            ),
+            Reviewer(
+                principal=SECOND_IDENTITY.principal,
+                vendor=SECOND_IDENTITY.vendor,
+                model_family=SECOND_IDENTITY.model_family,
+                framework=SECOND_IDENTITY.framework,
+                context=SECOND_IDENTITY.context,
+            ),
+        )
+        decision = admit(
+            make_admission_request(risk="R2"),
+            profile=make_profile(),
+            available_reviewers=reviewers,
+            attestations=(self.connector.review(self.request), second.review(self.request)),
+            quorum_policy=self.spec.to_quorum_policy("R2"),
+            registry=signed,
+            signature_verifier=lambda item: (
+                self.reviewer_verifier(signed_attestation_bytes(item), item.signature)
+                or make_verifier(SECOND_SECRET)(
+                    signed_attestation_bytes(item), item.signature
+                )
+            ),
+            grant_verifier=None,
+            now=NOW,
+        )
+        self.assertTrue(decision.ok, decision.reasons)
+        self.assertIsNotNone(decision.quorum)
+        assert decision.quorum is not None
+        self.assertTrue(decision.quorum.ok)
+        self.assertEqual(decision.role_plan.required_reviewers, 2)
+        self.assertFalse(decision.authorizes_merge)
+
+    def test_r2_missing_second_seat_fails_closed(self) -> None:
+        self.write_registry(second_seat=True)
+        self.write_attestations(self.connector.review(self.request))
+        result = self.evaluate(risk="R2")
+        self.assertFalse(result["ok"], result)
+        self.assertGreaterEqual(result["missing_seats"], 1)
 
     def test_existing_admit_path_accepts_the_fixture_quorum(self) -> None:
         signed = self.write_registry()
