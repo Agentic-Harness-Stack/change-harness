@@ -29,9 +29,12 @@ jobs:
     needs: service-authority
     if: always()
     timeout-minutes: 30
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
       - name: Workflow secret boundary guard
         run: python3 scripts/check_workflow_boundaries.py --root . --environment admission
       - name: Compile
@@ -234,14 +237,11 @@ jobs:
 
   consumer-smoke:
     if: github.event_name == 'push'
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      # Hosted-only: the self-hosted runner is AnolisOS 8.8, for which
-      # actions/setup-python has no 3.12 build, so installing a matrix here would
-      # abort the job before any test ran. Self-hosted uses the runner's python3.
+      # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -365,13 +365,11 @@ jobs:
 
   package:
     if: github.event_name == 'push'
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      # Hosted-only: same AnolisOS 8.8 3.12 gap as consumer-smoke. Self-hosted
-      # uses the runner's python3.
+      # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -394,13 +392,11 @@ jobs:
     # runs on every push to main, so cap it: 20 minutes for the job, and the
     # download step carries its own bound (see Install pinned cosign).
     timeout-minutes: 20
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      # Hosted-only: same AnolisOS 8.8 3.12 gap as consumer-smoke. Self-hosted
-      # uses the runner's python3.
+      # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -425,11 +421,14 @@ jobs:
 
   promotion-check:
     timeout-minutes: 10
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
       - name: Local promotion gate
         run: make promotion-check
 
