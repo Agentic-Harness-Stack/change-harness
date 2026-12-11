@@ -9,6 +9,15 @@
     pending_verification: "待验证",
     "self-hosted": "维护者实例",
   };
+  const STATE_HEADLINES = {
+    unconfigured: "这个仓库尚未受保护",
+    in_progress: "接入尚未完成，保护尚未生效",
+    protected: "这个仓库受 Change Harness 保护",
+    attention: "保护状态需要处理",
+    pending_verification: "配置已完成，保护尚未生效",
+    "self-hosted": "实例只读",
+  };
+  const PLACEHOLDER_PATTERN = /REPLACE_WITH/i;
   const AREA_LABELS = {
     overview: "概览",
     setup: "接入",
@@ -150,6 +159,14 @@
 
   function stateLabel(value) {
     return STATE_LABELS[value] || "未知";
+  }
+
+  function stateHeadline(value) {
+    return STATE_HEADLINES[value] || "保护状态未知";
+  }
+
+  function isPlaceholder(value) {
+    return PLACEHOLDER_PATTERN.test(String(value || ""));
   }
 
   function classificationLabel(value) {
@@ -408,6 +425,57 @@
   function clearFatal() {
     $("fatal").hidden = true;
     clear($("fatal"));
+    const refresh = $("refresh");
+    if (refresh) {
+      refresh.disabled = false;
+      refresh.removeAttribute("aria-disabled");
+    }
+  }
+
+  function isAuthError(error) {
+    return Boolean(error && error.status === 401);
+  }
+
+  function showAuthFatal(title, body, statusLabel) {
+    setFatal(title, body);
+    setContextBar({
+      kicker: "会话",
+      title: "本地控制台",
+      status: statusLabel,
+      tone: "fail",
+      meta: "请重新运行 ch ui，并打开终端打印的新 URL",
+    });
+    renderAreaNav("help");
+    mountContextRail([
+      railCard(
+        "重新打开控制台",
+        [
+          el("p", { text: "在启动控制台的终端重新运行 ch ui，并打开打印出的新 URL。" }),
+          el("p", { text: "令牌只放在 URL 片段中，重启控制台后会变化。" }),
+        ],
+        { accent: true }
+      ),
+      railCard("安全边界", [el("p", { text: "控制台不读取私有材料；令牌不会写入 cookie 或查询参数。" })], {
+        quiet: true,
+      }),
+    ]);
+    const refresh = $("refresh");
+    if (refresh) {
+      refresh.disabled = true;
+      refresh.setAttribute("aria-disabled", "true");
+    }
+  }
+
+  function setFatalFromError(error, fallbackTitle) {
+    if (isAuthError(error)) {
+      showAuthFatal(
+        "会话已失效",
+        "令牌被拒绝或已过期。请重新运行 ch ui，并打开终端打印的新 URL。",
+        "已失效"
+      );
+      return;
+    }
+    setFatal(fallbackTitle, error instanceof Error ? error.message : String(error));
   }
 
   async function apiRequest(path, options = {}) {
@@ -445,7 +513,10 @@
       } catch {
         /* ignore */
       }
-      throw new Error("会话令牌被拒绝，请重新运行 ch ui 并打开终端打印的 URL");
+      const error = new Error("会话令牌被拒绝，请重新运行 ch ui 并打开终端打印的 URL");
+      error.status = 401;
+      error.code = body?.error?.code;
+      throw error;
     }
     if (!response.ok) {
       throw new Error(body?.error?.message || `HTTP ${response.status}`);
@@ -722,6 +793,9 @@
       return "本地配置与身份已存在；完成验证并生成新的保护快照后才会显示“保护已生效”。";
     }
     if (value === "protected") return "合并由 Change Harness 准入；当前保护快照仍然有效。";
+    if (value === "attention") {
+      return apiText(document.state_line) || "保护状态需要处理；请查看阻塞项或证据。";
+    }
     if (value === "self-hosted") {
       return "该实例不执行消费者接入；请只读查看实例运维信息。";
     }
@@ -729,12 +803,19 @@
   }
 
   function blockerTitle(item) {
+    if (item.id === "canary") {
+      return item.status === "skip" ? "最近验证尚未运行" : "最近验证未通过";
+    }
     const labels = {
-      canary: "最近验证尚未通过",
       required_check: "必需检查尚未生效",
       root: "信任根尚未验证",
     };
     return labels[item.id] || item.label || "待处理项";
+  }
+
+  function blockerDetail(item) {
+    if (item.id === "canary" && item.status === "skip") return "canary 尚未运行";
+    return apiText(item.detail) || "尚未验证";
   }
 
   function blockerSeverity(item) {
@@ -797,7 +878,7 @@
       "section",
       { class: "hero status-hero" },
       el("div", { class: "status-line" }, stateBadge(displayState), el("span", { class: "muted", text: checked })),
-      el("h2", { text: isSelfHosted ? "实例只读" : stateLabel(displayState) }),
+      el("h2", { text: isSelfHosted ? "实例只读" : stateHeadline(displayState) }),
       el("p", { text: overviewReason(document) }),
       el(
         "div",
@@ -819,6 +900,11 @@
     );
 
     const readOnlyPanel = null;
+    const blockerTitleText = displayState === "attention" || displayState === "protected" ? "阻塞项" : "待完成检查";
+    const blockerHint =
+      displayState === "attention" || displayState === "protected"
+        ? "最多展示 3 条；全部处理后才可生成保护快照。"
+        : "最多展示 3 条；完成当前接入并重新检查。";
 
     const blockerPanel = isSelfHosted
       ? null
@@ -831,8 +917,8 @@
             el(
               "div",
               {},
-              el("h3", { text: "阻塞项" }),
-              el("p", { text: "最多展示 3 条；全部处理后才可生成保护快照。" })
+              el("h3", { text: blockerTitleText }),
+              el("p", { text: blockerHint })
             )
           ),
           blockers.length
@@ -849,7 +935,7 @@
                       "div",
                       {},
                       el("strong", { text: blockerTitle(item) }),
-                      el("p", { text: apiText(item.detail) || "尚未验证" })
+                      el("p", { text: blockerDetail(item) })
                     ),
                     el("button", {
                       class: "btn btn-ghost btn-small",
@@ -865,7 +951,16 @@
                   );
                 })
               )
-            : el("p", { class: "muted", text: "当前没有阻塞项。" })
+            : displayState === "attention"
+              ? notice(
+                  "保护状态需要处理",
+                  apiText(document.protection?.reason) || apiText(document.state_line) || "请查看证据了解原因。",
+                  "warn"
+                )
+              : el("p", {
+                  class: "muted",
+                  text: displayState === "protected" ? "当前没有阻塞项。" : "完成接入后会在这里显示需要处理的检查。",
+                })
         );
 
     const evidencePanel = isSelfHosted
@@ -975,7 +1070,7 @@
       pageHead(
         "概览",
         isSelfHosted ? "实例状态" : "仓库保护状态",
-        isSelfHosted ? "实例级状态与边界" : checked
+        isSelfHosted ? "实例级状态与边界" : "保护结论、原因与下一步"
       ),
       setRepoHead(repo, isSelfHosted ? [badge("只读", "info")] : []),
       hero,
@@ -1000,7 +1095,7 @@
   function taskAction(task, repoId) {
     if (task.status === "done") return badge("已完成", "ok");
     const action = task.action || {};
-    if (action.kind === "none") return badge("已完成", "ok");
+    if (action.kind === "none") return badge(action.label || "等待", "skip");
     if (action.kind === "docs") {
       return el("a", {
         class: "btn btn-ghost btn-small",
@@ -1055,6 +1150,16 @@
 
   function r3CheckLabel(value) {
     return R3_CHECK_LABELS[value] || "实例检查";
+  }
+
+  function trustKindLabel(value) {
+    const labels = {
+      app: "GitHub App",
+      "public-key": "公钥文件",
+      environment: "admission 环境",
+      policy: "Root 策略",
+    };
+    return labels[value] || "信任元数据";
   }
 
   function adoptionReasonLabel(value) {
@@ -1619,7 +1724,7 @@
         id: `trust-${item.id}`,
         type: "trust",
         typeLabel: "信任",
-        title: item.name,
+        title: item.kind === "environment" ? "admission 环境密钥" : item.name,
         detail: trustNote(item),
         source: item.source || "信任元数据",
         observedAt: trust.generated_at,
@@ -1648,7 +1753,7 @@
 
   function openTrustItemDetail(item, trust) {
     const entries = [
-      ["类型", item.kind],
+      ["类型", trustKindLabel(item.kind)],
       ["状态", item.status === "present" ? "元数据存在" : item.status === "invalid" ? "无效" : item.status === "verified" ? "已验证" : "缺失"],
       ["来源", item.source],
       ["生成时间", formatTime(trust.generated_at)],
@@ -2201,6 +2306,7 @@
     const repo = document.repo || setupDocument?.repo || {};
     const reviewers = !isErrorDocument(setupDocument) ? setupDocument?.reviewers || {} : {};
     const seats = array(reviewers.seats);
+    const readySeats = seats.filter((seat) => seat?.state === "ready").length;
     const overall = reviewers.overall_state;
     const policy = document.policy || null;
     const revocations = document.revocations || {};
@@ -2252,7 +2358,7 @@
           el(
             "p",
             {
-              text: `最低 3 席，当前 ${seats.length} 席；可按资源扩展。新增席位通过终端交接完成，不在页面内写入。`,
+              text: `最低 3 席，已列出 ${seats.length} 席，${readySeats} 席已就绪；可按资源扩展。新增席位通过终端交接完成，不在页面内写入。`,
             }
           )
         ),
@@ -2366,21 +2472,32 @@
     );
 
     const credentialItems = [
-      ...apps.map((item) => ({
-        title: item.name,
-        detail: `${item.role || item.kind} · ${item.source || "root/apps.yaml"}`,
-        status: item.status === "present" ? "present" : "absent",
-      })),
+      ...apps.map((item) => {
+        const placeholder = isPlaceholder(item.name) || isPlaceholder(item.app_id);
+        return {
+          title: item.name,
+          detail: `${item.role || item.kind} · ${item.source || "root/apps.yaml"}${
+            placeholder ? " · 仍需替换 REPLACE_WITH 占位符" : ""
+          }`,
+          status: placeholder ? "placeholder" : item.status === "present" ? "present" : "absent",
+        };
+      }),
       ...(environment
         ? [
             {
-              title: "admission environment secrets",
-              detail: environment.note || "只展示引用与状态。",
+              title: "admission 环境密钥",
+              detail: diagnosticText(environment.note, "只展示引用与状态。"),
               status: environment.status === "present" ? "present" : "unknown",
             },
           ]
         : []),
     ];
+    const credentialPill = (statusValue) => {
+      if (statusValue === "placeholder") return statusPill("占位符", "warn");
+      if (statusValue === "present") return statusPill("存在", "ok");
+      if (statusValue === "unknown") return statusPill("未验证", "muted");
+      return statusPill("缺失", "muted");
+    };
     const credentialsPanel = el(
       "section",
       { class: "section panel" },
@@ -2398,17 +2515,14 @@
                 "li",
                 {},
                 el("div", {}, el("strong", { text: item.title }), el("p", { text: item.detail })),
-                statusPill(
-                  item.status === "present" ? "存在" : item.status === "unknown" ? "未验证" : "缺失",
-                  item.status === "present" ? "ok" : "muted"
-                )
+                credentialPill(item.status)
               )
             )
           )
         : el("p", { class: "muted small", text: "尚未发现凭据元数据。" }),
       notice(
         "远程校验未启用",
-        document.coverage?.note || "远程 App 与环境密钥校验未启用；控制台不读取 token。",
+        diagnosticText(document.coverage?.note, "远程 App 与环境密钥校验未启用；控制台不读取 token。"),
         "info"
       )
     );
@@ -2427,8 +2541,8 @@
     ]);
     mountContextRail([
       railCard("评审席位", [
-        el("div", { class: "mini-row" }, el("span", { text: "当前席位" }), el("strong", { text: String(seats.length) })),
-        el("div", { class: "mini-row" }, el("span", { text: "最低要求" }), el("strong", { text: "3" })),
+        el("div", { class: "mini-row" }, el("span", { text: "已就绪席位" }), el("strong", { text: `${readySeats} / 3` })),
+        el("div", { class: "mini-row" }, el("span", { text: "已列出席位" }), el("strong", { text: String(seats.length) })),
         el("button", { class: "link", type: "button", text: "添加席位（交接）", onclick: () => openSeatHandoff(null) }),
       ]),
       railCard("安全边界", [el("p", { text: "Root/secret 变更在终端或浏览器完成；控制台不接收私钥或 passphrase。" })], {
@@ -2687,6 +2801,19 @@
       "root policy still contains REPLACE_WITH placeholders": "root 策略仍包含 REPLACE_WITH 占位符",
       "root signature verified and document matches": "root 签名已验证且文档一致",
       "no token; remote checks were not run": "没有令牌；未运行远程检查",
+      "name/value verification requires ch doctor with a read-only token; this console never reads one": "名称/值校验需要只读令牌运行 ch doctor；控制台不会读取令牌。",
+      "Remote App and environment-secret verification is skipped; the console never reads a token.": "远程 App 与环境密钥校验已跳过；控制台不会读取令牌。",
+      "present in the root inventory; remote verification is skipped": "存在于 Root 清单；远程校验已跳过。",
+      "no root/apps.yaml; create the adjudicator and merger apps": "没有 root/apps.yaml；请创建 adjudicator 与 merger App。",
+      "no lightweight-policy.json or trust-policy.json": "没有 lightweight-policy.json 或 trust-policy.json。",
+      "REPLACE_WITH placeholders remain; the policy is not usable": "仍有 REPLACE_WITH 占位符；策略不可用。",
+      "public policy metadata; signatures are not verified here": "公开策略元数据；此处不验证签名。",
+      "file digest, not a key fingerprint": "文件摘要，不是密钥指纹。",
+      "root/revocations.json is unreadable": "root/revocations.json 无法读取。",
+      "identity_pending": "待公钥",
+      "test_pending": "待测试",
+      "registry_pending": "待 root 签名",
+      "canary_pending": "待 live canary",
       "remote environment and secrets passed": "远程环境与密钥通过",
       "required check and settings are converged": "required check 与设置已收敛",
       "no canary report": "没有 canary 报告",
@@ -2749,6 +2876,21 @@
     if (match) return `设置仍需应用：${match[1]}`;
     match = text.match(/^settings blockers: (.+)$/);
     if (match) return `设置阻塞：${match[1]}`;
+    match = text.match(/^missing reviewer seat: (.+)$/);
+    if (match) return `尚未注册评审席 ${match[1]}`;
+    match = text.match(/^([a-z_]+)：(.*)$/);
+    if (match) {
+      const reviewerStates = {
+        identity_pending: "待公钥",
+        test_pending: "待测试",
+        test_failed: "测试失败",
+        registry_pending: "待 root 签名",
+        canary_pending: "待 live canary",
+        canary_failed: "canary 失败",
+        blocked: "受阻",
+      };
+      if (reviewerStates[match[1]]) return `${reviewerStates[match[1]]}：${apiText(match[2])}`;
+    }
     return text;
   }
 
@@ -2786,7 +2928,7 @@
     try {
       await loadWorkspace();
     } catch (error) {
-      setFatal("无法读取仓库", error instanceof Error ? error.message : String(error));
+      setFatalFromError(error, "无法读取仓库");
     }
   }
 
@@ -2857,7 +2999,7 @@
       }
     } catch (error) {
       if (sequence !== state.routeSeq) return;
-      setFatal("无法读取仓库", error instanceof Error ? error.message : String(error));
+      setFatalFromError(error, "无法读取仓库");
     }
   }
 
@@ -3019,13 +3161,17 @@
     clearLoadingIndicators();
     bindEvents();
     if (!state.token) {
-      setFatal("缺少会话令牌", "请重新运行 ch ui，并打开终端打印的 URL。令牌只在 URL 片段中。");
+      showAuthFatal(
+        "缺少会话令牌",
+        "请重新运行 ch ui，并打开终端打印的 URL。令牌只在 URL 片段中。",
+        "缺少令牌"
+      );
       return;
     }
     try {
       await loadWorkspace();
     } catch (error) {
-      setFatal("无法读取仓库", error instanceof Error ? error.message : String(error));
+      setFatalFromError(error, "无法读取仓库");
     }
   }
 
