@@ -173,6 +173,18 @@ class WorkflowScriptArgsTests(unittest.TestCase):
         self.assertIn("pull_requests[0].number", flags.get("--audited-ref", ""))
         self.assertEqual(flags.get("--audited-workflow"), "evidence.yml")
 
+    def test_every_harness_checkout_fetches_history(self) -> None:
+        """Every checkout of the harness repo must be a full clone."""
+
+        source = (WORKFLOWS / "change-harness-enforce.yml").read_text(encoding="utf-8")
+        blocks = source.split("- uses: actions/checkout")[1:]
+        harness_blocks = [b for b in blocks if "path: .change-harness" in b]
+        self.assertTrue(harness_blocks)
+        for block in harness_blocks:
+            step = block.split("- name:", 1)[0]
+            self.assertIn("fetch-depth: 0", step,
+                          "harness checkout is shallow; reuse.ref ancestry cannot be proven")
+
     def test_enforce_reuse_sha_reads_the_harness_history(self) -> None:
         """A pin move must not be judged by the consumer's git history.
 
