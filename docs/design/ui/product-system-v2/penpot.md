@@ -38,7 +38,7 @@ Pages:
 | `Operations/Operator` | 1440×1024 | mid |
 | `Login` / `403` / `Expired` | 720×640 | mid |
 
-Use 8px grids and the token values in [design-system.md](design-system.md).
+Use 8px grids and the token values in [product-design-system.md](product-design-system.md).
 Build components on `01 Components`; pages instance them, never detach.
 
 ## Components

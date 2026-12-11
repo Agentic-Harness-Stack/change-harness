@@ -48,7 +48,7 @@ and policy internals are secondary unless they directly explain a user outcome.
   capability matrix, page inventory.
 - [Page specifications](page-specs.md) — layout zones, content priority, states,
   copy rules for every page.
-- [Design system](design-system.md) — tokens, typography, components, state
+- [Design system](product-design-system.md) — tokens, typography, components, state
   semantics.
 - [Prototype flows](flows.md) — local first-run, blocked/fix, audit, remote
   operator, remote errors.

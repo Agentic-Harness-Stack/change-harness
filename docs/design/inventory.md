@@ -92,7 +92,7 @@ in the ADR index/status JSON.
 | [ui/product-system-v2/product-brief.md](ui/product-system-v2/product-brief.md) | target | Personas, jobs, top tasks, glossary, copy rules. |
 | [ui/product-system-v2/information-architecture.md](ui/product-system-v2/information-architecture.md) | target | Dual-mode shell, capabilities, page inventory, state model. |
 | [ui/product-system-v2/page-specs.md](ui/product-system-v2/page-specs.md) | target | Detailed desktop page layout/content/state specs. |
-| [ui/product-system-v2/design-system.md](ui/product-system-v2/design-system.md) | target | Tokens, typography, components, state semantics. |
+| [ui/product-system-v2/product-design-system.md](ui/product-system-v2/product-design-system.md) | target | Tokens, typography, components, state semantics. |
 | [ui/product-system-v2/flows.md](ui/product-system-v2/flows.md) | target | Local/remote prototype flows and error branches. |
 | [ui/product-system-v2/validation.md](ui/product-system-v2/validation.md) | target | Task walkthrough, heuristics, acceptance. |
 | [ui/product-system-v2/prototype/README.md](ui/product-system-v2/prototype/README.md) | target | Static clickable desktop prototype; data mock, not production. |
