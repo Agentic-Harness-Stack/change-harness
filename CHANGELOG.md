@@ -28,6 +28,12 @@ All notable changes to Change Harness are recorded here. The format is based on
   now bind the recorded PR number to the merge commit subject, and
   `permit_issue.py --ledger-events` derives an advisory sequence from a
   chain-verified ledger.
+- Non-authoritative landing slice: `change_harness.merge_queue` exposes
+  permit/observation-derived `LandingObject`/`LandingPort` views, capability
+  flags, serial/forge/GitHub `merge_group` fixture adapters that reuse the
+  existing candidate-tree check, and a read-only reconciliation for
+  landed/mismatch/expired/slot replay. `ch landing check` reports those states
+  with `authorizes_merge: false`; it never consumes a permit or merges.
 - `deploy/control-plane/drill/control_plane_upgrade_drill.py`: a bounded
   install/upgrade/rollback drill for the single-tenant control plane. It uses a
   scratch v1 SQLite store, the SQLite backup API, the v1→v2 migration, health
