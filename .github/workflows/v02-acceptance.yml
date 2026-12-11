@@ -1,0 +1,56 @@
+name: v0.2 acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v02-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Install test and service dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[test,server]"
+          python -m pip install -e "services/control-plane[server]"
+
+      - name: Install pinned Helm
+        run: |
+          curl -fsSL --retry 5 --retry-delay 2 --connect-timeout 10 --max-time 300 \
+            -o /tmp/helm.tgz https://get.helm.sh/helm-v3.16.4-linux-amd64.tar.gz
+          echo 'fc307327959aa38ed8f9f7e66d45492bb022a66c3e5da6063958254b9767d179  /tmp/helm.tgz' | sha256sum -c -
+          tar -xzf /tmp/helm.tgz -C /tmp linux-amd64/helm
+          install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
+
+      - name: Install Node gate dependencies
+        run: npm ci --prefix gate/github
+
+      - name: Run reproducible release matrix
+        run: |
+          PYTHONPATH=src:scripts:tests python3 -m tests.run_release_matrix \
+            --expected-skips root=4,service=1 \
+            --evidence "$RUNNER_TEMP/v0.2-matrix.json" \
+            --log-dir "$RUNNER_TEMP/v0.2-logs"
+
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fa1a0a
+        with:
+          name: v0.2-acceptance-evidence
+          path: |
+            ${{ runner.temp }}/v0.2-matrix.json
+            ${{ runner.temp }}/v0.2-logs
+          if-no-files-found: warn
