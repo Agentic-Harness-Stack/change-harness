@@ -1,6 +1,7 @@
 # Permit and Ledger Design
 
-Status: current local permit/ledger path; signed ledger events remain a gap.
+Status: local permit records and checkpoints are signed; merge-event
+signatures remain a gap.
 
 - [Permit signing and consumption](permit-signing.md)
 - [Persistent merge ledger](ledger.md)

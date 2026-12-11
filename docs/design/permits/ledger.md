@@ -90,6 +90,30 @@ authoritative ledger on the gate/merge path; a local ledger is observation-only.
 - The ledger proves inclusion and order, not completeness. Every receipt must
   say so.
 
-See [landing authority](../admission/landing-authority.md), [root lifecycle](../authority/root-manifest-lifecycle.md), [verifier provenance](../verification/verifier-provenance.md), and [evidence collection](../verification/evidence-collection.md). The current
-`MERGED`-only schema above remains a preview until signed pre-merge events,
-slot/attempt leases, checkpoints, and the landed-tree verification exist.
+### Local signed checkpoint (implemented slice)
+
+The local permit ledger can sign each `CONSUMED` record with an Ed25519 ledger
+key and write a signed checkpoint over the canonical record set. The ledger key
+is separate from the root key; the public key is the trust anchor. Operators
+run:
+
+```bash
+# The passphrase is read from CHANGE_HARNESS_LEDGER_PASSPHRASE.
+ch ledger checkpoint --ledger-dir .ch/ledger \
+  --key-file .ch/ledger-key.json --out .ch/ledger-checkpoint.json
+
+ch ledger verify --ledger-dir .ch/ledger \
+  --checkpoint .ch/ledger-checkpoint.json \
+  --trusted-key "<key-id>=<base64-public-key>"
+```
+
+`ch consume` and `python3 -m change_harness.admission_cli consume` accept the
+same `--ledger-key-file` and `--ledger-trusted-key` options; `ch verify` and the
+admission verifier accept `--ledger-checkpoint`. Unsigned legacy records remain
+readable but are not authoritative when a trusted key is configured.
+
+This signs the local permit ledger, not `ledger/events.jsonl`. The merge-event
+schema remains a preview until signed pre-merge events, slot/attempt leases,
+and landed-tree verification exist; signed merge events remain D-07 work.
+
+See [landing authority](../admission/landing-authority.md), [root lifecycle](../authority/root-manifest-lifecycle.md), [verifier provenance](../verification/verifier-provenance.md), and [evidence collection](../verification/evidence-collection.md).

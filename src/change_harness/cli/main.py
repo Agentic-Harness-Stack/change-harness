@@ -26,7 +26,7 @@ from .. import __version__
 from . import repo_root
 from .. import resources
 from .audit import AuditError, error_document, explain_decision, observe_repo
-from ..verification.ledger import LocalLedger
+from ..verification.ledger import LocalLedger, load_signing_key, parse_trusted_keys
 from ..policy import PolicyError
 from ..report import build_report, write_report
 from ..verification.runtime import run_runtime
@@ -88,9 +88,67 @@ def _verify_signature(
     return False, [f"{label} signature verification failed: {result.detail}"]
 
 
-def _ledger_epoch_floor(ledger_dir: Path | None) -> int | None:
+def _parse_ledger_trusted_keys(values: Sequence[str]) -> dict[str, str]:
+    return parse_trusted_keys(values)
+
+
+def _ledger_key_material(
+    args: argparse.Namespace, *, require_signing: bool
+) -> tuple[Any | None, dict[str, str] | None]:
+    """Load the optional ledger signing key and the trusted key set.
+
+    The signing key is a passphrase-encrypted file in the same envelope as the
+    local root key. It is deliberately separate from the root key: consuming a
+    permit must not require the offline root. The signer's public key is always
+    trusted; additional keys cover records written by earlier signers.
+    """
+
+    trusted = _parse_ledger_trusted_keys(
+        getattr(args, "ledger_trusted_key", []) or []
+    )
+    path = getattr(args, "ledger_key_file", None)
+    if path is None:
+        if require_signing:
+            raise ValueError("--ledger-key-file is required for a signed ledger")
+        return None, trusted or None
+    name = getattr(
+        args, "ledger_passphrase_env", "CHANGE_HARNESS_LEDGER_PASSPHRASE"
+    )
+    passphrase = os.environ.get(name) if isinstance(name, str) else None
+    if not passphrase:
+        raise ValueError(
+            f"ledger passphrase environment variable {name} is not set or empty"
+        )
+    key = load_signing_key(path, passphrase)
+    trusted.setdefault(key.key_id, key.public_key_b64)
+    return key, trusted
+
+
+def _open_ledger(
+    args: argparse.Namespace,
+    ledger_dir: Path,
+    *,
+    require_signing: bool = False,
+) -> tuple[LocalLedger, dict[str, str] | None]:
+    key, trusted = _ledger_key_material(args, require_signing=require_signing)
+    if key is not None and trusted:
+        ledger = LocalLedger(ledger_dir, signing_key=key, trusted_keys=trusted)
+    elif key is not None:
+        ledger = LocalLedger(ledger_dir, signing_key=key)
+    elif trusted:
+        ledger = LocalLedger(ledger_dir, trusted_keys=trusted)
+    else:
+        ledger = LocalLedger(ledger_dir)
+    return ledger, trusted
+
+
+def _ledger_epoch_floor(
+    ledger_dir: Path | None, trusted_keys: Mapping[str, str] | None = None
+) -> int | None:
     if ledger_dir is None:
         return None
+    if trusted_keys:
+        return LocalLedger(ledger_dir, trusted_keys=trusted_keys).max_epoch()
     return LocalLedger(ledger_dir).max_epoch()
 
 
@@ -1615,6 +1673,18 @@ def _add_verify_parser(sub: argparse._SubParsersAction) -> None:
     verify.add_argument("--report-out", type=Path)
     verify.add_argument("--ledger-dir", type=Path)
     verify.add_argument("--request-id")
+    verify.add_argument(
+        "--ledger-trusted-key",
+        action="append",
+        default=[],
+        metavar="KEY_ID=BASE64",
+        help="trusted ledger signing key; repeat for earlier signers",
+    )
+    verify.add_argument(
+        "--ledger-checkpoint",
+        type=Path,
+        help="signed ledger checkpoint to verify against --ledger-dir",
+    )
     verify.add_argument("--signature-bundle", type=Path)
     verify.add_argument("--public-key", type=Path)
     verify.add_argument("--public-key-digest")
@@ -1742,6 +1812,24 @@ def _add_consume_parser(sub: argparse._SubParsersAction) -> None:
     consume.add_argument("--permit", required=True, type=Path)
     consume.add_argument("--request-id", required=True)
     consume.add_argument("--ledger-dir", required=True, type=Path)
+    consume.add_argument(
+        "--ledger-key-file",
+        type=Path,
+        help="passphrase-encrypted ledger signing key (separate from the root key)",
+    )
+    consume.add_argument(
+        "--ledger-passphrase-env",
+        default="CHANGE_HARNESS_LEDGER_PASSPHRASE",
+        metavar="NAME",
+        help="environment variable holding the ledger key passphrase",
+    )
+    consume.add_argument(
+        "--ledger-trusted-key",
+        action="append",
+        default=[],
+        metavar="KEY_ID=BASE64",
+        help="trusted ledger signing key; repeat for earlier signers",
+    )
     consume.add_argument("--signature-bundle", required=True, type=Path)
     consume.add_argument("--public-key", required=True, type=Path)
     consume.add_argument("--public-key-digest", required=True)
@@ -1756,6 +1844,113 @@ def _add_consume_parser(sub: argparse._SubParsersAction) -> None:
         "--expected-workflow-path", default=".github/workflows/verdict.yml"
     )
     _add_root_approval_arguments(consume)
+
+
+def _add_ledger_parser(sub: argparse._SubParsersAction) -> None:
+    ledger = sub.add_parser(
+        "ledger", help="sign or verify the local permit ledger checkpoint"
+    )
+    ledger_sub = ledger.add_subparsers(dest="ledger_command", required=True)
+    checkpoint = ledger_sub.add_parser(
+        "checkpoint", help="sign a checkpoint over the local permit ledger"
+    )
+    checkpoint.add_argument("--ledger-dir", required=True, type=Path)
+    checkpoint.add_argument(
+        "--key-file",
+        dest="ledger_key_file",
+        required=True,
+        type=Path,
+        help="passphrase-encrypted ledger signing key (separate from the root key)",
+    )
+    checkpoint.add_argument(
+        "--passphrase-env",
+        dest="ledger_passphrase_env",
+        default="CHANGE_HARNESS_LEDGER_PASSPHRASE",
+        metavar="NAME",
+        help="environment variable holding the ledger key passphrase",
+    )
+    checkpoint.add_argument(
+        "--trusted-key",
+        dest="ledger_trusted_key",
+        action="append",
+        default=[],
+        metavar="KEY_ID=BASE64",
+        help="trusted ledger signing key; repeat for earlier signers",
+    )
+    checkpoint.add_argument("--out", required=True, type=Path)
+    checkpoint.add_argument("--ttl-seconds", type=int, default=3600)
+    verify = ledger_sub.add_parser(
+        "verify", help="verify a signed checkpoint against the local ledger"
+    )
+    verify.add_argument("--ledger-dir", required=True, type=Path)
+    verify.add_argument("--checkpoint", required=True, type=Path)
+    verify.add_argument(
+        "--trusted-key",
+        dest="ledger_trusted_key",
+        action="append",
+        default=[],
+        metavar="KEY_ID=BASE64",
+        help="trusted ledger signing key; repeat for earlier signers",
+    )
+    verify.add_argument("--min-seq", type=int, default=0)
+
+
+def _run_ledger(args: argparse.Namespace) -> int:
+    if args.ledger_command == "checkpoint":
+        try:
+            ledger, _trusted = _open_ledger(
+                args, args.ledger_dir, require_signing=True
+            )
+            signed = ledger.write_checkpoint(
+                args.out, ttl_seconds=args.ttl_seconds
+            )
+        except (OSError, ValueError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+            return 1
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "path": str(args.out),
+                    "seq": signed.get("seq"),
+                    "records_digest": signed.get("records_digest"),
+                    "issued_at": signed.get("issued_at"),
+                    "expires_at": signed.get("expires_at"),
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+
+    if args.ledger_command == "verify":
+        try:
+            trusted = _parse_ledger_trusted_keys(args.ledger_trusted_key)
+            if not trusted:
+                raise ValueError(
+                    "at least one --trusted-key is required to verify a checkpoint"
+                )
+            errors = LocalLedger(
+                args.ledger_dir, trusted_keys=trusted
+            ).verify_checkpoint(args.checkpoint, min_seq=args.min_seq)
+        except (OSError, ValueError) as exc:
+            print(json.dumps({"ok": False, "errors": [str(exc)]}, indent=2))
+            return 1
+        print(
+            json.dumps(
+                {
+                    "ok": not errors,
+                    "errors": errors,
+                    "checkpoint": str(args.checkpoint),
+                    "min_seq": args.min_seq,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0 if not errors else 1
+
+    return 2
 
 
 def _add_consumer_apply_parser(sub: argparse._SubParsersAction) -> None:
@@ -2764,6 +2959,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_profile_parser(sub)
     _add_verify_profile_parser(sub)
     _add_consume_parser(sub)
+    _add_ledger_parser(sub)
     _add_consumer_apply_parser(sub)
     _add_bootstrap_parser(sub)
     _add_settings_parsers(sub)
@@ -3738,7 +3934,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         permit_bytes, permit = _read(args.permit)
         bindings, binding_errors = _live_trust_bindings(args)
         try:
-            ledger_floor = _ledger_epoch_floor(args.ledger_dir)
+            _key, ledger_trusted = _ledger_key_material(
+                args, require_signing=False
+            )
+            ledger_floor = _ledger_epoch_floor(args.ledger_dir, ledger_trusted)
         except ValueError as exc:
             print(json.dumps({"ok": False, "errors": [str(exc)]}, indent=2))
             return 1
@@ -3774,12 +3973,34 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.ledger_dir:
             if not args.request_id:
                 parser.error("--request-id is required with --ledger-dir")
-            result = LocalLedger(args.ledger_dir).lookup(permit, args.request_id)
+            if ledger_trusted:
+                ledger = LocalLedger(
+                    args.ledger_dir, trusted_keys=ledger_trusted
+                )
+            else:
+                ledger = LocalLedger(args.ledger_dir)
+            result = ledger.lookup(permit, args.request_id)
+            if ledger_trusted and result.state in (
+                "UNSIGNED_LEGACY",
+                "SIGNATURE_INVALID",
+                "BINDING_MISMATCH",
+                "CORRUPT",
+            ):
+                errors.append(f"ledger record is not authoritative: {result.reason}")
             consumption = {
                 "checked": True,
                 "state": result.state,
                 "consumed": result.ok and result.state == "CONSUMED",
             }
+            if args.ledger_checkpoint is not None:
+                checkpoint_errors = ledger.verify_checkpoint(
+                    args.ledger_checkpoint
+                )
+                errors.extend(
+                    f"ledger checkpoint: {error}" for error in checkpoint_errors
+                )
+        elif args.ledger_checkpoint is not None:
+            parser.error("--ledger-checkpoint is required with --ledger-dir")
         report = build_report(
             bundle,
             permit,
@@ -3797,7 +4018,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         permit_bytes, permit = _read(args.permit)
         bindings, binding_errors = _live_trust_bindings(args)
         try:
-            ledger_floor = _ledger_epoch_floor(args.ledger_dir)
+            ledger, ledger_trusted = _open_ledger(
+                args, args.ledger_dir, require_signing=False
+            )
+            ledger_floor = _ledger_epoch_floor(args.ledger_dir, ledger_trusted)
         except ValueError as exc:
             print(json.dumps({"ok": False, "state": "REFUSED", "errors": [str(exc)]}, indent=2, sort_keys=True))
             return 1
@@ -3833,7 +4057,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if errors or not (evidence_ok and permit_ok):
             print(json.dumps({"ok": False, "state": "REFUSED", "errors": errors}, indent=2, sort_keys=True))
             return 1
-        result = LocalLedger(args.ledger_dir).consume(permit, args.request_id)
+        result = ledger.consume(permit, args.request_id)
         print(
             json.dumps(
                 {"ok": result.ok, "state": result.state, "reason": result.reason, "record": result.record},
@@ -3842,6 +4066,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         )
         return 0 if result.ok else 1
+
+    if args.command == "ledger":
+        return _run_ledger(args)
 
     if args.command == "profile":
         try:
