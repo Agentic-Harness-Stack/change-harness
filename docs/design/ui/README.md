@@ -9,7 +9,7 @@
 > 当前基线：[Local UI 实现基线](../adoption/local-ui.md)。
 > Remote UI 部署边界：[Control-plane Remote UI](../../operations/control-plane-remote-ui.md)。
 > 发布与声明边界：[Release channels](../../operations/release-channels.md)。
-> 设计审计：[Design Audit 2026-12-10](../audit-2026-12-10.md)。
+> 设计审计：[Design Audit 2026-12-10](../../reports/audits/2026-12-10-design-page-audit.md)。
 > 页面细节：[页面清单](page-inventory.md)。
 
 ## 0. 文档地图
@@ -362,7 +362,7 @@ Remote UI 未在真实实例上观察。
 - Service target：[control-plane/final-control-plane-service.md](../control-plane/final-control-plane-service.md)
   §9 是 implementation status，不是 UX spec。
 - 发布声明：[operations/release-channels.md](../../operations/release-channels.md)。
-- 审计状态：[audit-2026-12-10.md](../audit-2026-12-10.md)。
+- 审计状态：[audit-2026-12-10.md](../../reports/audits/2026-12-10-design-page-audit.md)。
 - 页面清单：[page-inventory.md](page-inventory.md)。
 
 维护规则：

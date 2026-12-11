@@ -286,19 +286,9 @@ Deferred or rejected:
 
 ## 12. Open questions
 
-1. Is "audit-grade authorization and evidence" the right public category, or
-   should the README lead with "the merge gate for agent-written code"?
-2. Should the decision receipt and ACA be separate objects (recommended) or one
-   bundle with an explicit non-authority flag?
-3. Should the permit carry Cordum-style budgets/constraints in v0.1, or defer?
-4. Is Git AI standard v3 the line-attribution payload, or should ACA define its
-   own and map to Git AI?
-5. What is the minimum root lifecycle (amendment, succession, rotation,
-   revocation) before "constitutional" is public?
-6. Which neutral home for ACA: in-toto/SLSA, OpenSSF, CNCF, or a new profile?
-7. How much of author-agnostic admission is default vs opt-in for regulated
-   buyers?
-8. What is the first external producer and consumer of the standard?
+Canonical status, owner, dependency, and next action are tracked in the
+[design decision register](design-decision-register.md). This page records context only; it does not
+duplicate the open-decision list.
 
 ## 13. References
 

@@ -15,7 +15,7 @@
   `remote_ui/assets.py` 的内联样式与 `remote_ui/web.py` 的页面组装。
 - 发布与支持边界：[release-channels.md](../../operations/release-channels.md)；
   Remote UI 属 target/experimental，本文的视觉统一是 target，不是现状声明。
-- 设计审计：[audit-2026-12-10.md](../audit-2026-12-10.md)。
+- 设计审计：[audit-2026-12-10.md](../../reports/audits/2026-12-10-design-page-audit.md)。
 
 未观测项：仓库与 CI 当前没有 Playwright 依赖（见 [testing.md](testing.md)），
 本次未对运行中的本机控制台截图，也没有可用的真实 Remote UI 实例。
