@@ -71,10 +71,11 @@ authorization if added without a boundary.
    permit references the ACA/evidence digest, avoiding circularity. ACA carries
    agent/model/provider provenance with a trust ladder, session/tool/redaction
    digests, test/review references, policy reference, coverage, and per-field
-   trust. Use a Sigstore bundle v0.3 whose signature covers the DSSE PAE. Current
-   keyless mode uses a `messageSignature` over PAE; an embedded `dsseEnvelope` is
-   acceptable only when the verifier enforces its type/PAE. Otherwise use a bare
-   DSSE envelope with a detached key. Adopt Git AI
+   trust. v1 interoperability uses a DSSE **`dsseEnvelope`** with a unique
+   `payloadType` and a signature over the PAE, carried in a Sigstore bundle v0.3
+   when a certificate/tlog exists. A detached `messageSignature` over PAE is a
+   compatibility profile only: label it non-interoperable and never describe it
+   as standard Sigstore/DSSE interoperability. Adopt Git AI
    standard v3 (`refs/notes/ai`) as optional line-attribution material. Map to
    CycloneDX AIBOM and SPDX 3 AI profile. Publish schema, test vectors, and a
    conformance suite.
