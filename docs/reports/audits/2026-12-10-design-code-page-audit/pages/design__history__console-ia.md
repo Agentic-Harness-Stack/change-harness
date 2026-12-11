@@ -46,3 +46,7 @@ and design-reference pages carry consistent labels.
 - Next action: mark section 0 and the 54-item coverage table as a pre-v1 snapshot
   dated 2026-12-05 (or move them under the "early prototype" heading), and change
   the hosted-v1 wording to point at ADR 0041/0043 target scope.
+
+## Repair applied 2026-12-11T02:26Z
+
+historical body frozen, path/status labels corrected.

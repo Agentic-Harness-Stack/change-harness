@@ -45,8 +45,8 @@ still has no strict YAML/format refusal; see
 - Non-design ledger-only: 54 pages
 - Current-main revalidation: 49 revalidated, 0 pending changed/affected pages
 - Independent verification: **base GO** and **current-main GO**; 49/49 affected pages revalidated (37 at `91e32e7`, 12 at `dd7ea5e3`); Architecture Review Group decisions pending
-- Sync-drift repaired: 48 repair flags / 78 total; 30 follow-ups remain
-- Doc-only repairs applied: 48 pages (through 2026-12-11T02:20Z); review batch independently verified GO
+- Sync-drift repaired: 53 repair flags / 78 total; 25 follow-ups remain
+- Doc-only repairs applied: 53 pages (through 2026-12-11T02:26Z); review batch independently verified GO
 - Architecture Review opinions: 8/8 groups reviewed; D1-D8 owner-approved (66 pages); implementation follow-ups remain (see `decisions/review-board.md`)
 
 ## Rules

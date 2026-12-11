@@ -49,3 +49,7 @@ guidance. Implementation parity is not required; the mechanism is deferred.
 - Next action: add a note that ADR 0031 supersedes the Zeren premise and that the
   path is deferred/quarantined; correct the code path and line reference. Keep the
   page as history rather than treating the projected Zeren flow as current.
+
+## Repair applied 2026-12-11T02:26Z
+
+historical body frozen, path/status labels corrected.

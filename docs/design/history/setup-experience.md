@@ -12,6 +12,9 @@
 > 不变量：裁决仍由 `policy`/`verify`/`permit`/ledger 产生；浏览器不持有
 > root/App/secret；接入层不是新的 authority。
 
+> **Pre-v1 note:** section 0 and the P0 API/path list are historical proposals;
+> the current baseline is the Local UI under `local_ui/`.
+
 ## 0. 结论
 
 现在的 `ch ui` 是**后台观察界面**，不是接入向导。用户看完风险后，下一步仍是
@@ -370,7 +373,7 @@ ch credentials status|verify|rotate  # 元数据/验证/轮换
    - `build_setup_plan(context)`：分类 new/existing/partial/self-hosted；
      返回 stages、next、reconcile 摘要、credential metadata（本地可读部分）。
    - `build_credentials(context)`：只读元数据；不调用 GitHub。
-2. `ui/server.py`：新增 `/api/v1/setup/plan`、`/api/v1/credentials`。
+2. `local_ui/server.py`：新增 `/api/v1/setup/plan`、`/api/v1/credentials`。
 3. `ui/assets/app.js`：Setup 页改成“向导 + 终端 handoff”布局；新增“凭据”卡。
 4. `i18n.js`：中文/英文字符串。
 5. 测试：新仓库、老仓库、partial、self-hosted、无 token、secret 不出现在

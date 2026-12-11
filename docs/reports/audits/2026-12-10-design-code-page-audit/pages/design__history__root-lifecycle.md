@@ -55,3 +55,7 @@ opposite current state. The page needs a label/snapshot reconciliation.
 records the later compromised-epoch implementation" note and reconcile 误判一
 and S5→S6. Do not archive: the state-machine rationale and the external-record
 critique retain decision value.
+
+## Repair applied 2026-12-11T02:26Z
+
+historical body frozen, path/status labels corrected.

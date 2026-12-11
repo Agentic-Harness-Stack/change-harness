@@ -39,3 +39,7 @@ Code verifier: n/a
 - `repair_target`: doc
 - `owner_decision`: no
 - Next action: correct the status line to `src/change_harness/root/root_establishment.py` (or state that the module is quarantined under `src/`), and either say "five states grouped into four credentials" or split the table/label consistently. Keep the historical banner and deferred classification.
+
+## Repair applied 2026-12-11T02:26Z
+
+historical body frozen, path/status labels corrected.

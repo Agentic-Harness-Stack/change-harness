@@ -46,3 +46,7 @@ current Local UI.
 - Next action: mark section 0 and the P0 API/path list as pre-v1 historical
   proposals; correct `ui/server.py` to `local_ui/server.py`; keep the historical
   security rationale and the link to the Local UI baseline.
+
+## Repair applied 2026-12-11T02:26Z
+
+historical body frozen, path/status labels corrected.
