@@ -63,6 +63,11 @@ SAME_ORIGIN = "https://testserver"
 CROSS_ORIGIN = "https://evil.example.test"
 DIGEST = "sha256:" + "a" * 64
 OTHER_DIGEST = "sha256:" + "b" * 64
+EVIDENCE_DIGEST = "sha256:" + "e" * 64
+PERMIT_DIGEST = "sha256:" + "f" * 64
+BASE_SHA = "1" * 40
+HEAD_SHA = "2" * 40
+TREE_SHA = "3" * 40
 PRIVATE_PATH = "/home/remote-ui/private/evidence.json"
 OTHER_PATH = "/srv/remote-ui/private/config.json"
 EVIDENCE_URL = "https://evidence.example.test/run/1"
@@ -211,6 +216,10 @@ def make_ui(
     config_reader: object = None,
     evidence_reader: object = None,
     audit_reader: object = None,
+    publication_reader: object = None,
+    publisher_reader: object = None,
+    decision_reader: object = None,
+    publication_provider: object = None,
     store: object = None,
 ) -> web.RemoteUI:
     binding = (
@@ -232,6 +241,10 @@ def make_ui(
         config_reader=config_reader,  # type: ignore[arg-type]
         evidence_reader=evidence_reader,  # type: ignore[arg-type]
         audit_reader=audit_reader,  # type: ignore[arg-type]
+        publication_reader=publication_reader,  # type: ignore[arg-type]
+        publisher_reader=publisher_reader,  # type: ignore[arg-type]
+        decision_reader=decision_reader,  # type: ignore[arg-type]
+        publication_provider=publication_provider,
         store=store,
     )
 
@@ -253,6 +266,74 @@ def sample_provider(session: object) -> dict[str, object]:
         ],
         "config": {"check_name": "custom/check"},
     }
+
+
+def sample_publication_provider(session: object) -> dict[str, object]:
+    return {
+        "tenant_id": TENANT,
+        "repo": REPO,
+        "publications": [
+            {
+                "delivery_id": "delivery-1",
+                "state": "pending",
+                "provider": "github",
+                "repo": REPO,
+                "change_id": "pr-7",
+                "base_sha": BASE_SHA,
+                "head_sha": HEAD_SHA,
+                "tree_sha": TREE_SHA,
+                "policy_digest": DIGEST,
+                "evidence_digest": EVIDENCE_DIGEST,
+                "permit_digest": PERMIT_DIGEST,
+                "created_at": "2026-12-11T00:00:00Z",
+            }
+        ],
+        "publisher": {
+            "published": True,
+            "status": "success",
+            "check_name": "change-harness/verdict",
+            "reasons": ["gate evidence verified"],
+            "result": {
+                "evidence_digest": EVIDENCE_DIGEST,
+                "permit_digest": PERMIT_DIGEST,
+            },
+        },
+        "decisions": [
+            {
+                "seq": "12",
+                "timestamp": "2026-12-11T00:01:00Z",
+                "actor": OPERATOR,
+                "action": "publish_status",
+                "verdict": "pass",
+                "risk": "R0",
+                "check_name": "change-harness/verdict",
+                "target": REPO,
+                "evidence_digest": EVIDENCE_DIGEST,
+                "permit_digest": PERMIT_DIGEST,
+                "reasons": ["publication verified"],
+            }
+        ],
+    }
+
+
+class FakePublicationStore:
+    """Read-only fake provider with provider-style method names."""
+
+    def __init__(self, payload: object = None) -> None:
+        self.payload = sample_publication_provider(None) if payload is None else payload
+        self.calls: list[str] = []
+
+    def publication(self, session: object) -> object:
+        self.calls.append("publication")
+        return self.payload
+
+    def publisher_outcome(self, session: object) -> object:
+        self.calls.append("publisher")
+        return self.payload
+
+    def decisions(self, session: object) -> object:
+        self.calls.append("decisions")
+        return self.payload
 
 
 def make_client(ui: web.RemoteUI) -> object:
@@ -1138,6 +1219,311 @@ class SessionRouteTests(unittest.TestCase):
 
 
 @unittest.skipUnless(TestClient is not None, TEST_CLIENT_REASON)
+class PublicationViewTests(unittest.TestCase):
+    def headers(self, ui: web.RemoteUI) -> tuple[str, dict[str, str]]:
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+        return token, cookie_header(web.SESSION_COOKIE_NAME, token)
+
+    def test_publication_page_shows_requests_outcome_and_decisions(
+        self,
+    ) -> None:
+        ui = make_ui(data_provider=sample_publication_provider)
+        client = make_client(ui)
+        token, headers = self.headers(ui)
+
+        response = client.get("/ui/publication", headers=headers)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(is_html(response))
+        for marker in (
+            "Publication requests",
+            "delivery-1",
+            "pending",
+            "success",
+            "change-harness/verdict",
+            EVIDENCE_DIGEST,
+            PERMIT_DIGEST,
+            "publish_status",
+            "gate evidence verified",
+            OPERATOR,
+            "Read-only publication and evidence view",
+            'href="/ui/publication" aria-current="page"',
+        ):
+            self.assertIn(marker, response.text)
+        self.assertNotIn("No publisher outcome is recorded yet.", response.text)
+        self.assertNotIn(token, response.text)
+        for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
+            self.assertNotIn(secret, response.text)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_publication_empty_state_and_read_only_api(self) -> None:
+        ui = make_ui()
+        client = make_client(ui)
+        token, headers = self.headers(ui)
+
+        page = client.get("/ui/publication", headers=headers)
+        api = client.get("/ui/api/publication", headers=headers)
+
+        self.assertEqual(page.status_code, 200)
+        for marker in (
+            "No publication requests are recorded yet.",
+            "No publisher outcome is recorded yet.",
+            "No evidence or permit digest is recorded yet.",
+            "No recent decisions are recorded yet.",
+        ):
+            self.assertIn(marker, page.text)
+
+        self.assertEqual(api.status_code, 200)
+        payload = json.loads(api.text)
+        self.assertTrue(payload["read_only"])
+        self.assertFalse(payload["authorizes_merge"])
+        self.assertEqual(payload["merge"], "not_performed")
+        self.assertIsNone(payload["publication"])
+        self.assertEqual(payload["publications"], [])
+        self.assertIsNone(payload["publisher"])
+        self.assertEqual(payload["digests"], {"evidence": "", "permit": ""})
+        self.assertEqual(payload["decisions"], [])
+        self.assertEqual(payload["audit"], [])
+        self.assertNotIn(token, api.text)
+        self.assertEqual(api.headers["cache-control"], "no-store")
+
+    def test_injected_publication_provider_and_individual_readers(
+        self,
+    ) -> None:
+        fake = FakePublicationStore()
+        provider_ui = make_ui(publication_provider=fake)
+        provider_client = make_client(provider_ui)
+        _, provider_headers = self.headers(provider_ui)
+
+        response = provider_client.get(
+            "/ui/publication", headers=provider_headers
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("delivery-1", response.text)
+        self.assertEqual(
+            sorted(fake.calls), ["decisions", "publication", "publisher"]
+        )
+
+        readers_ui = make_ui(
+            publication_reader=lambda session: {
+                "publications": sample_publication_provider(session)[
+                    "publications"
+                ]
+            },
+            publisher_reader=lambda session: sample_publication_provider(
+                session
+            )["publisher"],
+            decision_reader=lambda session: sample_publication_provider(
+                session
+            )["decisions"],
+        )
+        readers_client = make_client(readers_ui)
+        _, readers_headers = self.headers(readers_ui)
+
+        readers_response = readers_client.get(
+            "/ui/publication", headers=readers_headers
+        )
+
+        self.assertEqual(readers_response.status_code, 200)
+        self.assertIn("delivery-1", readers_response.text)
+        self.assertIn(PERMIT_DIGEST, readers_response.text)
+        self.assertIn("publish_status", readers_response.text)
+
+    def test_publication_api_returns_allowlisted_json_and_aliases(
+        self,
+    ) -> None:
+        ui = make_ui(data_provider=sample_publication_provider)
+        client = make_client(ui)
+        token, headers = self.headers(ui)
+
+        response = client.get("/ui/api/publication", headers=headers)
+        alias = client.get("/ui/api/publications", headers=headers)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(alias.status_code, 200)
+        self.assertTrue(
+            response.headers["content-type"].startswith("application/json")
+        )
+        payload = json.loads(response.text)
+        self.assertEqual(payload["tenant_id"], TENANT)
+        self.assertEqual(payload["repository"], REPO)
+        self.assertEqual(payload["publication"]["delivery_id"], "delivery-1")
+        self.assertEqual(payload["publication"]["state"], "pending")
+        self.assertEqual(
+            payload["digests"],
+            {"evidence": EVIDENCE_DIGEST, "permit": PERMIT_DIGEST},
+        )
+        self.assertEqual(payload["publisher"]["status"], "success")
+        self.assertEqual(payload["decisions"][0]["verdict"], "pass")
+        self.assertEqual(json.loads(alias.text)["publication"], payload["publication"])
+        rendered = response.text + "\n" + "\n".join(
+            f"{key}: {value}"
+            for key, value in response.headers.items()
+            if key.casefold() != "set-cookie"
+        )
+        for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET, token):
+            self.assertNotIn(secret, rendered)
+        self.assertNotIn(PRIVATE_PATH, rendered)
+        self.assertNotIn("raw_body", rendered)
+        self.assertNotIn("private_key", rendered)
+
+    def test_publication_api_requires_a_bound_session(self) -> None:
+        ui = make_ui(data_provider=sample_publication_provider)
+        client = make_client(ui)
+        _, headers = self.headers(ui)
+
+        missing = client.get("/ui/api/publication")
+        other = ui.oauth.issue_session(OPERATOR, OTHER_TENANT)
+        forbidden = client.get(
+            "/ui/api/publication",
+            headers=cookie_header(web.SESSION_COOKIE_NAME, other),
+        )
+        query = client.get(
+            "/ui/api/publication",
+            params={"tenant": OTHER_TENANT},
+            headers=headers,
+        )
+
+        self.assertEqual(missing.status_code, 401)
+        self.assertEqual(json.loads(missing.text)["error"]["code"], "unauthenticated")
+        self.assertEqual(forbidden.status_code, 403)
+        self.assertEqual(json.loads(forbidden.text)["error"]["code"], "tenant_denied")
+        self.assertEqual(query.status_code, 403)
+
+    def test_publication_failures_are_generic_and_fail_closed(self) -> None:
+        def broken(session: object) -> object:
+            raise RuntimeError("provider secret detail")
+
+        broken_ui = make_ui(publication_reader=broken)
+        broken_client = make_client(broken_ui)
+        _, broken_headers = self.headers(broken_ui)
+
+        page = broken_client.get("/ui/publication", headers=broken_headers)
+        api = broken_client.get("/ui/api/publication", headers=broken_headers)
+
+        self.assertEqual(page.status_code, 500)
+        self.assertIn("Reference: internal_error", page.text)
+        self.assertNotIn("provider secret detail", page.text)
+        self.assertEqual(api.status_code, 500)
+        self.assertEqual(json.loads(api.text)["error"]["code"], "internal_error")
+        self.assertNotIn("provider secret detail", api.text)
+
+        def other_scope(session: object) -> object:
+            return {"tenant_id": OTHER_TENANT, "repo": REPO}
+
+        mismatch_ui = make_ui(publication_reader=other_scope)
+        mismatch_client = make_client(mismatch_ui)
+        _, mismatch_headers = self.headers(mismatch_ui)
+        mismatch = mismatch_client.get(
+            "/ui/publication", headers=mismatch_headers
+        )
+        self.assertEqual(mismatch.status_code, 500)
+        self.assertIn("Reference: internal_error", mismatch.text)
+        self.assertNotIn(OTHER_TENANT, mismatch.text)
+
+        class BrokenStore:
+            def publication(self, session: object) -> object:
+                raise store_module.StoreError("store detail")
+
+            def publisher_outcome(self, session: object) -> object:
+                raise store_module.StoreError("store detail")
+
+            def decisions(self, session: object) -> object:
+                raise store_module.StoreError("store detail")
+
+        store_ui = make_ui(publication_provider=BrokenStore())
+        store_client = make_client(store_ui)
+        _, store_headers = self.headers(store_ui)
+        store_page = store_client.get("/ui/publication", headers=store_headers)
+        store_api = store_client.get("/ui/api/publication", headers=store_headers)
+        self.assertEqual(store_page.status_code, 503)
+        self.assertIn("Reference: store_unavailable", store_page.text)
+        self.assertEqual(store_api.status_code, 503)
+        self.assertEqual(
+            json.loads(store_api.text)["error"]["code"], "store_unavailable"
+        )
+        self.assertNotIn("store detail", store_page.text)
+        self.assertNotIn("store detail", store_api.text)
+
+    def test_publication_values_are_escaped_and_redacted(self) -> None:
+        def provider(session: object) -> dict[str, object]:
+            return {
+                "tenant_id": TENANT,
+                "repo": REPO,
+                "publication": {
+                    "delivery_id": "<script>alert(1)</script>",
+                    "state": "pending",
+                    "evidence_digest": PRIVATE_PATH,
+                    "permit_digest": PERMIT_DIGEST,
+                    "token": "github-access-token-canary",
+                    "raw_body": '{"secret":"raw-webhook-body"}',
+                    "private_key": "-----BEGIN PRIVATE KEY-----canary",
+                },
+                "publisher": {
+                    "published": False,
+                    "status": "blocking",
+                    "reasons": [
+                        "token ghp_" + "a" * 20,
+                        "path " + PRIVATE_PATH,
+                    ],
+                    "private_key": "-----BEGIN PRIVATE KEY-----canary",
+                },
+                "decisions": [
+                    {
+                        "seq": "7",
+                        "action": "verify",
+                        "verdict": "<b>pass</b>",
+                        "target": PRIVATE_PATH,
+                        "reasons": ["<img src=x onerror=alert(1)>"],
+                    }
+                ],
+            }
+
+        ui = make_ui(publication_reader=provider)
+        client = make_client(ui)
+        token, headers = self.headers(ui)
+
+        page = client.get("/ui/publication", headers=headers)
+        api = client.get("/ui/api/publication", headers=headers)
+
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn("<script>", page.text)
+        self.assertIn("&lt;script&gt;", page.text)
+        self.assertNotIn("<img", page.text)
+        self.assertIn("&lt;img", page.text)
+        self.assertIn("[redacted]", page.text)
+        self.assertNotIn(PRIVATE_PATH, page.text)
+        self.assertNotIn("ghp_", page.text)
+        self.assertNotIn("BEGIN PRIVATE KEY", page.text)
+        self.assertNotIn("raw_body", page.text)
+        self.assertNotIn("github-access-token-canary", page.text)
+        self.assertNotIn(token, page.text)
+
+        self.assertEqual(api.status_code, 200)
+        self.assertNotIn(PRIVATE_PATH, api.text)
+        self.assertNotIn("ghp_", api.text)
+        self.assertNotIn("BEGIN PRIVATE KEY", api.text)
+        self.assertNotIn("raw_body", api.text)
+        self.assertNotIn("github-access-token-canary", api.text)
+
+    def test_async_publication_reader_is_supported(self) -> None:
+        async def reader(session: object) -> object:
+            return sample_publication_provider(session)
+
+        ui = make_ui(publication_reader=reader)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+        session = ui.oauth.verify_session(token)
+
+        view = asyncio.run(ui.publication_view(session))
+
+        self.assertEqual(view.latest.delivery_id, "delivery-1")
+        self.assertEqual(view.outcome.status, "success")
+        self.assertEqual(view.evidence_digest, EVIDENCE_DIGEST)
+        self.assertEqual(view.permit_digest, PERMIT_DIGEST)
+
+
+@unittest.skipUnless(TestClient is not None, TEST_CLIENT_REASON)
 class OriginAndRevocationRouteTests(unittest.TestCase):
     def test_origin_and_referer_are_enforced_for_state_changes(self) -> None:
         ui = make_ui()
@@ -1853,7 +2239,9 @@ class AppRegistrationTests(unittest.TestCase):
             "/ui/",
             "/ui/config",
             "/ui/evidence",
+            "/ui/publication",
             "/ui/audit",
+            "/ui/api/publication",
             "/ui/logout",
         ):
             self.assertIn(path, paths)
@@ -1956,6 +2344,53 @@ class AppRegistrationTests(unittest.TestCase):
                 make_settings(),
                 ui=lambda: ui.router(),
                 store=store,
+            )
+
+    def test_existing_ui_attaches_publication_provider(self) -> None:
+        fake = FakePublicationStore()
+        ui = make_ui()
+        built = app_module.build_remote_ui(
+            _BOOTSTRAP_ENV, publication_provider=fake
+        )
+        self.assertIs(
+            built.publication_reader.__func__, fake.publication.__func__
+        )
+        self.assertIs(
+            built.publisher_reader.__func__,
+            fake.publisher_outcome.__func__,
+        )
+        self.assertIs(
+            built.decision_reader.__func__, fake.decisions.__func__
+        )
+
+        app = app_module.create_app(
+            make_settings(), ui=ui, publication_provider=fake
+        )
+        client = TestClient(app, base_url="https://testserver")
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+        response = client.get(
+            "/ui/publication",
+            headers=cookie_header(web.SESSION_COOKIE_NAME, token),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("delivery-1", response.text)
+        self.assertIs(ui.publication_reader.__func__, fake.publication.__func__)
+        self.assertIs(
+            ui.publisher_reader.__func__, fake.publisher_outcome.__func__
+        )
+        self.assertIs(ui.decision_reader.__func__, fake.decisions.__func__)
+        with self.assertRaises(ConfigurationError):
+            app_module.create_app(
+                make_settings(),
+                ui=lambda: ui.router(),
+                publication_provider=fake,
+            )
+        with self.assertRaises(ConfigurationError):
+            app_module.create_app(
+                make_settings(),
+                ui=make_ui(),
+                publication_provider=object(),
             )
 
     def test_environment_flag_builds_the_ui(self) -> None:

@@ -115,7 +115,7 @@ Remote UI 的 status badge 来自 provider 的字符串（例如 `approved`、`g
   “required check 存在”当成“保护已生效”的证据；详情见
   [local-ui.md](../adoption/local-ui.md) 与
   [control-plane service §9](../control-plane/final-control-plane-service.md)。
-- Remote UI 的 `Dashboard/Configuration/Evidence/Audit` 全部只读；`POST /ui/logout`
+- Remote UI 的 `Dashboard/Configuration/Evidence/Publication/Audit` 全部只读；`POST /ui/logout`
   只清除 session，不改变 control-plane 状态。
 - UI 页面中的 `target`、`experimental`、`not live` 必须按原词保留，不得翻译成
   “已上线”或“已支持”。
@@ -158,14 +158,15 @@ Hash 路由，服务端只提供静态 shell 与 `/api/v1/*`。token 只从 URL 
 | OAuth callback | `GET /ui/callback` | GitHub 回调 | 成功 302 到 `/ui/`；失败渲染固定 error page |
 | Dashboard | `GET /ui/` | 登录成功、导航 | tenant/repo/operator、reviewer/grant/verification、evidence |
 | Configuration | `GET /ui/config` | 导航 | 只读 config rows；secret key 不渲染 |
-| Evidence | `GET /ui/evidence` | 导航 | verification badges + evidence links/empty |
+| Evidence | `GET /ui/evidence` | 导航 | verification badges + evidence links/empty + publication digest |
+| Publication | `GET /ui/publication`、`GET /ui/api/publication` | 导航、Dashboard/Evidence | 只读 request/outcome/digest/recent decisions；JSON 固定 `authorizes_merge: false` |
 | Audit | `GET /ui/audit` | 导航、“View audit log” | tenant-scoped audit events |
 | Logout | `POST /ui/logout` | 导航中的 Sign out | 需要 CSRF；清除 session |
 | Error / forbidden / expired | 同路径返回 400/401/403/500/502/503 | 认证或 store 失败 | 固定 message + reference code + 返回登录 |
 
 导航规则：
 
-- 认证页不显示 Dashboard/Config/Evidence 导航；错误页不显示主导航。
+- 认证页不显示 Dashboard/Config/Evidence/Publication 导航；错误页不显示主导航。
 - 认证后的每个页面都显示 tenant、repository、operator，tenant context 始终可见。
 - `Audit` 不在主 nav 中作为一级链接，但每个认证页有 “View audit log”；Audit 页
   自身也使用同一认证 nav。
@@ -204,11 +205,13 @@ flowchart LR
     R3["/ui/ Dashboard"]
     R4["/ui/config"]
     R5["/ui/evidence"]
+    RP["/ui/publication"]
     R6["/ui/audit"]
     RE["401/403/400/500/502/503 error"]
     R0 --> R1 --> R2 --> R3
     R3 --> R4
     R3 --> R5
+    R3 --> RP
     R3 --> R6
     R0 --> RE
     R3 --> RE
@@ -266,12 +269,13 @@ flowchart LR
 1. 打开 HTTPS `/ui/login` `R1`；未登录时只有 GitHub 登录入口。
 2. OAuth start/callback `R2/R3`；成功进入 Dashboard `R4`。
 3. `R4` 查看 tenant/repo/operator、reviewer/grant/verification、evidence 摘要。
-4. 进入 `R5` Configuration 或 `R6` Evidence；`R7` Audit 查看 tenant-scoped audit chain。
-5. Sign out `R9` 清除 session；刷新后应回到 `R1`。
+4. 进入 `R5` Configuration、`R6` Evidence 或 `R7` Publication；`R8` Audit 查看
+   tenant-scoped audit chain。
+5. Sign out `R10` 清除 session；刷新后应回到 `R1`。
 
 ### J7 Remote 认证/授权失败
 
-1. 未登录访问 `R4/R5/R6/R7` → 401 固定错误页；点击返回登录。
+1. 未登录访问 `R4/R5/R6/R7/R8` → 401 固定错误页；点击返回登录。
 2. tenant/operator/repo 不匹配 → 403 `tenant_denied`；不显示目标 tenant 数据。
 3. OAuth state 过期/重放/不匹配/callback 无效 → 400 固定错误页；重新登录。
 4. code exchange/identity 失败 → 502；store 不可用 → 503；内部错误 → 500。
