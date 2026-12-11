@@ -1,7 +1,7 @@
 # Design-system v2 audit — 2026-12-10
 
 Status: **complete design-system audit (design-level; v2 record + v3 closure).**
-It covers all 67 inventory pages, the 44 registered ADRs, the seat-registry and
+It covers all 65 inventory pages, the 44 registered ADRs, the seat-registry and
 conformance/standards/decision registers, the root runbook, the Tier 0–2
 first-value design, per-page logic/status/authority dispositions, core-page
 technical correctness, layer/page advancedness scores, a four-role review, and
@@ -29,15 +29,15 @@ design-document system: logic, technical correctness, and advancedness.
 
 | Page | Lifecycle | Classification | Disposition |
 |---|---|---|---|
-| [admission/landing-authority.md](admission/landing-authority.md) | target | consistent | Landing object, candidate-tree binding, LandingPort, state machine, ledger lease/checkpoint, crash recovery, batch semantics are defined. Current/target boundary explicit. |
-| [authority/root-manifest-lifecycle.md](authority/root-manifest-lifecycle.md) | target | consistent | Profiles, thresholds, key ids, two-sided rotation, checkpoint/freshness, revocation/freeze, recovery/succession, activation/drain, and the no-snapshot scope limit are defined. |
-| [research/authority-philosophy.md](research/authority-philosophy.md) | target | consistent | “Proof of authorization” is distinguished from correctness/safety; “constitutional” is gated; model/no-model boundary is deterministic adjudication, not a blanket ban. |
-| [research/competitor-design-adoption.md](research/competitor-design-adoption.md) | target | consistent | Split objects, coverage, TraceProvider, ACA, EvidencePort, policy loop, source-reuse modes, and standards claim register are explicit. |
-| [research/external-design-register.md](research/external-design-register.md) | research | consistent | Every external source has an adopt/borrow/reference/defer/reject mode; no row grants a runtime dependency. |
-| [verification/evidence-collection.md](verification/evidence-collection.md) | target | consistent | Enforce-only EvidenceCollection/Policy, JCS collection digest, per-item binding, functionaries, strict Rego, coverage/multiplicity, retention/offline staleness, and non-goals are defined. |
-| [verification/verifier-provenance.md](verification/verifier-provenance.md) | target | consistent | Observer separation, no signing key in the sandbox, immutable inputs, candidate tree/root/epoch/checkpoint/nonce, builder derivation, hosted-runner coverage, decision ordering, and minimum v0 are defined. |
-| [admission/seat-registry.md](admission/seat-registry.md) | target | consistent | Added to fill the identity gap: root/policy-signed seats/keys, provenance claims, claimed vs verified independence, revocation, and functionary mapping. |
-| [adoption/adoption-experience.md](adoption/adoption-experience.md) | target | consistent for scope | Tier ladder/observe-enforce alignment checked; advancedness depth and the Tier 0 consumer demo remain separate. |
+| [admission/landing-authority.md](../../design/admission/landing-authority.md) | target | consistent | Landing object, candidate-tree binding, LandingPort, state machine, ledger lease/checkpoint, crash recovery, batch semantics are defined. Current/target boundary explicit. |
+| [authority/root-manifest-lifecycle.md](../../design/authority/root-manifest-lifecycle.md) | target | consistent | Profiles, thresholds, key ids, two-sided rotation, checkpoint/freshness, revocation/freeze, recovery/succession, activation/drain, and the no-snapshot scope limit are defined. |
+| [research/authority-philosophy.md](../../design/research/authority-philosophy.md) | target | consistent | “Proof of authorization” is distinguished from correctness/safety; “constitutional” is gated; model/no-model boundary is deterministic adjudication, not a blanket ban. |
+| [research/competitor-design-adoption.md](../../design/research/competitor-design-adoption.md) | target | consistent | Split objects, coverage, TraceProvider, ACA, EvidencePort, policy loop, source-reuse modes, and standards claim register are explicit. |
+| [research/external-design-register.md](../../design/research/external-design-register.md) | research | consistent | Every external source has an adopt/borrow/reference/defer/reject mode; no row grants a runtime dependency. |
+| [verification/evidence-collection.md](../../design/verification/evidence-collection.md) | target | consistent | Enforce-only EvidenceCollection/Policy, JCS collection digest, per-item binding, functionaries, strict Rego, coverage/multiplicity, retention/offline staleness, and non-goals are defined. |
+| [verification/verifier-provenance.md](../../design/verification/verifier-provenance.md) | target | consistent | Observer separation, no signing key in the sandbox, immutable inputs, candidate tree/root/epoch/checkpoint/nonce, builder derivation, hosted-runner coverage, decision ordering, and minimum v0 are defined. |
+| [admission/seat-registry.md](../../design/admission/seat-registry.md) | target | consistent | Added to fill the identity gap: root/policy-signed seats/keys, provenance claims, claimed vs verified independence, revocation, and functionary mapping. |
+| [adoption/adoption-experience.md](../../design/adoption/adoption-experience.md) | target | consistent for scope | Tier ladder/observe-enforce alignment checked; advancedness depth and the Tier 0 consumer demo remain separate. |
 
 ## Full page matrix
 
@@ -51,9 +51,7 @@ claim. This is a logic/status/authority sweep, not a code-drift audit.
 |---|---|---|---|---|---|
 | `inventory.md` | index | Index/audit | index | n/a | Navigation/index only. |
 | `README.md` | index | Index/audit | index | n/a | Navigation/index only. |
-| `audit-2026-12-10.md` | historical | Index/audit | historical-boundary | n/a | Dated record/historical guidance; not a contract. |
-| `audit-2026-12-10-v2.md` | historical | Index/audit | v2-new | 2 | Design evidence added in this pass; not a contract. |
-| `admission/README.md` | index | Admission | index | n/a | Navigation/index only. |
+| | | `admission/README.md` | index | Admission | index | n/a | Navigation/index only. |
 | `admission/author-principal-mapping.md` | current | Admission | v2-consistent | 2 | Current overlay; author-agnostic base and optional exclusion are coherent. |
 | `admission/c0-standing-grants.md` | target | Admission | v2-fixed | 3 | Audited. |
 | `admission/landing-authority.md` | target | Admission | v2-fixed | 3 | Audited. |
