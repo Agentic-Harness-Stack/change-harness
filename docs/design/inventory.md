@@ -12,6 +12,7 @@ in the ADR index/status JSON.
 | Page | Status | Evidence / disposition |
 |---|---|---|
 | [README.md](README.md) | index | Directory/index navigation. |
+| [design-contract.md](design-contract.md) | governance | Canonical product/architecture/module synthesis; cross-layer decisions and invariants; not a live enforcement claim. |
 | [admission/README.md](admission/README.md) | index | Directory/index navigation. |
 | [admission/author-principal-mapping.md](admission/author-principal-mapping.md) | current | Current implementation contract; code/tests win over prose. |
 | [admission/c0-standing-grants.md](admission/c0-standing-grants.md) | target | Target design; not live in v0.1. |
