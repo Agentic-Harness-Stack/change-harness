@@ -65,7 +65,8 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 - `tests/contract/authority/c0_effective_map.py`: read-only effective C0 map showing policy C0,
   consumer-floor C0, protected paths, pin-coupled C0, hidden C0, default-C0
-  paths and pin-registration gaps. `--check` enforces mechanical map
+  paths, pin-registration gaps, pin-coupled R2 lock-split candidates,
+  protected-R2 barrier-overreach candidates, and universal-only C0 paths. `--check` enforces mechanical map
   invariants; it does not change authority.
 
 ### Documentation
