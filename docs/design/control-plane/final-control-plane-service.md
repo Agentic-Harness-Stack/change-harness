@@ -8,7 +8,10 @@ pages, with the service-authority slice split into
 `services/{control-plane,signer,publisher,merger}`. App-key signing now lives
 only in `services/signer`; the control plane receives short-lived installation
 tokens and has no in-process App JWT signer. The publisher and merger packages
-expose injected verification/host interfaces and are not live-wired.
+expose injected verification/host interfaces; a control-plane intake coordinator
+can bind stored publication rows to them, but there is no HTTP trigger, durable
+intake queue, or live host publication/merge drill. A publication success is
+never merge authority.
 `services/control-plane/src/control_plane/persistence/store.py` implements schema v2 of
 the single-tenant SQLite `Store` (tenant/repo bindings, config snapshots,
 evidence index, hash-chained audit, retention, deterministic export, and

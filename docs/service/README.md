@@ -13,6 +13,10 @@ The service-authority slice now has separate runtime identities:
 | `services/merger` | verifies a consumed permit for the exact result tree and merges | no check creation; no App key |
 
 The control-plane package boundaries are `api/`, `remote_ui/`, `auth/`, `tenancy/`, `audit/`, `webhooks/`, `persistence/`, `signer_client/`, and `publication_requests/`.
+`control_plane.publication_requests.coordinator` binds stored intake rows to the
+publisher and merger packages with injected hosts/verifiers. Publication
+success is never merge authority, and the control-plane API exposes no merge
+route.
 
 - Versioned API, tenancy/auth/audit, persistence/migrations, Remote UI, and
   HA/SLO.
