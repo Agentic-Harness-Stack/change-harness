@@ -35,9 +35,6 @@ jobs:
           tar -xzf /tmp/helm.tgz -C /tmp linux-amd64/helm
           install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
 
-      - name: Install Node gate dependencies
-        run: npm ci --prefix gate/github
-
       - name: Run reproducible release matrix
         run: |
           PYTHONPATH=src:scripts:tests python3 -m tests.run_release_matrix \
