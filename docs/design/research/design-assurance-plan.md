@@ -4,7 +4,8 @@ Status: **research/governance plan**, 2026-12-11. This plan turns the internal
 design audit into external evidence. It is not a certification, a release claim,
 or an implementation plan. Code/workflow changes stay with their owners.
 
-Related: [design audit v2](../../reports/audits/2026-12-10-design-page-audit-v2.md),
+Related: [design contract](../design-contract.md),
+[design audit v2](../../reports/audits/2026-12-10-design-page-audit-v2.md),
 [standards claim register](standards-claim-register.md),
 [design decision register](design-decision-register.md),
 [authority philosophy](authority-philosophy.md),
@@ -134,12 +135,14 @@ The design docs are the source; this plan does not authorize code changes.
 
 ## 4. Current status (2026-12-11)
 
-- Design audit: complete at design level; PR #786 checks green, merge blocked by
-  branch policy/review.
-- Decision register: 33 decided, 1 recommended, 4 open (D1 category, D6 ACA
-  home, D8 first producer/consumer, D16 managed/BYOK assurance), 3 deferred,
-  1 blocked-on-root.
-- Conformance vectors: drafted; no external implementation yet.
+- Design audit: complete at design level; PR #786 is merged. The
+  [design contract](../design-contract.md) now synthesizes the product,
+  architecture, and module decisions.
+- Decision register: 41 decided, 4 recommended (D6 ACA home, D8 first external
+  producer/consumer, D16 managed/BYOK assurance, D38 reviewer setup), 0 open,
+  3 deferred, 1 blocked-on-root.
+- Conformance vectors: ledger-event signature has a cross-language vector; no
+  external producer/consumer implementation yet.
 - Independent review/formal model/benchmark: not started.
 - Standards claim level: `uses/aligns/partial` only; no `conforms`.
 

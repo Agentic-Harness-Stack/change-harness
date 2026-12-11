@@ -18,6 +18,16 @@ All notable changes to Change Harness are recorded here. The format is based on
   decision summaries from injected providers. The views never write to a host,
   sign, mint a permit, authorize a merge, or render tokens, keys, raw webhook
   bodies, OAuth/session secrets, or paths.
+- Signed ledger/receipt slice: merge-ledger events can carry `permit_digest`
+  and `consumption_slot`, and `scripts/check_ledger.py --ledger-trusted-key`
+  verifies every event signature while `scripts/ledger_record.py` can sign
+  recorded bypass events and refuses an unsigned append to a signed ledger.
+  `scripts/receipt_issue.py` builds a `receipt/v0.1` over a verified MERGED
+  event, binding the permit, PR, head/authorized trees, landed tree, consumed
+  sequence, merge style, and optional checkpoint records digest. Anchored checks
+  now bind the recorded PR number to the merge commit subject, and
+  `permit_issue.py --ledger-events` derives an advisory sequence from a
+  chain-verified ledger.
 - `deploy/control-plane/drill/control_plane_upgrade_drill.py`: a bounded
   install/upgrade/rollback drill for the single-tenant control plane. It uses a
   scratch v1 SQLite store, the SQLite backup API, the v1→v2 migration, health
@@ -47,6 +57,9 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- C0 policy: explicitly tier `services/**` and `deploy/**` as R3, and
+  `templates/**`/`examples/**` as R2; remove service/template pin coupling.
+  README truth docs remain R3. This is an owner-directed C0 change.
 - ADR 0003: corrected the OPA/classifier authority direction. The Python
   classifier is the current policy authority and OPA is shadow/parity only;
   SPIFFE/SPIRE and TUF four-role metadata remain target/deferred. The Decision

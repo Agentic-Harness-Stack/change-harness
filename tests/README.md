@@ -115,18 +115,16 @@ When any of these lands, add a tiered test under `tests/unit`, `tests/contract`
 or `tests/integration` and remove its row. Do not add a passing test for absent
 behavior.
 
-Mutation status: mutmut's workspace run is not trusted yet (all survivors
-despite selected tests, plus excessive generation time). A bounded manual audit
-of selected `local_ui/workspace.py` mutants is recorded below; it is not a
-whole-module mutation score.
-
-- `_now()` UTC mutation: killed by `test_added_at_is_utc`.
-- `prune_missing()` path mutation: killed by
-  `test_prune_keeps_an_existing_checkout`.
-- `summary()` preferences mutation: killed by the existing redacted-summary
-  test.
-- `default_workspace_path()` boolean mutation: equivalent for the tested
-  explicit-environment path; no behavior change observed.
+Mutation status: the bounded `local_ui/workspace.py` mutmut audit is now
+reproducible and trusted for that module. The focused run proves the tests
+import the generated `mutants/` tree (`test_mutation_import_provenance`), kills a
+known UTC mutant, and reports **546 killed / 48 survived / 0 no-tests** out of
+594 generated mutants. The survivors are triaged as equivalent or unreachable on
+the covered paths. Commands, the proof mutant and the full survivor triage are
+in `tests/mutation/README.md`. This is a bounded module audit, not a
+whole-project mutation score. Mutation stays an optional extra
+(`pip install "mutmut>=3.10,<4"`; see the `mutation` extra) and is never a normal
+test dependency.
 
 ## Release matrix
 

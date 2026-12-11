@@ -1,5 +1,12 @@
 # Design Contract Index
 
+> **Canonical synthesis:** [design-contract.md](design-contract.md) is the
+> single product → architecture → module contract. It is authoritative for
+> cross-layer decisions, terminology, invariants, risk classes, and module
+> boundaries. The domain pages below remain authoritative for module mechanics
+> and detailed schemas. If they disagree, fix one; do not keep two normative
+> statements.
+
 > Not every page here is current enforcement: ADR 0040 is the current v0.1
 > authority, ADR 0041-0044 are the final-state target, ADR 0045 is a reviewed
 > local-first evidence target, and ADR 0046-0048 are reviewed targets for root

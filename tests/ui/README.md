@@ -5,8 +5,10 @@ static prototype at
 [`docs/design/ui/product-system-v2/prototype/index.html`](../../docs/design/ui/product-system-v2/prototype/index.html)
 served on `127.0.0.1:4173` and runs at the design frame size, 1440×1024.
 
-This directory is self-contained and is not wired into CI yet. It does not
-modify production UI, release automation, tags, PyPI, or workflows.
+This directory is self-contained. CI runs it from the `ui-browser` job in
+`.github/workflows/ci.yml` (Node 24.13.1, Chromium with system dependencies);
+that job is not a required check. It does not modify production UI, release
+automation, tags, PyPI, or other workflows.
 
 ## Setup
 

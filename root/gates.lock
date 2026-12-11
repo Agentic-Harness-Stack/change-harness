@@ -21,7 +21,7 @@ schemas:
   evidence-bundle: sha256:1c6b8cf178a2c69547fa2b8f27cad91cd58474e9f5239d813eeb6880f560e2a8
   merge-permit: sha256:aac3d3e7d0e9840fee37d40d04f354dc52d1e268db45937bf3cdb148832b696b
   policy-decision: sha256:a5e3e4df127a84e4e059585e3ab6757d5366eedf0f78e15cb0d61b40325803da
-  receipt: sha256:14cf3982fd9e8087890105a136e2aca1950f242128102bd2148b44077f82c2e1
+  receipt: sha256:b3008dc01439d07b60bec661db7e4839643ce67994121db15d784809dfb88496
   root-approval: sha256:ea8ccd578069430242dfb5fa3c92b1f456b9b612eabb21ca87494b7ce49d7693
   public-key: sha256:65b3f18b865c41f647cb90fe0dbfd948ccc28d0a3732018523db431eaeb244ca
 
@@ -32,5 +32,15 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
-  gate_scripts_digest: sha256:fc34ceb22ca65e65b83c7d2a3a50071a37c8512ab2807b329720934502b7ede6
-  gate_workflows_digest: sha256:9566ad559a13800f691eb0a182207d1bac2f21d37393d75101a0b1ba9ff18214
+<<<<<<< HEAD
+<<<<<<< HEAD
+  gate_scripts_digest: sha256:265b547f0cc9957bd5b40adf39c494625928f65b25eca18ab5170db9c4220dab
+  gate_workflows_digest: sha256:ae7566aa9941d04aea5f27bd6ea865e4d7af3716c6832a8aa2f902c5c4ff7810
+=======
+  gate_scripts_digest: sha256:265b547f0cc9957bd5b40adf39c494625928f65b25eca18ab5170db9c4220dab
+  gate_workflows_digest: sha256:ae7566aa9941d04aea5f27bd6ea865e4d7af3716c6832a8aa2f902c5c4ff7810
+>>>>>>> 49b33f4... fix(public-release): ignore relative and escaped root path segments
+=======
+  gate_scripts_digest: sha256:265b547f0cc9957bd5b40adf39c494625928f65b25eca18ab5170db9c4220dab
+  gate_workflows_digest: sha256:ae7566aa9941d04aea5f27bd6ea865e4d7af3716c6832a8aa2f902c5c4ff7810
+>>>>>>> 15ae594... chore: refresh pins for rebased mutation branch

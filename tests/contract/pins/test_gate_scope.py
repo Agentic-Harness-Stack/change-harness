@@ -201,6 +201,13 @@ class ToolsGateScopeTests(unittest.TestCase):
             with self.subTest(relative=relative):
                 self.assertIn(relative, listed)
 
+    def test_services_and_templates_are_not_gate_pins(self) -> None:
+        pins = set(self.module.GATE_SCRIPT_FILES)
+        patterns = set(self.module.GATE_SCRIPT_PATTERNS)
+        self.assertFalse({p for p in pins if p.startswith(("services/", "templates/"))})
+        self.assertNotIn("services/**/*", patterns)
+        self.assertNotIn("templates/**/*", patterns)
+
     def test_every_tracked_ops_script_is_pinned(self) -> None:
         tracked = self.module._tracked_files(REPO, OPS_PATTERNS)
         self.assertIsNotNone(tracked)

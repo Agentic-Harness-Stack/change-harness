@@ -19,6 +19,10 @@ sys.path.insert(0, str(REPO / "src"))
 
 from change_harness.verification.ledger import check_ledger_text  # noqa: E402
 from change_harness.verification import ledger  # noqa: E402
+from change_harness.root.root_custody import (  # noqa: E402
+    HAVE_NACL,
+    generate_root_key,
+)
 
 sys.path.insert(0, str(REPO / "scripts"))
 import check_ledger  # noqa: E402
@@ -44,7 +48,7 @@ class LedgerAnchorTests(unittest.TestCase):
         git(self.repo, "config", "user.name", "Ledger Tests")
         (self.repo / "file.txt").write_text("one\n", encoding="utf-8")
         git(self.repo, "add", ".")
-        git(self.repo, "commit", "-q", "-m", "one")
+        git(self.repo, "commit", "-q", "-m", "feat: one (#1)")
         self.base = git(self.repo, "rev-parse", "HEAD")
         self.base_tree = git(self.repo, "rev-parse", "HEAD^{tree}")
 
@@ -63,7 +67,7 @@ class LedgerAnchorTests(unittest.TestCase):
         (self.repo / "other.txt").write_text("other\n", encoding="utf-8")
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-q", "-m", "other")
-        git(self.repo, "merge", "-q", "--no-ff", "feature", "-m", "merge feature")
+        git(self.repo, "merge", "-q", "--no-ff", "feature", "-m", "Merge pull request #1 from owner/feature")
 
         self.sha = git(self.repo, "rev-parse", "HEAD")
         self.tree = git(self.repo, "rev-parse", "HEAD^{tree}")
@@ -203,6 +207,112 @@ class LedgerAnchorTests(unittest.TestCase):
             [],
         )
 
+
+
+    def test_pr_must_match_the_merge_commit_subject(self) -> None:
+        builder = LedgerBuilder()
+        builder.add("CONSUMED")
+        builder.add(
+            "MERGED",
+            consumed_seq=1,
+            pr=2,
+            merge_commit_sha=self.sha,
+            result_tree_sha=self.tree,
+            head_sha=self.head,
+        )
+        errors = check_ledger.verify_anchors(
+            builder.text, repo=self.repo, branch="main"
+        )
+        self.assertTrue(any("records PR 2" in error for error in errors), errors)
+
+    def test_a_commit_without_a_pr_marker_cannot_bind_pr(self) -> None:
+        builder = LedgerBuilder()
+        builder.add("CONSUMED")
+        builder.add(
+            "MERGED",
+            consumed_seq=1,
+            merge_commit_sha=self.head,
+            result_tree_sha=self.head_tree,
+            head_sha=self.head,
+            merge_style="squash",
+        )
+        errors = check_ledger.verify_anchors(
+            builder.text, repo=self.repo, branch="main"
+        )
+        self.assertTrue(any("names no PR number" in error for error in errors), errors)
+
+
+@unittest.skipUnless(HAVE_NACL, "PyNaCl is required for signed ledger events")
+class SignedEventCliTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "config", "user.email", "tests@example.invalid")
+        git(self.repo, "config", "user.name", "Ledger Tests")
+        (self.repo / "file.txt").write_text("one\n", encoding="utf-8")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "feat: one (#1)")
+        self.key = generate_root_key()
+        self.trusted = f"{self.key.key_id}={self.key.public_key_b64}"
+        self.events = self.root / "events.jsonl"
+
+    def write_event(self, *, signed: bool) -> dict:
+        event = {
+            "schema": "change-harness/ledger-event/v0.1",
+            "seq": 1,
+            "prev": "sha256:" + hashlib.sha256(b"").hexdigest(),
+            "type": "CONSUMED",
+            "repo": "owner/repo",
+            "pr": 1,
+            "permit_id": "permit-1",
+            "at": "2026-11-25T00:00:00Z",
+        }
+        if signed:
+            event = ledger.sign_ledger_record(event, self.key)
+        self.events.write_text(json.dumps(event) + "\n", encoding="utf-8")
+        return event
+
+    def run_check(self, *extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--events",
+                str(self.events),
+                "--repo",
+                str(self.repo),
+                "--branch",
+                "main",
+                *extra,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_a_trusted_key_requires_every_event_to_be_signed(self) -> None:
+        self.write_event(signed=False)
+        completed = self.run_check("--ledger-trusted-key", self.trusted)
+        self.assertEqual(completed.returncode, 1, completed.stdout)
+        self.assertIn("unsigned", completed.stdout)
+
+    def test_a_signed_event_verifies_with_its_trusted_key(self) -> None:
+        self.write_event(signed=True)
+        completed = self.run_check("--ledger-trusted-key", self.trusted)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn('"signatures": "verified"', completed.stdout)
+
+    def test_a_tampered_signed_event_is_refused(self) -> None:
+        event = self.write_event(signed=True)
+        event["permit_id"] = "permit-2"
+        self.events.write_text(json.dumps(event) + "\n", encoding="utf-8")
+        completed = self.run_check("--ledger-trusted-key", self.trusted)
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn("signature is invalid", completed.stdout)
 
 
 def _sha(text: str) -> str:
@@ -441,7 +551,7 @@ class LedgerIntegrityTests(unittest.TestCase):
             git(repo, "config", "user.name", "Ledger Tests")
             (repo / "file.txt").write_text("one\n", encoding="utf-8")
             git(repo, "add", ".")
-            git(repo, "commit", "-q", "-m", "one")
+            git(repo, "commit", "-q", "-m", "feat: one (#1)")
 
             # A reviewed head on its own branch, then a real merge, so the MERGED
             # event has a second parent to bind head_sha against.
@@ -455,7 +565,7 @@ class LedgerIntegrityTests(unittest.TestCase):
             (repo / "other.txt").write_text("other\n", encoding="utf-8")
             git(repo, "add", ".")
             git(repo, "commit", "-q", "-m", "other")
-            git(repo, "merge", "-q", "--no-ff", "feature", "-m", "merge feature")
+            git(repo, "merge", "-q", "--no-ff", "feature", "-m", "Merge pull request #1 from owner/feature")
 
             sha = git(repo, "rev-parse", "HEAD")
             tree = git(repo, "rev-parse", "HEAD^{tree}")

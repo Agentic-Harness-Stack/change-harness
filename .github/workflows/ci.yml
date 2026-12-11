@@ -225,6 +225,29 @@ jobs:
         working-directory: gate/github
         run: npm test
 
+  ui-browser:
+    # Playwright + axe harness for the UI v2 static prototype. It is a
+    # separate job and deliberately not a required check: a browser or
+    # accessibility regression fails visibly without widening the required
+    # set. The prototype is static, so the suite serves it itself on
+    # 127.0.0.1:4173; no product UI or release path is involved.
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24.13.1"
+      - name: Install test dependencies
+        working-directory: tests/ui
+        run: npm ci
+      - name: Install Chromium with system dependencies
+        working-directory: tests/ui
+        run: npx playwright install --with-deps chromium
+      - name: Browser suite
+        working-directory: tests/ui
+        run: npm test
+
   quality:
     timeout-minutes: 20
     runs-on: ubuntu-latest
