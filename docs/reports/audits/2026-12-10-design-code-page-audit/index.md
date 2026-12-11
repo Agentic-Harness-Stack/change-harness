@@ -1,5 +1,7 @@
 # Design/code page audit — 2026-12-10
 
+Delivery: [draft PR #818](https://github.com/Agentic-Harness-Stack/change-harness/pull/818), branch `audit/page-first-closure`.
+
 Status: **base audit complete; current-main revalidation in progress.** Base: `2420fd8a0bd0c2a3ae38415185190f331d1ffddb`; current main: `dd7ea5e3d7a1f0a8fa4ae17d8db1d29ce3d45c14` (2026-12-10T15:10Z).
 Scope: every tracked Markdown page under `docs/` (199 pages at current main), not only
 `docs/design/**`. The previous design audit is treated as hypotheses, not evidence.
