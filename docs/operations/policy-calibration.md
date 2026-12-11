@@ -49,21 +49,25 @@ order is fixed, and the result carries no timestamp.
     "tests/**": "R1",
     "docs/**": "R0"
   },
-  "demotions": ["risk_overrides[docs/**]"]
+  "demotions": ["risk_overrides[docs/**]"],
+  "risk_ceiling": "R2",
+  "default_risk": "C0",
+  "c0": ["ops/**", "policies/**"]
 }
 ```
 
-Only these three keys are accepted. `profile` is optional; a plan that omits it
-produces an overlay without a profile label.
+`profile`, `risk_overrides`, and `demotions` are optional. `risk_ceiling` may
+be `R0`-`R3`; `default_risk` may only be `C0`; `c0` is a list of additive C0
+path families. Unknown keys and catch-all `c0` patterns are refused.
 
 `risk_overrides` values are exactly `R0`, `R1`, `R2`, or `R3`. `C0` is not an
 override value: it is the fail-closed floor and the unknown-path default.
 
 ## Rules the calibrator enforces
 
-1. **Unknown paths stay C0.** The overlay never writes `default_risk`; the
-   universal `C0` fallback is inherited. The command refuses to finish if the
-   merged policy would change that.
+1. **Unknown paths stay C0.** The merged policy must retain the universal
+   `C0` fallback; the command refuses to finish otherwise. `default_risk` is
+   only accepted as `C0`.
 2. **The universal C0 floor cannot be overridden or demoted.** `root/**`,
    `.github/**`, `gate/**`, `spec/**`, and the listed enforcement modules are
    rejected as override patterns. A broad `src/**` remains available because
@@ -76,9 +80,12 @@ override value: it is the fail-closed floor and the unknown-path default.
    `risk_overrides[<pattern>]`; a quoted pattern or a field this plan cannot
    write is refused. Catch-all demotions (`risk_overrides[**]`) are refused so
    the reviewed exception names a path family.
-5. **Malformed plans fail closed.** Unknown keys, non-string patterns, bad
-   risk values, and an existing output without `--force` are errors and write
-   nothing. The existing file is left byte-for-byte untouched.
+5. **Additive C0 is explicit.** `c0` patterns are written and verified in the
+   merged policy; catch-all `c0` patterns are refused.
+6. **Malformed plans fail closed.** Unknown keys, non-string patterns, bad
+   risk values, bad ceiling/default values, and an existing output without
+   `--force` are errors and write nothing. The existing file is left
+   byte-for-byte untouched.
 
 An inert demotion (one whose removal would not change the merged value) is
 reported as a warning; it is not a failure. Remove it to keep the overlay
@@ -135,12 +142,10 @@ The write is atomic (temporary file plus rename) and refuses to replace an
 existing overlay without `--force`. Review the file and the preview like any
 other R2 change; the gate discovers it as the single policy file.
 
-`ch policy calibrate` writes only `profile`, `risk_overrides`, and `demotions`.
-It does not write `risk_ceiling`, `default_risk`, or `c0`; those stay in the
-overlay or its base. An R2 consumer deployment that needs an explicit ceiling
-sets `risk_ceiling: R2` in the reviewed overlay, as the
-[PPTForge Phase B kit](../../examples/pptforge/phase-b/README.md) does; a
-calibration preview alone does not declare a ceiling.
+`ch policy calibrate` writes `profile`, `risk_overrides`, `demotions`, optional
+`risk_ceiling`, optional `default_risk: C0`, and additive `c0`. The R2 Phase B
+overlay is the reviewed example; a calibration preview alone does not activate
+a policy.
 
 ## Safety boundary
 
@@ -154,8 +159,7 @@ calibration preview alone does not declare a ceiling.
 
 ## Limits
 
-- The plan cannot edit `default_risk`, `c0`, `packages`, or the tier lists; use
-  the overlay fields directly for those. This slice is scoped to
-  `profile`/`risk_overrides`/`demotions`.
+- The plan cannot edit `packages` or the tier lists; those remain direct
+  overlay fields. It can set `default_risk` only to the safe `C0` value.
 - It does not replace `ch root policy` (which drafts a full policy from a
   directory listing) or the C0 root ceremony.

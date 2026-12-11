@@ -248,7 +248,7 @@ Templates are provided as starting points, not active workflows:
 
 - `templates/hosts/reviewers/github-reviewer.yml`
 - `templates/hosts/reviewers/gitlab-reviewer.yml`
-- [WorkBuddy Managed Agents bridge](../../../templates/hosts/reviewers/workbuddy/README.md)
+- [WorkBuddy Managed Agents bridge](../../../examples/community/workbuddy/README.md) — community example, not a product-supported adapter
   — the headless OpenAPI + ACP recipe (findings only; the runner still signs)
 
 Copy one into the consumer repository's CI configuration, replace the

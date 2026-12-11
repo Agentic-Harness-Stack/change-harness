@@ -83,3 +83,13 @@ jobs:
       - name: Stop the server
         if: always()
         run: docker rm -f ch-control-plane || true
+
+      - name: Export the frozen image archive
+        run: docker save change-harness-control-plane:test -o /tmp/control-plane-image.tar
+
+      - name: Upload the frozen image archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: control-plane-image-freeze
+          path: /tmp/control-plane-image.tar
+          retention-days: 14

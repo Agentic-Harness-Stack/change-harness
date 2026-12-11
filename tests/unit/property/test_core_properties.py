@@ -3,23 +3,49 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
+
+from change_harness.local_ui.workspace import RepoEntry
+from change_harness.policy.policy import (
+    RISK_LABELS,
+    classify,
+    load_policy,
+    normalize_paths,
+)
 
 try:
     from hypothesis import given, settings, strategies as st
 except ImportError:  # base installs without the test extra
-    hypothesis = None
+    hypothesis = False
+
+    def settings(*_args: object, **_kwargs: object):
+        def decorator(func: object) -> object:
+            return func
+
+        return decorator
+
+    def given(*_args: object, **_kwargs: object):
+        def decorator(func: object) -> object:
+            return func
+
+        return decorator
+
+    class _MissingStrategies:
+        def __getattr__(self, _name: str) -> "_MissingStrategies":
+            return self
+
+        def __call__(self, *_args: object, **_kwargs: object) -> "_MissingStrategies":
+            return self
+
+    st = _MissingStrategies()
 else:
     hypothesis = True
 
 try:
     from tests.paths import repo_root
 except ImportError:
-    from paths import repo_root
+    from paths import repo_root  # type: ignore[no-redef]
 
 REPO = repo_root()
-from change_harness.local_ui.workspace import RepoEntry
-from change_harness.policy.policy import RISK_LABELS, classify, load_policy, normalize_paths
 
 
 @unittest.skipUnless(hypothesis, "hypothesis is installed by the test extra")
