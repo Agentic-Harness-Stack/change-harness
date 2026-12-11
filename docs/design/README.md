@@ -58,7 +58,7 @@ refreshed or explicitly labeled instead.
 - [Hosts](hosts/README.md) — GitHub/GitLab/gh-aw adapters.
 - [Control plane](control-plane/README.md) — hosted service and Remote UI target.
 - [Adoption](adoption/README.md) — bootstrap, local UI, onboarding.
-- [UI design](ui/README.md) — local console and experimental Remote UI charter, page inventory, page specs, design system, accessibility, and testing.
+- [UI design](ui/README.md) — local console and experimental Remote UI charter, page inventory, page specs, design system, accessibility, and testing; includes the [UI v2 product system](ui/product-system-v2/README.md).
 - [Research](research/README.md) — prior art and external references.
 - [History](history/README.md) — retired and historical designs.
 
