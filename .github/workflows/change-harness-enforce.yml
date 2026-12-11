@@ -917,6 +917,17 @@ jobs:
               echo "$RISK has no CHANGE_HARNESS_REQUIRED_SEATS; refusing to invent a quorum size" >&2
               exit 1
             fi
+            SUBJECT_TREE=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SUBJECT_HEAD" --jq .commit.tree.sha) || {
+              echo "cannot resolve the subject tree; refusing admission" >&2
+              exit 1
+            }
+            if ! [[ "$SUBJECT_TREE" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "subject tree is not a 40-hex SHA; refusing admission" >&2
+              exit 1
+            fi
+            POLICY_PATH="${{ inputs.risk_policy }}"
+            if [ -z "$POLICY_PATH" ]; then POLICY_PATH=".change-harness/policies/universal.policy.json"; fi
+            POLICY_DIGEST="sha256:$(sha256sum "$POLICY_PATH" | awk '{print $1}')"
             python3 "$HARNESS/scripts/check_admission_inputs.py" \
               --seat-registry "$SEAT_REGISTRY" \
               --attestations "$ATTESTATIONS" \
@@ -924,6 +935,8 @@ jobs:
               --pr "$PR_NUMBER" \
               --base "$SUBJECT_BASE" \
               --head "$SUBJECT_HEAD" \
+              --tree "$SUBJECT_TREE" \
+              --policy-digest "$POLICY_DIGEST" \
               "${AUTHOR_ARGS[@]}" \
               --max-attestation-ttl-seconds 86400 \
               --required-seats "$REQUIRED_SEATS" \
