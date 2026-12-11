@@ -913,6 +913,19 @@ Remaining trust-anchor and HSM gaps (not closed by this core):
   (sync or async callable; no database or network), with the existing
   `config_reader`/`evidence_reader` still supported. Provider claims that
   disagree with the single-tenant binding fail closed.
+- v0.2 publication/evidence view (2026-12-11): `GET /ui/publication` and
+  `GET /ui/api/publication` render only injected, read-only publication data:
+  recent publication-request state, one publisher/check outcome, format-checked
+  evidence/permit digests, and recent decision summaries. `RemoteUI` accepts a
+  `publication_provider` object (`publication()`, `publisher_outcome()`,
+  `decisions()`) or the individual `publication_reader`, `publisher_reader`,
+  and `decision_reader` callables, all sync or async; `build_remote_ui()` and
+  `create_app()` pass the provider through. The page has no write route, cannot
+  sign, mint a permit, authorize a merge, or change host state, and never
+  renders a token, key, raw webhook body, OAuth/session secret, database path,
+  or object URI. The SQLite store does not persist publication rows yet, so the
+  page is empty without an injected provider; this remains experimental
+  implementation evidence, not a live publication claim.
 - `create_app(..., ui=None)` registers those routes only when a `RemoteUI`
   instance or router factory is supplied. A deployment can instead set
   `CHANGE_HARNESS_REMOTE_UI` (or `CONTROL_PLANE_REMOTE_UI`) to a true value and

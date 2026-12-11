@@ -44,7 +44,11 @@ a compatibility shim for the historical service path.
   `control_plane.audit`, `control_plane.webhooks`, and
   `control_plane.persistence` are the package boundaries for the Remote UI,
   sessions, tenant binding, audit chain, webhook dispatch, and SQLite store.
-  The old module paths remain as compatibility shims.
+  `control_plane.remote_ui.publication` is the pure read-only publication/
+  publisher view model used by `GET /ui/publication` and
+  `GET /ui/api/publication`; it renders only injected, allowlisted request,
+  outcome, digest, and decision data. The old module paths remain as
+  compatibility shims.
 - `control_plane.clients` - the `Transport` protocol, an HTTPS-only stdlib
   `UrllibTransport`, and `HostClient` methods that publish a GitHub check-run,
   a GitLab commit status, or a Gerrit `Verified` label. Retries are limited to

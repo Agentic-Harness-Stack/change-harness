@@ -155,7 +155,9 @@ tests/ui/
 | `/ui/callback` | 成功、失败、过期、绑定不匹配 | 固定错误页、无 token/code/path |
 | `/ui/` | 有数据、空证据 | tenant/repo/operator、status、evidence |
 | `/ui/config` | 有配置、空 | 只读说明、表格语义 |
-| `/ui/evidence` | 有数据、空 | 链接、digest、空态 |
+| `/ui/evidence` | 有数据、空 | 链接、digest、空态、publication 摘要 |
+| `/ui/publication` | 有 request/outcome/decision、空、request-only、pending/published/blocked | request state、publisher/check、evidence/permit digest、reasons、固定 readonly/无 authority |
+| `/ui/api/publication` | 有数据、空、401/403/500/503 | allowlisted JSON、`authorizes_merge: false`、无 token/key/path |
 | `/ui/audit` | 有事件、空 | 链顺序、时间、actor、digest |
 | 401/403/503/500 | unauthenticated、tenant_denied、store_unavailable、internal_error | 文案、参考码、返回登录 |
 | `/ui/logout` | 有/无 CSRF、跨站 Origin | 拒绝路径、固定错误 |

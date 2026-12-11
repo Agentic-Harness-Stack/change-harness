@@ -155,6 +155,7 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/src/control_plane/tenants.py",
     "services/control-plane/src/control_plane/remote_ui/__init__.py",
     "services/control-plane/src/control_plane/remote_ui/assets.py",
+    "services/control-plane/src/control_plane/remote_ui/publication.py",
     "services/control-plane/src/control_plane/remote_ui/web.py",
     "services/control-plane/src/control_plane/web.py",
     "services/control-plane/src/control_plane/web_assets.py",

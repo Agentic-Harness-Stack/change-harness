@@ -396,9 +396,10 @@ fatal 分支。
 | R4 | Dashboard | `GET /ui/` | experimental | 无（导航） | `StoreViewProvider`/provider snapshot |
 | R5 | Configuration | `GET /ui/config` | experimental | 无（导航） | config rows |
 | R6 | Evidence | `GET /ui/evidence` | experimental | 无（导航） | evidence items |
-| R7 | Audit | `GET /ui/audit` | experimental | 无（导航） | tenant-scoped audit events |
-| R8 | Error / forbidden / expired | 同路径 400/401/403/500/502/503 | experimental | Return to sign in | 固定 message/code |
-| R9 | Logout | `POST /ui/logout` | experimental | Sign out | session/CSRF |
+| R7 | Publication | `GET /ui/publication` / `GET /ui/api/publication` | experimental | View audit log | injected publication/provider data |
+| R8 | Audit | `GET /ui/audit` | experimental | 无（导航） | tenant-scoped audit events |
+| R9 | Error / forbidden / expired | 同路径 400/401/403/500/502/503 | experimental | Return to sign in | 固定 message/code |
+| R10 | Logout | `POST /ui/logout` | experimental | Sign out | session/CSRF |
 
 Remote UI 路由只在 `CHANGE_HARNESS_REMOTE_UI` 为 true 且配置完整时注册；否则 UI
 路由不存在，服务端只保留其已启用的非 UI 端点（例如 `/healthz`、`/readyz`、
@@ -447,7 +448,7 @@ OAuth 浏览器观察。
 **Purpose**：生成 single-use state，跳转 GitHub authorize URL。
 
 **Entry/exit**：Login 按钮 → `GET /ui/login/start`；成功 302 到 GitHub；origin
-不允许 → R8 `origin_rejected`；异常 → R8 `login_unavailable`。
+不允许 → R9 `origin_rejected`；异常 → R9 `login_unavailable`。
 
 **Layout zones**：无页面（redirect）。
 
@@ -468,7 +469,7 @@ Path=/）；authorize URL。
 
 **Purpose**：验证 state/cookie、交换 GitHub identity、绑定 tenant、设置 session。
 
-**Entry/exit**：GitHub 回调 → `/ui/callback`；成功 302 `/ui/`；失败 R8（400/403/
+**Entry/exit**：GitHub 回调 → `/ui/callback`；成功 302 `/ui/`；失败 R9（400/403/
 500/502）。
 
 **Layout zones**：成功无页面；失败为极简 error page。
@@ -501,7 +502,7 @@ exchange/identity/tenant 失败、session replacement。
 
 **Purpose**：回答“这个 tenant/repo 的 reviewer/grant/verification/evidence 状态是什么”。
 
-**Entry/exit**：登录成功 302；nav 从 R5/R6/R7 回；Audit 链接到 R7；Sign out R9。
+**Entry/exit**：登录成功 302；nav 从 R5/R6/R7/R8 回；Publication 链接到 R7；Audit 链接到 R8；Sign out R10。
 
 **Layout zones**：header 品牌 + nav（Dashboard/Configuration/Evidence + Sign out）→
 main `h1 Dashboard` → tenant/repo/operator facts → “View audit log” → Status badges →
@@ -542,7 +543,7 @@ store error。
 
 **Purpose**：只读查看该 tenant/repo 的配置行。
 
-**Entry/exit**：nav 从 R4/R6/R7；Audit 链接 R7；Sign out R9。
+**Entry/exit**：nav 从 R4/R6/R7/R8；Publication 链接 R7；Audit 链接 R8；Sign out R10。
 
 **Layout zones**：header/nav → tenant/repo/operator facts → audit link → readonly
 note → `h2 Configuration` → config table。
@@ -573,7 +574,7 @@ approvals, or evidence.”；空态固定文案。
 
 **Purpose**：只读查看 verification badges 和 evidence 条目。
 
-**Entry/exit**：nav；Audit 链接 R7；Sign out R9。
+**Entry/exit**：nav；Publication 链接 R7；Audit 链接 R8；Sign out R10。
 
 **Layout zones**：context → audit link → `h2 Verification` badges → `h2 Evidence`
 list/empty。
@@ -598,11 +599,53 @@ list/empty。
 
 **Open questions**：是否需要显示“digest 已由 UI 验证/未验证”的明确状态？当前没有。
 
-### R7 Audit
+### R7 Publication
+
+**Purpose**：回答“publication request 当前状态、publisher/check 结果、evidence/permit
+digest 和最近 decision 是什么”。只读，不是发布/合并控制台。
+
+**Entry/exit**：nav “Publication”；Dashboard/Evidence 的 “View publication details”；
+正文 “View audit log” → R8；Sign out R10。
+
+**Layout zones**：top bar + nav → context facts → read-only note → Publication requests
+panels → Publisher outcome panel → Evidence and permit table → Recent decisions panels →
+audit link。单列 max 60rem，无写按钮。
+
+**Content priority**：binding 上下文 → 最新 request state → publisher/check outcome →
+evidence/permit digest → recent decisions。
+
+**Primary action**：查看审计日志（R8）。没有 retry/cancel/publish/sign/merge 动作。
+
+**States**：populated、empty、request-only、pending、published、failed/blocking、
+invalid digest（省略）、secret/path（`[redacted]`）、provider mismatch（500
+`internal_error`）、provider store failure（503 `store_unavailable`）、401/403、
+UI disabled（404）。所有视觉状态 **unverified**。
+
+**Copy matrix**：标题 `Publication`；requests/outcome/digests/decisions 空态见
+[content-remote.md](content-remote.md) §4.7；read-only note 明确不授权 merge。
+
+**Data contract**：`UIPublicationRequest`（delivery/state/change/SHA/digest）、
+`UIPublisherOutcome`（published/status/check/reasons/digest）、`UIDecision`
+（verdict/risk/check/target/reasons）；JSON 固定 `read_only: true`、
+`authorizes_merge: false`、`merge: not_performed`。详见
+[remote-ui.md](remote-ui.md) §9。
+
+**Handoff**：publication 由 control-plane/publisher 执行；permit/merge 归 gate/merger；
+UI 不写入、不重试、不签名。
+
+**Responsive/accessibility**：长 digest 换行；badge 有文字 label；reasons 使用
+`ul/li`；无键盘陷阱；视觉 **unverified**。
+
+**Acceptance**：`PublicationViewTests`（page/API/empty/readers/failure/redaction/async）。
+
+**Open questions**：真实 publisher 数据链路的 fixture 是否存在？是否需要 multiple
+request 分页而不是最多 10 条？
+
+### R8 Audit
 
 **Purpose**：查看 tenant-scoped audit chain。
 
-**Entry/exit**：nav 或 “View audit log”；Sign out R9。
+**Entry/exit**：nav 或 “View audit log”；Sign out R10。
 
 **Layout zones**：context → `h2 Audit events` → 每个 event 一个 panel + config table
 （Sequence/Time/Actor/Action/Target/Result/Digest）。
@@ -628,7 +671,7 @@ list/empty。
 
 **Open questions**：audit chain 是否需要在 UI 内验证并标记 verified/unverified？
 
-### R8 Error / forbidden / expired
+### R9 Error / forbidden / expired
 
 **Purpose**：用固定、无 secret 的页面表达 400/401/403/500/502/503。
 
@@ -660,7 +703,7 @@ list/empty。
 **Open questions**：是否应在 503 页面提示 operator 检查 store/readyz，而不是只给
 登录链接？
 
-### R9 Logout
+### R10 Logout
 
 **Purpose**：清除 session；`/ui/logout/all` 撤销 tenant/operator 全部 session。
 
@@ -709,7 +752,7 @@ list/empty。
 | 运行 protection refresh | 无按钮 | 无按钮 | operator terminal |
 | merge | 无按钮 | 无按钮 | merger/外部流程 |
 | 查看 evidence | L3 + drawer | R6 | 只读 |
-| 查看 audit | L3 admissions（未验证） | R7 | 只读 |
+| 查看 audit | L3 admissions（未验证） | R8 | 只读 |
 
 ## 7. 未验证与验收证据
 
@@ -748,9 +791,9 @@ Remote：
 | L4 | 窄屏表格、空态截图 | 是否要求 table 在 ≤560px 卡片化？ |
 | L6/L7 | focus trap、关闭后 focus 返回、嵌套 drawer | 是否把 keyboard focus 断言列为验收门？ |
 | L5/L8 | fatal 分支、复制命令 CTA | 是否需要统一的 recovery 组件？ |
-| R1–R9 | 真实 Remote UI 视觉、OAuth、错误页、移动端 | 是否有已配置 HTTPS/OAuth/SQLite 的单 tenant 实例可供 Playwright？ |
-| R4–R7 | 真实 store 数据、长 evidence/audit 列表 | 是否需要分页/截断规则？当前为单页列表。 |
-| R8 | 503 的 operator 恢复路径 | 是否应提示 `/readyz`/`/metrics`，还是保持最小错误页？ |
+| R1–R10 | 真实 Remote UI 视觉、OAuth、错误页、移动端 | 是否有已配置 HTTPS/OAuth/SQLite 的单 tenant 实例可供 Playwright？ |
+| R4–R8 | 真实 store 数据、长 evidence/audit 列表 | 是否需要分页/截断规则？当前为单页列表。 |
+| R9 | 503 的 operator 恢复路径 | 是否应提示 `/readyz`/`/metrics`，还是保持最小错误页？ |
 | 全局 | dark theme、200% zoom、screen reader、contrast | 是否纳入 WCAG 2.2 AA 验收？ |
 | 全局 | Local/Remote 视觉一致性 | 是否建立共享 token/组件层，还是接受 Remote 独立样式？ |
 
