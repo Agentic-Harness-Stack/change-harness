@@ -169,6 +169,55 @@ class PermitIssueAuditTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("missing reason", result.stdout)
 
+    def write_ledger(self, events: int) -> Path:
+        text = ""
+        for index in range(1, events + 1):
+            event = {
+                "schema": "change-harness/ledger-event/v0.1",
+                "seq": index,
+                "prev": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                "type": "CONSUMED",
+                "repo": "owner/repo",
+                "pr": index,
+                "permit_id": f"permit-{index}",
+                "at": "2026-11-24T00:00:00Z",
+            }
+            text += json.dumps(event) + "\n"
+        path = self.root / "events.jsonl"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_ledger_seq_is_derived_from_a_validated_ledger(self) -> None:
+        self.write_bundle(self.r0_bundle())
+        path = self.write_ledger(2)
+        result = self.issue("--ledger-events", str(path))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.read_permit()["ledger_seq"], 3)
+
+    def test_an_explicit_ledger_seq_must_match_the_ledger(self) -> None:
+        self.write_bundle(self.r0_bundle())
+        path = self.write_ledger(2)
+        result = self.issue("--ledger-events", str(path), "--ledger-seq", "1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not match the next ledger position 3", result.stdout)
+
+    def test_a_broken_ledger_is_refused(self) -> None:
+        self.write_bundle(self.r0_bundle())
+        path = self.write_ledger(2)
+        broken = path.read_text(encoding="utf-8").replace('"seq": 2', '"seq": 9')
+        path.write_text(broken, encoding="utf-8")
+        result = self.issue("--ledger-events", str(path))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not validate", result.stdout)
+
+    def test_an_empty_ledger_predicts_the_first_sequence(self) -> None:
+        self.write_bundle(self.r0_bundle())
+        path = self.root / "events.jsonl"
+        path.write_text("", encoding="utf-8")
+        result = self.issue("--ledger-events", str(path))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.read_permit()["ledger_seq"], 1)
+
     def test_explicit_revocation_digest_does_not_require_the_file(self) -> None:
         self.write_bundle(self.r1_bundle())
         digest_value = "sha256:" + "e" * 64

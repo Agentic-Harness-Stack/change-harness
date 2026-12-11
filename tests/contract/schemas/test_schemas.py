@@ -619,6 +619,64 @@ class LedgerEventSchemaTests(unittest.TestCase):
         document.pop("seq")
         assert_invalid("ledger-event.schema.json", document)
 
+    def test_permit_linkage_fields_validate(self) -> None:
+        assert_valid(
+            "ledger-event.schema.json",
+            self.event(
+                "MERGED",
+                seq=2,
+                consumed_seq=1,
+                merge_commit_sha="f" * 40,
+                permit_digest="sha256:" + "1" * 64,
+                consumption_slot="slot-1",
+                check_run_id=99,
+            ),
+        )
+
+    def test_a_malformed_permit_digest_is_rejected(self) -> None:
+        document = self.event(
+            "CONSUMED", permit_digest="sha256:not-a-digest"
+        )
+        assert_invalid("ledger-event.schema.json", document)
+
+
+class ReceiptSchemaTests(unittest.TestCase):
+    @staticmethod
+    def fixture() -> dict[str, Any]:
+        return json.loads(
+            (REPO_ROOT / "tests" / "fixtures" / "ledger-receipt-binding.json")
+            .read_text(encoding="utf-8")
+        )
+
+    def test_fixture_receipt_validates(self) -> None:
+        assert_valid("receipt.schema.json", self.fixture()["receipt"])
+
+    def test_ledger_binding_fields_are_typed(self) -> None:
+        receipt = self.fixture()["receipt"]
+        receipt["consumed_seq"] = 0
+        assert_invalid("receipt.schema.json", receipt)
+        receipt = self.fixture()["receipt"]
+        receipt["ledger_records_digest"] = "sha256:abc"
+        assert_invalid("receipt.schema.json", receipt)
+        receipt = self.fixture()["receipt"]
+        receipt["merge_style"] = "octopus"
+        assert_invalid("receipt.schema.json", receipt)
+
+    def test_a_receipt_without_the_optional_binding_fields_still_validates(self) -> None:
+        receipt = self.fixture()["receipt"]
+        for field in (
+            "permit_digest",
+            "head_tree_sha",
+            "result_tree_sha",
+            "consumption_slot",
+            "pr",
+            "consumed_seq",
+            "ledger_records_digest",
+            "merge_style",
+        ):
+            receipt.pop(field)
+        assert_valid("receipt.schema.json", receipt)
+
 
 if __name__ == "__main__":
     unittest.main()

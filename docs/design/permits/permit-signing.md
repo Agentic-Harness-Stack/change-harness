@@ -64,10 +64,10 @@ Negative checks:
 
 ## Residual limits
 
-- Permit audit fields are only partly derived: `epoch`/`gate_digest` come from `root/gates.lock`, `revocation_digest` from `root/revocations.json`, and `app`/`installation` from CLI/workflow inputs; `authority_set_hash` is real for R1-R3 and legacy/placeholder for R0/C0, while issued-time `ledger_seq` remains advisory. Ledger events are hash-chained but unsigned; reports have no receipt and are not chained (D-07/G-07).
+- Permit audit fields are only partly derived: `epoch`/`gate_digest` come from `root/gates.lock`, `revocation_digest` from `root/revocations.json`, and `app`/`installation` from CLI/workflow inputs; `authority_set_hash` is real for R1-R3 and legacy/placeholder for R0/C0, while issued-time `ledger_seq` remains advisory (it can be derived from a chain-verified ledger with `--ledger-events`). Ledger events have an optional Ed25519 signature and a verifier, and `scripts/receipt_issue.py` produces a bound receipt; the default live merger still needs a root-pinned ledger key, and the report is not yet chained to a receipt (D-07/G-07/D-19).
 - A1 uses `--insecure-ignore-tlog=true`; there is no transparency-log audit.
 - The reference repository carries committed preview evidence/permit public keys and a signed v0.1 trust policy, but it has no active root private key (ADR 0037/0040); production key custody and consumer root signing are target.
-- A local Ed25519 ledger/checkpoint primitive now exists, but it is opt-in, caller-keyed, and not wired into `ch consume`/`ch verify`; gate events remain unsigned.
+- A local Ed25519 ledger/checkpoint primitive now exists, and it is wired into `ch consume`/`ch verify`; gate events are signed only when `GH_LEDGER_SIGNING_KEY`/`GH_LEDGER_KEY_ID` are provisioned, and that key is not root-pinned yet.
 - The v0.1 preview reported a required verdict and signed-report auto-merge. The live ruleset now requires only `test`, `test-311`, and `ledger-integrity`, with an `always` bypass and no `change-harness/verdict`/root-approval check (#672 closed without applying it); the required verdict remains target.
 
 ## Reviewed target: split objects (ADR 0045)

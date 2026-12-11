@@ -111,6 +111,14 @@ export function canonicalLedgerEvent(event) {
   return canonicalJson(unsigned);
 }
 
+export function canonicalDocumentDigest(document) {
+  if (document === null || typeof document !== "object" || Array.isArray(document)) {
+    refuse("document is not an object");
+  }
+  const bytes = Buffer.from(canonicalJson(document), "utf8");
+  return "sha256:" + crypto.createHash("sha256").update(bytes).digest("hex");
+}
+
 export function signLedgerEvent(event, privateKey, keyId) {
   if (typeof keyId !== "string" || keyId.trim() === "") {
     refuse("ledger signing key id is missing");
@@ -507,6 +515,9 @@ async function main() {
   // The verdict check-run is recorded on every event once it is selected below.
   // It is the durable link between the published verdict and the merge.
   let verdictCheckRunId = null;
+  // The canonical digest of the permit document the merger verified. It ties
+  // the ledger event to the exact signed permit, not only to its id.
+  const permitDigest = canonicalDocumentDigest(permit);
 
   async function appendLedgerEvent(type, extra = {}) {
     await ensureLedgerBranch();
@@ -524,6 +535,8 @@ async function main() {
         repo,
         pr,
         permit_id: permit.permit_id,
+        permit_digest: permitDigest,
+        consumption_slot: permit.consumption_slot ?? null,
         base_sha: permit.base_sha,
         head_sha: head,
         result_tree_sha: permit.result_tree_sha,

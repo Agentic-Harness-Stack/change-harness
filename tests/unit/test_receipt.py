@@ -261,5 +261,183 @@ class BuildReceiptTests(unittest.TestCase):
         self.assertNotIn("_shape_errors", built)
 
 
+class LedgerBindingTests(unittest.TestCase):
+    """A receipt is only useful if it names the permit and the ledger event."""
+
+    def permit(self) -> dict:
+        return valid_permit(
+            head_tree_sha="e" * 40,
+            result_tree_sha=C,
+            consumption_slot="slot-1",
+            policy_digest="sha256:" + "1" * 64,
+        )
+
+    def event(self, **overrides: object) -> dict:
+        base = {
+            "schema": "change-harness/ledger-event/v0.1",
+            "seq": 2,
+            "prev": "sha256:" + "2" * 64,
+            "type": "MERGED",
+            "state": "MERGED",
+            "repo": "Agentic-Harness-Stack/change-harness",
+            "pr": 7,
+            "permit_id": "permit_1",
+            "permit_digest": receipt_module.digest(self.permit()),
+            "consumption_slot": "slot-1",
+            "base_sha": A,
+            "head_sha": B,
+            "result_tree_sha": C,
+            "merge_commit_sha": C,
+            "consumed_seq": 1,
+            "merge_style": "squash",
+            "at": "2026-11-30T00:00:00Z",
+        }
+        base.update(overrides)
+        return base
+
+    def build(self, **overrides: object) -> dict:
+        values = {
+            "merge_commit_sha": C,
+            "landed_tree_sha": C,
+            "permit_bundle_digest": "sha256:" + "d" * 64,
+            "ledger_event": self.event(),
+            "recorded_at": "2026-11-30T00:00:00Z",
+        }
+        values.update(overrides)
+        return receipt_module.build_receipt(self.permit(), **values)
+
+    def test_build_records_permit_and_ledger_binding_fields(self) -> None:
+        checkpoint = {
+            "schema": "change-harness/ledger-checkpoint/v0.1",
+            "seq": 2,
+            "records_digest": "sha256:" + "3" * 64,
+        }
+        built = self.build(ledger_checkpoint=checkpoint)
+        self.assertEqual(built["permit_digest"], receipt_module.digest(self.permit()))
+        self.assertEqual(built["head_tree_sha"], "e" * 40)
+        self.assertEqual(built["result_tree_sha"], C)
+        self.assertEqual(built["consumption_slot"], "slot-1")
+        self.assertEqual(built["pr"], 7)
+        self.assertEqual(built["consumed_seq"], 1)
+        self.assertEqual(built["merge_style"], "squash")
+        self.assertEqual(
+            built["ledger_records_digest"], checkpoint["records_digest"]
+        )
+        self.assertEqual(receipt_module.shape_errors(built), [])
+        self.assertEqual(
+            receipt_module.binding_errors(
+                built,
+                permit=self.permit(),
+                ledger_event=self.event(),
+                checkpoint=checkpoint,
+            ),
+            [],
+        )
+
+    def test_build_refuses_an_event_for_another_permit(self) -> None:
+        with self.assertRaisesRegex(ValueError, "permit_id"):
+            self.build(ledger_event=self.event(permit_id="permit-other"))
+
+    def test_build_refuses_a_result_tree_mismatch(self) -> None:
+        with self.assertRaisesRegex(ValueError, "result tree"):
+            self.build(landed_tree_sha="f" * 40)
+
+    def test_build_refuses_a_pr_mismatch(self) -> None:
+        permit = self.permit()
+        permit["change_id"] = "7"
+        with self.assertRaisesRegex(ValueError, "change id"):
+            receipt_module.build_receipt(
+                permit,
+                merge_commit_sha=C,
+                landed_tree_sha=C,
+                permit_bundle_digest="sha256:" + "d" * 64,
+                ledger_event=self.event(pr=8),
+            )
+
+    def test_build_refuses_a_checkpoint_below_the_consumed_seq(self) -> None:
+        with self.assertRaisesRegex(ValueError, "cover"):
+            self.build(
+                ledger_checkpoint={
+                    "schema": "change-harness/ledger-checkpoint/v0.1",
+                    "seq": 0,
+                    "records_digest": "sha256:" + "3" * 64,
+                }
+            )
+
+    def test_binding_errors_catch_a_changed_permit(self) -> None:
+        built = self.build()
+        changed = self.permit()
+        changed["result_tree_sha"] = "f" * 40
+        errors = receipt_module.binding_errors(built, permit=changed)
+        self.assertTrue(any("permit_digest" in error for error in errors), errors)
+
+    def test_binding_errors_catch_a_swapped_ledger_event(self) -> None:
+        built = self.build()
+        errors = receipt_module.binding_errors(
+            built, ledger_event=self.event(result_tree_sha="f" * 40)
+        )
+        self.assertTrue(any("landed tree" in error for error in errors), errors)
+
+    def test_binding_errors_catch_a_checkpoint_for_another_record_set(self) -> None:
+        built = self.build(
+            ledger_checkpoint={
+                "schema": "change-harness/ledger-checkpoint/v0.1",
+                "seq": 2,
+                "records_digest": "sha256:" + "3" * 64,
+            }
+        )
+        errors = receipt_module.binding_errors(
+            built,
+            checkpoint={
+                "schema": "change-harness/ledger-checkpoint/v0.1",
+                "seq": 2,
+                "records_digest": "sha256:" + "4" * 64,
+            },
+        )
+        self.assertTrue(
+            any("ledger_records_digest" in error for error in errors), errors
+        )
+
+    def test_a_malformed_ledger_records_digest_is_rejected(self) -> None:
+        errors = receipt_module.shape_errors(
+            valid_receipt(ledger_records_digest="sha256:abc")
+        )
+        self.assertTrue(any("ledger_records_digest" in error for error in errors))
+
+
+class FixtureTests(unittest.TestCase):
+    def test_checked_in_receipt_binding_fixture_verifies(self) -> None:
+        fixture = json.loads(
+            (
+                Path(__file__).resolve().parents[1]
+                / "fixtures"
+                / "ledger-receipt-binding.json"
+            ).read_text(encoding="utf-8")
+        )
+        receipt = fixture["receipt"]
+        self.assertEqual(receipt_module.shape_errors(receipt), [])
+        self.assertEqual(
+            receipt_module.binding_errors(
+                receipt,
+                permit=fixture["permit"],
+                ledger_event=fixture["merged_event"],
+                checkpoint=fixture["checkpoint"],
+            ),
+            [],
+        )
+        self.assertEqual(
+            receipt_module.build_receipt(
+                fixture["permit"],
+                merge_commit_sha="e" * 40,
+                landed_tree_sha="d" * 40,
+                recorded_at="2026-12-11T00:00:00Z",
+                permit_bundle_digest="sha256:" + "f" * 64,
+                ledger_event=fixture["merged_event"],
+                ledger_checkpoint=fixture["checkpoint"],
+            ),
+            receipt,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
