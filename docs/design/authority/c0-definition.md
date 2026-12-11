@@ -22,7 +22,7 @@ ownership, pinning, product criticality, or being executable are not sufficient.
 
 ## Authority rings
 
-### C0-Critical (C0-C): root-only, never delegated
+### C0-Critical (C0-C): never delegated
 
 C0-C is enumerated by a root-signed manifest of exact files and hashes. The
 manifest, not a directory convention, is the authoritative range. It contains:
@@ -35,11 +35,13 @@ manifest, not a directory convention, is the authoritative range. It contains:
 | Merge actuator | Required verdict App/check, ruleset/branch-protection binding, and any workflow that can emit or act on that verdict | It can merge without a verdict |
 | Hidden oracle | Hidden/admission test code, runner image/harness digest and isolation boundary | It is the authoritative source of "green" |
 
-C0-C paths cannot be changed by a standing grant or a C0-scoped quorum. Only
-the root authority can replace them. C0-C is intentionally small; if a change
-does not affect these capabilities, it does not belong here.
+C0-C paths cannot be changed by a standing grant or a C0-scoped quorum. Every
+C0-C change requires a per-change C0Approval: root threshold + two C0-scoped
+seat proofs, bound to the exact candidate/policy/epoch/C0-path/evidence. A
+root-only or singleton approval is invalid. C0-C is intentionally small; if a
+change does not affect these capabilities, it does not belong here.
 
-### C0-Scoped (C0-S): root-signed grant + independent quorum
+### C0-Scoped (C0-S): bounded authority, same per-change approval
 
 C0-S is authority-bearing but bounded. It contains:
 
@@ -48,19 +50,19 @@ C0-S is authority-bearing but bounded. It contains:
 - verifier configuration that is not part of the kernel;
 - bounded gate-upgrade parameters explicitly named by a root-signed grant.
 
-Every C0-S change requires:
+Every C0-S change requires the same per-change approval as C0-C:
 
-1. a root-signed standing grant that names the path/field scope, maximum risk
-   ceiling, validity window and allowed operations;
-2. two independent attestations in distinct seats, bound to the exact base,
-   head, tree, policy and grant;
+1. a root threshold proof over the exact candidate/policy/epoch/C0-path/
+   evidence;
+2. two C0-scoped seat proofs in distinct seats, bound to the same object;
 3. a kernel invariant check proving the change does not alter C0-C, expand C0,
-   lower `default_risk`, or exceed the grant ceiling;
-4. a transparency record, revocation path and any grant-defined time-lock or
-   challenge window.
+   or lower `default_risk`;
+4. a transparency/audit record and revocation path. **No C0 standing grant is
+   allowed**; a grant may cover R3 only.
 
 C0-S is a target capability. It is not routed in the current reference
-deployment; the current `C0` route is root-only.
+deployment; the current `C0` route is root-only with zero reviewers, which is a
+known gap. The target is root threshold + two seats for both C0-C and C0-S.
 
 ### R2: integrity-governed product/gate surface
 

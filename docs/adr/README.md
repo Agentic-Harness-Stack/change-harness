@@ -6,7 +6,7 @@ the same PR. `tests/test_adr_index.py` checks coverage, IDs, links, enums, and
 relations. If the table and an ADR body disagree, the body and implementation
 evidence win, and both files must be corrected.
 
-**Canonical C0 model:** [C0 definition](../design/authority/c0-definition.md) is normative (C0-Critical root-only, C0-Scoped grant/quorum, R2, R3). The policy/pin state below is the current conservative implementation.
+**Canonical C0 model:** [C0 definition](../design/authority/c0-definition.md) is normative (C0-Critical/C0-Scoped both per-change root + two C0-scoped seats; no C0 grant; R2/R3). The policy/pin state below is the current conservative implementation.
 
 **ADR 0040 is the effective v0.1 authority decision**: minimal C0 with the
 default-C0 backstop, no-root preview, current experimental domain layout,
