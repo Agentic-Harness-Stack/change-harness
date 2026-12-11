@@ -165,7 +165,9 @@
     "upstream/**",
     "usercustomize*.py",
     "uv.lock",
-    "yarn.lock"
+    "yarn.lock",
+    "examples/**",
+    "templates/**"
   ],
   "r1": [
     "tests/**"
@@ -190,6 +192,8 @@
   "autonomy_target": "L5-agent-native",
   "target_risk_ceiling": "R3",
   "r3": [
+    "services/**",
+    "deploy/**",
     "README.md",
     "README.zh-CN.md",
     "docs/design/**",

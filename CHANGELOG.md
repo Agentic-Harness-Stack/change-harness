@@ -47,6 +47,9 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- C0 policy: explicitly tier `services/**` and `deploy/**` as R3, and
+  `templates/**`/`examples/**` as R2; remove service/template pin coupling.
+  README truth docs remain R3. This is an owner-directed C0 change.
 - ADR 0003: corrected the OPA/classifier authority direction. The Python
   classifier is the current policy authority and OPA is shadow/parity only;
   SPIFFE/SPIRE and TUF four-role metadata remain target/deferred. The Decision

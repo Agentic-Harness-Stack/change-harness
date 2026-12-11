@@ -1,6 +1,10 @@
 # ADR 0004: C0 minimization to gate, root, and security boundaries
 
-> **Current-state note (2026-12-11):** `services/`, `deploy/`, `templates/`, and executable `examples/` paths still fall to default C0 unless explicitly tiered. Explicit tiering is target; the default-C0 backstop remains.
+> **Current-state note (2026-12-11):** owner decision: `services/**` and
+> `deploy/**` are **R3**; `templates/**` and `examples/**` are **R2** (their
+> `README.md` files remain R3 truth docs). `services/` and `templates/` are
+> removed from `GATE_SCRIPT_FILES`/`GATE_SCRIPT_PATTERNS`, so they are no longer
+> C0 by composition. The default-C0 backstop remains for unclassified paths.
 
 ## Status
 
@@ -14,7 +18,9 @@ trusted scripts, tools, build inputs, and test-execution hooks are R2; files in
 C0 **by composition**. Lockfiles and most agent configuration are R2 and are
 not currently pinned; truth documents are R3. The policy declares
 `risk_ceiling: R3` as the target; the reference deployment is
-`current_risk_ceiling: R0`. ADR 0044 records target-only adjudicator/merger
+`current_risk_ceiling: R0`. The 2026-12-11 owner decision explicitly tiers
+`services/`/`deploy/` as R3 and `templates/`/`examples/` as R2, and removes the
+service/template pin coupling. ADR 0044 records target-only adjudicator/merger
 authority and does not change current classification. The admission-import and
 executable-hook pin closure is an open follow-up, not a solved control. See
 §Amendment history.
@@ -27,6 +33,7 @@ executable-hook pin closure is an open follow-up, not a solved control. See
 | 2026-12-08 | [ADR 0036](0036-minimal-c0-trust-base.md) | Supersedes the §Decision C0 path list. C0 is exactly `root/**`, `spec/**`, and `.github/workflows/**`; gate code, policy material, profiles, trusted scripts, tools, and build inputs are R2; pinned changes are C0 by composition. New executables must be pinned, explicitly allowlisted, or fall to the C0 backstop. |
 | 2026-12-09 | [ADR 0040](0040-v0-1-authority-decisions.md) | Confirms the three-pattern C0 and the default-C0 backstop; requires known non-C0 top-level paths to be explicitly tiered; keeps the no-root preview and R0-only containment. |
 | 2026-12-09 | [ADR 0044](0044-managed-app-key-custody-and-merge-authority.md) (target) | Records the adjudicator/merger split and permit-based merge authority. Target-only: it amends this ADR's merge-authority discussion, not the §Decision C0 list or the current R0-only containment. |
+| 2026-12-11 | Owner decision | Explicitly tiers `services/**` and `deploy/**` as R3, `templates/**` and `examples/**` as R2; removes service/template pin coupling. README truth docs remain R3. See the current-state note. |
 
 **Still in force.**
 
@@ -102,9 +109,12 @@ Examples include `hosts/forge.py`, `hosts/github_forge.py`,
 authority.
 
 This does not open autonomy. `default_risk` stays `C0`, so an unrouted path
-still fails closed to C0. `risk_ceiling` stays `R0`, and R1, R2, and R3 remain
-`auto_merge: false` in `root/authority.yaml`. R1/R2 are still blocked by the
-gate.
+still fails closed to C0. At the 2026-11-23 decision `risk_ceiling` was `R0`; the policy target is now
+`R3`, while `root/authority.yaml` declares `current_risk_ceiling: R0`. Its
+`auto_merge: false` fields are declarations marked `NOT ENFORCED`. The enforce
+workflow exists, but the live ruleset does not require the verdict check, so
+"blocked" is a code-path/declaration claim, not a live required-check
+guarantee.
 
 ## Migration rule
 
@@ -141,7 +151,7 @@ boundary are wired and independently tested.
 > a directory inventory, is the signal that a pinned R2 change is C0 by
 > composition.
 
-- Routine product work is classified as R2 instead of being mislabeled C0, but it remains unmergeable under the current R0-only gate.
+- Routine product work is classified as R2 instead of being mislabeled C0; it is still subject to the declared R0-only authority and the enforce workflow, but the live ruleset does not currently require the verdict check.
 - C0 now names the files that can change classification, admission, verification, signing, identity, or evidence.
 - The fail-closed default is unchanged. New, unknown, and Dockerfile-style paths remain C0 because they do not match a lower rule.
 - This is a classification and visibility change, not a reduction in merge authority.
