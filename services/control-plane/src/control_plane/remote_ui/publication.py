@@ -257,7 +257,7 @@ def _mapping(source: object) -> Mapping[object, object] | None:
     return None
 
 
-def _candidate(source: object) -> Mapping[object, object] | None:
+def _candidate(source: object) -> object | None:
     converted = _mapping(source)
     if converted is not None:
         return converted
@@ -267,16 +267,7 @@ def _candidate(source: object) -> Mapping[object, object] | None:
         return None
     if callable(source):
         return None
-    try:
-        return {
-            name: value
-            for name in dir(source)
-            if not name.startswith("_")
-            and (value := getattr(source, name, None)) is not None
-            and not callable(value)
-        }
-    except Exception:
-        return None
+    return source
 
 
 def _sequence(source: object) -> Sequence[object]:
