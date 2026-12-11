@@ -1,6 +1,6 @@
 # ADR 0038: The control plane is an optional service boundary, not a gate dependency
 
-- Status: Experimental (owner direction), 2026-12-09; experimental code is packaged in the v0.1.0.dev0 release; current scope is 53 tracked files, single-tenant, with no HA/tenant routing.
+- Status: Experimental (owner direction), 2026-12-09; experimental code is packaged in the v0.1.0.dev0 release; current scope is 58 tracked files at the 2026-12-11 checkpoint, single-tenant, with no HA/tenant routing.
 - Amended by ADR 0041 and ADR 0043 for the final-state hosted service target;
   this v0.1 experimental/quarantine classification remains current until the
   same-repository service package/runtime target and its security review exist.

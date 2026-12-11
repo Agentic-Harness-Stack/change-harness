@@ -44,11 +44,13 @@ root, layout, and control-plane questions. The evidence is decisive:
   the current experimental domain layout. The 2026-12-09 flat-tree "no moves"
   snapshot is historical; ADR 0001 remains the long-term target sketch and ADR
   0039 is the accepted framework for the experimental layout.
-- The control plane is a 53-file experimental package in the v0.1.0.dev0 release,
-  not an 18-file unshipped skeleton.
-- `services/`, `deploy/`, `templates/`, and executable examples still fall to
-  default C0; explicit tiering is target.
-- `0024`/`0024-rev-1` remain separate; alias/renumber to `0026` is still open.
+- The control plane was a 53-file experimental package at the v0.1.0.dev0
+  checkpoint (58 tracked files at the 2026-12-11 checkpoint), not an 18-file
+  unshipped skeleton.
+- `services/**` and `deploy/**` are explicit R3; `templates/**` and `examples/**`
+  are explicit R2; services/templates are no longer in the pin set (2026-12-11).
+- `0024` is amended by `0026` (formerly `0024-rev-1`); the alias/renumber is
+  applied. D8.3/D8.4 remain open.
 
 ## Amendment 2026-12-11 — current experimental domain layout
 
@@ -111,7 +113,7 @@ is a consumer-root layout decision, not a repository-layout authority.
 
 ### Q4 — Control plane (A, with the red-team delete option)
 
-`services/control-plane` is **quarantined experimental**: not shipped, not in
+`services/control-plane` is **quarantined experimental**: not a gate dependency, not in
 the gate/admission import closure, no package/Docker release, no multi-tenant or
 remote-UI claim. ADR 0038 must be corrected to the actual 18-file/auth/tenant
 scope. Add an import/CI test proving the gate does not import the service. The
@@ -127,8 +129,8 @@ v0.1; that remains an owner choice.
 - 0022 **Accepted — not applied (#672)**.
 - 0010 **Withdrawn**; 0028/0029/0031/0033/0034 **Deferred**; 0035 **Rejected**;
   0032 **Deferred** (consumer-root only); 0018 **Deferred**.
-- 0024 remains Accepted; 0024-rev-1 is its amendment and must be aliased or
-  renumbered (0026 is free); no duplicate 0024 in the effective index.
+- 0024 remains Accepted; 0024-rev-1 is its amendment and was renumbered to 0026
+  on 2026-12-11; no duplicate 0024 in the effective index. D8.3/D8.4 remain open.
 - 0038 Experimental; 0039 Slice 0 only; 0036/0037 Accepted with the amendments
   above.
 

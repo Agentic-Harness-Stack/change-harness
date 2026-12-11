@@ -1,5 +1,8 @@
 # ADR 0023 — `ch doctor` rejects unfilled scaffold placeholders across every live root file
 
+> **Current-state note (2026-12-11):** the behavior is verified; the file/test
+> counts in this ADR are snapshot examples and differ on current main.
+
 - Status: accepted
 - Date: 2026-12-01
 - Supersedes: none

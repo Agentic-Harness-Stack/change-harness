@@ -1,7 +1,12 @@
-# ADR 0024-rev-1 — `static` is not "already produced by the same job"; the verdict never ran it
+# ADR 0026 — `static` is not "already produced by the same job"; the verdict never ran it
 
-- Status: Accepted (as a revision of an Accepted ADR 0024), 2026-12-04 — partially implemented; **ADR 0040 (2026-12-09):** amendment of 0024; alias/renumber to 0026; D8.3/D8.4 open. see "Verification against 413b09e" at the end for what shipped and what did not
+> **Renumbered alias (2026-12-11):** this ADR was formerly `0024-rev-1`.
+> It remains an amendment of ADR 0024; the alias/renumber decision in ADR 0040
+> is now applied.
+
+- Status: Accepted (as an amendment of an Accepted ADR 0024), 2026-12-04; renumbered from `0024-rev-1` to `0026` on 2026-12-11 — partially implemented; D8.3/D8.4 open. See "Verification against 413b09e" at the end for what shipped and what did not.
 - Amends: ADR 0024
+- Former id: `0024-rev-1`; renumbered to `0026` by ADR 0040.
 - Date: 2026-12-04 (04:37 first draft; 04:56 adds D8.6 R0 exception + ruleset evidence + line-number corrections; re-verified against `413b09e` after #556/#557/#558 landed)
 - Supersedes: none — this file **amends** `0024-verdict-phase-supply-is-explicit.md` in place per D8; ADR 0024 is not withdrawn.
 - Related: ADR 0024 (D2/D3), ADR 0005 (human-minimal operating policy), ADR 0002 (agent-native authority: "opening R1-R3 requires … independent test evidence"), ADR 0016 (structural skips), ADR 0022 (do not gate the ruler), issue ticket `2026-12-04-r96-p0-verdict-phase-supply`, PR #556 / #557 / #558 (all landed)
