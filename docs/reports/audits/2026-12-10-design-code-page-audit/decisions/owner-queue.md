@@ -1,8 +1,8 @@
 # Owner / Architecture decision queue
 
-Status: 66 blocked pages. All 66 now have a review recommendation in
-`review-board.md`; owner/Architecture sign-off remains. No decision has been
-made by this audit.
+Status: 55 blocked pages after D1/D2 owner approval. All 66 have a review
+recommendation; D1/D2 are owner-approved (11 pages) and the rest remain pending.
+No C0/live change was made.
 
 | Page | Drift | Proposed disposition | Recommendation | Summary |
 |---|---|---|---|---|

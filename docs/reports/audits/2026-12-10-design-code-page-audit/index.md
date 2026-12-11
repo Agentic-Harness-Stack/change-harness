@@ -41,12 +41,12 @@ still has no strict YAML/format refusal; see
 - Code-verified: 69 current/mixed pages at base
 - Design-evaluated: 29 target pages at base
 - Structurally screened: 46 historical/research/index/governance/report/transitional pages
-- Design-judged: 145 design-bearing pages (79 judged, 66 pending owner/architecture review)
+- Design-judged: 145 design-bearing pages (90 judged, 55 pending owner/architecture review)
 - Non-design ledger-only: 54 pages
 - Current-main revalidation: 49 revalidated, 0 pending changed/affected pages
 - Independent verification: **base GO** and **current-main GO**; 49/49 affected pages revalidated (37 at `91e32e7`, 12 at `dd7ea5e3`); Architecture Review Group decisions pending
 - Doc-only repairs applied: 36 pages (through 2026-12-10T22:00Z); repair batch independently verified GO
-- Architecture Review opinions: 8/8 groups reviewed; 66 page decisions have recommendations; owner sign-off remains (see `decisions/review-board.md`)
+- Architecture Review opinions: 8/8 groups reviewed; D1/D2 owner-approved (11 pages); 55 page decisions still need owner sign-off (see `decisions/review-board.md`)
 
 ## Rules
 
