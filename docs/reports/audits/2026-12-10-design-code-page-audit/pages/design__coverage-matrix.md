@@ -62,3 +62,7 @@ Revalidated against `origin/main` `91e32e7` in clean worktree `/tmp/kilo/ch-audi
 **New issues**
 
 - None material.
+
+## Repair applied 2026-12-11T01:45Z
+
+Proposed-target labels, docs/README index reference and Phase B canary wording corrected.

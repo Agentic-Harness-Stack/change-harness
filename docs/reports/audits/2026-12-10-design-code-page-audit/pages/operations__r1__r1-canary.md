@@ -55,3 +55,7 @@ Code verifier: batch3-verify-5 (Code Verifier)
 - `repair_target` (proposed): doc (R17); operations for the live canary artifacts (root-signed registry, keys, attestations, canary run).
 - `owner_decision`: yes for the live R1 canary and the #659 handoff; no for the verified doctor/config contracts.
 - Next action: doc owner refreshes R17; root/doc-harness owner decides the live canary under the closed-#659 external track. No source, workflow, ruleset, or ledger change was made by this verifier.
+
+## Repair applied 2026-12-11T01:45Z
+
+quorum wiring test path and closed #659 handoff corrected.

@@ -96,3 +96,7 @@ Revalidated against live main `dd7ea5e` (worktree advanced from `91e32e7`; page 
 - Fixed at `dd7ea5e`: the `root/gates.lock` conflict markers (valid YAML; no markers).
 - Remaining: C5 (revocation signing), C7 (verify-argument wording), C21 (C0 authority hash), C22 (unsigned gate/live events), and the C26-C29 cross-doc `docs/status.md:46` claim.
 - New: `dd5f6e6` adds a real local Ed25519 record/checkpoint primitive, but it is opt-in, caller-keyed, not root-pinned, and not wired into `ch consume`/`ch verify` or CI; the gate ledger and live `ledger/events.jsonl` remain unsigned (50 events, 0 signatures).
+
+## Repair applied 2026-12-11T01:45Z
+
+revocation unsigned/C0 legacy, verify vs consume key requirement, local signing caveat corrected.

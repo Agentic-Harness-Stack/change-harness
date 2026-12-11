@@ -12,20 +12,20 @@ Evidence and permits use separate signing keys:
 |---|---|
 | evidence key | EvidenceBundle |
 | permit key | MergePermit |
-| root key | trust policy, revocation, C0 |
+| root key | trust policy, C0; revocation is an unsigned digest-bound record |
 
 The permit signature is **detached**: the permit JSON is signed as a blob, and the cosign bundle is stored next to it. `signatures` in the permit may be empty; the detached bundle is the signature.
 
 ## Trust pinning
 
-`ch verify`/`ch consume` require:
+For a PASS, the signing path needs:
 
 ```text
 --public-key PATH --public-key-digest sha256:<pem-file-digest>
 --permit-public-key PATH --permit-public-key-digest sha256:<pem-file-digest>
 ```
 
-The workflow path reads the digests from `root/gates.lock`. The local CLI path accepts caller-supplied key files and digests and only checks that the key file matches the supplied digest; it does **not** compare the digest to `gates.lock`. Treat local CLI keys as operator-supplied trust, not root-pinned trust.
+The workflow path reads the digests from `root/gates.lock`. The local CLI path accepts caller-supplied key files and digests and only checks that the key file matches the supplied digest; it does **not** compare the digest to `gates.lock`. `ch verify` accepts missing keys and returns `INCOMPLETE`/exit 3; `ch consume` requires all four key arguments. Treat local CLI keys as operator-supplied trust, not root-pinned trust.
 
 ## TOCTOU
 
@@ -64,9 +64,10 @@ Negative checks:
 
 ## Residual limits
 
-- Permit audit fields are only partly derived: `epoch`/`gate_digest` come from `root/gates.lock`, `revocation_digest` from `root/revocations.json`, and `app`/`installation` from CLI/workflow inputs; `authority_set_hash` is real for non-R0 and legacy/placeholder for R0, while issued-time `ledger_seq` remains advisory. Ledger events are hash-chained but unsigned; reports have no receipt and are not chained (D-07/G-07).
+- Permit audit fields are only partly derived: `epoch`/`gate_digest` come from `root/gates.lock`, `revocation_digest` from `root/revocations.json`, and `app`/`installation` from CLI/workflow inputs; `authority_set_hash` is real for R1-R3 and legacy/placeholder for R0/C0, while issued-time `ledger_seq` remains advisory. Ledger events are hash-chained but unsigned; reports have no receipt and are not chained (D-07/G-07).
 - A1 uses `--insecure-ignore-tlog=true`; there is no transparency-log audit.
 - The reference repository carries committed preview evidence/permit public keys and a signed v0.1 trust policy, but it has no active root private key (ADR 0037/0040); production key custody and consumer root signing are target.
+- A local Ed25519 ledger/checkpoint primitive now exists, but it is opt-in, caller-keyed, and not wired into `ch consume`/`ch verify`; gate events remain unsigned.
 - The v0.1 preview reported a required verdict and signed-report auto-merge. The live ruleset now requires only `test`, `test-311`, and `ledger-integrity`, with an `always` bypass and no `change-harness/verdict`/root-approval check (#672 closed without applying it); the required verdict remains target.
 
 ## Reviewed target: split objects (ADR 0045)
