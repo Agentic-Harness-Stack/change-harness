@@ -261,6 +261,15 @@ pass; no code/workflow/pin changes.
   reviewer onboarding, and observe receipt signing.
 - These are design defaults; lowering a security threshold requires a C0.
 
+## Design assurance plan
+
+- Added `research/design-assurance-plan.md`: independent review, formal model,
+  conformance/interoperability, adversarial benchmark, and standards/neutral-home
+  phases, with acceptance gates and current status.
+- It keeps the audit honest: design docs are internal evidence; external
+  review/formal/conformance/benchmark are still required before “advanced” or
+  conformance-adjacent public claims.
+
 ## T1 adoption/consumer audit
 
 | Page | Lifecycle | Disposition |

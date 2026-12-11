@@ -93,6 +93,7 @@ security thresholds; lowering them needs a C0.
 - [Competitor design adoption](competitor-design-adoption.md)
 - [External design register](external-design-register.md)
 - [Standards claim register](standards-claim-register.md)
+- [Design assurance plan](design-assurance-plan.md)
 - [Root lifecycle](../authority/root-manifest-lifecycle.md)
 - [Landing authority](../admission/landing-authority.md)
 - [Verifier provenance](../verification/verifier-provenance.md)
