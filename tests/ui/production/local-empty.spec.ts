@@ -1,0 +1,50 @@
+import {
+  LOCAL_AREAS,
+  expect,
+  expectNoHorizontalScroll,
+  expectNoSeriousAxeViolations,
+  gotoLocalConsole,
+  openLocalArea,
+  setViewport,
+  startPythonFixture,
+  test,
+  type StartedFixture
+} from "../fixtures/production";
+
+let fixture: StartedFixture;
+
+test.beforeAll(async () => {
+  fixture = await startPythonFixture("local_ui_fixture.py", ["--scenario", "empty"]);
+});
+
+test.afterAll(async () => {
+  await fixture?.stop();
+});
+
+test.describe("real local console with an empty repository", () => {
+  test("renders the real unconfigured state", async ({ page }) => {
+    await gotoLocalConsole(page, fixture.ready.url);
+
+    await expect(page.locator("#context-status")).toHaveText("未配置");
+    const view = page.locator("#view");
+    await expect(view.locator(".hero h2")).toHaveText("这个仓库尚未受保护");
+    await expect(view.locator(".hero")).toContainText(
+      "该仓库尚未接入 Change Harness。接入以影子模式开始，不会阻止合并。"
+    );
+    await expect(view.getByRole("button", { name: "开始接入", exact: true })).toBeVisible();
+    await expect(view.locator(".blocker-list > li")).toHaveCount(3);
+  });
+
+  test("renders every area and stays accessible without configuration", async ({ page }) => {
+    await gotoLocalConsole(page, fixture.ready.url);
+
+    for (const area of Object.keys(LOCAL_AREAS) as Array<keyof typeof LOCAL_AREAS>) {
+      if (area !== "overview") await openLocalArea(page, area);
+      await expectNoSeriousAxeViolations(page, `empty local ${area}`);
+    }
+
+    await setViewport(page, 1280);
+    await openLocalArea(page, "overview");
+    await expectNoHorizontalScroll(page, "empty local overview at 1280");
+  });
+});

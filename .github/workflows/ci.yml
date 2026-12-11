@@ -226,18 +226,35 @@ jobs:
         run: npm test
 
   ui-browser:
-    # Playwright + axe harness for the UI v2 static prototype. It is a
-    # separate job and deliberately not a required check: a browser or
-    # accessibility regression fails visibly without widening the required
-    # set. The prototype is static, so the suite serves it itself on
-    # 127.0.0.1:4173; no product UI or release path is involved.
-    timeout-minutes: 20
+    # Playwright + axe harness for the UI v2 static prototype and the real
+    # local (`ch ui`) and Remote UI (`services/control-plane`) production
+    # surfaces. It is a separate job and deliberately not a required check: a
+    # browser or accessibility regression fails visibly without widening the
+    # required set. The prototype is static; the production specs start the
+    # real Python servers on loopback against temporary fixtures. No release
+    # or publish path is involved.
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "24.13.1"
+          cache: npm
+          cache-dependency-path: tests/ui/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            services/control-plane/pyproject.toml
+      - name: Install Python runtime dependencies
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet -e .
+          python3 -m pip install --quiet -e 'services/control-plane[server]'
       - name: Install test dependencies
         working-directory: tests/ui
         run: npm ci
