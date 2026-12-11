@@ -28,9 +28,8 @@ on:
         default: ""
         type: string
       harness-ref:
-        description: Audited change-harness ref
-        required: false
-        default: main
+        description: Audited change-harness commit SHA (no mutable default)
+        required: true
         type: string
     secrets:
       onboard_app_id:
