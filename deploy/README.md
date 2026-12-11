@@ -18,8 +18,12 @@
 The native Windows ZIP and Linux packages are the end-user install path;
 Python and pip remain developer/CI entry points. `.github/workflows/native-build.yml`
 builds the frozen one-folder payload and smokes it with no system Python on
-Windows and in clean Ubuntu/Fedora containers. `release.yml` attaches the
-native artifacts, checksums, SBOM, and signatures to a tagged release.
+Windows and in clean Ubuntu/Fedora containers. `.github/workflows/artifact-freeze.yml`
+is the manual, non-publishing freeze: it builds or collects the same artifacts
+from one commit, writes SHA-256 manifests, records SBOMs where supported, and
+reports missing or blocked artifacts without creating a tag. `release.yml`
+attaches the native artifacts, checksums, SBOM, and signatures to a tagged
+release.
 
 The default GitHub deployment needs no control-plane service. The control plane
 is a single-tenant, experimental service; the Remote UI stays non-production
