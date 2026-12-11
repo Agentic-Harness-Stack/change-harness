@@ -14,7 +14,7 @@ import json
 import os
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -36,6 +36,42 @@ class LedgerResult:
 
 def _parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
+
+
+def parse_trusted_keys(values: Iterable[str]) -> dict[str, str]:
+    """Parse repeatable ``KEY_ID=BASE64_PUBLIC_KEY`` ledger trust anchors."""
+
+    import re
+
+    from ..root.root_custody import CustodyError, key_id_for_public_key
+
+    trusted: dict[str, str] = {}
+    for value in values:
+        if not isinstance(value, str) or "=" not in value:
+            raise ValueError(
+                "--ledger-trusted-key must be KEY_ID=BASE64_PUBLIC_KEY"
+            )
+        key_id, public_key = value.split("=", 1)
+        if re.fullmatch(r"[0-9a-f]{64}", key_id) is None:
+            raise ValueError("ledger trusted key id must be a sha256 fingerprint")
+        if not public_key:
+            raise ValueError("ledger trusted key has an empty public key")
+        try:
+            derived = key_id_for_public_key(public_key)
+        except CustodyError as exc:
+            raise ValueError(f"ledger trusted public key is invalid: {exc}") from None
+        if derived != key_id:
+            raise ValueError("ledger trusted key id does not match the public key")
+        trusted[key_id] = public_key
+    return trusted
+
+
+def load_signing_key(path: Any, passphrase: str) -> Any:
+    """Load a passphrase-encrypted Ed25519 ledger signing key."""
+
+    from ..root.root_custody import EncryptedFileStore
+
+    return EncryptedFileStore(path, passphrase).load()
 
 
 def _canonical_record_bytes(record: Mapping[str, Any]) -> bytes:

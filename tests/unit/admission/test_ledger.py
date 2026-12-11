@@ -7,9 +7,15 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from change_harness.root.root_custody import HAVE_NACL, generate_root_key
+from change_harness.root.root_custody import (
+    HAVE_NACL,
+    EncryptedFileStore,
+    generate_root_key,
+)
 from change_harness.verification.ledger import (
     LocalLedger,
+    load_signing_key,
+    parse_trusted_keys,
     verify_ledger_record,
 )
 
@@ -306,6 +312,23 @@ class SignedLocalLedgerTests(unittest.TestCase):
             ledger.verify_checkpoint(checkpoint, now=NOW),
             ["ledger record signature is invalid"],
         )
+
+    def test_trusted_key_parser_round_trips(self) -> None:
+        parsed = parse_trusted_keys(
+            [f"{self.key.key_id}={self.key.public_key_b64}"]
+        )
+        self.assertEqual(parsed, {self.key.key_id: self.key.public_key_b64})
+
+    def test_trusted_key_parser_rejects_a_mismatched_id(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_trusted_keys(["0" * 64 + "=" + self.key.public_key_b64])
+
+    def test_encrypted_signing_key_round_trips(self) -> None:
+        path = self.root / "ledger-key.json"
+        EncryptedFileStore(path, "correct horse").save(self.key)
+        loaded = load_signing_key(path, "correct horse")
+        self.assertEqual(loaded.key_id, self.key.key_id)
+        self.assertEqual(loaded.public_key_b64, self.key.public_key_b64)
 
     def test_checkpoint_from_another_key_is_rejected(self) -> None:
         ledger = self.ledger()
