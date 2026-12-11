@@ -42,8 +42,13 @@ Applying that ruleset is the first item under "Remaining for stable" below.
 ## Event schema
 
 ```json
-{"schema":"change-harness/ledger-event/v0.1","seq":2,"prev":"sha256:...","type":"MERGED","state":"MERGED","consumed_seq":1,"root_key_id":"...","repo":"...","pr":1,"permit_id":"...","check_run_id":123456,"merge_style":"squash","base_sha":"...","head_sha":"...","result_tree_sha":"...","merge_commit_sha":"...","report_digest":"sha256:...","evidence_bundle_digest":"sha256:...","at":"..."}
+{"schema":"change-harness/ledger-event/v0.1","seq":2,"prev":"sha256:...","type":"MERGED","state":"MERGED","consumed_seq":1,"permit_digest":"sha256:...","consumption_slot":"...","root_key_id":"...","repo":"...","pr":1,"permit_id":"...","check_run_id":123456,"merge_style":"squash","base_sha":"...","head_sha":"...","result_tree_sha":"...","merge_commit_sha":"...","report_digest":"sha256:...","evidence_bundle_digest":"sha256:...","at":"..."}
 ```
+
+`permit_digest` and `consumption_slot` bind the event to the exact permit
+document, not only its id. `check_ledger_text` requires a `MERGED`/`FAILED`
+event to agree with its `CONSUMED` event on every identity field present on
+both. They are optional for legacy events.
 
 In the current v0.1 gate path, `result_tree_sha` is the **PR head tree**, not a
 candidate/landing tree. v0.2 permits can carry `candidate_tree_sha`, but the
@@ -53,7 +58,9 @@ live verdict/enforce path still issues v0.1. The target schema adds
 ## Remaining for stable
 
 - Apply a ruleset to `ledger`: no deletion, no force-push, merger App bypass only (target; live ruleset is empty).
-- The pre-merge `CONSUMED` event is now written; the remaining risk is ledger write protection and receipt chaining.
+- The pre-merge `CONSUMED` event is now written and a receipt producer binds the
+  landing to it; the remaining risk is ledger write protection and a live,
+  root-pinned ledger key.
 - `merge_pr.mjs` now requires PR base == current main head and head/result tree match before merge.
 - Move from a growing JSONL file to Tessera/Postgres when volume grows.
 
@@ -114,19 +121,53 @@ admission verifier accept `--ledger-checkpoint`. Unsigned legacy records remain
 readable but are not authoritative when a trusted key is configured.
 
 This signs the local permit ledger. The merge-event ledger now has an optional
-Ed25519 signing path and a verifier:
+Ed25519 signing path and two verifiers:
 
 ```bash
+# Signature-only verification through the CLI.
 ch ledger verify-events --events ledger/events.jsonl \
   --trusted-key "<key-id>=<base64-public-key>"
+
+# Chain, linkage, git anchors, and signatures through the gate checker.
+python3 scripts/check_ledger.py --events ledger/events.jsonl --repo . \
+  --branch origin/main --ledger-trusted-key "<key-id>=<base64-public-key>"
 ```
+
+With `--ledger-trusted-key`, every event must be signed by a trusted key; an
+unsigned or tampered event fails. Without it the checker still validates the
+chain and linkage but reports `signatures: not-checked`.
 
 The merger signs new events only when both `GH_LEDGER_SIGNING_KEY` (an Ed25519
 private-key file) and `GH_LEDGER_KEY_ID` are set; one without the other refuses.
 Without both, events stay legacy-unsigned and a verifier with a trusted key
-rejects them. The signature covers the canonical event without its `signature`
-field, including `seq` and `prev`. Provisioning the ledger key as a root-pinned
-merger secret is still D-07 work; the merge-event schema remains a preview until
-signed pre-merge events, slot/attempt leases, and landed-tree verification exist.
+rejects them. `scripts/ledger_record.py` accepts the same
+`--ledger-key-file`/`--ledger-passphrase-env` pair for recorded bypass events
+and refuses to append unsigned events to a ledger that already carries
+signatures. The signature covers the canonical event without its `signature` field,
+including `seq` and `prev`. Provisioning the ledger key as a root-pinned merger
+secret is still D-07 work; the merge-event schema remains a preview until that
+key is pinned live, slot/attempt leases exist, and the receipt producer is wired
+into the merger workflow.
+
+### Landing receipt (implemented slice)
+
+`scripts/receipt_issue.py` now produces a `change-harness/receipt/v0.1` document
+from a permit and a verified ledger MERGED event:
+
+```bash
+python3 scripts/receipt_issue.py --permit permit.json \
+  --events ledger/events.jsonl --out receipt.json \
+  --merge-commit <sha> --landed-tree <tree> \
+  --permit-bundle-digest sha256:<digest> \
+  [--ledger-trusted-key "<key-id>=<base64-public-key>"] [--checkpoint checkpoint.json]
+```
+
+The receipt records `permit_digest`, `consumption_slot`, `pr`, `head_sha`,
+`head_tree_sha`, the authorized `result_tree_sha`, the landed tree, the merge
+commit, `consumed_seq`, `merge_style`, and the checkpoint
+`ledger_records_digest` when supplied. `receipt.binding_errors()` re-checks a
+loaded receipt against the permit, event, and checkpoint. These fields are
+optional on read for older receipts. The receipt still carries no signature and
+does not authorize a merge; the detached permit bundle remains the trust input.
 
 See [landing authority](../admission/landing-authority.md), [root lifecycle](../authority/root-manifest-lifecycle.md), [verifier provenance](../verification/verifier-provenance.md), and [evidence collection](../verification/evidence-collection.md).

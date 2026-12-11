@@ -245,3 +245,125 @@ class LedgerRecordTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(
+    __import__("change_harness.root.root_custody", fromlist=["HAVE_NACL"]).HAVE_NACL,
+    "PyNaCl is required for ledger signing",
+)
+class SignedLedgerRecordTests(unittest.TestCase):
+    def setUp(self) -> None:
+        from change_harness.root.root_custody import generate_root_key
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "events.jsonl"
+        self.key = generate_root_key()
+        self.trusted = {self.key.key_id: self.key.public_key_b64}
+        lines: list[str] = []
+        lines.append(
+            ledger_record._event(
+                lines,
+                {
+                    "type": "CONSUMED",
+                    "repo": "owner/repo",
+                    "pr": 1,
+                    "permit_id": "permit-1",
+                    "at": AT,
+                },
+                self.key,
+            )
+        )
+        lines.append(
+            ledger_record._event(
+                lines,
+                {
+                    "type": "MERGED",
+                    "repo": "owner/repo",
+                    "pr": 1,
+                    "permit_id": "permit-1",
+                    "at": AT,
+                    "consumed_seq": 1,
+                    "merge_commit_sha": "a" * 40,
+                    "result_tree_sha": "b" * 40,
+                },
+                self.key,
+            )
+        )
+        self.path.write_text("".join(lines), encoding="utf-8")
+
+    def record(self, text: str, **overrides: object):
+        values = {
+            "repo": "owner/repo",
+            "pr": 42,
+            "merge_commit": MERGE,
+            "result_tree": TREE,
+            "reason": "root bypass: operator unblocked a base-tree defect",
+            "at": AT,
+            "head_sha": HEAD,
+            "merge_style": "squash",
+            "signing_key": self.key,
+            "trusted_keys": self.trusted,
+        }
+        values.update(overrides)
+        return ledger_record.record(text, **values)
+
+    def test_new_events_are_signed_and_verify(self) -> None:
+        updated, sequences = self.record(self.path.read_text(encoding="utf-8"))
+        errors, legacy = check_ledger_text(updated, trusted_keys=self.trusted)
+        self.assertEqual(errors, [])
+        self.assertEqual(legacy, 0)
+        events = [json.loads(line) for line in updated.splitlines() if line.strip()]
+        self.assertTrue(all("signature" in event for event in events[-2:]))
+        self.assertEqual(sequences, [3, 4])
+
+    def test_a_signed_ledger_refuses_an_unsigned_append(self) -> None:
+        updated, _ = self.record(self.path.read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(
+            ledger_record.RecordError, "signing key is required"
+        ):
+            ledger_record.record(
+                updated,
+                repo="owner/repo",
+                pr=43,
+                merge_commit="4" * 40,
+                result_tree=TREE,
+                reason="x",
+                at=AT,
+                head_sha=HEAD,
+                merge_style="squash",
+            )
+
+    def test_a_trusted_append_without_a_key_is_refused(self) -> None:
+        with self.assertRaisesRegex(ledger_record.RecordError, "requires"):
+            ledger_record.record(
+                self.path.read_text(encoding="utf-8"),
+                repo="owner/repo",
+                pr=42,
+                merge_commit=MERGE,
+                result_tree=TREE,
+                reason="x",
+                at=AT,
+                head_sha=HEAD,
+                merge_style="squash",
+                trusted_keys=self.trusted,
+            )
+
+    def test_a_key_outside_the_trusted_set_is_refused(self) -> None:
+        from change_harness.root.root_custody import generate_root_key
+
+        other = generate_root_key()
+        with self.assertRaisesRegex(ledger_record.RecordError, "not in the trusted"):
+            ledger_record.record(
+                self.path.read_text(encoding="utf-8"),
+                repo="owner/repo",
+                pr=42,
+                merge_commit=MERGE,
+                result_tree=TREE,
+                reason="x",
+                at=AT,
+                head_sha=HEAD,
+                merge_style="squash",
+                signing_key=other,
+                trusted_keys=self.trusted,
+            )

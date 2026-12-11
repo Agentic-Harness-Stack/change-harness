@@ -5,6 +5,7 @@ try:
 except ImportError:
     from paths import repo_root
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -29,21 +30,44 @@ def git(repo: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def ledger_line(sha: str, seq: int, prev: str, permit_id: str = "permit-{seq}") -> str:
-    return json.dumps(
+def _line(text: str, payload: dict) -> str:
+    event = {
+        "schema": "change-harness/ledger-event/v0.1",
+        "seq": len(text.splitlines()) + 1,
+        "prev": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(),
+    }
+    event.update(payload)
+    return json.dumps(event) + "\n"
+
+
+def ledger_pair(
+    sha: str, pr: int, permit_id: str | None = None, *, prefix: str = ""
+) -> str:
+    permit_id = permit_id or f"permit-{pr}"
+    text = prefix + _line(
+        prefix,
         {
-            "schema": "change-harness/ledger-event/v0.1",
-            "seq": seq,
-            "prev": prev,
+            "type": "CONSUMED",
+            "repo": "owner/repo",
+            "pr": pr,
+            "permit_id": permit_id,
+            "at": "2026-11-25T00:00:00Z",
+        },
+    )
+    text += _line(
+        text,
+        {
             "type": "MERGED",
             "repo": "owner/repo",
-            "pr": seq,
-            "permit_id": permit_id.format(seq=seq),
+            "pr": pr,
+            "permit_id": permit_id,
             "merge_commit_sha": sha,
             "result_tree_sha": "0" * 40,
+            "consumed_seq": len(prefix.splitlines()) + 1,
             "at": "2026-11-25T00:00:00Z",
-        }
+        },
     )
+    return text
 
 
 class ReconcileLedgerTests(unittest.TestCase):
@@ -68,8 +92,10 @@ class ReconcileLedgerTests(unittest.TestCase):
 
     def write_events(self, recorded: tuple[str, ...]) -> None:
         text = ""
-        for index, pr in enumerate(recorded, start=1):
-            text += ledger_line(self.merges[pr], index, "") + "\n"
+        for pr in recorded:
+            text = ledger_pair(
+                self.merges[pr], int(pr.lstrip("#")), prefix=text
+            )
         self.events.write_text(text, encoding="utf-8")
 
     def test_counts_recorded_and_unrecorded_squash_merges(self) -> None:
@@ -96,8 +122,10 @@ class ReconcileLedgerTests(unittest.TestCase):
 
     def test_bypass_records_are_not_counted_as_gate_authority(self) -> None:
         self.write_events(())
-        text = ledger_line(self.merges["#1"], 1, "", "root-bypass-1-{seq}")
-        self.events.write_text(text + "\n", encoding="utf-8")
+        self.events.write_text(
+            ledger_pair(self.merges["#1"], 1, "root-bypass-1-aaaaaaaaaaaa"),
+            encoding="utf-8",
+        )
         report = reconcile_ledger.reconcile(
             repo=self.repo,
             branch="main",
@@ -111,16 +139,13 @@ class ReconcileLedgerTests(unittest.TestCase):
 
     def test_missing_anchor_field_does_not_crash(self) -> None:
         self.events.write_text(
-            json.dumps(
+            _line(
+                "",
                 {
-                    "schema": "change-harness/ledger-event/v0.1",
-                    "seq": 1,
-                    "prev": "",
                     "type": "CONSUMED",
                     "permit_id": "permit-1",
-                }
-            )
-            + "\n",
+                },
+            ),
             encoding="utf-8",
         )
         report = reconcile_ledger.reconcile(
@@ -130,6 +155,43 @@ class ReconcileLedgerTests(unittest.TestCase):
         )
         self.assertEqual(report["recorded"], 0)
         self.assertEqual(report["unrecorded"], 3)
+
+    def test_a_ledger_that_fails_its_chain_is_not_counted(self) -> None:
+        self.write_events(("#1",))
+        broken = self.events.read_text(encoding="utf-8").replace(
+            '"type": "MERGED"', '"type": "BROKEN"'
+        )
+        self.events.write_text(broken, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "does not validate"):
+            reconcile_ledger.reconcile(
+                repo=self.repo,
+                branch="main",
+                events_text=broken,
+            )
+
+    def test_cli_refuses_an_invalid_ledger(self) -> None:
+        self.write_events(("#1",))
+        broken = self.events.read_text(encoding="utf-8").replace(
+            '"consumed_seq": 1', '"consumed_seq": 2'
+        )
+        self.events.write_text(broken, encoding="utf-8")
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--repo",
+                str(self.repo),
+                "--branch",
+                "main",
+                "--events",
+                str(self.events),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        self.assertIn("does not validate", completed.stderr)
 
     def test_cli_fails_on_unrecorded_when_asked(self) -> None:
         self.write_events(("#1",))

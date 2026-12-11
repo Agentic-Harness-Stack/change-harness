@@ -189,6 +189,10 @@ GATE_SCRIPT_FILES = (
     "profiles/change-harness.json",
     "scripts/reconcile_ledger.py",
     "scripts/check_ledger.py",
+    # Builds the landing receipt over a verified MERGED event. It does not
+    # authorize anything, but it decides what evidence a receipt may claim, so
+    # editing it belongs in the same pinned set as the receipt verifier.
+    "scripts/receipt_issue.py",
     "scripts/ci/prepare_test_deps.sh",
     "tools/check_trust_policy.py",
     "tools/gate_digest.py",

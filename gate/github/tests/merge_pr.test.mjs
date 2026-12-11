@@ -12,6 +12,7 @@ import {
   MERGE_STRATEGY_MERGE_QUEUE,
   MergeRefusal,
   assertDirectMergeAllowed,
+  canonicalDocumentDigest,
   canonicalLedgerEvent,
   evaluateCandidateTree,
   parseArgs,
@@ -546,6 +547,22 @@ test("ledger events sign canonically with Ed25519", () => {
   );
   assert.equal(verify(signed), true);
   assert.equal(verify({ ...signed, seq: 2 }), false);
+});
+
+test("permit digest matches the cross-language receipt fixture", () => {
+  const fixturePath = new URL(
+    "../../../tests/fixtures/ledger-receipt-binding.json",
+    import.meta.url,
+  );
+  const fixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
+  assert.equal(
+    canonicalDocumentDigest(fixture.permit),
+    fixture.receipt.permit_digest,
+  );
+  assert.notEqual(
+    canonicalDocumentDigest({ ...fixture.permit, head_sha: "0".repeat(40) }),
+    canonicalDocumentDigest(fixture.permit),
+  );
 });
 
 test("verdict selection binds a non-zero permit check_run_id", () => {

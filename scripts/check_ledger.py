@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,7 +23,11 @@ _REPO_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
-from change_harness.verification.ledger import check_ledger_text, parse_events  # noqa: E402
+from change_harness.verification.ledger import (  # noqa: E402
+    check_ledger_text,
+    parse_events,
+    parse_trusted_keys,
+)
 
 # Ledger lines written before the merge_style rule existed. Each is pinned by the
 # sha256 of its serialised line, so the exemption covers exactly the events that
@@ -62,6 +67,8 @@ PRE_MERGE_STYLE_LINE_SHA256 = frozenset((
 
 
 Runner = Callable[..., object]
+_PR_SUBJECT = re.compile(r"\(#(?P<pr>\d+)\)\s*$")
+_MERGE_PR_SUBJECT = re.compile(r"\bMerge pull request #(?P<pr>\d+)\b")
 
 
 def _git(git: str, repo: Path, *args: str, runner: Runner | None = None):
@@ -168,23 +175,38 @@ def _head_binding_errors(index, event, *, raw_line, git, repo, runner):
         return [f"line {index} cannot read the parents of its merge commit"]
     parents = (getattr(parents_out, "stdout", "") or "").split()[1:]
 
+    errors: list[str] = []
     if len(parents) == 2:
         if parents[1] != head:
-            return [
+            errors.append(
                 f"line {index} names head_sha {head[:12]}, but the merge commit's "
                 f"second parent is {parents[1][:12]}"
-            ]
-        return []
+            )
+        if not pre_rule:
+            errors.extend(
+                _pr_binding_errors(
+                    index, event, commit, style=style, git=git, repo=repo,
+                    runner=runner,
+                )
+            )
+        return errors
 
     if style in ("squash", "rebase"):
         head_exists = _git(git, repo, "cat-file", "-e", f"{head}^{{commit}}",
                            runner=runner)
         if getattr(head_exists, "returncode", 1) != 0:
-            return [
+            errors.append(
                 f"line {index} declares a {style} merge but head_sha {head[:12]} "
                 "is not a commit in the repository"
-            ]
-        return []
+            )
+        if not pre_rule:
+            errors.extend(
+                _pr_binding_errors(
+                    index, event, commit, style=style, git=git, repo=repo,
+                    runner=runner,
+                )
+            )
+        return errors
 
     if pre_rule:
         # Predates the rule. Demanding a field nobody could have written would fail
@@ -194,6 +216,42 @@ def _head_binding_errors(index, event, *, raw_line, git, repo, runner):
         f"line {index} has {len(parents)} parent(s), so head_sha cannot be checked "
         "against them; a non-merge commit must name merge_style as squash or rebase"
     ]
+
+
+def _pr_binding_errors(index, event, commit, *, style, git, repo, runner):
+    """Tie the recorded PR number to the commit the forge actually created.
+
+    A MERGED event names ``pr`` and ``merge_commit_sha``. The head and tree were
+    already bound to the commit, but the PR number was not: an event could name
+    PR 1 while recording the squash commit of PR 2, and every field would still
+    verify. GitHub squash/rebase subjects end in ``(#N)``; GitHub merge commits
+    say ``Merge pull request #N``. A protocol-era event whose commit carries no
+    such marker cannot prove which PR it came from and is refused.
+    """
+
+    pr = event.get("pr")
+    if type(pr) is not int or pr < 1:
+        return [f"line {index} has no usable PR number to bind to its commit"]
+    subject_out = _git(git, repo, "log", "-1", "--format=%s", commit,
+                       runner=runner)
+    if getattr(subject_out, "returncode", 1) != 0:
+        return [f"line {index} cannot read the subject of its merge commit"]
+    subject = (getattr(subject_out, "stdout", "") or "").strip()
+    match = _PR_SUBJECT.search(subject)
+    if match is None:
+        match = _MERGE_PR_SUBJECT.search(subject)
+    if match is None:
+        return [
+            f"line {index} cannot bind PR {pr} to a commit whose subject names "
+            "no PR number"
+        ]
+    recorded = int(match.group("pr"))
+    if recorded != pr:
+        return [
+            f"line {index} records PR {pr}, but its merge commit is for PR "
+            f"{recorded}"
+        ]
+    return []
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -209,13 +267,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--branch", default="origin/main")
     parser.add_argument("--repo-name")
     parser.add_argument("--git", default="git")
+    parser.add_argument(
+        "--ledger-trusted-key",
+        action="append",
+        default=[],
+        metavar="KEY_ID=BASE64",
+        help="verify every event signature against this trusted Ed25519 key; "
+        "repeat for earlier signers",
+    )
     args = parser.parse_args(argv)
     try:
         text = args.events.read_bytes().decode("utf-8")
     except OSError as exc:
         print(json.dumps({"ok": False, "error": f"cannot read ledger: {exc}"}, indent=2), file=sys.stderr)
         return 2
-    errors, legacy = check_ledger_text(text)
+    try:
+        trusted_keys = (
+            parse_trusted_keys(args.ledger_trusted_key)
+            if args.ledger_trusted_key
+            else None
+        )
+    except ValueError as exc:
+        print(
+            json.dumps({"ok": False, "error": str(exc)}, indent=2),
+            file=sys.stderr,
+        )
+        return 2
+    errors, legacy = check_ledger_text(text, trusted_keys=trusted_keys)
     # Anchors are unconditional now that --repo is required. Previously the
     # output could say {"ok": true, "anchors": "skipped"}, which let a caller
     # treat an unverified chain as valid; that state no longer exists.
@@ -237,6 +315,7 @@ def main(argv: list[str] | None = None) -> int:
                 "events": events,
                 "legacy_events": legacy,
                 "anchors": anchors,
+                "signatures": "verified" if trusted_keys else "not-checked",
                 "errors": errors,
             },
             indent=2,

@@ -75,8 +75,12 @@ gate work tracked separately.
   (residual D-15).
 - The verify report is signed; the gate/merge path appends hash-chained
   `CONSUMED`/`MERGED` events to the shared `ledger` branch and
-  `ledger-integrity` checks them. Events are not signed (G-07), and the report
-  still has no live receipt producer (D-19).
+  `ledger-integrity` checks them. Merge events have an optional Ed25519 signing
+  path and `check_ledger.py --ledger-trusted-key` verifies it; the merger only
+  signs when its ledger key is configured, and that key is not yet root-pinned
+  (G-07/D-07). A receipt producer now exists (`scripts/receipt_issue.py`) and
+  binds the permit, PR, trees, consumed sequence, and checkpoint records digest;
+  it is not yet called by the live merger workflow (D-19).
 - An exact-tree `change-harness-merge-group.yml` check exists but is not a
   required check and does not re-run the verdict.
 - RootApproval verification and upload are wired (`admission_cli.py`,
