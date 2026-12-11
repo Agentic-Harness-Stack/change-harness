@@ -57,7 +57,6 @@ ABSOLUTE_MARKERS = (
 EXTERNAL_IDS = {
     "live_github_r0_r1_r2_canaries",
     "live_c0_root_approval",
-    "live_remote_ui_oauth",
     "live_ruleset_apply",
     "live_publisher_merger_host",
     "live_release_signing",
