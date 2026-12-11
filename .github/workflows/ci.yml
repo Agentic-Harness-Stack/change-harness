@@ -57,7 +57,7 @@ jobs:
           # it on GITHUB_PATH keeps every later step saying `python3` unchanged.
           python3 -m venv .venv
           .venv/bin/python -m pip install --quiet --upgrade pip
-          .venv/bin/python -m pip install --quiet -e .
+          .venv/bin/python -m pip install --quiet -e '.[test]'
           # Editable installs leave build metadata in the source tree. On a
           # persistent self-hosted workspace, that top-level directory makes
           # test_root_policy_tier_characterization treat the tree as dirty.
@@ -67,8 +67,8 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
-          PYTHONPATH=src python3 -m unittest discover -s tests/unit -v
-          PYTHONPATH=src python3 -m unittest discover -s tests/contract -v
+          PYTHONPATH=src python3 -m unittest discover -s tests/unit -t tests -v
+          PYTHONPATH=src python3 -m unittest discover -s tests/contract -t tests -v
       - name: Full suite
         if: github.event_name != 'pull_request'
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
@@ -107,7 +107,7 @@ jobs:
           # it on GITHUB_PATH keeps every later step saying `python3` unchanged.
           python3 -m venv .venv
           .venv/bin/python -m pip install --quiet --upgrade pip
-          .venv/bin/python -m pip install --quiet -e .
+          .venv/bin/python -m pip install --quiet -e '.[test]'
           # Editable installs leave build metadata in the source tree. On a
           # persistent self-hosted workspace, that top-level directory makes
           # test_root_policy_tier_characterization treat the tree as dirty.

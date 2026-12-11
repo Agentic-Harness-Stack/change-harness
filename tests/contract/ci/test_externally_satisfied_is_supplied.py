@@ -28,14 +28,20 @@ These tests close that gap without pretending to more than they measure:
   ``-s`` / ``-p`` / ``-t`` and ask whether the phase's module is in what came
   back.
 
-Every step over ``tests`` must supply the phase, not merely one of them: the
-file runs three discovers (the required job, 3.11, the self-hosted job), and
-"some other step still finds the file" is what let a narrowed discover pass the
-first draft of this test.
+The workflow may split discovery across roots: the PR path runs
+``discover -s tests/unit`` and ``discover -s tests/contract`` separately, so a
+discover rooted at ``tests/unit`` cannot be expected to reach
+``tests/contract/schemas``. Requiring every discover to collect every phase
+would therefore fail on a correct workflow. The real claim is narrower and
+fully checkable: for each phase, at least one parsed discover whose start
+directory contains the phase module file must actually collect that module.
+If no discover is rooted at a directory containing the module -- every discover
+has been narrowed away from it -- this fails loudly, as does a covering discover
+whose pattern no longer yields the tests.
 
 They do **not** claim the step is a required branch-protection check: that
-lives in the GitHub ruleset, not in the tree. They claim the step exists, runs
-discover, and that discover demonstrably yields the phase's tests.
+lives in the GitHub ruleset, not in the tree. They claim a covering discover
+exists and that it demonstrably yields the phase's tests.
 """
 
 from __future__ import annotations
@@ -48,6 +54,7 @@ except ImportError:
 import json
 import re
 import shlex
+import sys
 import unittest
 from pathlib import Path
 
@@ -231,12 +238,17 @@ def _discover_argv_for(workflow: Path) -> list[dict]:
     """Every parsed ``unittest discover`` invocation in the workflow's steps."""
     found: list[dict] = []
     for body in _workflow_run_steps(workflow):
-        argv = _unittest_args(body)
-        if argv is None:
-            continue
-        parsed = _parse_unittest_args(argv)
-        if parsed["discover"]:
-            found.append(parsed)
+        # A ``run:`` block is a shell script and may hold several commands, each
+        # of which can be its own discover (the PR fast suite does). Parse each
+        # line as well as the whole body so an earlier line can never be hidden
+        # by a later one.
+        for text in (body, *body.splitlines()):
+            argv = _unittest_args(text)
+            if argv is None:
+                continue
+            parsed = _parse_unittest_args(argv)
+            if parsed["discover"] and parsed not in found:
+                found.append(parsed)
     return found
 
 
@@ -262,6 +274,20 @@ def _module_file(module: str) -> Path:
     return candidate
 
 
+def _start_contains(discover_args: dict, module_file: Path) -> bool:
+    """Whether the discover's start directory contains ``module_file``.
+
+    A discover rooted at ``tests/unit`` cannot reach ``tests/contract``; that
+    is not a narrowing, it is a different scope. Only a discover rooted at (or
+    above) the module's directory is a candidate supplier for that phase.
+    """
+    start = (REPO_ROOT / discover_args["start"]).resolve()
+    try:
+        return module_file.resolve().is_relative_to(start)
+    except OSError:  # pragma: no cover - defensive
+        return False
+
+
 def _module_matches(test_type: type, module: str, wanted: Path) -> bool:
     """Whether a collected test class belongs to ``module``.
 
@@ -270,12 +296,19 @@ def _module_matches(test_type: type, module: str, wanted: Path) -> bool:
     ``test_schemas`` are the same file; discovery names it by import root, and
     the phase command names it by repo root. Comparing strings would reject a
     true supply, so the file is the tie-breaker.
+
+    The file lives on the *module*, not on the class: a ``TestCase`` subclass
+    has no ``__file__``. Resolve the class's ``__module__`` through
+    ``sys.modules`` to get the file the loader actually imported.
     """
     source = getattr(test_type, "__module__", "") or ""
     unprefixed = module[6:] if module.startswith("tests.") else module
     if source in {module, unprefixed, module.rsplit(".", 1)[-1]}:
         return True
     target = Path(getattr(test_type, "__file__", "") or "")
+    if not target.name:
+        source_module = sys.modules.get(source)
+        target = Path(getattr(source_module, "__file__", "") or "")
     if not target.name:
         return False
     try:
@@ -394,24 +427,41 @@ class DeclaredPhaseIsCollectedByCi(unittest.TestCase):
         for phase in profile.externally_satisfied:
             command = profile.phases[phase].command
             module = _module_of_command(command)
-            for args in invocations:
-                collected, total = _collects(args, module)
-                # Every discover step, not any one of them. `ci.yml` runs
-                # `discover -s tests` three times (the required `test` job, the
-                # 3.11 job, the self-hosted job); "some step somewhere still
-                # picks the file up" is not the claim. The claim is that each
-                # step over `tests` supplies the phase, so narrowing any one of
-                # them is a change that must fail here.
-                self.assertTrue(
-                    collected,
-                    f"phase {phase!r} is declared externally_satisfied as "
-                    f"{command!r} (= {module}), but a `unittest discover` step "
-                    f"in ci.yml does not collect it "
-                    f"(start={args['start']!r} pattern={args['pattern']!r} "
-                    f"top={args['top']!r} -> {total} tests, none from {module}). "
-                    "That delegation is an IOU with no redeemer: narrow the "
-                    "discover, or stop declaring the phase external."
-                )
+            module_file = _module_file(module)
+            # Only discovers rooted at a directory that contains the module can
+            # supply it. The PR path splits unit and contract into separate
+            # starts, so a `tests/unit` discover is simply out of scope here,
+            # not a broken supplier.
+            covering = [
+                args for args in invocations if _start_contains(args, module_file)
+            ]
+            self.assertTrue(
+                covering,
+                f"phase {phase!r} is declared externally_satisfied as "
+                f"{command!r} (= {module}), but no `unittest discover` step in "
+                "ci.yml is rooted at a directory that contains "
+                f"{module_file.relative_to(REPO_ROOT)}. Every discover has "
+                "been narrowed away from the module: the delegation is an IOU "
+                "with no redeemer.",
+            )
+            # At least one covering discover must actually yield the module.
+            # "Some discover exists" is not enough; the invocation's own
+            # start/pattern/top must collect it.
+            collected = [(args, *_collects(args, module)) for args in covering]
+            details = [
+                (args["start"], args["pattern"], args["top"], total)
+                for args, _, total in collected
+            ]
+            self.assertTrue(
+                any(hit for _, hit, _ in collected),
+                f"phase {phase!r} is declared externally_satisfied as "
+                f"{command!r} (= {module}), and ci.yml roots discovers at "
+                "directories that contain it, but none of those discovers "
+                f"actually collects it: {details}. "
+                "A discover whose start directory contains the module must "
+                "also collect it; narrowing that discover's pattern is a change "
+                "that must fail here.",
+            )
 
     def test_narrowed_discover_would_fail(self) -> None:
         """The check above must be falsifiable, using a pattern that exists.

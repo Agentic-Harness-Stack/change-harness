@@ -1,6 +1,6 @@
 # ADR 0032 — The root layout is an explicit input, not a derived fact
 
-- Status: Deferred by ADR 0040 (2026-12-09); consumer-root layout only, not a repo-layout decision.
+- Status: Deferred by ADR 0040 (2026-12-09); consumer-root layout only, not a repo-layout decision. The consumer-root behavior is implemented (#638); the repository-layout authority remains deferred.
 - Date: 2026-12-07
 - Supersedes: none
 - Related: ADR 0014 (consumer risk policy ownership), ADR 0023 (live-root placeholder scope), ADR 0007 (root is per deployment)
@@ -9,6 +9,24 @@
 > **Historical-path note:** this ADR was verified at `2320b02`, when the file was
 > `docs/operations/consumer-root.md`. Citations below that use the later
 > `docs/operations/start/consumer-root.md` refer to the moved path.
+
+## Implementation status (2026-12-11)
+
+The consumer-root layout behavior described here is implemented by #638:
+
+- `ch bootstrap --layout full|lightweight` records `layout:` in
+  `change-harness.yaml`; `--mode` remains the gate policy (`shadow`/`enforce`)
+  and no longer selects the layout.
+- `ch onboard` and the scaffold resolver read that key, and fail closed when the
+  key is missing on an established tree or disagrees with the `root/` files.
+- The old derivation from bootstrap's `--mode` is gone, and
+  `docs/operations/start/consumer-root.md` documents the explicit split.
+
+ADR 0040 still defers ADR 0032 as a **repository-layout authority** (Q3/Q5).
+This implementation note does not promote that deferred scope: the flat tree
+remains current, and this ADR does not authorize directory moves. The migration
+note is in `docs/operations/start/consumer-root.md`; the changelog entry is in
+`CHANGELOG.md`.
 
 ## Context
 
@@ -205,10 +223,12 @@ split. It must be rewritten, not merely extended.
 ## Verification
 
 Every line cited above is checked on the baseline commit `2320b02`; the file
-`docs/operations/start/consumer-root.md` and `src/change_harness/onboard.py` are read
-as they stand on that commit. A reviewer reproduces any anchor with
-`git show 2320b02:<file>` and the line range given below. This ADR file itself
-is added by the PR branch; the baseline commit does not contain it.
+is `docs/operations/consumer-root.md` at that baseline. The current path
+`docs/operations/start/consumer-root.md` is a later move and is not claimed to
+exist at `2320b02`. `src/change_harness/onboard.py` is read as it stands on that
+commit. A reviewer reproduces any anchor with `git show 2320b02:<file>` and the
+line range given below. This ADR file itself is added by the PR branch; the
+baseline commit does not contain it.
 
 Anchors a reviewer can re-run (all on the baseline commit):
 
@@ -218,10 +238,12 @@ Anchors a reviewer can re-run (all on the baseline commit):
 - `scripts/consumer_init.py:2163-2166` — `--mode` `choices=("shadow", "enforce")`
 - `scripts/init_consumer_root.py:687-690` — `--mode` `choices=("full", "lightweight")`, `default="full"`
 - `scripts/init_consumer_root.py:288-289` — `templates_for(mode)` returns the scaffold's own file set: `LIGHTWEIGHT_TEMPLATES if mode == "lightweight" else FULL_TEMPLATES`
-- `docs/operations/consumer-root.md:79-80` (now under `start/`) — the derivation sentence quoted above
+- `docs/operations/consumer-root.md:79-80` — the derivation sentence quoted above; this is the baseline path
 - `src/change_harness/onboard.py:70-75` — the comment "A tree carries one of them depending on the scaffold mode", then `POLICY_DOCUMENTS = ("root/trust-policy.json", "root/lightweight-policy.json")`
 
-A grep for a `layout:` key in `change-harness.yaml` finds none in
-`scripts/consumer_init.py` or `src/change_harness/`; the only `layout` strings
-on main are runtime fields in `root_activation_evidence.py`. This confirms the
-tree has no durable record of layout today.
+At the baseline commit, a grep for a `layout:` key in `change-harness.yaml`
+finds none in `scripts/consumer_init.py` or `src/change_harness/`; the only
+`layout` strings are runtime fields in `root_activation_evidence.py`. That is
+the baseline evidence, not a current-tree claim: #638 added the `layout:` key
+and the `--layout` resolver, and the current tree records it as described in
+the implementation status above.

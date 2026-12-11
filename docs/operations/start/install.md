@@ -169,6 +169,19 @@ python -m pip show -f change-harness
 The first command prints `True`; the second lists the installed files, including
 the `share/change-harness` data.
 
+## Try the local demo
+
+After installing, create a secret-free local demo of the v0.2 onboarding path:
+
+```bash
+ch demo
+```
+
+It writes a reviewable R2 policy overlay, a three-seat reviewer plan, and a
+README into a new temporary directory. It creates no root/reviewer keys, App
+IDs, registry signature, or live enforcement. Use `ch demo --root DIR` to keep
+the demo in a chosen directory.
+
 ## Zero-flag bootstrap
 
 After install, from the target repository root:
