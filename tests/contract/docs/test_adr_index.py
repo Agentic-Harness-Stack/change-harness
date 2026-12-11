@@ -56,6 +56,17 @@ class AdrIndexTests(unittest.TestCase):
             if target is not None:
                 self.assertIn(target, self.ids, f"{entry['file']} -> amendment_of:{target}")
 
+    def test_amends_relations_are_reciprocal(self) -> None:
+        for entry in self.entries:
+            if entry["status"] == "Proposed":
+                continue
+            for target in entry.get("amends", []):
+                self.assertIn(
+                    entry["id"],
+                    self.by_id[target].get("amended_by", []),
+                    f"{entry['id']} amends {target}, but {target}.amended_by does not list it",
+                )
+
     def test_readme_links_every_adr(self) -> None:
         text = README.read_text(encoding="utf-8")
         for entry in self.entries:
@@ -82,6 +93,8 @@ class AdrIndexTests(unittest.TestCase):
         self.assertEqual(self.by_id["0035"]["status"], "Rejected")
         self.assertEqual(self.by_id["0024-rev-1"]["amendment_of"], "0024")
         self.assertEqual(self.by_id["0040"]["status"], "Accepted")
+        self.assertEqual(self.by_id["0036"]["implementation"], "partial")
+        self.assertEqual(self.by_id["0036"]["scope"], "transitional")
 
     def test_status_and_implementation_are_separate(self) -> None:
         # These are the review's proof cases: a Proposed decision with shipped

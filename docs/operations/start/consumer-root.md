@@ -522,6 +522,11 @@ workflow:
 PYTHONPATH=<checkout>/src python3 -c "from change_harness.policy import load_policy, classify; print(classify(['src/x.py', 'Makefile'], load_policy('policies/consumer.policy.json')))"
 ```
 
+To change this file without hand-editing it, use
+[`ch policy calibrate`](../policy-calibration.md): it accepts a JSON plan
+(`profile`, `risk_overrides`, `demotions`), previews representative paths, and
+writes `policies/consumer.policy.json` only with `--write`.
+
 **Pass `risk_policy` every time.** When a caller passes none, the reusable
 workflows now fall back to `universal.policy.json` (#573), with the R2
 result above for agent configuration and build files.

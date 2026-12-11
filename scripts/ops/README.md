@@ -16,7 +16,7 @@ them). Do not move a helper here to make it easier to edit.
 | `merge_pr.py` | Refuses to merge until every required check has finished green; performs the merge. |
 | `ruleset_apply.py`, `github_ruleset_adapter.py` | Reviewed live GitHub ruleset update; the adapter is the only network writer. |
 | `public_action.py`, `public_release.py`, `build_action_bundle.py` | Fail-closed public-release gate, sanitizer, and deterministic bundle stager. |
-| `pptforge_kit.py`, `pptforge_activate.py` | Generate/activate unsigned consumer root, policy, and reviewer candidate documents for operator review. |
+| `pptforge_kit.py`, `pptforge_activate.py` | Generate/activate unsigned consumer root, policy, and reviewer candidate documents for operator review. `pptforge_activate.py` takes an explicit R2 or R3 target (`plan.target_risk` or `config.autonomy`), writes the matching `profiles/r2.candidate.json` or `profiles/r3.candidate.json`, and requires the observed base-ref check, `change-harness/verdict`, and `change-harness/root-approval`; R2 never targets an R3 profile path. |
 | `opa_bundle.py` | Build, sign, and verify the shadow OPA policy bundle. The gateway remains the Python classifier until a reviewed bundle is enabled. |
 | `gh_aw/attest.py` | Main-controlled DSSE attestation signer for gh-aw reviewer claims. |
 | `r1/` | R1 root-signed registry and per-agent key/signing tooling plus its ephemeral-key end-to-end proof. R1 is the tests-only automated-merge risk class, not "release 1". |

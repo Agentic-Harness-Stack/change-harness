@@ -143,9 +143,9 @@ The comparison reflects native/default capabilities as of December 2026; configu
 | R1 | Small non-protected code changes | One registered reviewer plus evidence |
 | R2 | Ordinary code, contracts, schemas, deploy config | Two independent reviewers |
 | R3 | Security, auth, release, infrastructure | Two independent reviewers plus a root-signed standing grant |
-| C0 | Root, spec, workflows, version-pinned inputs | Root approval; never auto-merges |
+| C0 | Root, spec, `.github/workflows/**` | Root approval; never auto-merges |
 
-Risk levels R0–R3 apply, with C0 reserved for controlled root/workflow inputs. Risk levels are computed by the gate from the real diff and policy; a change cannot choose its own. C0 is the highest controlled set rather than an ordinary risk level, and it follows the same admission path.
+In the target state, risk levels R0–R3 apply. C0 is the constitutional set, not a risk level: `root/**`, `spec/**`, and `.github/workflows/**`. Pinned gate inputs are R2 and become C0 by composition when their pin moves. The reference deployment remains R0-only (see Status). Risk is computed by the gate from the real diff and policy; a change cannot choose its own.
 
 **Threat boundary:** Change Harness is designed to stop agent self-approval, self-generated evidence, check-name forgery, drift between the approved head and the landing tree, and permit replay. It does not defend against a malicious code-host administrator, a compromised root key, or a compromised privileged runner; these are explicitly drawn trust boundaries, not silent assumptions. See [RFC 0001](docs/rfc/0001-change-harness.md), [C0 and root](docs/design/authority/c0-and-root.md), and [permit and ledger semantics](docs/operations/gate/permit-and-ledger.md).
 

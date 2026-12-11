@@ -92,10 +92,10 @@ class HelpersContractTests(unittest.TestCase):
         # The phase 1 debt: importing another *test* module, which silently
         # loads its TestCase classes.
         for name in (
-            "test_cli_why_observe.py",
-            "test_permit_issue_audit.py",
+            "integration/cli/test_cli_why_observe.py",
+            "integration/cli/test_permit_issue_audit.py",
             "unit/admission/test_permit.py",
-            "test_report.py",
+            "unit/reporting/test_report.py",
             "e2e/test_runtime.py",
             "unit/admission/test_verify.py",
         ):

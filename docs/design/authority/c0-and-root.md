@@ -30,16 +30,26 @@ classification:
 - `.github/workflows/**` — a PR that can edit the pinned `uses:` line chooses
   which code judges it (ADR 0034 §4).
 
-Everything else is R2, R3, R1, or R0. Gate code, policy material, profiles,
-trusted scripts, tools, build inputs (`Makefile`, `pyproject.toml`,
-`.gitattributes`), and the trusted CLI/evidence closure are R2 in the policy but
-pinned in `GATE_SCRIPT_FILES`; changing one moves `root/gates.lock`, which is
-C0, so the change is C0 by composition. Pinning is integrity, not
-classification. Trusted Python/Node entrypoints must be pinned or explicitly allowlisted.
-Ceremony `.ps1` files are currently **neither pinned nor listed in
-`GATE_UNPINNED_DEV`**, and the broad `scripts/**` R2 glob does not by itself
-prove pin coverage. Closing that executable-pin gap is a design/implementation
-task, not a solved claim.
+Known non-C0 paths must be explicitly tiered; a path no lower rule names still
+falls to `default_risk: C0`. Gate code, policy material, profiles, trusted
+scripts, tools, and build inputs (`Makefile`, `pyproject.toml`,
+`.gitattributes`) are R2 in the policy. Files in `GATE_SCRIPT_FILES` are pinned;
+changing one moves `root/gates.lock`, which is C0, so the change is C0 by
+composition. Pinning is integrity, not classification.
+
+The trusted CLI/evidence closure is not closed. `evidence/__init__.py`
+eagerly imports `evidence.intoto` and `evidence.junit`; all three are R2 and
+outside the pin set. `scripts/check_admission_inputs.py` reaches an unpinned
+review/hosts closure. A new root `setup.py` or `src/sitecustomize.py` would be
+R2 and execute in the trusted install/test path; `conftest.py`, `.pth`, pytest
+configuration, and dependency lockfiles are R2 and outside the pin patterns.
+Ceremony `.mjs` files are in `GATE_UNPINNED_DEV`, while the `.ps1` files remain
+unpinned. The closure test misses parent package initializers and
+`from X import Y` aliases. The required PR check runs the PR's own checker; the
+live ruleset does not require the App-owned verdict or root approval. See
+[ADR 0036 §Implementation status](../../adr/0036-minimal-c0-trust-base.md#implementation-status-2026-12-10)
+and [D-13](../../reviews/README.md). Closing this executable-pin and
+import-closure gap is a design/implementation task, not a solved claim.
 
 Truth documents (`README.md`, `README.zh-CN.md`, `docs/design/**`,
 `docs/plan.json`, `docs/reviews/**`, `docs/roadmap.md`, `docs/status.md`) are
@@ -138,7 +148,7 @@ The gate must not execute from the PR head.
 
 ## Forge protection
 
-**Target rulesets (not live):**
+Rulesets:
 
 - `root/**`: required code-owner review, no force-push, no deletion.
 - `.github/workflows/**`: no agent write; root approval.
@@ -146,7 +156,7 @@ The gate must not execute from the PR head.
 - one human break-glass identity; no App bypass actor.
 - linear history; signed commits where supported.
 
-`root/forge.lock` and a scheduled drift job are **target-only**; no tracked forge lock or drift enforcement exists today. The live main ruleset has an `always` user bypass and no verdict/root-approval check; the ledger ruleset `27869340` had no rules on 2026-12-10, and the live ledger branch has an App bypass. Re-query before relying on these live facts.
+`root/forge.lock` and a scheduled drift job are **target-only**; no tracked forge lock or drift enforcement exists today. The live main ruleset has an `always` user bypass and no verdict/root-approval check, and the ledger ruleset is empty.
 
 ## Freeze and incident
 

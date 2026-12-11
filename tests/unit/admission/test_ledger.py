@@ -7,7 +7,11 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from change_harness.verification.ledger import LocalLedger
+from change_harness.root.root_custody import HAVE_NACL, generate_root_key
+from change_harness.verification.ledger import (
+    LocalLedger,
+    verify_ledger_record,
+)
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
 
@@ -55,6 +59,14 @@ def make_permit(expires_at: datetime | None = None) -> dict:
     }
 
 
+def make_v02_permit(candidate: str | None = None) -> dict:
+    permit = make_permit()
+    permit["schema"] = "change-harness/merge-permit/v0.2"
+    permit["candidate_tree_sha"] = candidate or ("e" * 40)
+    permit["result_tree_sha"] = permit["candidate_tree_sha"]
+    return permit
+
+
 class LocalLedgerTests(unittest.TestCase):
     def test_consume_once(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -69,6 +81,35 @@ class LocalLedgerTests(unittest.TestCase):
             third = ledger.consume(permit, "request-2", now=NOW)
             self.assertFalse(third.ok)
             self.assertEqual(third.state, "REPLAY")
+
+    def test_v02_candidate_tree_is_recorded_and_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_v02_permit()
+            result = ledger.consume(permit, "request-1", now=NOW)
+            self.assertTrue(result.ok)
+            self.assertEqual(result.record["candidate_tree_sha"], "e" * 40)
+            self.assertEqual(
+                ledger.lookup(permit, "request-1").state, "CONSUMED"
+            )
+
+    def test_v02_missing_candidate_tree_is_invalid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_v02_permit()
+            permit.pop("candidate_tree_sha")
+            result = ledger.consume(permit, "request-1", now=NOW)
+            self.assertFalse(result.ok)
+            self.assertEqual(result.state, "INVALID")
+
+    def test_v02_candidate_mismatch_is_invalid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_v02_permit()
+            permit["candidate_tree_sha"] = "f" * 40
+            result = ledger.consume(permit, "request-1", now=NOW)
+            self.assertFalse(result.ok)
+            self.assertEqual(result.state, "INVALID")
 
     def test_lookup_after_consume(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -161,6 +202,124 @@ class LocalLedgerTests(unittest.TestCase):
 
             self.assertEqual(sum(1 for result in results if result.state == "CONSUMED"), 1)
             self.assertEqual(sum(1 for result in results if result.state == "REPLAY"), 7)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+@unittest.skipUnless(HAVE_NACL, "PyNaCl is required for ledger signatures")
+class SignedLocalLedgerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.key = generate_root_key()
+        self.trusted = {self.key.key_id: self.key.public_key_b64}
+
+    def ledger(self, **kwargs: object) -> LocalLedger:
+        return LocalLedger(
+            self.root,
+            signing_key=self.key,
+            trusted_keys=self.trusted,
+            **kwargs,
+        )
+
+    def test_signed_record_is_verified(self) -> None:
+        ledger = self.ledger()
+        permit = make_permit()
+        result = ledger.consume(permit, "request-1", now=NOW)
+        self.assertTrue(result.ok)
+        self.assertIsNotNone(result.record)
+        self.assertEqual(verify_ledger_record(result.record, self.trusted), [])
+        self.assertEqual(ledger.lookup(permit, "request-1").state, "CONSUMED")
+
+    def test_unsigned_legacy_record_is_not_authoritative(self) -> None:
+        LocalLedger(self.root).consume(make_permit(), "request-1", now=NOW)
+        ledger = LocalLedger(self.root, trusted_keys=self.trusted)
+        result = ledger.lookup(make_permit(), "request-1")
+        self.assertFalse(result.ok)
+        self.assertEqual(result.state, "UNSIGNED_LEGACY")
+
+    def test_tampered_record_is_rejected(self) -> None:
+        ledger = self.ledger()
+        permit = make_permit()
+        self.assertTrue(ledger.consume(permit, "request-1", now=NOW).ok)
+        path = next((self.root / "permits").glob("*.json"))
+        record = json.loads(path.read_text(encoding="utf-8"))
+        record["head_sha"] = "e" * 40
+        path.write_text(json.dumps(record), encoding="utf-8")
+        result = ledger.lookup(permit, "request-1")
+        self.assertFalse(result.ok)
+        self.assertEqual(result.state, "SIGNATURE_INVALID")
+
+    def test_untrusted_key_is_rejected(self) -> None:
+        ledger = self.ledger()
+        permit = make_permit()
+        self.assertTrue(ledger.consume(permit, "request-1", now=NOW).ok)
+        other = generate_root_key()
+        other_ledger = LocalLedger(
+            self.root, trusted_keys={other.key_id: other.public_key_b64}
+        )
+        result = other_ledger.lookup(permit, "request-1")
+        self.assertEqual(result.state, "SIGNATURE_INVALID")
+
+    def test_checkpoint_binds_signed_records(self) -> None:
+        ledger = self.ledger()
+        self.assertTrue(ledger.consume(make_permit(), "request-1", now=NOW).ok)
+        checkpoint = self.root / "checkpoint.json"
+        ledger.write_checkpoint(checkpoint, now=NOW)
+        self.assertEqual(ledger.verify_checkpoint(checkpoint, now=NOW), [])
+
+    def test_checkpoint_detects_truncation(self) -> None:
+        ledger = self.ledger()
+        self.assertTrue(ledger.consume(make_permit(), "request-1", now=NOW).ok)
+        other = make_permit()
+        other["permit_id"] = "permit-2"
+        self.assertTrue(ledger.consume(other, "request-2", now=NOW).ok)
+        checkpoint = self.root / "checkpoint.json"
+        ledger.write_checkpoint(checkpoint, now=NOW)
+        next((self.root / "permits").glob("*.json")).unlink()
+        errors = ledger.verify_checkpoint(checkpoint, now=NOW)
+        self.assertTrue(errors)
+        self.assertIn("sequence", errors[0])
+
+    def test_expired_checkpoint_is_rejected(self) -> None:
+        ledger = self.ledger()
+        self.assertTrue(ledger.consume(make_permit(), "request-1", now=NOW).ok)
+        checkpoint = self.root / "checkpoint.json"
+        ledger.write_checkpoint(
+            checkpoint, now=NOW - timedelta(hours=2), ttl_seconds=60
+        )
+        self.assertEqual(
+            ledger.verify_checkpoint(checkpoint, now=NOW), ["checkpoint is expired"]
+        )
+
+    def test_tampered_checkpoint_is_rejected(self) -> None:
+        ledger = self.ledger()
+        self.assertTrue(ledger.consume(make_permit(), "request-1", now=NOW).ok)
+        checkpoint = self.root / "checkpoint.json"
+        signed = ledger.write_checkpoint(checkpoint, now=NOW)
+        signed["records_digest"] = "sha256:" + "a" * 64
+        checkpoint.write_text(json.dumps(signed), encoding="utf-8")
+        self.assertEqual(
+            ledger.verify_checkpoint(checkpoint, now=NOW),
+            ["ledger record signature is invalid"],
+        )
+
+    def test_checkpoint_from_another_key_is_rejected(self) -> None:
+        ledger = self.ledger()
+        self.assertTrue(ledger.consume(make_permit(), "request-1", now=NOW).ok)
+        checkpoint = self.root / "checkpoint.json"
+        ledger.write_checkpoint(checkpoint, now=NOW)
+        other = generate_root_key()
+        other_ledger = LocalLedger(
+            self.root, trusted_keys={other.key_id: other.public_key_b64}
+        )
+        self.assertEqual(
+            other_ledger.verify_checkpoint(checkpoint, now=NOW),
+            ["ledger record signing key is not trusted"],
+        )
 
 
 if __name__ == "__main__":

@@ -3,11 +3,12 @@
 Status: target design with first slices implemented (2026-12-10). The current
 implementation provides the reviewer primitives, plan-based
 `ch reviewer setup --plan`, `ch reviewer status --check`, the local reviewer
-state file, a command-adapter `ch reviewer test` that checks fixture findings,
+state file, fixture adapters in `ch reviewer test` that check findings,
 binding, and a DSSE signature, setup-page reviewer cards backed by the same
-status, root-handoff commands in status, and an HTTP/JSON fixture adapter for
-reviewers that return findings plus a signed attestation. The interactive
-setup, human/import adapters, and live canary are still target.
+status, root-handoff commands in status, an HTTP/JSON fixture adapter for
+reviewers that return findings plus a signed attestation, and
+human/import-attestation validation for existing signed results. The interactive
+setup and live canary are still target.
 
 Scope: make it easy for an adopter to bring an existing reviewer (an agent, a
 hosted API, a human, or an already signing producer) into the three-seat
@@ -125,7 +126,7 @@ workspace.
 | Runner template | GitHub/GitLab templates | generated from an adapter recipe with minimal placeholders |
 | Reviewer execution | user-supplied command | four adapter contracts: HTTP, command, human, import |
 | Seat plan | plan-based `ch reviewer setup --plan` validates and emits handoff; setup UI shows three reviewer cards | interactive setup flow |
-| Fixture test | command and HTTP/JSON adapters write local state and verify findings/binding/signature | human/import adapters and richer diagnostics |
+| Fixture test | command, HTTP/JSON, human, and import-attestation paths write local state and verify findings/binding/signature | richer diagnostics and live canary |
 | Live canary | manual pilot | `ch reviewer test --live` after registry signing |
 | UI | three read-only setup cards with state and copyable commands | richer recheck/actions and interactive mutations |
 | Vendor integrations | none | adapter packs, starting with a WorkBuddy HTTP recipe |
@@ -578,9 +579,9 @@ A deployment is reviewer-onboarding-ready only when:
    `.change-harness/state/reviewer-tests.json`, per-seat state and next action.
 2. **Guided setup** — plan-based `--plan` implemented with secret scanning and
    handoff commands; interactive/UI setup and generated workflows remain target.
-3. **Fixture test** — command and HTTP/JSON adapters implemented; human/import
-   adapters and richer diagnostics remain target. The test is test-only and
-   writes no admission evidence.
+3. **Fixture test** — command, HTTP/JSON, human, and import-attestation paths
+   implemented; richer diagnostics and live canary remain target. The test is
+   test-only and writes no admission evidence.
 4. **UI seat cards** — implemented: three read-only cards in setup with state,
    next command, and no secret fields; richer recheck/actions remain target.
 5. **Root handoff (partial)** — exact `ch root sign-registry` command and
@@ -596,20 +597,9 @@ A deployment is reviewer-onboarding-ready only when:
 
 ## 14. Open decisions
 
-- Should `setup` default to a TUI, the local UI, or both? The shared JSON state
-  makes both possible; the UI should be the primary product path.
-- Is the plan file committed, or is it local state? Committing a secret-free
-  plan improves review; committing generated runner files needs a separate
-  decision.
-- Does the deployment require three seats for all risks, or can R1 use one
-  seat? The current three-seat wizard is the R3/PPTForge pilot shape; a
-  one-seat R1 mode needs a separate policy decision.
-- Do vendor adapter packs need a root-signed allowlist? The runner is
-  reviewer-owned and the core only verifies signatures; a signed allowlist is
-  required only if the core ever loads adapter code. Templates are not loaded.
-- How should the org-specific author policy be surfaced? ADR 0009 keeps author
-  identity out of admission; the onboarding UI must not imply that importing a
-  reviewer implements self-review prevention.
+Canonical status, owner, dependency, and next action are tracked in the
+[design decision register](../research/design-decision-register.md). This page records context only; it does not
+duplicate the open-decision list.
 
 ## 15. Out of scope
 

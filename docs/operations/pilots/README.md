@@ -1,6 +1,7 @@
 # Pilot Operations
 
-Status: pilot-specific and advisory paths; none is a live R3 admission.
+Status: pilot-specific and advisory paths; none is a live R3 admission. The
+Phase B R2 kit is consumer policy with no R3 path, not an R3 claim.
 
 - [PPTForge pilot activation](pptforge-pilot.md)
 - [Base-ref sandbox](base-ref-sandbox.md)

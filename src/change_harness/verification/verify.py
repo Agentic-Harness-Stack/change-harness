@@ -16,6 +16,7 @@ from ..evidence.canonical import canonical_bytes as canonical_bytes
 from ..evidence.canonical import digest
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_TREE_RE = re.compile(r"^[0-9a-f]{40}$")
 _QUORUM_RISKS = frozenset({"R1", "R2", "R3"})
 
 #: Paths a standing grant may never delegate, restated in the verifier itself.
@@ -1295,8 +1296,22 @@ def verify_documents(
 
     if bundle.get("schema") != "change-harness/evidence-bundle/v0.1":
         errors.append("bundle schema is not evidence-bundle/v0.1")
-    if permit.get("schema") != "change-harness/merge-permit/v0.1":
-        errors.append("permit schema is not merge-permit/v0.1")
+    permit_schema = permit.get("schema")
+    if permit_schema not in (
+        "change-harness/merge-permit/v0.1",
+        "change-harness/merge-permit/v0.2",
+    ):
+        errors.append("permit schema is not merge-permit/v0.1 or v0.2")
+    if permit_schema == "change-harness/merge-permit/v0.2":
+        candidate = permit.get("candidate_tree_sha")
+        if not isinstance(candidate, str):
+            errors.append("permit v0.2 has no candidate_tree_sha")
+        elif _TREE_RE.fullmatch(candidate) is None:
+            errors.append("permit candidate_tree_sha is malformed")
+        elif candidate != permit.get("result_tree_sha"):
+            errors.append(
+                "permit result_tree_sha does not match candidate_tree_sha"
+            )
     if bundle.get("verdict") != "PASS":
         errors.append("bundle verdict is not PASS")
     if bundle.get("gate_verdict", {}).get("verdict") != "PASS":

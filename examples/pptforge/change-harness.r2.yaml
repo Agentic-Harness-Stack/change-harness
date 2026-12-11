@@ -1,0 +1,51 @@
+# PPTForge Phase B R2 consumer example. This is a template, not a live
+# deployment.
+#
+# The product supports R3. This consumer policy deliberately has no effective
+# R3 path: it sets autonomy R2, uses the R2 verification profile, and pairs
+# with the Phase B policy overlay (policies/consumer.policy.json) whose
+# risk_ceiling is R2. It is not an R3 claim and does not lift the release
+# freeze; that still requires a real PPTForge R3 change live.
+#
+# Activation sequence and evidence: examples/pptforge/phase-b/README.md
+# R3 final-state example: examples/pptforge/change-harness.yaml
+#
+# The existing quality matrix is preserved, base-ref is the trusted verification
+# provider, and change-harness/verdict is the merge authority. render-preview
+# stays advisory and is deliberately absent from required_checks. The hidden
+# suite stays disabled.
+#
+# The base-ref entry below is the caller job name, not a guessed GitHub check
+# name. Observe the exact name GitHub reports for the reusable workflow call
+# before enforcing the ruleset, and use that observed name.
+schema: change-harness/consumer/v0.1
+repo: acme/pptforge
+mode: enforce
+autonomy: R2
+profile: profiles/r2.json
+# Three user-owned reviewer seats; use the deployment's own principals.
+reviewers:
+  primary_reviewer:
+    principal: agent:pptforge-primary
+  adversarial_reviewer:
+    principal: agent:pptforge-adversarial
+  contracts_reviewer:
+    principal: agent:pptforge-contracts
+required_checks:
+  - quality (3.11)
+  - quality (3.12)
+  - quality (3.13)
+  - base-ref  # replace with the exact observed check name before enforcing
+  - change-harness/verdict
+  - change-harness/root-approval
+merge_queue:
+  enabled: true
+  merge_method: SQUASH
+protections:
+  block_force_push: true
+  block_deletion: true
+  require_linear_history: true
+environment:
+  name: admission
+  deployment_branch: main
+  can_admins_bypass: false
