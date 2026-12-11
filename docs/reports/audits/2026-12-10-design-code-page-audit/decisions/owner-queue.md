@@ -1,7 +1,7 @@
 # Owner / Architecture decision queue
 
-Status: 45 blocked pages after D1/D2/D3/D4/D8 owner approval. All 66 have a
-review recommendation; 21 pages are owner-approved and 45 remain pending. No
+Status: 46 blocked pages after D1/D2/D3/D4/D8 owner approval. All 66 have a
+review recommendation; 20 pages are owner-approved and 46 remain pending. No
 C0/live change was made.
 
 | Page | Drift | Proposed disposition | Recommendation | Summary |
