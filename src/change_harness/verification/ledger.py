@@ -521,7 +521,45 @@ def signature_shape_errors(value: Any) -> list[str]:
     return errors
 
 
-def check_ledger_text(text: str) -> tuple[list[str], int]:
+def verify_ledger_event_signature(
+    event: Mapping[str, Any], trusted_keys: Mapping[str, str]
+) -> list[str]:
+    """Verify an event's Ed25519 signature against a trusted key map."""
+
+    signature = event.get("signature")
+    if signature is None:
+        return ["ledger event is unsigned"]
+    if not isinstance(signature, dict):
+        return ["ledger event signature is malformed"]
+    errors = signature_shape_errors(signature)
+    if errors:
+        return errors
+    if signature.get("alg") != "ed25519":
+        return ["ledger event signature algorithm is not ed25519"]
+    key_id = signature.get("key_id")
+    public_key = trusted_keys.get(key_id) if isinstance(key_id, str) else None
+    if not isinstance(public_key, str) or not public_key:
+        return ["ledger event signing key is not trusted"]
+    unsigned = dict(event)
+    unsigned.pop("signature", None)
+    try:
+        from ..root.root_custody import verify_payload
+
+        valid = verify_payload(
+            public_key,
+            canonical_bytes(unsigned),
+            signature["sig"],
+        )
+    except Exception:  # noqa: BLE001 - any verifier failure is fail-closed
+        return ["ledger event signature cannot be verified"]
+    if not valid:
+        return ["ledger event signature is invalid"]
+    return []
+
+
+def check_ledger_text(
+    text: str, trusted_keys: Mapping[str, str] | None = None
+) -> tuple[list[str], int]:
     """Verify the append-only ledger's chain and event linkage.
 
     Each event's ``prev`` is the sha256 of the exact file text before that line,
@@ -556,10 +594,20 @@ def check_ledger_text(text: str) -> tuple[list[str], int]:
         if event.get("schema") != "change-harness/ledger-event/v0.1":
             errors.append(f"line {index} has an unknown schema")
         if "signature" in event:
-            errors.extend(
-                f"line {index} {message}"
-                for message in signature_shape_errors(event["signature"])
-            )
+            if trusted_keys is not None:
+                errors.extend(
+                    f"line {index} {message}"
+                    for message in verify_ledger_event_signature(
+                        event, trusted_keys
+                    )
+                )
+            else:
+                errors.extend(
+                    f"line {index} {message}"
+                    for message in signature_shape_errors(event["signature"])
+                )
+        elif trusted_keys is not None:
+            errors.append(f"line {index} is unsigned")
         if type(event.get("seq")) is not int or event.get("seq") != index:
             errors.append(f"line {index} has seq {event.get('seq')!r}, expected {index}")
         if event.get("prev") != _sha256_text(running):

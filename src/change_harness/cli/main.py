@@ -26,7 +26,12 @@ from .. import __version__
 from . import repo_root
 from .. import resources
 from .audit import AuditError, error_document, explain_decision, observe_repo
-from ..verification.ledger import LocalLedger, load_signing_key, parse_trusted_keys
+from ..verification.ledger import (
+    LocalLedger,
+    check_ledger_text,
+    load_signing_key,
+    parse_trusted_keys,
+)
 from ..policy import PolicyError
 from ..report import build_report, write_report
 from ..verification.runtime import run_runtime
@@ -1879,6 +1884,19 @@ def _add_ledger_parser(sub: argparse._SubParsersAction) -> None:
     )
     checkpoint.add_argument("--out", required=True, type=Path)
     checkpoint.add_argument("--ttl-seconds", type=int, default=3600)
+    events = ledger_sub.add_parser(
+        "verify-events", help="verify merge-ledger event signatures"
+    )
+    events.add_argument("--events", required=True, type=Path)
+    events.add_argument(
+        "--trusted-key",
+        dest="ledger_trusted_key",
+        action="append",
+        default=[],
+        metavar="KEY_ID=BASE64",
+        help="trusted ledger signing key; repeat for earlier signers",
+    )
+
     verify = ledger_sub.add_parser(
         "verify", help="verify a signed checkpoint against the local ledger"
     )
@@ -1896,6 +1914,33 @@ def _add_ledger_parser(sub: argparse._SubParsersAction) -> None:
 
 
 def _run_ledger(args: argparse.Namespace) -> int:
+    if args.ledger_command == "verify-events":
+        try:
+            trusted = _parse_ledger_trusted_keys(args.ledger_trusted_key)
+            if not trusted:
+                raise ValueError(
+                    "at least one --trusted-key is required to verify events"
+                )
+            with open(args.events, "r", encoding="utf-8", newline="") as handle:
+                text = handle.read()
+            errors, legacy = check_ledger_text(text, trusted_keys=trusted)
+        except (OSError, ValueError) as exc:
+            print(json.dumps({"ok": False, "errors": [str(exc)]}, indent=2))
+            return 1
+        print(
+            json.dumps(
+                {
+                    "ok": not errors,
+                    "errors": errors,
+                    "legacy_events": legacy,
+                    "events": str(args.events),
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0 if not errors else 1
+
     if args.ledger_command == "checkpoint":
         try:
             ledger, _trusted = _open_ledger(

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,11 +12,13 @@ import {
   MERGE_STRATEGY_MERGE_QUEUE,
   MergeRefusal,
   assertDirectMergeAllowed,
+  canonicalLedgerEvent,
   evaluateCandidateTree,
   parseArgs,
   requiresCandidateTree,
   resolveRiskClass,
   resolveStrategy,
+  signLedgerEvent,
   validateCandidateTree,
   validateCandidateCheck,
   validateHeadTree,
@@ -518,4 +521,28 @@ test("CLI R0 dry-run stays compatible without a candidate tree check", () => {
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("ledger events sign canonically with Ed25519", () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
+  const event = {
+    schema: "change-harness/ledger-event/v0.1",
+    seq: 1,
+    prev: "sha256:" + "0".repeat(64),
+    type: "CONSUMED",
+    permit_id: "permit-1",
+    at: "2026-12-11T00:00:00Z",
+  };
+  const signed = signLedgerEvent(event, privateKey, "ledger-1");
+  assert.deepEqual(Object.keys(signed.signature).sort(), ["alg", "key_id", "sig"]);
+  assert.equal(signed.signature.alg, "ed25519");
+  assert.equal(signed.signature.key_id, "ledger-1");
+  const verify = (value) => crypto.verify(
+    null,
+    Buffer.from(canonicalLedgerEvent(value), "utf8"),
+    publicKey,
+    Buffer.from(value.signature.sig, "base64"),
+  );
+  assert.equal(verify(signed), true);
+  assert.equal(verify({ ...signed, seq: 2 }), false);
 });
