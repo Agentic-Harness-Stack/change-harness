@@ -273,6 +273,7 @@ class LedgerSequenceRefusalShapeTests(unittest.TestCase):
         permit = {
             "schema": "change-harness/merge-permit/v0.1",
             "permit_id": "permit-1",
+            "epoch": 1,
             "expires_at": "2026-11-22T00:10:00Z",
         }
         self.assertTrue(ledger.consume(permit, "request-1", now=NOW).ok)
