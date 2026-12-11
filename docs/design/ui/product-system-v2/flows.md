@@ -26,7 +26,15 @@ Failure branches:
 4. “I ran it, re-check”.
 5. State returns to 待验证 or 保护已生效.
 
-## 3. Local evidence audit
+## 3. Extend reviewer seats
+
+1. Trust page shows the minimum three seats.
+2. “添加席位” tile/action opens the seat extension flow.
+3. New seat requires name, owner, public key handoff, and test.
+4. Update review policy/quorum; re-check trust evidence.
+5. Do not remove a seat that is required by the current quorum without a policy update.
+
+## 4. Local evidence audit
 
 1. Evidence page: three summaries.
 2. Filter by type/time/status.
@@ -34,7 +42,7 @@ Failure branches:
 4. Inspect proof, source, freshness, limitation.
 5. Move to Trust if the gap is reviewer/root-related.
 
-## 4. Remote operator
+## 5. Remote operator
 
 1. Login with GitHub.
 2. Tenant context bar: tenant/repository/operator.
@@ -44,7 +52,7 @@ Failure branches:
 6. Instance Operations (operator capability): R3/canary/policy/health.
 7. Trust read-only.
 
-## 5. Remote errors
+## 6. Remote errors
 
 - Tenant denied/403: reason + contact path; no navigation.
 - Expired session: re-login; preserve return target.

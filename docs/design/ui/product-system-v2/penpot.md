@@ -48,7 +48,7 @@ Build components on `01 Components`; pages instance them, never detach.
 - Input/select/search/field-error.
 - Panel/card with header slot.
 - Stepper step: done, active, locked.
-- Task/blocker row, reviewer seat, evidence row, table row.
+- Task/blocker row, reviewer seat, add-seat tile, evidence row, table row.
 - Drawer, modal, empty state, loading skeleton, error banner, command block.
 - Sidebar repo row, context bar, tabs, right-rail card.
 

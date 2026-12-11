@@ -42,6 +42,10 @@
       updateContext(mode.dataset.mode);
       return;
     }
+    if (event.target.closest("[data-add-seat]")) {
+      addSeat();
+      return;
+    }
     const step = event.target.closest(".step[data-step]");
     if (step) {
       document.querySelectorAll(".step").forEach((item) => item.classList.remove("active"));
@@ -74,6 +78,17 @@
     document.getElementById("context-status").textContent = remote ? "只读模式" : "需要处理";
     document.getElementById("context-status").className = remote ? "status-pill info" : "status-pill warn";
     if (!remote) showPage("overview");
+  }
+
+  function addSeat() {
+    const grid = document.getElementById("seat-grid");
+    const addTile = grid.querySelector(".add-seat");
+    const count = grid.querySelectorAll(".seat:not(.add-seat)").length + 1;
+    const seat = document.createElement("article");
+    seat.className = "seat";
+    seat.innerHTML = `<div><strong>custom_reviewer_${count}</strong><span class="status-pill muted">未配置</span></div><p>负责人：未注册</p><p>公钥：未导入</p><button class="link" type="button">查看交接</button>`;
+    grid.insertBefore(seat, addTile);
+    document.getElementById("seat-caption").textContent = `最低 3 席，当前 ${count} 席；可按资源继续扩展。`;
   }
 
   function openDrawer() {

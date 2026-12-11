@@ -35,7 +35,7 @@ Primary:
 
 Secondary:
 
-5. **Trust & permissions** — reviewer seats, root, policy, credentials.
+5. **Trust & permissions** — reviewer seats (minimum 3, extensible), root, policy, credentials.
 6. **Instance Operations** — R3/canary/policy/instance health, operator-only.
 7. **Help** — glossary, version, security boundary, docs.
 
@@ -62,7 +62,7 @@ small deployment may grant both trust and instance capabilities to one person.
 | Overview | Is it protected; what next? | Continue setup / fix blocker | protection snapshot, blockers, evidence summary |
 | Setup | How do I finish onboarding? | Current step action/handoff | setup state, verification results |
 | Evidence | What proves the state? | Filter/open evidence | ledger/readiness/trust evidence |
-| Trust | Who can act and what is root? | Handoff command | reviewer seats, root, policy, credentials |
+| Trust | Who can act and what is root? | Handoff command / add seat | reviewer seats (min 3, extensible), root, policy, credentials |
 | Instance Operations | Can the instance enable R3? | Operator action/diagnostic | R3 checks, canary, policy, health |
 | Help | What does this mean? | Open docs | version, glossary, boundary |
 

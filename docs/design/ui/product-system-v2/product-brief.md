@@ -67,7 +67,7 @@ Reads evidence, trust configuration, and operations state. No mutation.
 | 保护状态 | Whether a fresh protection snapshot and required checks currently hold for a repository |
 | 保护快照 | The evidence bundle that proves the current protection state |
 | 阻塞项 | A concrete condition preventing protection from taking effect |
-| 信任与权限 (Trust) | Repository-level reviewer seats, root anchors, review policy, and credential boundaries |
+| 信任与权限 (Trust) | Repository-level reviewer seats, root anchors, review policy, and credential boundaries. At least three seats are required; the repository may add more seats when it has resources. |
 | 实例运维 (Instance Operations) | Change Harness instance-level R3/canary/policy/health/rollout readiness |
 | 交接 (handoff) | A sensitive action performed in terminal or browser, then re-checked in the UI |
 | 维护者实例 | A Change Harness deployment root, not a consumer repository |

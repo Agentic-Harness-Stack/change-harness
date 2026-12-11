@@ -58,7 +58,7 @@ slightly lifted surfaces, not pure black/white.
 - **Card/panel**: title, description, content, optional action; one primary
   action.
 - **Stepper**: completed/active/locked; number, title, status; keyboard reachable.
-- **Phase/task row**: title, detail, status, action/handoff.
+- **Reviewer seat / add-seat tile**: minimum three seats; dashed add-seat tile for extension; each seat shows owner, key presence, test status, handoff.
 - **Evidence row**: proof, type, time, status, open detail.
 - **Table**: header, rows, empty/loading/error; no horizontal scroll at 1280.
 - **Drawer**: detail; title, metadata, sections, close; focus trap.

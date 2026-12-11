@@ -299,6 +299,11 @@ body.remote-mode .operator-only { display: block; }
 .chip.active { color: var(--accent); border-color: #c7e3d4; background: var(--accent-soft); }
 
 .seat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.panel-actions { display: flex; gap: 6px; }
+.add-seat { border-style: dashed; background: transparent; color: var(--accent); text-align: left; min-height: 130px; }
+.add-seat:hover { background: var(--accent-soft); border-color: #9ccfb9; }
+.add-seat p, .add-seat small { color: var(--muted); }
+.add-seat strong { font-size: 12px; }
 .seat { padding: 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
 .seat > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .seat strong { font-size: 11.5px; }

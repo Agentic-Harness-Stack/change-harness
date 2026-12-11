@@ -33,6 +33,9 @@ and policy internals are secondary unless they directly explain a user outcome.
 - **Setup is a four-step wizard**: Prepare → Identity & credentials → Root &
   reviewers → Verify. Local can perform safe local actions/handoffs; Remote is
   read-only.
+- **Reviewer seats are extensible**: at least three seats are required; a
+  repository with resources may add more. Adding a seat requires owner/key/
+  handoff/test and an updated review policy/quorum.
 - **Capability-based permissions**: Trust is repository-level; Instance
   Operations is instance-level and operator-only. A small self-hosted deployment
   may combine capabilities in one person; the UI must not assume either.

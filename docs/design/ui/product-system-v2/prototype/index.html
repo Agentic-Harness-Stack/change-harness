@@ -208,11 +208,12 @@
           <div class="page-head"><span class="eyebrow">信任与权限</span><h1>仓库信任配置</h1><p>查看 Reviewer 席位、Root、评审策略和凭据边界。</p></div>
           <div class="trust-grid">
             <section class="panel">
-              <div class="panel-head"><div><h2>评审席位（Reviewer）</h2><p>3 个席位；公钥和测试状态。</p></div><button class="btn btn-ghost btn-small" type="button">交接命令</button></div>
-              <div class="seat-grid">
+              <div class="panel-head"><div><h2>评审席位（Reviewer）</h2><p id="seat-caption">最低 3 席，可按资源扩展；公钥和测试状态。</p></div><div class="panel-actions"><button class="btn btn-ghost btn-small" type="button" data-add-seat>添加席位</button><button class="btn btn-ghost btn-small" type="button">交接命令</button></div></div>
+              <div class="seat-grid" id="seat-grid">
                 <article class="seat"><div><strong>primary_reviewer</strong><span class="status-pill ok">已测试</span></div><p>负责人：alice</p><p>公钥：已导入</p><button class="link" type="button">查看详情</button></article>
                 <article class="seat"><div><strong>adversarial_reviewer</strong><span class="status-pill warn">待测试</span></div><p>负责人：bob</p><p>公钥：已导入</p><button class="link" type="button">查看详情</button></article>
                 <article class="seat"><div><strong>contracts_reviewer</strong><span class="status-pill muted">未配置</span></div><p>负责人：未注册</p><p>公钥：未导入</p><button class="link" type="button">查看交接</button></article>
+                <button class="seat add-seat" type="button" data-add-seat><strong>＋ 添加席位</strong><p>最低 3 席；有资源可扩展更多评审人。</p><small>新增席位后需更新评审策略和 seat registry。</small></button>
               </div>
             </section>
             <section class="panel"><div class="panel-head"><div><h2>Root 与策略</h2><p>信任根、评审策略和风险上限。</p></div></div><div class="kv"><div><span>Root 指纹</span><strong>root_2026_01 · 已验证</strong></div><div><span>评审策略</span><strong>2-of-3 · 高风险需 adversarial</strong></div><div><span>风险上限</span><strong>R1</strong></div><div><span>常设授权</span><strong class="warn-text">1 项待确认</strong></div></div></section>

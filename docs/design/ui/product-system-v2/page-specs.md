@@ -85,7 +85,7 @@ Steps:
 1. **准备** — checkout/config/profile; verify local files; scaffold preview.
 2. **身份与凭据** — install GitHub App; create environment/secrets; verify
    binding. Sensitive values stay in terminal/browser.
-3. **Root 与评审** — root, reviewer seats, review policy; handoff commands.
+3. **Root 与评审** — root, minimum three reviewer seats (extensible), review policy; handoff commands.
 4. **验证** — required check, canary, protection snapshot; final re-check.
 
 Each step shows:
@@ -136,9 +136,9 @@ Purpose: repository-level trust and authorization.
 
 Layout: tabs or section stack:
 
-1. Reviewer seats — owner, public-key presence, test status, handoff command.
+1. Reviewer seats — at least three; add more if the repository has resources. Each seat shows owner, public-key presence, test status, and handoff command. A dashed “添加席位” tile opens the seat extension flow.
 2. Root / trust anchors — fingerprints, signing status, revocation.
-3. Review policy — quorum, risk-to-seat mapping.
+3. Review policy — quorum (2-of-N or configured), risk-to-seat mapping; adding a seat updates the quorum/seat registry.
 4. Credentials & rotation — App/signer references, last/next rotation.
 
 Rules:
