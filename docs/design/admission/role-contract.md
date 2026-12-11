@@ -44,7 +44,7 @@ Attestations bind repository, change id, head_sha/head_tree, policy, nonce, and 
 
 ## Self-review
 
-Self-review prevention is explicitly **out of scope** for the base admission contract. The base path does not resolve or consume author identity, so it does not and cannot establish whether an approver is the author or fixer. A deployment that requires that separation adds the optional ADR 0009 overlay (`author-principal-mapping`), which supplies author aliases and an auditable binding; it excludes matching attestations from quorum but is not identity evidence, independence, or part of this base contract.
+Self-review prevention is explicitly **out of scope** for the base admission contract. The base path does not resolve or consume author identity, so it does not and cannot establish whether an approver is the author or fixer. A deployment that requires that separation opts in to the optional ADR 0009 overlay (`author-principal-mapping`), which supplies author aliases and an auditable binding; it excludes matching attestations from quorum but is not identity evidence, independence, or part of this base contract. The overlay is off by default; with it off the live workflow records that self-review exclusion is not enforced.
 
 ## Feedback loop
 
@@ -54,7 +54,7 @@ When evidence or review fails, the gate reports reasons on the PR check/comment.
 
 - Implemented: verifier, adjudicator, separate merger identity, main-run OIDC, keyless trusted tests, reviewer routing, signed reviewer attestations in live admission, RootApproval verification/upload, and hidden/structured admission tests.
 - Remaining: provider-neutral permit fields (`app_id`, `installation_id`, `merge_group_ref` are still GitHub-shaped); R1/R2 live supply is blocked by the absent root-signed registry and admission variables.
-- Live deployment caveat: the current verdict/enforce path always enables the ADR 0009 author overlay and does not pass `--tree`, `--policy-digest`, `--evidence-digest`, or `--grant-id`. The base library remains author-agnostic; exact tree/policy/evidence/grant binding is not a live guarantee yet.
+- Live deployment caveat: the current verdict/enforce path passes `--tree` and `--policy-digest`, but not `--evidence-digest` or `--grant-id`. The ADR 0009 author overlay is opt-in through the `CHANGE_HARNESS_AUTHOR_OVERLAY` repository variable (default off); when off, no `--author` is passed and the run records a warning plus step-summary notice that self-review exclusion is not enforced. The base library remains author-agnostic; exact evidence/grant binding is not a live guarantee yet.
 - Policy conflict: `root/authority.yaml` is R0-only while `policies/change-harness.policy.json` declares R3-unrestricted; the deployed ceiling remains R0 until the owner reconciles G-02.
 - Author inputs retired in reviewer orchestration: `orchestrate_review` no longer accepts an author, fixer, author seat, or fixer seat, and the author/fixer conflict helpers (`role_conflicts`, `reviewer_may_approve`) and their reason codes are gone. A reviewer is never abstained for being the author or a fixer; independence is enforced among reviewers only (duplicate principal/seat, shared independence dimension). Legacy callers that pass `author=` fail with `TypeError`. The `cli.py self-review` command remains, but only as an advisory out-of-band org policy per ADR 0009 decision 4 — it is not wired into admission.
 - Secret-boundary item resolved: privileged App/evidence/permit secrets live in the protected `admission` environment and matching repository-scoped copies are deleted (ADR 0006); local root/App key custody remains D-13.
@@ -64,7 +64,7 @@ When evidence or review fails, the gate reports reasons on the PR check/comment.
 1. The change is untrusted; the base admission contract does not read author identity, vendor, model, framework, or context. An optional ADR 0009 overlay may supply author aliases for excluding matching attestations; that is additional policy, not identity evidence or independence.
 2. A reviewer may not merge the change it reviewed.
 3. Reviewer independence is machine-checked on the fields the attestation actually carries: distinct seat names within a quorum, plus the vendor, model-family, framework and context fields that `_distinct_conflict` compares. There are no credential or trust-domain fields on `Attestation`, so those dimensions are **not** checked; a deployment that needs them must supply them outside admission.
-4. Self-review prevention is out of scope for the base contract; a deployment that requires it must add the optional ADR 0009 org policy with an auditable author binding.
+4. Self-review prevention is out of scope for the base contract; a deployment that requires it must opt in to the optional ADR 0009 overlay with an auditable author binding (`CHANGE_HARNESS_AUTHOR_OVERLAY=true` in the live workflows) and accept the residual trust of the operator-supplied alias.
 5. A permit binds the landing object (base/head, candidate/result tree, evidence, policy, epoch, expiry) and is consumed before merge. Reviewer attestations bind the head tree; the landing tree is bound at permit issuance.
 6. Missing, stale, or ambiguous evidence fails closed.
 7. Core role routing must not depend on GitHub-specific identifiers.

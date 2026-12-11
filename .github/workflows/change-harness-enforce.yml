@@ -787,6 +787,9 @@ jobs:
           QUORUM_POLICY: ${{ vars.CHANGE_HARNESS_QUORUM_POLICY }}
           ATTESTATION_KEYS_DIR: ${{ vars.CHANGE_HARNESS_ATTESTATION_KEYS_DIR }}
           REQUIRED_SEATS: ${{ vars.CHANGE_HARNESS_REQUIRED_SEATS }}
+          # ADR 0009 author overlay opt-in. Unset/empty/false keeps admission
+          # author-agnostic; only an explicit true adds --author arguments.
+          CHANGE_HARNESS_AUTHOR_OVERLAY: ${{ vars.CHANGE_HARNESS_AUTHOR_OVERLAY }}
           GH_TOKEN: ${{ github.token }}
           # Same source as the evidence step below. RISK has to be here, not
           # read later: this step is what decides whether a verdict is built.
@@ -877,25 +880,55 @@ jobs:
             fi
             exit 1
           fi
-          # Resolve the author from the live PR object, not from the
-          # workflow_run payload: exclusion must be deterministic against the
-          # same PR whose base/head the verdict binds. The admission principal
-          # is the explicit `github:<login>` form, so only an attestation whose
-          # principal is exactly that string can be the author. Mapping a
-          # seat principal such as `agent:alpha` or `human:alice` to a GitHub
-          # login is not done here; that mapping remains a deployment residual.
-          AUTHOR_LOGIN=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .user.login) || {
-            echo "cannot resolve the author of PR $PR_NUMBER; refusing" >&2
-            exit 1
-          }
-          if [ -z "$AUTHOR_LOGIN" ]; then
-            echo "PR $PR_NUMBER has no author login; refusing" >&2
-            exit 1
-          fi
-          AUTHOR_ARGS=(--author "github:$AUTHOR_LOGIN")
-          AUTHOR_ALIAS=$(PYTHONPATH="$HARNESS/src" python3 -c 'import sys; from pathlib import Path; from change_harness.consumer_config import load_config; c=load_config(Path(sys.argv[1])); print(c.author or "")' "$GITHUB_WORKSPACE/change-harness.yaml" 2>/dev/null || true)
-          if [ -n "$AUTHOR_ALIAS" ]; then
-            AUTHOR_ARGS+=(--author "$AUTHOR_ALIAS")
+          # ADR 0009 author overlay is opt-in. The base admission contract is
+          # author-agnostic: an unset, empty, or false CHANGE_HARNESS_AUTHOR_OVERLAY
+          # passes no --author, so no attestation is excluded on author grounds.
+          # An unrecognized non-empty value is refused instead of silently
+          # disabling or enabling the overlay.
+          AUTHOR_OVERLAY_ENABLED=false
+          case "$(printf '%s' "${CHANGE_HARNESS_AUTHOR_OVERLAY:-}" | tr '[:upper:]' '[:lower:]')" in
+            ""|false|off|0) ;;
+            true|on|1) AUTHOR_OVERLAY_ENABLED=true ;;
+            *)
+              echo "CHANGE_HARNESS_AUTHOR_OVERLAY must be true or false; got '${CHANGE_HARNESS_AUTHOR_OVERLAY:-}'; refusing" >&2
+              exit 1
+              ;;
+          esac
+          AUTHOR_ARGS=()
+          if [ "$AUTHOR_OVERLAY_ENABLED" = "true" ]; then
+            # Resolve the author from the live PR object, not from the
+            # workflow_run payload: exclusion must be deterministic against the
+            # same PR whose base/head the verdict binds. The admission principal
+            # is the explicit `github:<login>` form, so only an attestation whose
+            # principal is exactly that string can be the author. Mapping a
+            # seat principal such as `agent:alpha` or `human:alice` to a GitHub
+            # login is not done here; that mapping remains a deployment residual.
+            AUTHOR_LOGIN=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .user.login) || {
+              echo "cannot resolve the author of PR $PR_NUMBER; refusing" >&2
+              exit 1
+            }
+            if [ -z "$AUTHOR_LOGIN" ]; then
+              echo "PR $PR_NUMBER has no author login; refusing" >&2
+              exit 1
+            fi
+            AUTHOR_ARGS+=(--author "github:$AUTHOR_LOGIN")
+            AUTHOR_ALIAS=$(PYTHONPATH="$HARNESS/src" python3 -c 'import sys; from pathlib import Path; from change_harness.consumer_config import load_config; c=load_config(Path(sys.argv[1])); print(c.author or "")' "$GITHUB_WORKSPACE/change-harness.yaml" 2>/dev/null || true)
+            if [ -n "$AUTHOR_ALIAS" ]; then
+              AUTHOR_ARGS+=(--author "$AUTHOR_ALIAS")
+            fi
+          else
+            # Compensating detective control: make the weaker policy visible in
+            # the log and on the PR check instead of silently dropping the only
+            # live self-review exclusion. Admission remains author-agnostic;
+            # the deployment must either enable the overlay or enforce
+            # author/reviewer separation outside admission and record that risk
+            # acceptance (docs/design/admission/author-principal-mapping.md).
+            echo "::warning title=Author overlay disabled::CHANGE_HARNESS_AUTHOR_OVERLAY is not true; admission is author-agnostic and self-review exclusion is NOT enforced. Enable the ADR 0009 overlay or apply the documented out-of-band compensating control."
+            {
+              echo "### Author overlay disabled"
+              echo ""
+              echo "The ADR 0009 author overlay is off (\`CHANGE_HARNESS_AUTHOR_OVERLAY\` is not \`true\`). Admission is author-agnostic; **self-review exclusion is not enforced** by this verdict. Enable the overlay or apply the documented out-of-band control and record the risk acceptance."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
           ADMISSION_INPUTS=""
           if [ -f "$ATTESTATIONS" ] && grep -q '"schema": *"change-harness/admission-inputs/v0.1"' "$ATTESTATIONS"; then

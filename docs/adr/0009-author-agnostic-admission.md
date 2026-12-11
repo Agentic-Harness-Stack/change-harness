@@ -1,6 +1,6 @@
 # ADR 0009: Author-agnostic admission and reviewer-only independence
 
-> **Current-state note (2026-12-11):** the base library is author-agnostic, but the live verdict/enforce path always passes `--author` and omits tree/policy/evidence/grant binding. Author overlay opt-in and exact binding are approved targets.
+> **Current-state note (2026-12-11):** the base library is author-agnostic. The live verdict/enforce path binds tree and policy, exposes the ADR 0009 author overlay as an explicit repository-variable opt-in (`CHANGE_HARNESS_AUTHOR_OVERLAY`, default off), and warns when the overlay is off. Evidence/grant binding remains an approved target (`--evidence-digest`, `--grant-id` are not passed yet).
 
 ## Status
 

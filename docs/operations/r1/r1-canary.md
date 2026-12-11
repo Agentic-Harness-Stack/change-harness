@@ -195,11 +195,21 @@ pass it explicitly. Treat the following as required before R1 enforcement:
   `--admission-inputs`, `--seat-registry`, `--attestations`, `--quorum-policy`,
   `--attestation-public-keys-dir`, and `--author`, and it rejects an R1 bundle
   without a passed verification object.
+- The ADR 0009 author overlay is opt-in. Set repository variable
+  `CHANGE_HARNESS_AUTHOR_OVERLAY=true` when the deployment wants the live path
+  to exclude the PR author's `github:<login>` and the main-pinned config alias
+  from quorum. With the variable unset or false, no `--author` is passed, the
+  base path stays author-agnostic, and the run emits a warning plus step-summary
+  notice that self-review exclusion is not enforced. In that case the operator
+  must record the out-of-band separation control or explicit risk acceptance.
 
 The privileged enforce workflow now passes those inputs: it reads the seven
-admission/quorum variables and forwards `--admission-inputs`, `--seat-registry`,
-`--attestations`, `--quorum-policy`, `--attestation-public-keys-dir`, and
-`--author` (`change-harness-enforce.yml`; `tests/unit/admission/test_quorum_wiring.py`). The
+admission/quorum variables, reads `CHANGE_HARNESS_AUTHOR_OVERLAY`, forwards
+`--admission-inputs`, `--seat-registry`, `--attestations`, `--quorum-policy`,
+`--attestation-public-keys-dir`, and conditionally `--author`
+(`change-harness-enforce.yml`; `tests/unit/admission/test_quorum_wiring.py`,
+`tests/workflows/test_workflow_security_steps.py`). It also passes `--tree` and
+`--policy-digest`; it does not yet pass `--evidence-digest` or `--grant-id`. The
 remaining blocker is operational and root-owned: a root-signed
 `root/seat-registry.json`, per-agent attestation keys, reviewer attestations, and
 a live canary run. That work is doc-harness deployment/operator work; #659 closed on 2026-12-09 as blocked/external.
