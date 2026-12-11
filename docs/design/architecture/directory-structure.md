@@ -2,9 +2,10 @@
 
 > **Historical migration plan, 2026-12-09.** It is not a current layout contract
 > and does not authorize further moves. The current tree and
-> [repository-layout.md](repository-layout.md) are authoritative. ADR 0039
-> remains **Proposed**; completed domain/test/service moves are
-> owner-authorized experimental changes, not an accepted normative target.
+> [repository-layout.md](repository-layout.md) are authoritative. ADR 0039 is
+> accepted for the **current experimental domain layout** (owner-ratified
+> 2026-12-11); completed domain/test/service moves are ratified, while further
+> moves need a new ADR.
 
 ## Current state
 
