@@ -104,7 +104,7 @@ python3 scripts/check_trust_policy.py --root-dir . \
   --trustees root/trustees.yaml
 
 # README contract
-PYTHONPATH=src python -m unittest tests.test_readme_contract -v
+PYTHONPATH=src python -m unittest tests.contract.docs.test_readme_contract -v
 
 # Local read-only checks
 ch doctor

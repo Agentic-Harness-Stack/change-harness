@@ -1,0 +1,766 @@
+# Change Harness UI 页面清单
+
+> 状态：page inventory（2026-12-10）。覆盖 Local Console（current v1）与 Remote UI
+> （experimental）。本文是页面级 UX 清单，不是支持声明；代码和测试优先。
+> 章程与信息架构见 [README.md](README.md)。
+>
+> 观察边界：Local Console 用隔离 fixture 在 1440×900 与 390×844 做过 Playwright
+> smoke；Remote UI 未在真实实例上截图。所有未观察项在每页 `Open questions` 与
+> 文末 §7 中保留。
+
+## 1. 阅读方式
+
+- 页面 ID：`L*` = Local Console；`R*` = Remote UI；`X*` = 跨端共享状态/交接。
+- `Status` 只使用：`current`、`experimental`、`target`、`unverified`。
+- `Primary action` 每页最多一个；`Secondary` 必须更弱。
+- Data contract 只列 UI 消费字段，不复制完整 API schema；不列出 secret 值。
+- “已观察”只指本次 Playwright smoke，不代表其他 viewport/状态已验证。
+
+## 2. Local Console 页面总览
+
+| ID | 页面 | Route / Surface | Status | Primary action | 主要 API |
+|---|---|---|---|---|---|
+| L1 | 概览 Overview | `#/r/<repo_id>` | current | 继续接入 / 查看保护详情 / 修复问题 / 开始接入 | `GET /api/v1/repos/{id}/overview` |
+| L2 | 接入 Setup | `#/r/<repo_id>/setup` | current | 当前阶段任务动作 | `GET /api/v1/repos/{id}/setup`、`/r3`、`/adoption` |
+| L3 | 证据 Evidence | `#/r/<repo_id>/evidence` | current | 查看某一摘要 | `GET /api/v1/repos/{id}/evidence` |
+| L4 | 全部仓库 All repositories | `#/repos` | current | 添加仓库 | `GET /api/v1/workspace` |
+| L5 | 帮助 Help | `#/help` | current | 打开文档 | `GET /api/v1/meta` |
+| L6 | 添加仓库 dialog | overlay | current | 添加 | `POST /api/v1/workspace/repos` |
+| L7 | 详情 drawer | overlay | current | 无（只读详情） | 多来源：protection、readiness、trust、admissions、scaffold preview |
+| L8 | Fatal / blocked shell | `#fatal` | current | 重新运行 `ch ui` / 刷新 | 无（客户端错误） |
+| L9 | 空仓库态 | `#/repos` empty | current | 添加仓库 | `GET /api/v1/workspace` |
+
+Local Console 的 route 是 Hash route；直接打开 `#/r/<id>/...` 仍需要初始 URL 中的
+`#token=...` 已写入 `sessionStorage`。`#/repos` 与 `#/help` 隐藏区域导航。
+
+## 3. Local Console 页面规格
+
+### L1 概览 Overview
+
+**Purpose**：回答“这个 repo 现在是否受保护；如果不是，唯一下一步是什么”。
+
+**Entry/exit**：默认落地 `#/r/<repo_id>`；repo switcher、L4 选择、L2/L3 区域导航可
+进入；主行动去 L2、L3 或 L5；保护依据“查看”打开 L7。
+
+**Layout zones**：sticky top bar → area nav → 单列 main（max 880px）→ page head →
+repo head → hero（状态/解释/主次按钮）→ “接下来”三条 → “保护依据”摘要。没有首屏
+metrics、完整表、账本或凭据明细。
+
+**Content priority（above the fold）**：
+
+1. repo name + 本地 checkout；
+2. 状态 label + 最近检查时间；
+3. 一句状态解释；
+4. 唯一主按钮（secondary “查看证据”）；
+5. “接下来”三条。
+
+**Primary action**：由 `primary_action.label/target` 决定，映射到 setup、evidence 或
+help；不提供“创建 App/secret/root”按钮。
+
+**States**：
+
+- `未接入`：无 `change-harness.yaml`；CTA“开始接入”。
+- `接入中`：配置存在但 snapshot 缺失/不完整；CTA“继续接入”。
+- `待验证`：配置/App/root 存在但无有效 snapshot；CTA“运行保护检查”。
+- `已受保护`：snapshot 新鲜且 required checks 通过；CTA“查看保护详情”。
+- `需处理`：失败/过期/漂移；CTA“修复问题”。
+- `部署实例`：self-hosted 树，只读；无消费者接入 CTA。
+- API 失败：`#fatal` 固定错误，不显示 green。
+
+**Copy matrix**：标题“仓库状态”；状态 label 使用 §2.3 表；解释来自 `state_line`；
+CTA 使用 `primary_action.label`；三条 next steps 使用服务端 `steps`；错误恢复 =
+刷新 / 重新运行 `ch ui` / 回 `#/repos`。
+
+**Data contract**：`repo.repo_id/full_name/display_name`；`state`、
+`display_state`、`state_line`、`last_checked`；`primary_action.label/target`；
+`steps[].title/detail`；`basis[].id/label/detail/status`；`protection.checks`、
+`protection.snapshot.checked_at/expires_at/digest`。
+
+**Handoff**：概览不执行敏感动作；主行动只导航。`保护依据` drawer 只读。
+
+**Responsive**：桌面单列 max 880px；≤880px 内容不变；≤560px hero 标题缩小，
+摘要行改两列，按钮换行。
+
+**Accessibility**：`h1/h2` 层级、badge 文本、drawer 打开后 focus 到 close；未验证
+drawer 关闭后的 focus 返回。
+
+**Acceptance**：`tests/integration/ui/test_ui_server.py` 覆盖四状态/overview；
+`tests/unit/admission/test_protection.py` 覆盖状态派生。本次 Playwright 观察到
+`接入中` 形态，无 console error。
+
+**Open questions**：`已受保护` 与 `需处理` 的真实 fixture 未观察；live ruleset 未
+强制 verdict 时，概览是否应把 `已受保护` 降级或加 caveat？
+
+### L2 接入 Setup
+
+**Purpose**：按四阶段完成接入；把敏感动作交给 terminal/docs，UI 只做安全本地写入。
+
+**Entry/exit**：`#/r/<id>/setup`；来自 L1 主行动或 area nav。阶段任务可打开 L7
+（scaffold preview）；终态回 L1，证据去 L3。
+
+**Layout zones**：page head → repo head + state badge/classification → 安全边界 notice
+→（可选）已有配置 reconcile → 四阶段 accordion → Reviewer 三席 card → R3 就绪 card
+→ 采纳计划 card。已完成阶段折叠，当前阶段默认展开。
+
+**Content priority**：
+
+1. 当前阶段与状态；
+2. 当前任务及 `why`；
+3. 安全动作“预览并写入”或 terminal handoff；
+4. 已有配置复用/修复；
+5. Reviewer/R3/Adoption 只读状态。
+
+**Primary action**：当前 task 的动作。`local/scaffold` → “预览并写入”；`terminal` →
+复制命令 + “我已执行，重新检查”；`docs` → 打开文档；“done” → 已完成。
+
+**States**：
+
+- 四阶段 `done/doing/todo/blocked/pending_verification`；
+- task `done/doing/needs_operator/todo/blocked`；
+- `pending_verification`：显示“本地配置已存在”，提示先 `ch protection refresh`，
+  不重复安装；
+- scaffold preview：drawer 显示将写/不会写；preview token 过期后拒绝写入；
+- R3/adoption API 失败：对应 card 显示固定错误，不影响主阶段；
+- 老仓库 reconcile：`reuse/repair/manual` 三类列表。
+
+**Copy matrix**：标题“接入这个仓库”；安全边界“App 安装、密钥、root 和 canary 需要
+操作员在终端或浏览器完成；浏览器不接收密钥”；scaffold 确认“不会创建 App、不会上传
+密钥、不会生成 root 密钥、不会修改 GitHub 设置”；错误恢复 = 重新预览 / 复制命令 /
+刷新。
+
+**Data contract**：`phases[].id/title/status/tasks[]`；`current_phase`；
+`classification`；`reconcile.reuse/repair/manual`；`reviewers`；`r3.ready/blockers`；
+`adoption.coverage.check_runs/required/retire_from_required/advisory/conflicts`。
+不接收 secret 值。
+
+**Handoff**：阶段 1 是 local safe write；阶段 2–4 是 terminal/docs；root/App/secret
+永远没有“执行”按钮。`我已执行，重新检查` 触发 workspace/route 刷新。
+
+**Responsive**：≤860px plan grid 单列，top bar 换行；≤560px 阶段 body 去缩进；
+drawer 全宽。
+
+**Accessibility**：accordion 使用 button；task badge 有文本；命令块有复制按钮；
+scaffold drawer 使用 dialog 语义。未验证 keyboard 全流程和 focus trap。
+
+**Acceptance**：`test_ui_server.py` 覆盖 setup 四阶段/scaffold 预览/IDOR；
+`test_ui_preview.py`、`test_ui_r3.py`。本次 Playwright 观察到 `接入中` setup
+（缺 root），无 console error。
+
+**Open questions**：四阶段真实完成态、reviewer ready、R3 ready 未观察；是否需要
+为长命令提供“复制并打开 terminal”而不只是复制？
+
+### L3 证据 Evidence
+
+**Purpose**：回答“能不能信”：先看裁决、就绪、信任三条摘要，再下钻。
+
+**Entry/exit**：`#/r/<id>/evidence`；来自 L1“查看证据”、area nav。摘要“查看”打开
+L7；drawer 内事件可继续打开详情 drawer。
+
+**Layout zones**：page head → repo head + state badge → 三条 summary list。没有首屏
+完整表或账本。
+
+**Content priority**：
+
+1. 裁决：最近事件、条数、是否已验证；
+2. 就绪：本地/远程状态、最后验证；
+3. 信任：凭据/App/root 的 verified/missing/expired；
+4. 每条摘要的“查看”。
+
+**Primary action**：选择一条摘要下钻；无全局 primary CTA。
+
+**States**：
+
+- summary `pass/attention/fail/skip`；
+- admissions 空：“还没有账本事件”；
+- readiness `PASS/WARN/FAIL/SKIP`；
+- trust `present/verified/missing`；
+- 账本固定“未验证”警告：UI 未验证 hash chain 或签名；
+- API 失败：toast 或 fatal。
+
+**Copy matrix**：标题“能不能信”；副标题“先看三条摘要，再决定查看哪一块”；账本
+“账本事件来自本地工作树或 ledger 分支；控制台尚未验证哈希链或签名”。
+
+**Data contract**：`summary[].label/detail/status/target`；`repo`、`protection`；
+admissions `events[].seq/type/pr/at`；event detail `permit_id/result_tree_sha/
+merge_commit_sha/report_digest/evidence_bundle_digest`；readiness
+`local_status/remote_status/checks[]`；trust `items[].name/status/kind/source`。
+
+**Handoff**：只读；不提供“验证账本”或“重放”按钮。需要终端验证时，命令由 L2/L1
+提供。
+
+**Responsive**：≤560px summary 行两列，按钮换到第二列；drawer 全宽。
+
+**Accessibility**：summary 是 `ul/li`；drawer 内 table 有表头；未验证 notice 使用
+`role="status"`。
+
+**Acceptance**：`test_ui_server.py` 覆盖 evidence 三条摘要；本次 Playwright 观察到
+空裁决/远程未运行/凭据缺失形态，无 console error。
+
+**Open questions**：有真实 ledger event 的详情未观察；是否需要在 UI 内验证 hash
+chain，还是永久保持“未验证 + terminal handoff”？
+
+### L4 全部仓库 All repositories
+
+**Purpose**：管理 workspace registry；查看多 repo 状态并切换。
+
+**Entry/exit**：`#/repos`；顶栏“全部仓库”、无 repo 默认态、L6 成功后回 L1。
+选择 repo → L1；添加 → L6；移除/清理留在本页。
+
+**Layout zones**：page head → 操作行（清理失效检出 / 添加仓库）→ repo table 或
+empty state。
+
+**Content priority**：repo name、本地 checkout、状态、最近检查、告警数、操作。
+
+**Primary action**：添加仓库。Secondary：清理失效检出、移除。
+
+**States**：空列表、正常列表、单行 `error/warnings`、prune 成功/失败、forget 成功/
+失败。移除只删 registry，不删文件；清理只移除路径不存在的条目。
+
+**Copy matrix**：标题“全部仓库”；副标题“选择一个仓库；切换仓库不会改变授权”；
+空态“还没有仓库”；确认文案说明不删除文件。
+
+**Data contract**：`workspace.active_repo_id`；`repos[].repo.repo_id/full_name/
+display_name`；`protection_display/state`；`last_checked`；`warnings`；`error`。
+
+**Handoff**：无；prune/forget 是 workspace registry 写，不是 repo 写。
+
+**Responsive**：表格在窄屏可能拥挤；未观察横向滚动/列折叠。
+
+**Accessibility**：表格有 `th`；repo name 是 button；确认使用 `window.confirm`。
+
+**Acceptance**：`test_ui_server.py` 覆盖 workspace/多 repo/IDOR；本次 Playwright 观察
+到单 repo 列表和空态逻辑（空态通过代码确认）。
+
+**Open questions**：窄屏表格是否需要卡片化？prune/forget 是否应改成非原生 confirm
+dialog？
+
+### L5 帮助 Help
+
+**Purpose**：给出 CLI 版本、API base、绑定、token、安全边界、术语和 docs 入口。
+
+**Entry/exit**：`#/help`；顶栏“帮助”；文档链接外开。
+
+**Layout zones**：page head → 安全/版本 facts → 术语 → docs chip row。
+
+**Content priority**：版本、API base、绑定、token 行为、仓库写入、网络、保护快照
+含义、docs。
+
+**Primary action**：打开文档（多个 docs 平级，视觉为 chip/secondary）。
+
+**States**：meta 成功；meta 失败显示“帮助不可用”notice。
+
+**Copy matrix**：标题“帮助与术语”；token 文案“通过 URL 片段传入并保存在浏览器
+sessionStorage”；快照文案“本地观测缓存，不是签名授权”。
+
+**Data contract**：`tool.version`；`api.base`；`security.bind`；
+`security.token_required`；`docs`。
+
+**Handoff**：打开 README/install/consumer root/GitHub App 文档；不在 UI 内执行。
+
+**Responsive**：chips wrap；未观察窄屏溢出。
+
+**Accessibility**：`kv` 为定义列表；外链 `target="_blank" rel="noreferrer"`。
+
+**Acceptance**：本次 Playwright 观察到 help 页面，无 console error。
+
+**Open questions**：是否需要按接入阶段过滤 docs，避免一次给过多链接？
+
+### L6 添加仓库 dialog
+
+**Purpose**：把本地 checkout 注册到 workspace；不创建 App/key/root。
+
+**Entry/exit**：顶栏“添加仓库”、L4；取消/关闭回原页；提交成功后关闭并进入 L1。
+
+**Layout zones**：modal backdrop → dialog（title、说明、路径、可选 owner/name、
+错误、取消/添加）。
+
+**Content priority**：本地路径（必填）→ owner/name（可选）→ 边界说明。
+
+**Primary action**：添加。Secondary：取消。
+
+**States**：空路径错误、提交中 disabled、API 错误 inline、成功 toast + navigate。
+
+**Copy matrix**：标题“添加仓库”；说明“只写本地工作区注册表，不创建 App、密钥或
+root”；v1 说明“需要本地检出；远程安装发现尚未实现”。
+
+**Data contract**：`path`（必填）、`full_name`（可选）；返回 `repo.repo_id`。
+
+**Handoff**：无；不联网。
+
+**Responsive**：dialog max 560px；≤560px 近似全宽；本次未单独测量。
+
+**Accessibility**：`aria-modal`、labelledby/describedby；打开 focus 到 path；关闭
+返回触发按钮；未验证 focus trap。
+
+**Acceptance**：`test_ui_server.py` 覆盖 add repo/IDOR/path 规则；本次 Playwright
+观察到 dialog，无 console error。
+
+**Open questions**：是否需要路径选择器或 repo 发现？v1 文档明确“远程安装发现尚未
+实现”，不应在 UI 暗示已支持。
+
+### L7 详情 drawer
+
+**Purpose**：承载保护 check、readiness、trust、admissions、event detail、scaffold
+preview，避免常驻三栏。
+
+**Entry/exit**：L1 保护依据、L3 摘要、L2 scaffold；Escape/backdrop/close 关闭；
+hashchange 关闭。
+
+**Layout zones**：右侧 drawer（title + close + body sections）；≤560px 全宽。
+
+**Content priority**：标题/状态 → 来源/时间 → 说明 → 快照/证据 → 动作（仅 scaffold）。
+
+**Primary action**：scaffold preview 内“确认写入”；其他 drawer 无 primary action。
+
+**States**：只读详情、空数据、API 失败 toast、preview token 过期、写入失败。
+
+**Copy matrix**：check detail 显示结果/来源/时间/说明/快照；readiness 显示本地/远程/
+检查项；trust 显示“只显示元数据，不显示密钥值”；admissions 显示“未验证”。
+
+**Data contract**：protection check/snapshot；readiness checks；trust metadata；
+admission event/digests；scaffold `would_write/written/preview_expires_at/
+preview_token`（token 只在内存，不回显到文档）。
+
+**Handoff**：scaffold 是唯一写动作，必须 preview → confirm；其他只读。
+
+**Responsive**：桌面右侧 drawer；≤560px 全宽；未观察长内容滚动/嵌套 drawer。
+
+**Accessibility**：`role="dialog" aria-modal`；focus 到 close；Escape 关闭；未验证
+focus trap 与关闭后 focus 返回。
+
+**Acceptance**：`test_ui_server.py` 覆盖 scaffold preview/confirm、路径脱敏；本次
+Playwright 未打开所有 drawer 类型。
+
+**Open questions**：嵌套 drawer（admissions → event detail）是否应改为同一 drawer
+内 push/pop，避免焦点栈混乱？
+
+### L8 Fatal / blocked shell
+
+**Purpose**：在缺 token、workspace/API 失败、repo 不存在时给出可恢复错误。
+
+**Entry/exit**：`#fatal`；初始化或 route 失败；恢复后刷新/重新运行 `ch ui`。
+
+**Layout zones**：main 顶部 alert；无页面内容。
+
+**Primary action**：无按钮；恢复靠刷新/重新运行。
+
+**States**：缺少 token、无法读取 repo、API 401/网络错误、repo id 不在 registry
+（重定向到 `#/repos`）。
+
+**Copy matrix**：标题“缺少会话令牌”/“无法读取仓库”；说明“请重新运行 ch ui，并打开
+终端打印的 URL。令牌只在 URL 片段中”。
+
+**Data contract**：错误 message 已经过服务端脱敏；不显示绝对路径/secret。
+
+**Handoff**：terminal 重新运行 `ch ui`。
+
+**Responsive**：普通单列。
+
+**Accessibility**：`role="alert"`；无 focus 管理。
+
+**Acceptance**：`test_ui_server.py` 覆盖无 token/401/路径脱敏；本次未故意触发所有
+fatal 分支。
+
+**Open questions**：是否需要在 fatal 中提供“复制 ch ui 命令”按钮？
+
+### L9 空仓库态
+
+**Purpose**：没有 workspace repo 时给出唯一入口。
+
+**Entry/exit**：`#/repos` 空列表；添加仓库 → L6 → L1。
+
+**Layout zones**：page head → 空态卡片（标题、说明、CTA）。
+
+**Primary action**：添加仓库。
+
+**States**：workspace 读取成功但 `repos=[]`；workspace 读取失败走 L8。
+
+**Copy matrix**：标题“还没有仓库”；说明“添加一个本地检出开始。只写本地工作区
+注册表，不创建 App、密钥或 root”。
+
+**Data contract**：`repos=[]`。
+
+**Handoff**：无。
+
+**Acceptance**：代码路径确认；本次 fixture 已有 repo，未单独截图空态。
+
+**Open questions**：空态是否应直接展示“v1 需要本地检出”以降低误解？
+
+## 4. Remote UI 页面总览
+
+| ID | 页面/动作 | Route | Status | Primary action | 数据来源 |
+|---|---|---|---|---|---|
+| R1 | Login | `GET /ui/login` | experimental | Continue with GitHub | 无（静态 shell） |
+| R2 | OAuth start | `GET /ui/login/start` | experimental | 无（302） | OAuth state |
+| R3 | OAuth callback | `GET /ui/callback` | experimental | 无（302 或 error page） | GitHub code/state、tenant binding |
+| R4 | Dashboard | `GET /ui/` | experimental | 无（导航） | `StoreViewProvider`/provider snapshot |
+| R5 | Configuration | `GET /ui/config` | experimental | 无（导航） | config rows |
+| R6 | Evidence | `GET /ui/evidence` | experimental | 无（导航） | evidence items |
+| R7 | Audit | `GET /ui/audit` | experimental | 无（导航） | tenant-scoped audit events |
+| R8 | Error / forbidden / expired | 同路径 400/401/403/500/502/503 | experimental | Return to sign in | 固定 message/code |
+| R9 | Logout | `POST /ui/logout` | experimental | Sign out | session/CSRF |
+
+Remote UI 路由只在 `CHANGE_HARNESS_REMOTE_UI` 为 true 且配置完整时注册；否则 UI
+路由不存在，服务端只保留其已启用的非 UI 端点（例如 `/healthz`、`/readyz`、
+`/metrics` 与 webhook，按部署配置）。所有认证页面都需要有效 session；tenant
+mismatch 为 403，session 缺失/过期/revoked 为 401。
+
+## 5. Remote UI 页面规格
+
+### R1 Login
+
+**Purpose**：让单一 tenant 的 operator 通过 GitHub 登录。
+
+**Entry/exit**：`GET /ui/login`；未登录访问认证页会回到这里。有效 session 会 302 到
+`/ui/`；点击 “Continue with GitHub” → R2。
+
+**Layout zones**：极简 shell（header 品牌，无 nav）→ main `h1 Sign in` + subtitle
+“Single-tenant control plane” → panel 说明 + 登录按钮。
+
+**Content priority**：登录说明 → GitHub 按钮。没有 tenant 数据、没有 config/evidence。
+
+**Primary action**：Continue with GitHub。
+
+**States**：未登录；有效 session（redirect）；session/Store 校验失败（继续显示登录）。
+
+**Copy matrix**：标题“Sign in”；副标题“Single-tenant control plane”；说明“Sign in
+with GitHub to view this deployment's control-plane status, configuration, and
+evidence.”
+
+**Data contract**：无业务数据；只读 session cookie 以决定 redirect。
+
+**Handoff**：OAuth 由 GitHub 完成；UI 不接收密码。
+
+**Responsive**：main max 60rem；panel 自动宽度；未做移动截图。
+
+**Accessibility**：语义化 header/main、`a.button`；无 skip link/focus-visible 规则
+（见 §7）。
+
+**Acceptance**：`test_control_plane_web.py` 覆盖 login HTML/redirect；未做真实
+OAuth 浏览器观察。
+
+**Open questions**：Login 是否需要显示部署的 tenant/repo 名称，帮助 operator 确认
+目标？当前只在登录后显示。
+
+### R2 OAuth start
+
+**Purpose**：生成 single-use state，跳转 GitHub authorize URL。
+
+**Entry/exit**：Login 按钮 → `GET /ui/login/start`；成功 302 到 GitHub；origin
+不允许 → R8 `origin_rejected`；异常 → R8 `login_unavailable`。
+
+**Layout zones**：无页面（redirect）。
+
+**Primary action**：无。
+
+**States**：正常 redirect、origin rejected、state/authorize URL 失败。
+
+**Data contract**：state cookie（`__Host-`、Secure、HttpOnly、SameSite=Lax、
+Path=/）；authorize URL。
+
+**Handoff**：浏览器跳转 GitHub；UI 不交换 code。
+
+**Acceptance**：`test_control_plane_web.py` 覆盖 state cookie/redirect。
+
+**Open questions**：多 forge 未实现；GitLab/Gerrit 不应出现登录入口。
+
+### R3 OAuth callback
+
+**Purpose**：验证 state/cookie、交换 GitHub identity、绑定 tenant、设置 session。
+
+**Entry/exit**：GitHub 回调 → `/ui/callback`；成功 302 `/ui/`；失败 R8（400/403/
+500/502）。
+
+**Layout zones**：成功无页面；失败为极简 error page。
+
+**Primary action**：无；失败可返回登录。
+
+**States**：`oauth_denied`、`state_expired`、`state_replayed`、`state_mismatch`、
+`callback_invalid`、`exchange_failed`、`identity_invalid`、`tenant_denied`、
+`session_unavailable`、`audit_unavailable`、`internal_error`、`origin_rejected`。
+
+**Copy matrix**：固定 message，例如“OAuth state expired. Start sign-in again.”；
+reference code；登录链接。不显示 token/code/state/path。
+
+**Data contract**：code、state、state cookie、previous session；exchange 结果 identity；
+tenant binding；session token（只进 cookie，不渲染）。
+
+**Handoff**：无。
+
+**Responsive**：同 error page。
+
+**Accessibility**：error page 语义化；无动态 live region；未观察。
+
+**Acceptance**：`test_control_plane_web.py` 覆盖 state replay/expiry/mismatch、
+exchange/identity/tenant 失败、session replacement。
+
+**Open questions**：`tenant_denied` 是否应显示绑定的 repo/tenant 供 operator 确认，
+同时不泄露其他 tenant？
+
+### R4 Dashboard
+
+**Purpose**：回答“这个 tenant/repo 的 reviewer/grant/verification/evidence 状态是什么”。
+
+**Entry/exit**：登录成功 302；nav 从 R5/R6/R7 回；Audit 链接到 R7；Sign out R9。
+
+**Layout zones**：header 品牌 + nav（Dashboard/Configuration/Evidence + Sign out）→
+main `h1 Dashboard` → tenant/repo/operator facts → “View audit log” → Status badges →
+Evidence list。
+
+**Content priority**：
+
+1. tenant/repo/operator；
+2. reviewer/grant/verification badges；
+3. evidence 列表或 empty state；
+4. audit 入口。
+
+**Primary action**：无写动作；导航是 secondary。
+
+**States**：正常、evidence empty、store empty（仍渲染空态）、session 401、tenant
+403、store 503、内部 500。
+
+**Copy matrix**：标题“Dashboard”；facts “Tenant/Repository/Operator”；Status
+“Reviewer/Grant/Verification”；Evidence empty “No evidence is recorded yet.”
+
+**Data contract**：`snapshot.tenant_id/repo/reviewer_status/grant_status/
+verification_status`；`session.operator_id`；`view.evidence[]`。
+
+**Handoff**：只读；不提供 approve/merge/config 修改。
+
+**Responsive**：facts/badges `repeat(auto-fit,minmax(12rem,1fr))`；header wrap；
+未观察窄屏。
+
+**Accessibility**：nav links、logout form、badge 文本；无 skip link/focus-visible。
+
+**Acceptance**：`test_control_plane_web.py` 覆盖 dashboard/tenant binding/empty/
+store error。
+
+**Open questions**：Dashboard 是否应显示“read-only/experimental”横幅，避免被当成
+生产控制台？
+
+### R5 Configuration
+
+**Purpose**：只读查看该 tenant/repo 的配置行。
+
+**Entry/exit**：nav 从 R4/R6/R7；Audit 链接 R7；Sign out R9。
+
+**Layout zones**：header/nav → tenant/repo/operator facts → audit link → readonly
+note → `h2 Configuration` → config table。
+
+**Content priority**：context → read-only 说明 → config rows。
+
+**Primary action**：无。
+
+**States**：正常、空配置（“No configuration values are available.”）、secret key
+被过滤、401/403/503/500。
+
+**Copy matrix**：readonly “Read-only view. This page does not change configuration,
+approvals, or evidence.”；空态固定文案。
+
+**Data contract**：`view.config` rows；`snapshot` context；不渲染 secret 值/路径。
+
+**Handoff**：配置变更走 control-plane/CLI（不在 UI）。
+
+**Responsive**：`table.config` 100% 宽、`overflow-wrap:anywhere`；窄屏未观察。
+
+**Accessibility**：`th scope="row"`；无 skip link/focus-visible。
+
+**Acceptance**：`test_control_plane_web.py` 覆盖 config 空态/secret 过滤/store error。
+
+**Open questions**：是否需要按 config section 分组，而不是单表？
+
+### R6 Evidence
+
+**Purpose**：只读查看 verification badges 和 evidence 条目。
+
+**Entry/exit**：nav；Audit 链接 R7；Sign out R9。
+
+**Layout zones**：context → audit link → `h2 Verification` badges → `h2 Evidence`
+list/empty。
+
+**Content priority**：context → verification → evidence title/status/digest/link。
+
+**Primary action**：无。
+
+**States**：正常、空 evidence、失效 link（只接受 http(s) 或 `/ui/`）、401/403/503/500。
+
+**Copy matrix**：标题“Evidence”；空态“No evidence is recorded yet.”
+
+**Data contract**：`view.evidence[].title/href/status/digest`；`snapshot` badges。
+
+**Handoff**：evidence link 只跳转安全 URL；不在 UI 内验证 digest。
+
+**Responsive**：`ul.evidence`；digest `overflow-wrap:anywhere`；未观察窄屏。
+
+**Accessibility**：外链 `rel=noreferrer noopener`；无 skip link/focus-visible。
+
+**Acceptance**：`test_control_plane_web.py` 覆盖 evidence 空/链接安全/租户隔离。
+
+**Open questions**：是否需要显示“digest 已由 UI 验证/未验证”的明确状态？当前没有。
+
+### R7 Audit
+
+**Purpose**：查看 tenant-scoped audit chain。
+
+**Entry/exit**：nav 或 “View audit log”；Sign out R9。
+
+**Layout zones**：context → `h2 Audit events` → 每个 event 一个 panel + config table
+（Sequence/Time/Actor/Action/Target/Result/Digest）。
+
+**Content priority**：context → event sequence/time/actor/action/result/digest。
+
+**Primary action**：无。
+
+**States**：正常、空（“No audit events are recorded yet.”）、store error/401/403/503。
+
+**Copy matrix**：标题“Audit”；空态固定。
+
+**Data contract**：`events[].seq/timestamp/actor/action/target/result/digest`；
+`tenant.tenant_id/target`。
+
+**Handoff**：只读；不提供 export/verify 按钮。
+
+**Responsive**：每 event 一个 panel；窄屏表格可能拥挤。
+
+**Accessibility**：`table.config` 语义；无 skip link/focus-visible。
+
+**Acceptance**：`test_control_plane_web.py` 覆盖 audit HTML/租户隔离/store error。
+
+**Open questions**：audit chain 是否需要在 UI 内验证并标记 verified/unverified？
+
+### R8 Error / forbidden / expired
+
+**Purpose**：用固定、无 secret 的页面表达 400/401/403/500/502/503。
+
+**Entry/exit**：任意认证页面或 callback/start；返回登录 R1；不显示主导航。
+
+**Layout zones**：极简 shell → main `h1` + panel message + optional reference code +
+“Return to sign in”。
+
+**Primary action**：Return to sign in。
+
+**States**：`unauthenticated`、`tenant_denied`、`oauth_denied`、`state_expired`、
+`state_replayed`、`state_mismatch`、`callback_invalid`、`exchange_failed`、
+`identity_invalid`、`session_unavailable`、`audit_unavailable`、`store_unavailable`、
+`internal_error`、`origin_rejected`、`login_unavailable`。
+
+**Copy matrix**：固定 message；reference code；不渲染 token/secret/path/exception。
+
+**Data contract**：status code + fixed code；无业务数据。
+
+**Handoff**：operator 需要查服务端日志/`/readyz`/`/metrics`；UI 不暴露诊断信息。
+
+**Responsive**：同 login。
+
+**Accessibility**：语义化；无 live region；未观察。
+
+**Acceptance**：`test_control_plane_web.py` 覆盖 401/403/store 503/固定错误；
+未做真实浏览器观察。
+
+**Open questions**：是否应在 503 页面提示 operator 检查 store/readyz，而不是只给
+登录链接？
+
+### R9 Logout
+
+**Purpose**：清除 session；`/ui/logout/all` 撤销 tenant/operator 全部 session。
+
+**Entry/exit**：nav Sign out → POST `/ui/logout` → redirect `/ui/login`。
+
+**Layout zones**：无页面（form POST）。
+
+**Primary action**：Sign out。
+
+**States**：成功、CSRF 缺失/错误、origin rejected、session 已失效。
+
+**Data contract**：session cookie、CSRF token；不渲染 token。
+
+**Handoff**：无。
+
+**Acceptance**：`test_control_plane_web.py` 覆盖 CSRF/origin/session revocation。
+
+**Open questions**：`logout/all` 是否需要独立入口？当前是 API 能力，页面只提供
+单 session logout。
+
+## 6. 跨端状态与交接矩阵
+
+### 6.1 状态映射
+
+| 语义 | Local Console | Remote UI | 说明 |
+|---|---|---|---|
+| 未接入 | `未接入` | 无 | Remote 不展示未登录 repo |
+| 配置存在未验证 | `接入中` / `待验证` | `Configuration` rows | 配置可见 ≠ verified |
+| 已验证 | `protections checks pass` | `Verification` badge | badge 是 provider 值，不是 UI 验证 |
+| 已受保护 | `已受保护`（需新鲜 snapshot） | 无等价页 | Remote 不宣称 protected |
+| 需处理 | `需处理` | `Reviewer/Grant/Verification` bad | Remote 只读展示 |
+| 部署实例 | `部署实例` | tenant/repo context | self-hosted 只读 |
+| 认证失败 | 无（本地 token） | 401/403/error | Remote 固定错误页 |
+| store 不可用 | 无（本地文件） | 503 `store_unavailable` | Remote 不显示路径 |
+
+### 6.2 动作交接
+
+| 动作 | Local UI | Remote UI | 允许方式 |
+|---|---|---|---|
+| 添加本地 checkout | L6 | 不支持 | 只写 workspace registry |
+| 写本地 scaffold | L2 preview → confirm | 不支持 | UI 安全写，必须 preview token |
+| 创建 App / 安装 | 无按钮 | 无按钮 | terminal/docs handoff |
+| 创建 environment/secret | 无按钮 | 无按钮 | terminal/docs handoff |
+| root ceremony / key import | 无按钮 | 无按钮 | terminal/离线 handoff |
+| 修改 ruleset / required check | 无按钮 | 无按钮 | terminal handoff |
+| 运行 protection refresh | 无按钮 | 无按钮 | operator terminal |
+| merge | 无按钮 | 无按钮 | merger/外部流程 |
+| 查看 evidence | L3 + drawer | R6 | 只读 |
+| 查看 audit | L3 admissions（未验证） | R7 | 只读 |
+
+## 7. 未验证与验收证据
+
+### 7.1 本次已观察
+
+- Local Console，2026-12-10，隔离 fixture，Chromium（system Chrome）：
+  - 1440×900 与 390×844；
+  - routes：overview、setup、evidence、repos、help、add repository dialog；
+  - 无 console error / pageerror；
+  - `scrollWidth == clientWidth`（无横向 overflow）；
+  - 观察到 `接入中`、空 evidence、缺 root 的 setup。
+- 截图只保存在临时目录，未提交到仓库；本文不把截图当成产品资产。
+
+### 7.2 测试证据
+
+Local：
+
+- `tests/integration/ui/test_ui_server.py`：HTML/JS、路由、四状态、setup、evidence、
+  scaffold、多 repo/IDOR、无 secret/绝对路径。
+- `tests/integration/ui/test_ui_preview.py`、`test_ui_r3.py`。
+- `tests/unit/admission/test_protection.py`：状态派生、snapshot 读写、过期、无 secret。
+
+Remote：
+
+- `services/control-plane/tests/test_control_plane_web.py`：login/callback、session、
+  tenant、CSRF、origin、dashboard/config/evidence/audit、store error。
+- `services/control-plane/tests/test_control_plane_api_surface.py`：UI route surface。
+
+### 7.3 未验证清单（精确问题）
+
+| 页面/区域 | 未验证内容 | 精确问题 |
+|---|---|---|
+| L1/L2 | `已受保护`、`需处理`、`部署实例` 真实渲染 | 是否能提供脱敏的四状态 fixture，或在隔离环境生成 snapshot/canary？ |
+| L2 | 四阶段全部完成、reviewer ready、R3 ready | 是否有真实 reviewer plan/root 产物的只读 fixture？ |
+| L3 | 有 ledger event 的 admission detail | 是否能提供不含敏感数据的 ledger event fixture？ |
+| L4 | 窄屏表格、空态截图 | 是否要求 table 在 ≤560px 卡片化？ |
+| L6/L7 | focus trap、关闭后 focus 返回、嵌套 drawer | 是否把 keyboard focus 断言列为验收门？ |
+| L5/L8 | fatal 分支、复制命令 CTA | 是否需要统一的 recovery 组件？ |
+| R1–R9 | 真实 Remote UI 视觉、OAuth、错误页、移动端 | 是否有已配置 HTTPS/OAuth/SQLite 的单 tenant 实例可供 Playwright？ |
+| R4–R7 | 真实 store 数据、长 evidence/audit 列表 | 是否需要分页/截断规则？当前为单页列表。 |
+| R8 | 503 的 operator 恢复路径 | 是否应提示 `/readyz`/`/metrics`，还是保持最小错误页？ |
+| 全局 | dark theme、200% zoom、screen reader、contrast | 是否纳入 WCAG 2.2 AA 验收？ |
+| 全局 | Local/Remote 视觉一致性 | 是否建立共享 token/组件层，还是接受 Remote 独立样式？ |
+
+## 8. 页面维护规则
+
+1. 新页面先在本文加 ID、route、status、primary action、data contract，再更新
+   [README.md](README.md) 的 IA 与旅程。
+2. 删除页面前确认没有 route/link/test 引用；不要静默删除 ADR/RFC/history。
+3. 页面状态只能是 `current` / `experimental` / `target` / `unverified`；不得用
+   “已上线”“生产可用”描述 experimental target。
+4. 所有 copy 必须保留技术标识符；不得把 `configured` 写成 `verified`，不得把
+   `verified` 写成 `protected`。
+5. 新增数据字段时，先确认服务端已脱敏；UI 文档不得记录 secret、token、绝对路径。
