@@ -319,7 +319,7 @@
     const select = $("repo-switcher");
     clear(select);
     if (!state.repos.length) {
-      select.append(el("option", { value: "", text: "还没有仓库" }));
+      select.append(el("option", { value: "", text: "暂无仓库" }));
       select.disabled = true;
       return;
     }
@@ -340,7 +340,10 @@
     const repoActive = Boolean(state.activeId) && area !== "repos" && area !== "help";
     nav.hidden = !repoActive;
     nav.querySelectorAll("[data-area]").forEach((button) => {
-      button.classList.toggle("active", repoActive && button.dataset.area === area);
+      const active = repoActive && button.dataset.area === area;
+      button.classList.toggle("active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
     });
   }
 
@@ -410,18 +413,48 @@
     );
   }
 
+  function setShellInert(inert) {
+    const header = document.querySelector("header");
+    if (header) header.inert = inert;
+    $("main").inert = inert;
+  }
+
+  function trapFocus(container, event) {
+    if (event.key !== "Tab") return;
+    const focusable = Array.from(
+      container.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((node) => node.offsetParent !== null || node === document.activeElement);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   function openDrawer(title, nodes) {
+    state.lastFocus = document.activeElement;
     $("drawer-title").textContent = title;
     clear($("drawer-body"));
     append($("drawer-body"), [nodes]);
     $("drawer").hidden = false;
     $("drawer-backdrop").hidden = false;
+    setShellInert(true);
     $("drawer-close").focus();
   }
 
   function closeDrawer() {
     $("drawer").hidden = true;
     $("drawer-backdrop").hidden = true;
+    setShellInert(false);
+    if (state.lastFocus && typeof state.lastFocus.focus === "function") state.lastFocus.focus();
+    state.lastFocus = null;
     state.previewToken = null;
     state.previewRepoId = null;
   }
@@ -498,7 +531,7 @@
       el(
         "section",
         { class: "section" },
-        el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "接下来" }), el("p", { text: "只做当前这一步，其他步骤完成后会折叠。" }))),
+        el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "后续步骤" }), el("p", { text: "仅需完成当前步骤；后续步骤将根据进度展开。" }))),
         el(
           "ol",
           { class: "steps" },
@@ -641,7 +674,7 @@
         el(
           "div",
           {},
-          el("h3", { text: "Reviewer 三席" }),
+          el("h3", { text: "评审席位（Reviewer）" }),
           el("p", { text: "只读状态；公钥导入、测试和 root 签名都在终端完成。页面不接收私钥或 token。" })
         ),
         badge(reviewerStateLabel(document.overall_state), reviewerStateTone(document.overall_state))
@@ -651,8 +684,8 @@
         : null,
       !document.plan_present && !document.error
         ? notice(
-            "还没有 reviewer plan",
-            "先运行：ch reviewer setup --plan reviewer-plan.json；再按每个 seat 的交接命令导入 .pub。",
+            "尚未配置 Reviewer 计划",
+            "请先运行：ch reviewer setup --plan reviewer-plan.json；再按每个席位的交接命令导入 .pub。",
             "info"
           )
         : null,
@@ -670,12 +703,11 @@
                   el("strong", { text: row.seat || "reviewer" }),
                   badge(reviewerStateLabel(row.state), reviewerStateTone(row.state))
                 ),
-                el("p", { text: row.principal || "未注册 principal" }),
-                el(
-                  "p",
-                  { class: "muted" },
-                  { text: row.execution ? `${row.execution} · ${row.owner || "owner?"}` : "未规划 adapter" }
-                ),
+                el("p", { text: row.principal || "负责人未注册" }),
+                el("p", {
+                  class: "muted",
+                  text: row.execution ? `${row.execution} · ${row.owner || "负责人未知"}` : "未规划适配器",
+                }),
                 el("p", { class: "muted", text: row.key_present ? "公钥已导入" : "公钥未导入" }),
                 row.errors?.length ? el("p", { class: "muted", text: row.errors.join("; ") }) : null,
                 row.next_action && row.next_action !== "none"
@@ -697,7 +729,7 @@
   }
 
   function r3Card(document) {
-    const title = "R3 就绪";
+    const title = "发布就绪检查（R3）";
     if (isErrorDocument(document)) {
       return el(
         "section",
@@ -837,14 +869,20 @@
 
     const phaseNodes = phases.map((phase, index) => {
       const isOpen = phase.id === expanded;
+      const bodyId = `phase-body-${index}`;
       const body = el(
         "div",
-        { class: "phase-body" },
+        { class: "phase-body", id: bodyId },
         ...array(phase.tasks).map((task) => renderTask(task, repo.repo_id))
       );
       const head = el(
         "button",
-        { class: "phase-head", type: "button" },
+        {
+          class: "phase-head",
+          type: "button",
+          "aria-expanded": String(isOpen),
+          "aria-controls": bodyId,
+        },
         el("span", { class: "phase-index", text: String(index + 1) }),
         el("h3", { text: phase.title }),
         el("span", { class: "phase-state" }, phaseBadge(phase.status))
@@ -856,8 +894,8 @@
       return el("section", { class: "phase" }, head, isOpen ? body : null);
     });
 
-    view.append(
-      pageHead("接入", "接入这个仓库", "一次只展开当前阶段；敏感操作只在终端执行。"),
+    append(view, [
+      pageHead("接入", "仓库接入", "仅展开当前阶段；敏感操作需在终端执行。"),
       setRepoHead(repo, [
         stateBadge(protection.display_state || protection.state || "in_progress"),
         badge(classificationLabel(document.classification), "skip"),
@@ -870,7 +908,7 @@
       protection.display_state === "pending_verification"
         ? notice(
             "本地配置已存在",
-            "App、root 或配置已经存在，但还没有有效的保护快照。优先运行 ch protection refresh；不要重复安装。",
+            "App、root 或配置已存在，但尚无有效的保护快照。请优先运行 ch protection refresh；请勿重复安装。",
             "warn"
           )
         : null,
@@ -891,13 +929,13 @@
       el(
         "section",
         { class: "section" },
-        el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "四阶段" }), el("p", { text: "已完成的阶段折叠；当前阶段默认展开。" }))),
+        el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "接入阶段" }), el("p", { text: "已完成的阶段折叠；当前阶段默认展开。" }))),
         ...phaseNodes
       ),
       reviewerCard(document.reviewers),
       r3Card(r3),
       adoptionCard(adoption),
-    );
+    ]);
     renderAreaNav("setup");
     window.document.title = `接入 · ${repo.full_name} · Change Harness`;
   }
@@ -984,7 +1022,7 @@
     const repo = document.repo;
     const protection = document.protection || {};
     view.append(
-      pageHead("证据", "能不能信", "先看三条摘要，再决定查看哪一块。"),
+      pageHead("证据", "证据与验证", "先查看三项摘要，再展开具体证据。"),
       setRepoHead(repo, [stateBadge(protection.display_state || protection.state || "in_progress")]),
       el(
         "section",
@@ -1090,7 +1128,7 @@
                       formatTime(event.at),
                     ])
                 )
-              : el("p", { text: "还没有账本事件。" })
+              : el("p", { text: "暂无账本事件。" })
           ),
         ]
       );
@@ -1171,7 +1209,7 @@
         : el(
             "div",
             { class: "empty" },
-            el("h2", { text: "还没有仓库" }),
+            el("h2", { text: "暂无仓库" }),
             el("p", { text: "添加一个本地检出开始。只写本地工作区注册表，不创建 App、密钥或 root。" }),
             el("button", { class: "btn btn-primary", type: "button", text: "添加仓库", onclick: openAddRepo })
           )
@@ -1432,11 +1470,13 @@
     $("add-repo-error").hidden = true;
     $("repo-path").value = "";
     $("repo-name").value = "";
+    setShellInert(true);
     setTimeout(() => $("repo-path").focus(), 0);
   }
 
   function closeAddRepo() {
     $("add-repo-dialog").hidden = true;
+    setShellInert(false);
     if (state.lastFocus && typeof state.lastFocus.focus === "function") state.lastFocus.focus();
     state.lastFocus = null;
   }
@@ -1484,9 +1524,19 @@
       stored = null;
     }
     if (stored === "light" || stored === "dark") document.documentElement.dataset.theme = stored;
-    $("theme").addEventListener("click", () => {
+    const themeButton = $("theme");
+    const syncTheme = () => {
+      const dark = currentTheme() === "dark";
+      themeButton.setAttribute("aria-pressed", String(dark));
+      const label = dark ? "切换到浅色主题" : "切换到深色主题";
+      themeButton.setAttribute("aria-label", label);
+      themeButton.setAttribute("title", label);
+    };
+    syncTheme();
+    themeButton.addEventListener("click", () => {
       const next = currentTheme() === "light" ? "dark" : "light";
       document.documentElement.dataset.theme = next;
+      syncTheme();
       try {
         localStorage.setItem("ch_ui_theme", next);
       } catch {
@@ -1519,6 +1569,8 @@
     $("refresh").addEventListener("click", refreshCurrent);
     $("drawer-close").addEventListener("click", closeDrawer);
     $("drawer-backdrop").addEventListener("click", closeDrawer);
+    $("drawer").addEventListener("keydown", (event) => trapFocus($("drawer"), event));
+    $("add-repo-dialog").addEventListener("keydown", (event) => trapFocus($("add-repo-dialog"), event));
     document.querySelectorAll("[data-area]").forEach((button) => {
       button.addEventListener("click", () => {
         if (!state.activeId) return;

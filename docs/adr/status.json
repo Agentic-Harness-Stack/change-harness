@@ -386,14 +386,15 @@
       "id": "0036",
       "title": "The minimal C0 trust base and pin-coupled changes",
       "status": "Accepted",
-      "implementation": "shipped",
-      "note": "Accepted; amended by ADR 0040 for the default-C0 backstop and explicit non-C0 classifications.",
+      "implementation": "partial",
+      "note": "Accepted; amended by ADR 0040. Implementation partial: three-pattern C0 and C0-by-composition are current and checked; executable hooks, admission-import closure, pin operations, and the required verdict/root-approval path remain open. Reference has no active root; #672 not applied; D-13 open. See Implementation status in ADR 0036.",
       "amends": [
         "0004"
       ],
       "amended_by": [
         "0040"
-      ]
+      ],
+      "scope": "transitional"
     },
     {
       "file": "0037-no-root-reference-bootstrap.md",
@@ -563,6 +564,15 @@
       "status": "Proposed",
       "implementation": "none",
       "note": "Target: EvidenceCollection/EvidencePolicy, functionary map, Rego deny, expiry/coverage, offline verification; Witness is a model, not a dependency.",
+      "scope": "target"
+    },
+    {
+      "file": "0049-upgrade-bootstrap-independent-of-the-gate.md",
+      "id": "0049",
+      "title": "Upgrade bootstrap is independent of the gate it replaces",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Target: separate deployment owner key and release manifest; bootstrap verifier for pin moves without the old gate; root recovery stays under ADR 0046; no consumer data in the product. Changes nothing in v0.1 until owner acceptance.",
       "scope": "target"
     }
   ],

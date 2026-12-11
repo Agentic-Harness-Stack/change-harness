@@ -93,6 +93,8 @@ class AdrIndexTests(unittest.TestCase):
         self.assertEqual(self.by_id["0035"]["status"], "Rejected")
         self.assertEqual(self.by_id["0024-rev-1"]["amendment_of"], "0024")
         self.assertEqual(self.by_id["0040"]["status"], "Accepted")
+        self.assertEqual(self.by_id["0036"]["implementation"], "partial")
+        self.assertEqual(self.by_id["0036"]["scope"], "transitional")
 
     def test_status_and_implementation_are_separate(self) -> None:
         # These are the review's proof cases: a Proposed decision with shipped

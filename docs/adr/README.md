@@ -17,7 +17,7 @@ implementation/security gates pass.
 ADR 0038 is Experimental; ADR 0039 is Proposed with only Slice 0 normative.
 
 **Scope:** ADR 0041/0042/0043/0044 are the final-state **target**;
-ADR 0040/0037/0038 remain **current/transitional** until cutover.
+ADR 0036/0037/0038 and ADR 0040 remain **current/transitional** until cutover.
 
 **Product/repository model:** `change-harness` is one product repository. The
 final product builds one tool/image/chart from `src/change_harness` (core),
@@ -59,7 +59,7 @@ license-gated overlay in the same build system.
 | [0033](0033-establishment-only-from-an-external-establishment-record.md) | An establishment is admitted only from a record outside the pull request | Deferred | shipped | Deferred/experimental by ADR 0040; shipped #640 but not an accepted v0.1 authority claim; conflicts with ADR 0035. |
 | [0034](0034-the-pin-that-reaches-the-establishment-path.md) | The pin move is a principal action, recorded against a reviewed pin line | Deferred | shipped | Deferred/experimental by ADR 0040; shipped #643 but not an accepted v0.1 authority claim; depends on real root custody. |
 | [0035](0035-this-repository-carries-no-consumers-name.md) | This repository carries no consumer's name | Rejected | none | Rejected as written by ADR 0040; root/apps.yaml and establishments/ name Zeren/doc-harness. |
-| [0036](0036-minimal-c0-trust-base.md) | The minimal C0 trust base and pin-coupled changes | Accepted | shipped | Accepted; amends ADR 0004; amended by ADR 0040 for the default-C0 backstop and explicit non-C0 classifications. |
+| [0036](0036-minimal-c0-trust-base.md) | The minimal C0 trust base and pin-coupled changes | Accepted | partial | Accepted; amends ADR 0004; amended by ADR 0040. Three-pattern C0 and C0-by-composition are current and checked; executable hooks, admission-import closure, pin operations, and the required verdict/root-approval path remain open. Reference has no active root; #672 not applied; D-13 open. |
 | [0037](0037-no-root-reference-bootstrap.md) | No-root bootstrap for the reference repository | Accepted | shipped | Accepted time-boxed exception per ADR 0040; #672 was closed without applying the ruleset control. |
 | [0038](0038-control-plane-boundary.md) | The control plane is an optional service boundary, not a gate dependency | Experimental | partial | Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending. Amended by ADR 0041/0043 for the final-state hosted service package/runtime target in this same repository (one version/release/SBOM/manifest/chart). |
 | [0039](0039-source-and-test-layout.md) | Break the verification cycle before any package move | Proposed | partial | Slice 0 only (canonical extraction + SCC/import test + test/package prerequisites); the 56-module/238-test map is a non-normative candidate. Code: PR #694. |
@@ -72,6 +72,9 @@ license-gated overlay in the same build system.
 | [0046](0046-root-lifecycle.md) | Root lifecycle is versioned, thresholded, and expiring | Proposed | none | Target: RootManifest thresholds/rotation/revocation/freeze/checkpoint/successor; TUF model only. |
 | [0047](0047-verifier-provenance.md) | Enforce-mode evidence requires verifier-run provenance | Proposed | none | Target: SLSA v1 verifier provenance; builder id/inputs/run details; signed/stored and bound into decision/permit/ledger; Chains model only. |
 | [0048](0048-evidence-collection.md) | Evidence collection is a signed policy over functionary-mapped attestations | Proposed | none | Target: EvidenceCollection/Policy, functionaries, Rego deny, expiry/coverage, offline verification; Witness model only. |
+
+
+| [0049](0049-upgrade-bootstrap-independent-of-the-gate.md) | Upgrade bootstrap is independent of the gate it replaces | Proposed | none | Target: deployment owner key + product release manifest + independent bootstrap verifier for pin moves; root recovery stays under ADR 0046; no consumer data in the product. |
 
 ## Gaps and aliases
 
