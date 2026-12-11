@@ -17,12 +17,19 @@ The policy file, not this README, lists the tiers. The enforcement-core modules
 (`admission`, `attestation`, `merge_queue`, `permit`, `policy`, `receipt`,
 `registry`, `signature`, `verify`) are R2 in this repository's self-policy but
 pinned in `GATE_SCRIPT_FILES`; a change moves `root/gates.lock` (C0). The
-trusted CLI/evidence closure is pinned the same way. Authority-bearing operator
-tools live under `scripts/ops/` and are pinned; read-only `tools/` helpers and
-non-closure `scripts/` utilities are listed in `GATE_UNPINNED_DEV`. A new
-executable is not accepted by a broad `r2` glob and must be classified into one
-of the three explicit sets. `tests/test_policy.py` walks the tree, and a new
-module falls to `default_risk: C0` until it is classified.
+trusted CLI/evidence closure is only partially pinned: the evidence package
+initializer, its eager `intoto`/`junit` imports, and the review/hosts closure
+reached by `check_admission_inputs.py` are outside the pin set. Authority-bearing
+operator tools live under `scripts/ops/` and are pinned; read-only `tools/`
+helpers and non-closure `scripts/` utilities are listed in `GATE_UNPINNED_DEV`.
+The registration rule covers only `GATE_SCRIPT_PATTERNS`. Executable hooks
+outside those patterns (`setup.py`/`setup.cfg`, `conftest.py`, `.pth`,
+`sitecustomize`/`usercustomize`, dependency lockfiles) and dynamic loads are R2
+and unpinned today; see [ADR 0036 §Implementation
+status](../docs/adr/0036-minimal-c0-trust-base.md#implementation-status-2026-12-10).
+A path matching an explicit lower-tier rule does not fall to
+`default_risk: C0`; the backstop is for unclassified paths.
+`tests/contract/policy/test_policy.py` walks the tree.
 
 `universal.policy.json` is the floor adopters inherit; `default.policy.json` is
 an adopter-oriented template and does not rate `src/change_harness/**` (ADR
