@@ -216,11 +216,15 @@ regulated pilot repos, it is a compliance tool, not a standard.
 
 ## 8. Category and buyer
 
-Public category: **audit-grade authorization and evidence for AI-written
+Public category: **the merge gate for agent-written changes**. Technical and
+enterprise category: **audit-grade authorization and evidence for AI-written
 changes**. Buyer: platform/security teams in regulated or high-scale
-organizations, especially self-hosted GitLab/Gerrit and GitHub Enterprise.
-Budget line: audit evidence, separation of duties, change management, supply
-chain assurance (SOX/PCI/DORA/CRA/FedRAMP).
+organizations; GitHub Enterprise is the first host adapter, with self-hosted
+GitLab and Gerrit as following targets. Budget line: audit evidence, separation
+of duties, change management, supply chain assurance (SOX/PCI/DORA/CRA/FedRAMP).
+
+This is the positioning synthesized in the [design contract](../design-contract.md);
+the enterprise category does not change the trust model.
 
 "Constitutional authority" is a philosophy and internal narrative, not a budget
 line. The README should lead with the concrete outcome, not the political
