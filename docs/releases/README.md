@@ -11,3 +11,4 @@ Status: index. Release notes are historical; current authority is ADR
 - [Change Harness v0.2 — Single-Repository GitHub Usable Release](v0.2.md) —
   planned first usable scope: R0/R1/R2 live for one repository plus single-tenant
   Remote UI/control-plane. Not released; R3 is out of scope.
+- [v0.2 code-complete scope](v0.2.md) — under release freeze; G1-G4/G11/G12 external, G5-G10 local evidence
