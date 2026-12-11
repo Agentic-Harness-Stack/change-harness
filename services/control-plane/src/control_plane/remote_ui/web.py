@@ -545,7 +545,7 @@ def _evidence_items(
             if not title and not href:
                 continue
             items.append(
-                UIEvidence(title=title or "Evidence", href=href)
+                UIEvidence(title=title or "证据", href=href)
             )
             continue
         if not isinstance(candidate, Mapping):
@@ -573,7 +573,7 @@ def _evidence_items(
         )
         items.append(
             UIEvidence(
-                title=text(title_raw, max_length=300) or "Evidence",
+                title=text(title_raw, max_length=300) or "证据",
                 href=_safe_href(href_raw),
                 status=text(_status_text(status_raw), max_length=120)
                 or _UNKNOWN,
@@ -1536,8 +1536,8 @@ class RemoteUI:
                 else:
                     return _redirect(ui.post_login_path)
             return _html_page(
-                title="Sign in",
-                subtitle="Single-tenant control plane",
+                title="登录",
+                subtitle="单租户远程控制面",
                 body=web_assets.login_body(),
             )
 
@@ -1546,8 +1546,8 @@ class RemoteUI:
             if not ui.check_origin(request, required=False):
                 return _html_error(
                     403,
-                    "Request rejected",
-                    "The request origin is not allowed.",
+                    "请求被拒绝",
+                    "请求来源不受允许。",
                     code="origin_rejected",
                 )
             try:
@@ -1556,8 +1556,8 @@ class RemoteUI:
             except Exception:
                 return _html_error(
                     500,
-                    "Sign-in unavailable",
-                    "Sign-in could not be started.",
+                    "登录暂不可用",
+                    "无法启动登录流程。",
                     code="login_unavailable",
                 )
             response = _redirect(start.authorize_url)
@@ -1575,8 +1575,8 @@ class RemoteUI:
             ):
                 return _html_error(
                     403,
-                    "Request rejected",
-                    "The request origin is not allowed.",
+                    "请求被拒绝",
+                    "请求来源不受允许。",
                     code="origin_rejected",
                     clear_state=True,
                 )
@@ -1584,8 +1584,8 @@ class RemoteUI:
                 if request.query_params.get("error") is not None:
                     return _html_error(
                         400,
-                        "Sign-in not completed",
-                        "OAuth login was not completed.",
+                        "登录未完成",
+                        "OAuth 登录未完成。",
                         code="oauth_denied",
                         clear_state=True,
                     )
@@ -1605,96 +1605,96 @@ class RemoteUI:
             except StateExpiredError:
                 return _html_error(
                     400,
-                    "Sign-in expired",
-                    "OAuth state expired. Start sign-in again.",
+                    "登录已过期",
+                    "OAuth 状态已过期，请重新登录。",
                     code="state_expired",
                     clear_state=True,
                 )
             except StateReplayError:
                 return _html_error(
                     400,
-                    "Sign-in already used",
-                    "OAuth state was already used. Start sign-in again.",
+                    "登录状态已使用",
+                    "OAuth 状态已被使用，请重新登录。",
                     code="state_replayed",
                     clear_state=True,
                 )
             except StateError:
                 return _html_error(
                     400,
-                    "Sign-in rejected",
-                    "OAuth state was rejected. Start sign-in again.",
+                    "登录被拒绝",
+                    "OAuth 状态无效，请重新登录。",
                     code="state_mismatch",
                     clear_state=True,
                 )
             except CallbackError:
                 return _html_error(
                     400,
-                    "Sign-in rejected",
-                    "OAuth callback is invalid.",
+                    "登录被拒绝",
+                    "OAuth 回调无效。",
                     code="callback_invalid",
                     clear_state=True,
                 )
             except SessionError:
                 return _html_error(
                     500,
-                    "Sign-in failed",
-                    "A session could not be issued.",
+                    "登录失败",
+                    "无法签发会话。",
                     code="session_unavailable",
                     clear_state=True,
                 )
             except OAuthError:
                 return _html_error(
                     400,
-                    "Sign-in rejected",
-                    "OAuth callback is invalid.",
+                    "登录被拒绝",
+                    "OAuth 回调无效。",
                     code="callback_invalid",
                     clear_state=True,
                 )
             except UIExchangeError:
                 return _html_error(
                     502,
-                    "Sign-in failed",
-                    "OAuth code exchange failed.",
+                    "登录失败",
+                    "OAuth 凭证交换失败。",
                     code="exchange_failed",
                     clear_state=True,
                 )
             except UIIdentityError:
                 return _html_error(
                     502,
-                    "Sign-in failed",
-                    "OAuth identity is invalid.",
+                    "登录失败",
+                    "OAuth 身份无效。",
                     code="identity_invalid",
                     clear_state=True,
                 )
             except TenantAuthorizationError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This identity is not authorized for the deployment.",
+                    "未获授权",
+                    "此身份无权访问该部署。",
                     code="tenant_denied",
                     clear_state=True,
                 )
             except TenantError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This identity is not authorized for the deployment.",
+                    "未获授权",
+                    "此身份无权访问该部署。",
                     code="tenant_denied",
                     clear_state=True,
                 )
             except UIAuditError:
                 return _html_error(
                     500,
-                    "Sign-in failed",
-                    "The login could not be recorded.",
+                    "登录失败",
+                    "无法记录登录事件。",
                     code="audit_unavailable",
                     clear_state=True,
                 )
             except Exception:
                 return _html_error(
                     500,
-                    "Sign-in failed",
-                    "The request could not be completed.",
+                    "登录失败",
+                    "无法完成请求。",
                     code="internal_error",
                     clear_state=True,
                 )
@@ -1716,71 +1716,51 @@ class RemoteUI:
             except SessionMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except SessionError:
                 return _html_error(
                     401,
-                    "Sign in required",
-                    "A valid session is required to view this page.",
+                    "需要登录",
+                    "查看此页面需要有效会话。",
                     code="unauthenticated",
                 )
             except StoreMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except StoreError:
                 return _html_error(
                     503,
-                    "Unavailable",
-                    "The control-plane store is unavailable.",
+                    "服务暂不可用",
+                    "控制面存储暂不可用。",
                     code="store_unavailable",
                 )
             except Exception:
                 return _html_error(
                     500,
-                    "Unavailable",
-                    "The request could not be completed.",
+                    "服务暂不可用",
+                    "无法完成请求。",
                     code="internal_error",
                 )
             snapshot = view.snapshot
-            body = (
-                web_assets.facts(
-                    (
-                        ("Tenant", snapshot.tenant_id),
-                        ("Repository", snapshot.repo),
-                        ("Operator", session.operator_id),
-                    )
-                )
-                + _audit_link()
-                + "<h2>Status</h2>"
-                + web_assets.badges(
-                    (
-                        ("Reviewer", snapshot.reviewer_status),
-                        ("Grant", snapshot.grant_status),
-                        ("Verification", snapshot.verification_status),
-                    )
-                )
-                + "<h2>Publication</h2>"
-                + _publication_summary_html(view.publication)
-                + '<p><a href="/ui/publication">View publication details</a></p>'
-                + "<h2>Evidence</h2>"
-                + _evidence_html(
-                    view.evidence,
-                    empty_text="No evidence is recorded yet.",
-                )
-            )
+            body = _dashboard_body(view)
             return _html_page(
-                title="Dashboard",
+                title="仓库保护概览",
+                eyebrow="概览",
+                subtitle="确认当前保护结论、状态依据与唯一下一步。",
                 body=body,
                 nav=True,
                 csrf_token=csrf,
                 active="dashboard",
+                tenant=snapshot.tenant_id,
+                repository=snapshot.repo,
+                operator=session.operator_id,
             )
 
         @router.get("/ui/config")
@@ -1792,58 +1772,51 @@ class RemoteUI:
             except SessionMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except SessionError:
                 return _html_error(
                     401,
-                    "Sign in required",
-                    "A valid session is required to view this page.",
+                    "需要登录",
+                    "查看此页面需要有效会话。",
                     code="unauthenticated",
                 )
             except StoreMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except StoreError:
                 return _html_error(
                     503,
-                    "Unavailable",
-                    "The control-plane store is unavailable.",
+                    "服务暂不可用",
+                    "控制面存储暂不可用。",
                     code="store_unavailable",
                 )
             except Exception:
                 return _html_error(
                     500,
-                    "Unavailable",
-                    "The request could not be completed.",
+                    "服务暂不可用",
+                    "无法完成请求。",
                     code="internal_error",
                 )
             snapshot = view.snapshot
-            body = (
-                web_assets.facts(
-                    (
-                        ("Tenant", snapshot.tenant_id),
-                        ("Repository", snapshot.repo),
-                        ("Operator", session.operator_id),
-                    )
-                )
-                + _audit_link()
-                + web_assets.readonly_note()
-                + "<h2>Configuration</h2>"
-                + web_assets.config_table(view.config)
-            )
+            body = _config_body(view)
             return _html_page(
-                title="Configuration",
+                title="仓库配置",
+                eyebrow="配置",
+                subtitle="只读展示当前仓库的受控配置与状态。",
                 body=body,
                 nav=True,
                 csrf_token=csrf,
                 active="config",
+                tenant=snapshot.tenant_id,
+                repository=snapshot.repo,
+                operator=session.operator_id,
             )
 
         @router.get("/ui/evidence")
@@ -1855,72 +1828,51 @@ class RemoteUI:
             except SessionMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except SessionError:
                 return _html_error(
                     401,
-                    "Sign in required",
-                    "A valid session is required to view this page.",
+                    "需要登录",
+                    "查看此页面需要有效会话。",
                     code="unauthenticated",
                 )
             except StoreMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except StoreError:
                 return _html_error(
                     503,
-                    "Unavailable",
-                    "The control-plane store is unavailable.",
+                    "服务暂不可用",
+                    "控制面存储暂不可用。",
                     code="store_unavailable",
                 )
             except Exception:
                 return _html_error(
                     500,
-                    "Unavailable",
-                    "The request could not be completed.",
+                    "服务暂不可用",
+                    "无法完成请求。",
                     code="internal_error",
                 )
             snapshot = view.snapshot
-            body = (
-                web_assets.facts(
-                    (
-                        ("Tenant", snapshot.tenant_id),
-                        ("Repository", snapshot.repo),
-                        ("Operator", session.operator_id),
-                    )
-                )
-                + _audit_link()
-                + "<h2>Verification</h2>"
-                + web_assets.badges(
-                    (
-                        ("Reviewer", snapshot.reviewer_status),
-                        ("Grant", snapshot.grant_status),
-                        ("Verification", snapshot.verification_status),
-                    )
-                )
-                + "<h2>Publication</h2>"
-                + _publication_summary_html(view.publication)
-                + _digest_html(view.publication)
-                + '<p><a href="/ui/publication">View publication details</a></p>'
-                + "<h2>Evidence</h2>"
-                + _evidence_html(
-                    view.evidence,
-                    empty_text="No evidence is recorded yet.",
-                )
-            )
+            body = _evidence_body(view)
             return _html_page(
-                title="Evidence",
+                title="证据与验证",
+                eyebrow="证据",
+                subtitle="查看支撑当前保护结论的证据、摘要与新鲜度。",
                 body=body,
                 nav=True,
                 csrf_token=csrf,
                 active="evidence",
+                tenant=snapshot.tenant_id,
+                repository=snapshot.repo,
+                operator=session.operator_id,
             )
 
         @router.get("/ui/audit")
@@ -1932,55 +1884,50 @@ class RemoteUI:
             except SessionMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except SessionError:
                 return _html_error(
                     401,
-                    "Sign in required",
-                    "A valid session is required to view this page.",
+                    "需要登录",
+                    "查看此页面需要有效会话。",
                     code="unauthenticated",
                 )
             except StoreMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except StoreError:
                 return _html_error(
                     503,
-                    "Unavailable",
-                    "The control-plane store is unavailable.",
+                    "服务暂不可用",
+                    "控制面存储暂不可用。",
                     code="store_unavailable",
                 )
             except Exception:
                 return _html_error(
                     500,
-                    "Unavailable",
-                    "The request could not be completed.",
+                    "服务暂不可用",
+                    "无法完成请求。",
                     code="internal_error",
                 )
-            body = (
-                web_assets.facts(
-                    (
-                        ("Tenant", ui.tenant.tenant_id),
-                        ("Repository", ui.tenant.target),
-                        ("Operator", session.operator_id),
-                    )
-                )
-                + "<h2>Audit events</h2>"
-                + _audit_html(events)
-            )
+            body = _audit_body(events)
             return _html_page(
-                title="Audit",
+                title="租户审计",
+                eyebrow="审计",
+                subtitle="查看当前租户范围内的只读审计事件。",
                 body=body,
                 nav=True,
                 csrf_token=csrf,
                 active="audit",
+                tenant=ui.tenant.tenant_id,
+                repository=ui.tenant.target,
+                operator=session.operator_id,
             )
 
         @router.get("/ui/publication")
@@ -1992,65 +1939,51 @@ class RemoteUI:
             except SessionMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except SessionError:
                 return _html_error(
                     401,
-                    "Sign in required",
-                    "A valid session is required to view this page.",
+                    "需要登录",
+                    "查看此页面需要有效会话。",
                     code="unauthenticated",
                 )
             except StoreMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except StoreError:
                 return _html_error(
                     503,
-                    "Unavailable",
-                    "The control-plane store is unavailable.",
+                    "服务暂不可用",
+                    "控制面存储暂不可用。",
                     code="store_unavailable",
                 )
             except Exception:
                 return _html_error(
                     500,
-                    "Unavailable",
-                    "The request could not be completed.",
+                    "服务暂不可用",
+                    "无法完成请求。",
                     code="internal_error",
                 )
             snapshot = view.snapshot
-            publication = view.publication
-            body = (
-                web_assets.facts(
-                    (
-                        ("Tenant", snapshot.tenant_id),
-                        ("Repository", snapshot.repo),
-                        ("Operator", session.operator_id),
-                    )
-                )
-                + web_assets.publication_note()
-                + "<h2>Publication requests</h2>"
-                + _publication_requests_html(publication.requests)
-                + "<h2>Publisher outcome</h2>"
-                + _publisher_outcome_html(publication.outcome)
-                + "<h2>Evidence and permit</h2>"
-                + _digest_html(publication)
-                + "<h2>Recent decisions</h2>"
-                + _decisions_html(publication.decisions)
-                + _audit_link()
-            )
+            body = _publication_body(view)
             return _html_page(
-                title="Publication",
+                title="发布与证据",
+                eyebrow="发布",
+                subtitle="查看发布请求、发布方结果与裁决摘要。",
                 body=body,
                 nav=True,
                 csrf_token=csrf,
                 active="publication",
+                tenant=snapshot.tenant_id,
+                repository=snapshot.repo,
+                operator=session.operator_id,
             )
 
         async def _publication_api(request: Request) -> Any:
@@ -2087,36 +2020,36 @@ class RemoteUI:
             except UICSRFError:
                 return _html_error(
                     403,
-                    "Sign-out rejected",
-                    "The CSRF token is invalid.",
+                    "退出被拒绝",
+                    "CSRF 令牌无效。",
                     code="csrf_invalid",
                 )
             except SessionMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except SessionError:
                 return _html_error(
                     401,
-                    "Sign in required",
-                    "A valid session is required to sign out.",
+                    "需要登录",
+                    "退出登录需要有效会话。",
                     code="unauthenticated",
                 )
             except StoreError:
                 return _html_error(
                     503,
-                    "Unavailable",
-                    "The control-plane store is unavailable.",
+                    "服务暂不可用",
+                    "控制面存储暂不可用。",
                     code="store_unavailable",
                 )
             except Exception:
                 return _html_error(
                     500,
-                    "Unavailable",
-                    "The request could not be completed.",
+                    "服务暂不可用",
+                    "无法完成请求。",
                     code="internal_error",
                 )
             return _logout_response()
@@ -2133,36 +2066,36 @@ class RemoteUI:
             except UICSRFError:
                 return _html_error(
                     403,
-                    "Sign-out rejected",
-                    "The CSRF token is invalid.",
+                    "退出被拒绝",
+                    "CSRF 令牌无效。",
                     code="csrf_invalid",
                 )
             except SessionMismatchError:
                 return _html_error(
                     403,
-                    "Not authorized",
-                    "This session is not authorized for the deployment.",
+                    "未获授权",
+                    "此会话无权访问该部署。",
                     code="tenant_denied",
                 )
             except SessionError:
                 return _html_error(
                     401,
-                    "Sign in required",
-                    "A valid session is required to sign out.",
+                    "需要登录",
+                    "退出登录需要有效会话。",
                     code="unauthenticated",
                 )
             except StoreError:
                 return _html_error(
                     503,
-                    "Unavailable",
-                    "The control-plane store is unavailable.",
+                    "服务暂不可用",
+                    "控制面存储暂不可用。",
                     code="store_unavailable",
                 )
             except Exception:
                 return _html_error(
                     500,
-                    "Unavailable",
-                    "The request could not be completed.",
+                    "服务暂不可用",
+                    "无法完成请求。",
                     code="internal_error",
                 )
             return _logout_response()
@@ -2190,8 +2123,8 @@ def _origin_rejection(ui: RemoteUI, request: Request) -> Any | None:
         return None
     return _html_error(
         403,
-        "Request rejected",
-        "The request origin is not allowed.",
+        "请求被拒绝",
+        "请求来源不受允许。",
         code="origin_rejected",
     )
 
@@ -2272,29 +2205,29 @@ def _publication_requests_html(
     requests: Sequence[UIPublicationRequest],
 ) -> str:
     if not requests:
-        return '<p class="empty">No publication requests are recorded yet.</p>'
+        return '<p class="empty">暂无发布请求。</p>'
     blocks: list[str] = []
     for item in requests:
         rows = [
             (label, value)
             for label, value in (
-                ("Delivery", item.delivery_id),
-                ("Provider", item.provider),
-                ("Repository", item.repo),
-                ("Change", item.change_id),
-                ("Base SHA", item.base_sha),
-                ("Head SHA", item.head_sha),
-                ("Tree SHA", item.tree_sha),
-                ("Policy digest", item.policy_digest),
-                ("Evidence digest", item.evidence_digest),
-                ("Permit digest", item.permit_digest),
-                ("Recorded", item.created_at),
+                ("交付", item.delivery_id),
+                ("提供方", item.provider),
+                ("仓库", item.repo),
+                ("变更", item.change_id),
+                ("基线 SHA", item.base_sha),
+                ("头部 SHA", item.head_sha),
+                ("树 SHA", item.tree_sha),
+                ("策略摘要", item.policy_digest),
+                ("证据摘要", item.evidence_digest),
+                ("许可摘要", item.permit_digest),
+                ("记录时间", item.created_at),
             )
             if value
         ]
         blocks.append(
             '<div class="panel">'
-            + web_assets.badges((("State", item.state),))
+            + web_assets.badges((("状态", item.state),))
             + web_assets.config_table(rows)
             + "</div>"
         )
@@ -2303,13 +2236,13 @@ def _publication_requests_html(
 
 def _publisher_outcome_html(outcome: UIPublisherOutcome | None) -> str:
     if outcome is None:
-        return '<p class="empty">No publisher outcome is recorded yet.</p>'
+        return '<p class="empty">暂无发布方结果。</p>'
     rows = [
         (label, value)
         for label, value in (
-            ("Check", outcome.check_name),
-            ("Evidence digest", outcome.evidence_digest),
-            ("Permit digest", outcome.permit_digest),
+            ("检查", outcome.check_name),
+            ("证据摘要", outcome.evidence_digest),
+            ("许可摘要", outcome.permit_digest),
         )
         if value
     ]
@@ -2317,15 +2250,15 @@ def _publisher_outcome_html(outcome: UIPublisherOutcome | None) -> str:
         '<div class="panel">'
         + web_assets.badges(
             (
-                ("Published", "yes" if outcome.published else "no"),
-                ("Status", outcome.status),
+                ("已发布", "yes" if outcome.published else "no"),
+                ("状态", outcome.status),
             )
         )
         + web_assets.config_table(rows)
-        + "<h3>Reasons</h3>"
+        + "<h3>原因</h3>"
         + web_assets.reasons_list(
             outcome.reasons,
-            empty_text="No publisher reasons are recorded.",
+            empty_text="暂无发布方原因记录。",
         )
         + "</div>"
     )
@@ -2335,41 +2268,41 @@ def _digest_html(view: UIPublicationView) -> str:
     rows = [
         (label, value)
         for label, value in (
-            ("Evidence digest", view.evidence_digest),
-            ("Permit digest", view.permit_digest),
+            ("证据摘要", view.evidence_digest),
+            ("许可摘要", view.permit_digest),
         )
         if value
     ]
     if not rows:
-        return '<p class="empty">No evidence or permit digest is recorded yet.</p>'
+        return '<p class="empty">暂无证据或许可摘要。</p>'
     return web_assets.config_table(rows)
 
 
 def _decisions_html(decisions: Sequence[UIDecision]) -> str:
     if not decisions:
-        return '<p class="empty">No recent decisions are recorded yet.</p>'
+        return '<p class="empty">暂无最近裁决。</p>'
     blocks: list[str] = []
     for item in decisions:
         rows = [
             (label, value)
             for label, value in (
-                ("Sequence", item.seq),
-                ("Time", item.timestamp),
-                ("Actor", item.actor),
-                ("Action", item.action),
-                ("Risk", item.risk),
-                ("Check", item.check_name),
-                ("Target", item.target),
-                ("Evidence digest", item.evidence_digest),
-                ("Permit digest", item.permit_digest),
+                ("序号", item.seq),
+                ("时间", item.timestamp),
+                ("操作员", item.actor),
+                ("操作", item.action),
+                ("风险", item.risk),
+                ("检查", item.check_name),
+                ("对象", item.target),
+                ("证据摘要", item.evidence_digest),
+                ("许可摘要", item.permit_digest),
             )
             if value
         ]
-        content = web_assets.badges((("Verdict", item.verdict or _UNKNOWN),))
+        content = web_assets.badges((("裁决", item.verdict or _UNKNOWN),))
         if rows:
             content += web_assets.config_table(rows)
         if item.reasons:
-            content += "<h3>Reasons</h3>" + web_assets.reasons_list(
+            content += "<h3>原因</h3>" + web_assets.reasons_list(
                 item.reasons
             )
         blocks.append(f'<div class="panel">{content}</div>')
@@ -2382,15 +2315,261 @@ def _publication_summary_html(view: UIPublicationView) -> str:
     return web_assets.badges(
         (
             (
-                "Publication",
+                "发布请求",
                 latest.state if latest is not None else _UNKNOWN,
             ),
             (
-                "Publisher",
+                "发布方",
                 outcome.status if outcome is not None else _UNKNOWN,
             ),
         )
     )
+
+
+_UNSET_STATUSES = frozenset({"", "none", "n/a", "unknown"})
+
+
+def _protection_state(snapshot: UISnapshot) -> tuple[str, str, str]:
+    """Derive the product protection state from the three status values.
+
+    Green is only rendered when every required status is positive; a missing or
+    unknown status is never treated as protected.
+    """
+
+    statuses = (
+        snapshot.reviewer_status,
+        snapshot.grant_status,
+        snapshot.verification_status,
+    )
+    normalized = [value.strip().casefold() for value in statuses]
+    if all(value in _UNSET_STATUSES for value in normalized):
+        return (
+            "未配置",
+            "muted",
+            "尚未接入 Change Harness；请从配置与证据页面确认当前状态。",
+        )
+    tones = [web_assets.tone(value) for value in statuses]
+    if "bad" in tones:
+        return (
+            "需要处理",
+            "danger",
+            "存在失败、过期或被拒绝的保护条件，请查看阻塞原因与证据。",
+        )
+    if all(value == "good" for value in tones):
+        return (
+            "保护已生效",
+            "ok",
+            "评审、授权与验证均通过，且存在可查看的证据。",
+        )
+    return (
+        "待验证",
+        "warn",
+        "配置已存在，但保护快照尚未完整；请核对评审、授权与验证状态。",
+    )
+
+
+def _status_badges(snapshot: UISnapshot) -> str:
+    return web_assets.badges(
+        (
+            ("评审", snapshot.reviewer_status),
+            ("授权", snapshot.grant_status),
+            ("验证", snapshot.verification_status),
+        )
+    )
+
+
+def _section_title(title: str) -> str:
+    return f'<h2 class="section-title">{web_assets.esc(title)}</h2>'
+
+
+def _boundary_card() -> str:
+    return web_assets.rail_card(
+        title="安全边界",
+        body=(
+            '<ul class="note-list">'
+            "<li>仅展示状态、配置与证据。</li>"
+            "<li>不显示密钥、访问令牌或绝对路径。</li>"
+            "<li>不执行写入、审批或合并操作。</li>"
+            "<li>错误只返回固定说明与参考编号。</li>"
+            "</ul>"
+        ),
+        quiet=True,
+    )
+
+
+def _dashboard_body(view: UIView) -> str:
+    snapshot = view.snapshot
+    label, tone_value, reason = _protection_state(snapshot)
+    actions = (
+        '<a class="button" href="/ui/evidence">查看证据</a>'
+        '<a class="button secondary" href="/ui/config">查看配置</a>'
+    )
+    main = (
+        web_assets.hero(
+            label=label,
+            value=tone_value,
+            reason=reason,
+            actions=actions,
+        )
+        + web_assets.panel(
+            title="状态判定",
+            description="评审、授权与验证三项状态共同决定保护结论。",
+            body=_status_badges(snapshot),
+        )
+        + web_assets.panel(
+            title="发布摘要",
+            description="只读展示最近一次发布请求与发布方结果。",
+            body=(
+                _publication_summary_html(view.publication)
+                + '<p class="muted"><a href="/ui/publication">'
+                "查看发布详情</a></p>"
+            ),
+        )
+        + web_assets.panel(
+            title="证据摘要",
+            description="证据仅在存在新鲜证明时支持保护结论。",
+            body=(
+                _evidence_html(
+                    view.evidence, empty_text="暂无证据记录。"
+                )
+                + '<p class="muted"><a href="/ui/evidence">'
+                "查看全部证据</a></p>"
+            ),
+        )
+    )
+    rail = (
+        web_assets.rail_card(
+            title="下一步",
+            body=(
+                "<p>核对状态判定与证据摘要；如需追溯操作记录，请查看"
+                "租户审计。</p>"
+                '<p><a href="/ui/audit">查看审计事件</a></p>'
+            ),
+        )
+        + _boundary_card()
+    )
+    return web_assets.content_grid(main, rail)
+
+
+def _config_body(view: UIView) -> str:
+    main = (
+        web_assets.readonly_note()
+        + web_assets.panel(
+            title="配置值",
+            description="仅展示白名单内的非敏感配置。",
+            body=web_assets.config_table(
+                view.config, empty_text="暂无配置值。"
+            ),
+        )
+    )
+    rail = (
+        web_assets.rail_card(
+            title="状态判定",
+            body=_status_badges(view.snapshot),
+        )
+        + web_assets.rail_card(
+            title="审计",
+            body='<p><a href="/ui/audit">查看审计事件</a></p>',
+            quiet=True,
+        )
+    )
+    return web_assets.content_grid(main, rail)
+
+
+def _evidence_body(view: UIView) -> str:
+    snapshot = view.snapshot
+    cards = (
+        web_assets.summary_card(
+            title="裁决",
+            label=snapshot.reviewer_status,
+            value=web_assets.tone(snapshot.reviewer_status),
+            description="评审状态决定裁决是否具备依据。",
+        ),
+        web_assets.summary_card(
+            title="就绪",
+            label=snapshot.grant_status,
+            value=web_assets.tone(snapshot.grant_status),
+            description="授权状态反映发布条件是否就绪。",
+        ),
+        web_assets.summary_card(
+            title="信任",
+            label=snapshot.verification_status,
+            value=web_assets.tone(snapshot.verification_status),
+            description="验证状态反映证据是否新鲜可用。",
+        ),
+    )
+    main = (
+        web_assets.summary_grid(cards)
+        + web_assets.panel(
+            title="证据记录",
+            description="按记录查看证明、状态与摘要。",
+            body=_evidence_html(
+                view.evidence, empty_text="暂无证据记录。"
+            ),
+        )
+        + web_assets.panel(
+            title="发布与证据摘要",
+            description="只读展示证据与许可摘要。",
+            body=(
+                _digest_html(view.publication)
+                + '<p class="muted"><a href="/ui/publication">'
+                "查看发布详情</a></p>"
+            ),
+        )
+    )
+    rail = (
+        web_assets.rail_card(
+            title="状态说明",
+            body=web_assets.legend(
+                (
+                    ("已验证", "ok", "有新鲜证明"),
+                    ("需注意", "warn", "存在缺口或过期"),
+                    ("未验证", "muted", "尚未执行或不可用"),
+                )
+            ),
+        )
+        + web_assets.rail_card(
+            title="边界",
+            body="<p>界面展示证据，不替代账本、签名和 root 验证。</p>",
+            quiet=True,
+        )
+    )
+    return web_assets.content_grid(main, rail)
+
+
+def _audit_body(events: Sequence[UIAuditEvent]) -> str:
+    main = _section_title("审计事件") + _audit_html(events)
+    rail = (
+        web_assets.rail_card(
+            title="只读模式",
+            body="<p>审计事件仅在其所属租户范围内展示。</p>",
+        )
+        + _boundary_card()
+    )
+    return web_assets.content_grid(main, rail)
+
+
+def _publication_body(view: UIView) -> str:
+    publication = view.publication
+    main = (
+        web_assets.publication_note()
+        + _section_title("发布请求")
+        + _publication_requests_html(publication.requests)
+        + _section_title("发布方结果")
+        + _publisher_outcome_html(publication.outcome)
+        + _section_title("证据与许可")
+        + _digest_html(publication)
+        + _section_title("最近裁决")
+        + _decisions_html(publication.decisions)
+    )
+    rail = (
+        web_assets.rail_card(
+            title="只读模式",
+            body="<p>本页不能签名、签发许可、授权合并或更改主机状态。</p>",
+        )
+        + _boundary_card()
+    )
+    return web_assets.content_grid(main, rail)
 
 
 def _publication_payload(
@@ -2448,13 +2627,13 @@ def _audit_html(events: Sequence[UIAuditEvent]) -> str:
         rows = [
             (label, value)
             for label, value in (
-                ("Sequence", event.seq),
-                ("Time", event.timestamp),
-                ("Actor", event.actor),
-                ("Action", event.action),
-                ("Target", event.target),
-                ("Result", event.result),
-                ("Digest", event.digest),
+                ("序号", event.seq),
+                ("时间", event.timestamp),
+                ("操作员", event.actor),
+                ("操作", event.action),
+                ("对象", event.target),
+                ("结果", event.result),
+                ("摘要", event.digest),
             )
             if value
         ]
@@ -2465,12 +2644,8 @@ def _audit_html(events: Sequence[UIAuditEvent]) -> str:
                 + "</div>"
             )
     if not blocks:
-        return '<p class="empty">No audit events are recorded yet.</p>'
+        return '<p class="empty">暂无审计事件。</p>'
     return "".join(blocks)
-
-
-def _audit_link() -> str:
-    return '<p><a href="/ui/audit">View audit log</a></p>'
 
 
 def _security_headers(response: Any) -> None:
@@ -2502,6 +2677,11 @@ def _html_page(
     csrf_token: str | None = None,
     active: str = "",
     status_code: int = 200,
+    eyebrow: str = "",
+    tenant: str = "",
+    repository: str = "",
+    operator: str = "",
+    read_only: bool = True,
 ) -> Any:
     html = web_assets.page_shell(
         title=title,
@@ -2510,6 +2690,11 @@ def _html_page(
         nav=nav,
         csrf_token=csrf_token,
         active=active,
+        eyebrow=eyebrow,
+        tenant=tenant,
+        repository=repository,
+        operator=operator,
+        read_only=read_only,
     )
     response = HTMLResponse(html, status_code=status_code)
     _security_headers(response)
