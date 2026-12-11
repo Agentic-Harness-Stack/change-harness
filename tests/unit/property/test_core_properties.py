@@ -7,8 +7,33 @@ from pathlib import Path
 
 try:
     from hypothesis import given, settings, strategies as st
-except ImportError as exc:  # base installs without the test extra
-    raise ImportError("hypothesis is installed by the test extra") from exc
+    hypothesis = True
+except ImportError:  # base installs without the test extra
+    hypothesis = None
+
+    class _MissingStrategies:
+        def lists(self, *args, **kwargs):
+            return None
+
+        def text(self, *args, **kwargs):
+            return None
+
+        def booleans(self):
+            return None
+
+    st = _MissingStrategies()
+
+    def settings(*args, **kwargs):
+        return lambda fn: fn
+
+    def given(*args, **kwargs):
+        def decorate(fn):
+            def skip(self):
+                raise unittest.SkipTest("hypothesis is installed by the test extra")
+
+            return skip
+
+        return decorate
 
 try:
     from tests.paths import repo_root
@@ -20,6 +45,7 @@ from change_harness.local_ui.workspace import RepoEntry
 from change_harness.policy.policy import RISK_LABELS, classify, load_policy, normalize_paths
 
 
+@unittest.skipUnless(hypothesis, "hypothesis is installed by the test extra")
 class CorePropertyTests(unittest.TestCase):
     @settings(max_examples=40, deadline=None)
     @given(st.lists(st.text(alphabet="abc/._-", max_size=20), max_size=10))
