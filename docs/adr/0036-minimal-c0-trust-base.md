@@ -1,5 +1,13 @@
 # ADR 0036: The minimal C0 trust base and pin-coupled changes
 
+> **Canonical C0 definition (2026-12-11):**
+> [c0-definition.md](../design/authority/c0-definition.md) is normative. This
+> ADR's three-pattern self-policy and pin-coupled implementation remain the
+> current conservative map; the canonical target separates C0-Critical
+> (root-only) from C0-Scoped (grant + independent quorum) and treats pins as
+> integrity rather than authority.
+
+
 - Status: Accepted, 2026-12-08; amended by ADR 0040 (2026-12-09).
 - Implementation: partial (2026-12-10). The three-pattern C0 classification and
   C0-by-composition through `root/gates.lock` are current and checked by the
@@ -57,7 +65,8 @@ documents. The result was three problems:
 
 ### 1. C0 classification is the minimal un-pinnable trust base
 
-`policies/change-harness.policy.json` keeps exactly three C0 patterns:
+`policies/change-harness.policy.json` currently keeps exactly three C0 patterns
+(this is the conservative implementation, not the canonical C0-C/C0-S range):
 
 - `root/**` — keys, trustees, trust policy, `gates.lock`, root approval anchors.
 - `spec/**` — schemas and conformance fixtures that define evidence, permits,

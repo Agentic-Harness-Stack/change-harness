@@ -6,6 +6,24 @@ This directory is R2, but the policy JSON, parity corpus, and rego files are
 pinned in `GATE_SCRIPT_FILES`; changing one moves `root/gates.lock`, which is
 C0, so it is a pin-coupled C0 change, not ordinary cleanup.
 
+
+## Canonical C0 authority model
+
+[The canonical C0 definition](../docs/design/authority/c0-definition.md) is
+normative. It separates:
+
+- **C0-Critical**: root-only trust anchor, verifier kernel, merge actuator,
+  hidden oracle and C0 invariants; never delegated.
+- **C0-Scoped**: policy values, additive schemas and verifier configuration
+  under a root-signed grant plus independent quorum.
+- **R2/R3**: the product/gate surface and truth documents.
+
+The current policy files and the monolithic `root/gates.lock` are the
+conservative implementation: the self-policy still classifies exactly three
+paths as C0, while pin coupling makes many R2 gate/policy/build files effective
+C0. Do not infer the canonical C0-C range from the current `c0` list or from a
+pin. The migration is tracked in the canonical page.
+
 | File | What it is |
 |---|---|
 | `change-harness.policy.json` | This repository's **own** self-restraint. Not a base for consumers: an overlay that `extends` it inherits this tree's opinions (`.kilo/settings.json`, `Makefile` at R2). |

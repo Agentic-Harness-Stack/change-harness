@@ -214,6 +214,7 @@ class LayoutContractTests(unittest.TestCase):
             "policy-shadow.yml": "pull_request",
             "scorecard.yml": "schedule",
             "upstream-watch.yml": "schedule",
+            "v02-acceptance.yml": "workflow_dispatch",
             "container-smoke.yml": "pull_request",
             "platform-smoke.yml": "pull_request",
             "release.yml": "push",

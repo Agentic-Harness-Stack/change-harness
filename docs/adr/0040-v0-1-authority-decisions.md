@@ -1,5 +1,12 @@
 # ADR 0040: v0.1 authority decisions — minimal C0, no-root preview, current layout, experimental control plane
 
+> **Canonical C0 definition (2026-12-11):**
+> [c0-definition.md](../design/authority/c0-definition.md) is normative. Q1's
+> three-pattern self-policy remains the current implementation; the canonical
+> target is the C0-Critical/C0-Scoped split with root-signed manifests and
+> quorum-bounded policy/schema updates.
+
+
 - Status: Accepted (owner direction), 2026-12-09; **Current** v0.1 authority.
   Amended by ADR 0041 and ADR 0042 for the final-state target. The no-root
   preview and control-plane quarantine remain current until cutover. **Amended
@@ -70,8 +77,9 @@ consumer-root layout decision, and the flat-tree snapshot is historical.
 
 ### Q1 — C0 model (A)
 
-C0 classification is exactly `root/**`, `spec/**`, and
-`.github/workflows/**`. `default_risk: C0` remains the fail-closed backstop for
+In the current self-policy, C0 classification is exactly `root/**`, `spec/**`,
+and `.github/workflows/**`; the canonical target is the C0-C/C0-S split in
+[c0-definition.md](../design/authority/c0-definition.md). `default_risk: C0` remains the fail-closed backstop for
 unknown paths. Known non-C0 top-level paths (`services/`, `adapters/`,
 `deploy/`, `establishments/`, `examples/`, and similar) must be explicitly
 classified R2/R3 rather than relying on the backstop. Pinned files are R2;

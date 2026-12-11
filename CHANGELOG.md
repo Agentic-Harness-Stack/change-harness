@@ -63,6 +63,12 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- Publish the canonical C0 authority model: C0-Critical (root-only trust anchor,
+  verifier kernel, merge actuator, hidden oracle, C0 invariants), C0-Scoped
+  (root-signed grant + independent quorum for policy/schema/config), R2
+  integrity-governed surface, and R3 truth documents. Pins are integrity, not
+  authority; the current three-pattern/pin-coupled policy is explicitly marked
+  as the conservative implementation pending the split.
 - C0 policy: explicitly tier `services/**` and `deploy/**` as R3, and
   `templates/**`/`examples/**` as R2; remove service/template pin coupling.
   README truth docs remain R3. This is an owner-directed C0 change.

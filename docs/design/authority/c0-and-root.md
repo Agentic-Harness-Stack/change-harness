@@ -1,5 +1,9 @@
 # C0, Embedded Root, and Trusted Gate
 
+> **Canonical definition:** [c0-definition.md](c0-definition.md) is normative.
+> This page is the implementation/current-state map. If this page and the
+> canonical definition disagree, the canonical definition wins.
+
 ## Why C0 exists
 
 At L5, agents may merge product changes without human approval. C0 is the set of changes that can alter what agents may do or how the system decides. If an agent can change C0, it can authorize itself; the rest of the controls become decorative.
@@ -19,10 +23,13 @@ a C0 drill exist). Target root lifecycle:
 > check. Treat the gate as unmet until the ruleset and a negative C0 test prove
 > otherwise.
 
-## C0 set
+## Current C0 mapping (2026-12-11)
 
-C0 is the minimal trust base, not a directory inventory. Only these are C0 by
-classification:
+The canonical target is C0-Critical (root-only) + C0-Scoped (grant/quorum) in
+[c0-definition.md](c0-definition.md). The current conservative self-policy still
+uses a three-pattern classification:
+
+Only these are C0 by **current self-policy classification**:
 
 - `root/**` — keys, trustees, trust policy, `gates.lock`, and root approval anchors.
 - `spec/**` — schemas and conformance fixtures that define evidence, permits,
@@ -34,8 +41,10 @@ Known non-C0 paths must be explicitly tiered; a path no lower rule names still
 falls to `default_risk: C0`. Gate code, policy material, profiles, trusted
 scripts, tools, and build inputs (`Makefile`, `pyproject.toml`,
 `.gitattributes`) are R2 in the policy. Files in `GATE_SCRIPT_FILES` are pinned;
-changing one moves `root/gates.lock`, which is C0, so the change is C0 by
-composition. Pinning is integrity, not classification.
+changing one moves `root/gates.lock`, which is C0, so the current effective C0
+is larger than the three-pattern classification. This is the current
+conservative implementation, not the canonical C0-C/C0-S split. Pinning is
+integrity, not authority.
 
 The trusted CLI/evidence closure is not closed. `evidence/__init__.py`
 eagerly imports `evidence.intoto` and `evidence.junit`; all three are R2 and

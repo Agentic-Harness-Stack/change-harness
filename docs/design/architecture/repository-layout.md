@@ -122,6 +122,7 @@ the only `workflow_run` workflow and is triggered by a completed
 | `change-harness-enforce.yml` | `workflow_call` | No | Reusable enforce stage: `inspect` -> `test` -> `verify` -> `merge` |
 | `change-harness-merge-group.yml` | `merge_group` | `exact-tree` (when configured) | Read-only candidate-tree check: rebuilt merge tree must equal the `merge_group` synthetic commit tree (`head_sha^{tree}`), not the PR head |
 | `scorecard.yml` | `schedule`, `push(main)`, `workflow_dispatch` | No | Weekly private-repo Scorecard SARIF artifact; `publish_results: false` |
+| `v02-acceptance.yml` | `workflow_dispatch` | No | Manual v0.2 acceptance matrix: installs service/test extras, pinned Helm, and runs the local acceptance checks |
 | `upstream-watch.yml` | `schedule`, `workflow_dispatch` | No | Weekly pinned-upstream release/advisory report; no writes |
 
 The `main protection` ruleset additionally requires linear history. Strict

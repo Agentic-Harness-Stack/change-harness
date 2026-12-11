@@ -77,7 +77,7 @@ claim before launch:
 
 - Read-only command guarantees (`ch doctor`, `ch observe`, `ch why`, `ch ui`).
 - Cross-forge parity of permit, ledger, and root semantics.
-- C0-by-composition for every remaining pinned gate/policy/scripts/tools input. `services/`, `deploy/`, `templates/`, and `examples/` are explicitly tiered R3/R2 and removed from the service/template pin set; they are not gate inputs.
+- Current C0-by-composition for pinned gate/policy/scripts/tools inputs. The canonical target treats pins as integrity and separates C0-Critical from C0-Scoped; `services/`, `deploy/`, `templates/`, and `examples/` are explicitly tiered R3/R2 and removed from the service/template pin set.
 - Admission import closure: `evidence/__init__.py`, `evidence/intoto.py`,
   `evidence/junit.py`, and the review/hosts closure reached by
   `check_admission_inputs.py` are R2 and outside the pin set; the closure test
