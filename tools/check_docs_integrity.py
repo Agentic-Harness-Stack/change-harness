@@ -51,6 +51,9 @@ DOCS_ROOT_BASELINE: tuple[str, ...] = (
     "program-status.md",
     "roadmap.md",
     "status.md",
+    # Deliberate task-oriented top-level navigation doc (user guide), linked
+    # from both READMEs and this index.
+    "user-guide.md",
 )
 
 # No Markdown basename is intentionally duplicated across docs directories.
