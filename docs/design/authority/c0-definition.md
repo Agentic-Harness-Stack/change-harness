@@ -145,7 +145,10 @@ It reports:
 - `hidden C0`: paths the self-policy labels R0-R3 that are still effective C0;
 - default-C0 paths with no explicit policy match;
 - pin-registration gaps and executable/install hooks that are not yet effective
-  C0.
+  C0;
+- **pin-coupled R2** paths (lock-split candidates), **protected R2** paths
+  (barrier-overreach candidates), and **universal-only C0** paths (consumer-floor
+  paths not yet pinned/protected in self-policy).
 
 `--check` only enforces mechanical map invariants (missing pins, undeclared
 pattern matches, non-empty conservative hidden C0). It does not grant root

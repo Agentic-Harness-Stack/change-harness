@@ -60,6 +60,20 @@ class EffectiveC0MapTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertNotIn(path, self.effective)
 
+    def test_split_analysis_exposes_phase_two_targets(self) -> None:
+        self.assertGreater(self.report["summary"]["pin_coupled_r2"], 0)
+        self.assertGreater(self.report["summary"]["protected_r2"], 0)
+        self.assertGreater(self.report["summary"]["universal_only"], 0)
+        self.assertIn(
+            "policies/change-harness.policy.json",
+            self.report["pin_coupled_r2"],
+        )
+        self.assertIn(".github/CODEOWNERS", self.report["protected_r2"])
+        self.assertIn(
+            "src/change_harness/admission.py",
+            self.report["universal_only"],
+        )
+
     def test_no_pin_registration_gaps(self) -> None:
         self.assertEqual(self.report["pin_gaps"], [])
         self.assertEqual(self.report["missing_pins"], [])

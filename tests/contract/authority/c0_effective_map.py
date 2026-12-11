@@ -122,6 +122,21 @@ def build_map(repo: Path = REPO_ROOT) -> dict[str, Any]:
     hidden = [r for r in effective if r["hidden_c0"]]
     default = [r for r in records if r["policy_risk"] == "C0" and not r["policy_explicit"]]
     gaps = [r for r in records if r["pin_gap"]]
+    pin_coupled_r2 = [
+        r["path"]
+        for r in records
+        if r["pin_declared"] and r["policy_risk"] != "C0"
+    ]
+    protected_r2 = [
+        r["path"]
+        for r in records
+        if r["protected"] is not None and r["policy_risk"] != "C0"
+    ]
+    universal_only = [
+        r["path"]
+        for r in records
+        if r["sources"] == ["universal-c0"]
+    ]
     missing_pins = sorted(
         path
         for path in script_files | workflow_files
@@ -154,6 +169,9 @@ def build_map(repo: Path = REPO_ROOT) -> dict[str, Any]:
         "hidden_c0": len(hidden),
         "default_c0": len(default),
         "pin_gaps": len(gaps),
+        "pin_coupled_r2": len(pin_coupled_r2),
+        "protected_r2": len(protected_r2),
+        "universal_only": len(universal_only),
         "unpinned_hooks": len(hooks),
         "sources": {
             source: sum(1 for r in effective if source in r["sources"])
@@ -173,6 +191,9 @@ def build_map(repo: Path = REPO_ROOT) -> dict[str, Any]:
         ],
         "default_c0": [r["path"] for r in default],
         "pin_gaps": [r["path"] for r in gaps],
+        "pin_coupled_r2": pin_coupled_r2,
+        "protected_r2": protected_r2,
+        "universal_only": universal_only,
         "unpinned_hooks": hooks,
         "missing_pins": missing_pins,
     }
@@ -212,6 +233,12 @@ def main(argv: list[str] | None = None) -> int:
             print("  hidden C0: {path} [{sources}] (policy={policy_risk})".format(**path))
         if len(report["hidden_c0"]) > args.limit:
             print(f"  ... {len(report['hidden_c0']) - args.limit} more hidden C0")
+        if report["pin_coupled_r2"]:
+            print(f"pin-coupled R2: {len(report['pin_coupled_r2'])} (lock-split candidates)")
+        if report["protected_r2"]:
+            print(f"protected R2: {len(report['protected_r2'])} (barrier-overreach candidates)")
+        if report["universal_only"]:
+            print(f"universal-only C0: {len(report['universal_only'])}")
         if report["pin_gaps"]:
             print("pin gaps:")
             for path in report["pin_gaps"]:
