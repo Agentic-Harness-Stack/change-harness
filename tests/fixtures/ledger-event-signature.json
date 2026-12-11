@@ -1,0 +1,25 @@
+{
+  "event": {
+    "at": "2026-12-11T00:00:00Z",
+    "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "permit_id": "permit-vector-1",
+    "pr": "187",
+    "prev": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "repo": "Agentic-Harness-Stack/change-harness",
+    "result_tree_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "root_key_id": null,
+    "schema": "change-harness/ledger-event/v0.1",
+    "seq": 1,
+    "type": "CONSUMED"
+  },
+  "key_id": "34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e",
+  "note": "Test-only Ed25519 key. Never use this key outside conformance tests.",
+  "public_key_b64": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=",
+  "schema": "change-harness/conformance/ledger-event-signature/v1",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e",
+    "sig": "7TSrM/DGJ3fHoJrOwQOiHlCnX189xdAlELFofv+tU0go3C4LxkXgGB/dB0mea89t06u6143U0CvzZ9Dc7D1CDw=="
+  }
+}

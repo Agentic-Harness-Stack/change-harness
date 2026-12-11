@@ -8,6 +8,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Added
 
+- Consumer-root layout is explicit (ADR 0032): `ch bootstrap --layout
+  full|lightweight` records `layout:` in `change-harness.yaml`; `ch onboard`
+  reads it and fails closed when the key is missing or disagrees with `root/`.
+  Trees created before the key require the documented manual migration.
 - Remote UI publication/evidence view: `GET /ui/publication` and
   `GET /ui/api/publication` render read-only publication-request state,
   publisher/check outcomes, format-checked evidence/permit digests, and recent
