@@ -1,8 +1,9 @@
 """Deterministic R3 seat, review-policy, and standing-grant provisioning.
 
-These primitives build *candidates* only.  They perform no network access, read
-no private key, sign nothing, and never claim that R3 is live.  A root operator
-still reviews and signs the registry and grant outside this module.
+These primitives build *candidates* only. They perform no network access, read
+no private key, hold no key, and never claim that R3 is live. A root operator
+still reviews and signs the registry and grant outside this module; the
+``RootSigner`` port below only accepts an injected fixture/test signer.
 
 The builders fail closed: unknown fields, ambiguous duplicates, placeholders,
 secret-looking values, unsafe paths, and malformed timestamps are errors rather
@@ -15,9 +16,9 @@ from __future__ import annotations
 
 import posixpath
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
-from typing import Any, NoReturn
+from typing import Any, NoReturn, Protocol, runtime_checkable
 
 from .review_policy import DIMENSIONS, SCHEMA as REVIEW_POLICY_SCHEMA, parse_policy
 
@@ -642,3 +643,90 @@ def validate_standing_grant_candidate(document: object) -> None:
 
     _seat_sequence(document.get("required_seats"), "required_seats", minimum=1)
     _forbidden_paths(document.get("forbidden_paths", ()))
+
+
+class RootSignerError(ValueError):
+    """The root signer configuration or signature is invalid."""
+
+
+def _root_text(value: object, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise RootSignerError(f"{name} must be a non-empty string")
+    return value
+
+
+def _root_public_key(value: object) -> bytes:
+    if not isinstance(value, (bytes, bytearray, memoryview)):
+        raise RootSignerError("public_key must be bytes")
+    data = bytes(value)
+    if not data:
+        raise RootSignerError("public_key must not be empty")
+    if b"PRIVATE KEY" in data.upper():
+        raise RootSignerError("public_key must not contain private key material")
+    return data
+
+
+def _root_signature(value: object) -> str:
+    text = _root_text(value, "signature")
+    upper = text.upper()
+    if "PRIVATE" in upper or "BEGIN " in upper:
+        raise RootSignerError("signature must not contain private key material")
+    return text
+
+
+@runtime_checkable
+class RootSigner(Protocol):
+    """The provider-neutral root signing port.
+
+    ``sign`` receives the exact canonical bytes the existing registry or
+    trust-policy path will verify and returns a detached signature string.
+    ``public_key`` returns public bytes only.
+    """
+
+    def key_id(self) -> str:
+        ...
+
+    def public_key(self) -> bytes:
+        ...
+
+    def sign(self, canonical_bytes: bytes) -> str:
+        ...
+
+
+class FixtureRootSigner:
+    """A root signer over an injected test signer; it holds no private key.
+
+    The adapter is structural with :class:`RootSigner` and is accepted directly
+    by :func:`change_harness.custody.registry.sign_registry`. The injected
+    callable is a test/fixture signer, not a managed root implementation.
+    """
+
+    def __init__(
+        self,
+        *,
+        key_id: str,
+        public_key: bytes,
+        signer: Callable[[bytes], str],
+    ) -> None:
+        if not callable(signer):
+            raise RootSignerError("signer must be callable")
+        key_id_text = _root_text(key_id, "key_id")
+        if "PRIVATE" in key_id_text.upper() or "BEGIN " in key_id_text.upper():
+            raise RootSignerError("key_id must not contain private key material")
+        self._key_id = key_id_text
+        self._public_key = _root_public_key(public_key)
+        self._signer = signer
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(key_id={self._key_id!r})"
+
+    def key_id(self) -> str:
+        return self._key_id
+
+    def public_key(self) -> bytes:
+        return self._public_key
+
+    def sign(self, canonical_bytes: bytes) -> str:
+        if not isinstance(canonical_bytes, (bytes, bytearray, memoryview)):
+            raise RootSignerError("canonical_bytes must be bytes")
+        return _root_signature(self._signer(bytes(canonical_bytes)))

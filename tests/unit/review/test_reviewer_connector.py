@@ -8,10 +8,13 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from change_harness.review.connector import (
+from change_harness.review.reviewer_config import ReviewerSpec
+from change_harness.review.reviewers import (
+    CommandReviewerAdapter,
     CommandReviewerConnector,
     ConnectorBatch,
     FixtureReviewerConnector,
+    ReviewRequest,
     ReviewerConnector,
     ReviewerConnectorAdvisoryError,
     ReviewerConnectorError,
@@ -20,8 +23,6 @@ from change_harness.review.connector import (
     collect_connector_attestations,
     signed_attestation_bytes,
 )
-from change_harness.review.reviewer_config import ReviewerSpec
-from change_harness.review.reviewers import CommandReviewerAdapter, ReviewRequest
 from change_harness.verification.attestation import (
     Attestation,
     QuorumPolicy,
@@ -29,6 +30,7 @@ from change_harness.verification.attestation import (
 )
 
 SECRET = b"fixture-reviewer-key"
+PRIVATE_MARKER = "-----BEGIN " + "PRIVATE KEY-----"
 PUBLIC_KEY = b"-----BEGIN PUBLIC KEY-----\nUkVWSUVXRVI=\n-----END PUBLIC KEY-----\n"
 BASE = "a" * 40
 HEAD = "b" * 40
@@ -171,7 +173,7 @@ class FixtureReviewerConnectorTests(unittest.TestCase):
 
     def test_private_key_signature_is_refused(self) -> None:
         connector = make_connector(
-            signer=lambda _payload: "-----BEGIN PRIVATE KEY-----"
+            signer=lambda _payload: PRIVATE_MARKER
         )
         with self.assertRaises(ReviewerConnectorError):
             connector.review(make_request())

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from change_harness.review.quorum_spec import (
+from change_harness.review.reviewer_config import (
     QUORUM_SPEC_SCHEMA,
     RISK_FLOORS,
     QuorumSpec,

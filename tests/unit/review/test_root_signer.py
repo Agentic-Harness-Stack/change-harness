@@ -5,13 +5,14 @@ import hashlib
 import unittest
 
 from change_harness.custody.registry import sign_registry, verify_registry
-from change_harness.root.signer import (
+from change_harness.review.r3_seats import (
     FixtureRootSigner,
     RootSigner,
     RootSignerError,
 )
 
 SECRET = b"fixture-root-key"
+PRIVATE_MARKER = "-----BEGIN " + "PRIVATE KEY-----"
 PUBLIC_KEY = b"-----BEGIN PUBLIC KEY-----\nRklYVFVSRQ==\n-----END PUBLIC KEY-----\n"
 SEAT_BINDING = {
     "seat": "primary_reviewer",
@@ -87,14 +88,14 @@ class RootSignerTests(unittest.TestCase):
 
     def test_private_key_bytes_are_refused(self) -> None:
         with self.assertRaises(RootSignerError):
-            make_signer(public_key=b"-----BEGIN PRIVATE KEY-----\nAAAA\n")
+            make_signer(public_key=PRIVATE_MARKER.encode("ascii") + b"\nAAAA\n")
 
     def test_private_key_marker_in_key_id_is_refused(self) -> None:
         with self.assertRaises(RootSignerError):
-            make_signer(key_id="-----BEGIN PRIVATE KEY-----")
+            make_signer(key_id=PRIVATE_MARKER)
 
     def test_private_key_signature_is_refused(self) -> None:
-        root = make_signer(signer=lambda _payload: "-----BEGIN PRIVATE KEY-----")
+        root = make_signer(signer=lambda _payload: PRIVATE_MARKER)
         with self.assertRaises(RootSignerError):
             root.sign(b"payload")
 

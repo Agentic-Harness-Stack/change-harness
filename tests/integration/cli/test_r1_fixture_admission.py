@@ -22,18 +22,18 @@ if str(SRC) not in sys.path:
 
 from change_harness.custody import registry as seat_registry  # noqa: E402
 from change_harness.policy.roles import Reviewer  # noqa: E402
-from change_harness.review.connector import (  # noqa: E402
-    FixtureReviewerConnector,
+from change_harness.review.reviewer_config import (  # noqa: E402
+    QUORUM_SPEC_SCHEMA,
     SeatIdentity,
+    parse_quorum_spec,
+)
+from change_harness.review.reviewers import (  # noqa: E402
+    FixtureReviewerConnector,
+    ReviewRequest,
     collect_connector_attestations,
     signed_attestation_bytes,
 )
-from change_harness.review.quorum_spec import (  # noqa: E402
-    QUORUM_SPEC_SCHEMA,
-    parse_quorum_spec,
-)
-from change_harness.review.reviewers import ReviewRequest  # noqa: E402
-from change_harness.root.signer import FixtureRootSigner  # noqa: E402
+from change_harness.review.r3_seats import FixtureRootSigner  # noqa: E402
 from change_harness.verification import (  # noqa: E402
     Phase,
     VerificationProfile,
