@@ -106,6 +106,7 @@ the only `workflow_run` workflow and is triggered by a completed
 
 | Workflow | Trigger | Required check | Role |
 |---|---|---|---|
+| `artifact-freeze.yml` | `workflow_dispatch` | No | Builds or collects the five Python distributions, native Windows/Linux artifacts, container image tar, Helm chart, and SBOMs from one commit; writes SHA-256 and freeze manifests and reports missing artifacts without publishing |
 | `ci.yml` | `pull_request`, `push(main)` | `test`, `test-311`, `ledger-integrity` (main protection ruleset) | Full Python suite in `test`; `test-311` compatibility subset; hosted quality/node-gate/review-security/test-311/ledger-integrity; ledger chain; clean-env package install; ceremony dry run; trust policy check |
 | `container-smoke.yml` | `pull_request`, `push(main)` | No | Builds the one-product image, runs CLI/server smoke, and checks the non-root/no-secret image contract |
 | `platform-smoke.yml` | `pull_request`, `push(main)` | No | Cross-platform wheel smoke: installs the core wheel, checks CLI/UI assets, and runs runtime/UI/server tests on Ubuntu, Windows, and macOS |

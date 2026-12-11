@@ -9,7 +9,7 @@ RUFF ?= ruff
 MYPY ?= mypy
 CONTROL_PLANE_IMAGE ?= change-harness-control-plane:0.1.0.dev0
 
-.PHONY: help install test runtime validate check lint type upstream-check promotion-check control-plane-image
+.PHONY: help install test runtime validate check lint type upstream-check promotion-check control-plane-image artifact-freeze
 
 help:
 	@echo "install  - editable install with the test extra (PyNaCl) into the current Python 3.12+ environment"
@@ -20,6 +20,7 @@ help:
 	@echo "lint     - ruff over src/change_harness (requires: pip install ruff)"
 	@echo "type     - mypy over src/change_harness (requires: pip install mypy)"
 	@echo "           baseline is zero diagnostics, see mypy.ini"
+	@echo "artifact-freeze - build and hash the v0.2 artifacts locally; never publishes"
 	@echo "Override PYTHON / RUFF / MYPY, for example: make test PYTHON=python"
 
 install:
@@ -60,3 +61,6 @@ promotion-check:
 
 control-plane-image:
 	docker build -f deploy/control-plane/Dockerfile -t "$(CONTROL_PLANE_IMAGE)" .
+
+artifact-freeze:
+	$(PYTHON) tools/artifact_freeze.py build --root . --output dist/freeze/v0.2 --release v0.2

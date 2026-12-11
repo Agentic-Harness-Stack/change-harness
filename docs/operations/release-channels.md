@@ -55,6 +55,10 @@ The following are **not** v0.1 support claims and must not be described as live:
 - A manual `release.yml` dispatch is a non-publishing dry run for wheels and
   native artifacts; it skips the image/registry, Helm packaging, signing,
   GitHub Release, and PyPI jobs.
+- The manual [release artifact freeze](release-artifact-freeze.md) builds or
+  collects the v0.2 artifacts from one commit, writes SHA-256 manifests and
+  SBOMs where supported, and lists missing or blocked artifacts instead of
+  claiming a complete release. It creates no tag and publishes nothing.
 - A tag is the only publishing path. It does not satisfy the ADR 0043 acceptance
   gates and does not promote a target service to production.
 - Target service production claims additionally need the security review,
