@@ -42,3 +42,7 @@ Code verifier: n/a
 - `repair_target`: doc
 - `owner_decision`: no
 - Next action: replace `root/standing-grants.json` with `root/standing-grants.example.json` or state that the live grants file is deployment-owned. Keep the candidate status and the "not signed / not live" language.
+
+## Repair applied 2026-12-11T02:10Z
+
+standing-grants example, canonical loader caveat and test path corrected.

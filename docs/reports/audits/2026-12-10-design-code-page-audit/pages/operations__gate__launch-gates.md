@@ -43,3 +43,7 @@ Code verifier: n/a
 - `repair_target`: both (doc status/command; implementation fix for the P0 `root/gates.lock` YAML/conflict markers)
 - `owner_decision`: yes (launch owner must reconcile G-01 and the P0 lock finding before any launch decision)
 - Next action: correct G-01 to `open` or `partial` with "lock does not parse; trust check line-based `ok: true`; `ch doctor` fail-closed test open"; remove the false "fixed" baseline note; replace the unittest command with `tests.contract.docs.test_readme_contract`; label `docs/consistency-sweep` as a branch; do not declare launch readiness.
+
+## Repair applied 2026-12-11T02:10Z
+
+README-contract test path and branch label corrected.

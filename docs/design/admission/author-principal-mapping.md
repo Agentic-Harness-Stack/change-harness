@@ -80,11 +80,10 @@ PR login L                       ->  --author "github:<lower(L)>"   (always)
 change-harness.yaml author: A    ->  --author "A"                   (when set)
 ```
 
-If the deployment needs more than one alias, append each one as another
-`--author` value. A repository variable such as
-`CHANGE_HARNESS_AUTHOR_PRINCIPALS` (comma- or newline-separated) may carry the
-same list when the deployment does not commit it to `change-harness.yaml`; it
-has the same trust requirements as the config file.
+Current implementation supports one main-pinned config `author` value. Multiple
+config aliases and the repository variable `CHANGE_HARNESS_AUTHOR_PRINCIPALS`
+are **target**, not implemented; do not describe them as available until the
+workflow reads them.
 
 The alias belongs to the deployment, not to the PR. The workflow must read the
 config or variable from the protected base/main tree that the gate itself is
@@ -127,5 +126,5 @@ config's `author:` key:
 The workflows check out `ref: main` for that config. The optional repository
 variable `CHANGE_HARNESS_AUTHOR_PRINCIPALS` is still not read; only the config
 key is implemented.
-4. Keep the existing failure rule: exit 2 or a nonzero exit with no verdict file
-   is a workflow error, not a quorum shortfall.
+- Keep the existing failure rule: exit 2 or a nonzero exit with no verdict file
+  is a workflow error, not a quorum shortfall.

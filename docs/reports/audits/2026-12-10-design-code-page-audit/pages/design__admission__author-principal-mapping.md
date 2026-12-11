@@ -53,3 +53,7 @@ Code verifier: Code Verifier (batch 1, pair 1)
 - `repair_target`: doc (C15 and the stray "4."); optional implementation if the deployment wants multiple aliases without manual `--author` flags.
 - `owner_decision`: no for the doc correction; yes if changing the author-principal feature to support the variable or multiple config aliases.
 - Next action: Design Judge confirms the sync-drift; doc owner removes or qualifies the variable paragraph and fixes the numbering; no source changes were made by this verifier.
+
+## Repair applied 2026-12-11T02:10Z
+
+single-alias/current variable limitation and stray numbering corrected.

@@ -64,7 +64,7 @@ Owner is a role, not a person. Current implementation narrative stays in
 | ID | README claim | Gate | Evidence | Owner | Status |
 | --- | --- | --- | --- | --- | --- |
 | **G-11** | Hidden tests are trusted | Hidden tests run outside the head Python process | test harness | Gate/security | open — D-15 (P1) |
-| **G-26** | Program status is authoritative | Current HEAD, test count, open findings, launch readiness; one source of truth | doc | Docs | in progress — `docs/consistency-sweep` |
+| **G-26** | Program status is authoritative | Current HEAD, test count, open findings, launch readiness; one source of truth | doc | Docs | in progress — branch `docs/consistency-sweep` |
 | **G-27** | README structure is stable | `tests/contract/docs/test_readme_contract.py` green | CI | Docs | verified — merged in #702 (bdb7d18) |
 | **G-28** | Docs match the target state | `role-contract`, `roadmap`, `authority.yaml`, `CHANGELOG` agree; no stale claims | docs review | Docs | open |
 | **G-29** | Enforced contribution process | PR + required checks, or documented owner bypass; no direct `main` pushes | ruleset | Maintainers | open — README pushes bypassed |
@@ -98,7 +98,7 @@ python3 scripts/check_trust_policy.py --root-dir . \
   --trustees root/trustees.yaml
 
 # README contract
-PYTHONPATH=src python -m unittest tests.test_readme_contract -v
+PYTHONPATH=src python -m unittest tests.contract.docs.test_readme_contract -v
 
 # Local read-only checks
 ch doctor
