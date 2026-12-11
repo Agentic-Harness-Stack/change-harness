@@ -274,6 +274,7 @@ class LedgerSequenceRefusalShapeTests(unittest.TestCase):
             "schema": "change-harness/merge-permit/v0.1",
             "permit_id": "permit-1",
             "expires_at": "2026-11-22T00:10:00Z",
+            "epoch": 1,
         }
         self.assertTrue(ledger.consume(permit, "request-1", now=NOW).ok)
         checkpoint = self.root / "checkpoint.json"
