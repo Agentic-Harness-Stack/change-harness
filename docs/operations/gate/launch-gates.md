@@ -129,4 +129,4 @@ before every launch review.
 4. Any README claim without a verified gate is removed or moved to a roadmap
    note before the repository opens.
 
-CI runner policy (2026-12-11): ordinary pull-request jobs run on GitHub-hosted `ubuntu-latest`; the two self-hosted ECS runners are reserved for explicitly privileged/root jobs. Do not route generic test jobs through `CI_RUNNER_LABELS`.
+CI runner policy (2026-12-11): heavy PR/main test and promotion jobs use the self-hosted ECS label explicitly; the full root suite runs on main/merge queue, while PRs run the unit+contract fast gate. Lightweight network-sensitive jobs stay GitHub-hosted. Do not route generic heavy jobs through `CI_RUNNER_LABELS`.
