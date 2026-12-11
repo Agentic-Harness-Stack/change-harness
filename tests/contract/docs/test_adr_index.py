@@ -91,7 +91,7 @@ class AdrIndexTests(unittest.TestCase):
         self.assertEqual(self.by_id["0030"]["status"], "Accepted")
         self.assertEqual(self.by_id["0028"]["status"], "Deferred")
         self.assertEqual(self.by_id["0035"]["status"], "Rejected")
-        self.assertEqual(self.by_id["0024-rev-1"]["amendment_of"], "0024")
+        self.assertEqual(self.by_id["0026"]["amendment_of"], "0024")
         self.assertEqual(self.by_id["0040"]["status"], "Accepted")
         self.assertEqual(self.by_id["0036"]["implementation"], "partial")
         self.assertEqual(self.by_id["0036"]["scope"], "transitional")

@@ -1,5 +1,9 @@
 # ADR 0020: A receipt names the signature it relies on, and never carries one
 
+> **Current-state note (2026-12-11):** receipt schema/code is shipped, but no
+> automated receipt producer/check exists; the permit schema/verifier statement
+> is target. See the 2026-12-10 audit page.
+
 - **Status:** Accepted by ADR 0040 (2026-12-09); shipped receipt schema/code.
 - **Classification of this change:** C0 in substance - it defines what counts as a
   trustworthy receipt. Merged under the owner's standing instruction that changes to

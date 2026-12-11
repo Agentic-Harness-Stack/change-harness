@@ -1,5 +1,10 @@
 # ADR 0007: The root of trust belongs to each deployment
 
+> **Current-state note (2026-12-11):** the reference repository has no active
+> root; consumer adoption/marker rejection/live seat names remain target and are
+> not current enforcement. ADR 0041/0044 App identity is also target. See the
+> 2026-12-10 audit page for the current divergence.
+
 ## Status
 
 Accepted. Applies to `root/`, to the CI paths that read it, and to how consuming projects onboard. **ADR 0040 (2026-12-09):** the reference repo has no active root; consumer deployments ship their own root; ADR 0035 is rejected as written. It does not change the solo 1-of-1 model, the C0 set, or the R0-only containment. **ADR 0041/0044:** qualifies per-deployment App identities for a project-owned Managed App installed per consumer, with separate adjudicator and merger Apps and one app-global private key in an HSM/KMS signer; private deployments retain their own App/bot identity.

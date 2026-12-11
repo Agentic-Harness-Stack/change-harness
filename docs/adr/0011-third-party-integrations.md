@@ -1,5 +1,10 @@
 # ADR 0011: Third-party integrations are adapters and a registry
 
+> **Current-state note (2026-12-11):** the layout slice is accepted; the pin
+> registry, conformance runner, helper and example layout still diverge from the
+> accepted scheme. See the 2026-12-10 audit page; this is not a current
+> enforcement claim.
+
 ## Status
 
 Accepted for the integration-layout slice.
