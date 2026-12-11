@@ -293,6 +293,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/artifact.py",
     "src/change_harness/attestation.py",
     "src/change_harness/consumer_config.py",
+    "src/change_harness/demo.py",
     "src/change_harness/dsse.py",
     "src/change_harness/establishment_records.py",
     "src/change_harness/evidence/intoto.py",

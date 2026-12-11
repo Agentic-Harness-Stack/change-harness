@@ -54,6 +54,7 @@
     "src/change_harness/cli/protection.py",
     "src/change_harness/cli/repo_root.py",
     "src/change_harness/consumer_config.py",
+    "src/change_harness/demo.py",
     "src/change_harness/dsse.py",
     "src/change_harness/establishment_records.py",
     "src/change_harness/evidence/__init__.py",
