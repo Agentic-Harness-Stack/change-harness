@@ -51,3 +51,7 @@ Code verifier: kilo (batch3-verify-8, independent)
 - `repair_target`: doc (G14 wording); none for G1-G13, G16-G17.
 - `owner_decision`: no (wording repair only). If the owner wants an automated App check, that is a separate implementation decision and not required by this page.
 - Next action: Doc owner changes G14 to say the doctor does not validate App installations and, when given a token, contacts GitHub only for the admission environment, branch policy, and secret names; leave the platform claims to a GitHub citation.
+
+## Repair applied 2026-12-11T02:00Z
+
+doctor GitHub-contact scope corrected; no App-install validator.

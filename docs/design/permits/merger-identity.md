@@ -67,8 +67,8 @@ changes the object from "PR head" to a landing object:
 (repo, base_sha, base_tree, head_sha, head_tree,
  candidate_tree, diff_digest, changed_paths,
  policy_digest, evidence_collection_digest, verifier_provenance_digest,
- review_attestation_digests, root_manifest_digest, epoch, checkpoint_seq,
- epoch, nonce, issued_at, expires_at)
+ review_attestation_digests, root_manifest_digest, epoch, checkpoint_seq, threshold_proof,
+ nonce, issued_at, expires_at)
 ```
 
 - A provider-neutral `LandingPort` supplies the candidate tree from the merge

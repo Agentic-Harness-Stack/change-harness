@@ -91,3 +91,7 @@ Code verifier: independent Code Verifier (batch1-verify-pair-4)
 ### New
 
 - Permit v0.2 is now a real schema/issuer path: `merge-permit.schema.json:20,70-75` requires `candidate_tree_sha` for v0.2, `permit.py:328-388` binds it, and `verify.py:1311-1313` rejects a mismatch. However, the live verdict workflow still calls `permit_issue.py` without a candidate tree (`verdict.yml:836`), and `merge_pr.mjs` continues to treat `permit.result_tree_sha` as the candidate tree without a v0.2-specific field check. This is partial movement toward the landing object, not implementation of the reviewed target.
+
+## Repair applied 2026-12-11T02:00Z
+
+target landing tuple now has one epoch and threshold_proof.

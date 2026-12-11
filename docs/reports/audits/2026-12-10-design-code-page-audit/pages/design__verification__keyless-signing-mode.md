@@ -125,3 +125,7 @@ Code verifier: batch1-verify-pair-5 (independent verifier)
 ### New
 
 - No new keyless defect was introduced by current main. The only state change is gates.lock hygiene (fixed) and the live-main gate-scripts pin update from #812; keyless behavior is unchanged.
+
+## Repair applied 2026-12-11T02:00Z
+
+registry verifier selection scope narrowed to attestation verifier.

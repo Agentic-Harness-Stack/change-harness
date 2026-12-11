@@ -128,7 +128,7 @@ def select_verifier(binding, ...):
 
 - dsse.create_envelope / verify_envelope：端口形状不变，替换注入实现。
 - verify_quorum 的 signature_verifier：注入 KeylessVerifier。
-- check_admission_inputs 的 registry_verifier 与 attestation verifier：按 binding 类型选择。
+- attestation verifier 按 binding 类型选择；`registry_verifier` 仍是单一 root-key verifier，不按 binding 类型选择。
 - identity.normalize_oidc_claims：已能把 GitHub OIDC 归一化为 Principal，直接复用，不新建身份模块。
 
 ## 安全边界与风险
