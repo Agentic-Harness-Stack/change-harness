@@ -53,3 +53,7 @@ Code verifier: kilo (batch3-verify-8, independent)
 - `repair_target`: both (doc repairs; implementation/onboarding wiring decision for C15).
 - `owner_decision`: yes (whether the pilot is factory-only or consumer-runnable; R1 vs R3 standing-grant wording; evidence workflow choice).
 - Next action: Doc owner fixes C12 (`change-harness/verdict`), adds the trust-policy creation step, moves the `default_risk` instruction to the policy overlay, separates R1/R2 from R3/C0-scoped prerequisites, scopes/removes the evidence expectation, and narrows the acceptance grep to root files or the canonical factory tokens. Implementation/onboarding owner decides whether to generate an evidence workflow for consumers.
+
+## Repair applied 2026-12-11T02:00Z
+
+doc repair committed in PR #818.

@@ -97,3 +97,7 @@ Code verifier: Kilo (batch1-verify-pair-7)
 
 - `ch policy calibrate` (`docs/operations/policy-calibration.md`; `src/change_harness/policy/calibration.py`) is now an R2-allowlisted consumer policy surface (`scripts/check_trust_policy.py:349`). It gives the consumer `risk_ceiling`, `risk_overrides`, `demotions`, and additive `c0`, so C22's "decides only five things" and C23's "consumers do not freely choose" are further from current behavior. This is a current capability, not target.
 - `docs/operations/release-channels.md:18` calls `v0.1.0.dev0` an "immutable tag"; the live release is `immutable: false`. That is a cross-document precision issue under C12.
+
+## Repair applied 2026-12-11T02:00Z
+
+doc repair committed in PR #818.

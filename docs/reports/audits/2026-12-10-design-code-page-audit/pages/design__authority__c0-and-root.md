@@ -148,3 +148,7 @@ Code verifier: Code Verifier (batch 1, pair 1)
 ## Current-main correction (dd7ea5e3, #812)
 
 #812 moved WorkBuddy out of `templates/`, removed its pin entries, and changed `gate_scripts_digest`. The `check_trust_policy.py:273-276` comment still says the bridge is pinned under `templates/`; that comment is stale. Other c0 findings remain.
+
+## Repair applied 2026-12-11T02:00Z
+
+doc repair committed in PR #818.
