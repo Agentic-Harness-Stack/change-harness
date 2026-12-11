@@ -46,6 +46,10 @@ CALIBRATION_SCHEMA = "change-harness/policy-calibration/v0.1"
 DEFAULT_OUTPUT = Path("policies/consumer.policy.json")
 UNIVERSAL_POLICY = BUILTIN_POLICY_DIR / "universal.policy.json"
 UNIVERSAL_NAME = "universal"
+PROTECTED_OUTPUT_NAMES = frozenset(
+    {"universal.policy.json", "change-harness.policy.json"}
+)
+UNEXPRESSIBLE_FIELDS = ("packages", "r0", "r1", "r2", "r3")
 RISK_CHOICES = ("R0", "R1", "R2", "R3")
 C0 = "C0"
 PLAN_KEYS = frozenset(
@@ -379,6 +383,34 @@ def _write_overlay(path: Path, text: str) -> None:
         raise
 
 
+def _refuse_protected_output(path: Path) -> None:
+    if path.name in PROTECTED_OUTPUT_NAMES:
+        raise CalibrationError(
+            f"refusing to overwrite protected policy {path}; "
+            "choose a consumer overlay path"
+        )
+
+
+def _refuse_unexpressible_replacement(path: Path) -> None:
+    """Refuse to silently drop fields the calibration plan cannot express."""
+
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CalibrationError(
+            f"cannot safely replace {path}: existing overlay is not readable JSON"
+        ) from exc
+    if not isinstance(existing, dict):
+        raise CalibrationError(f"cannot safely replace {path}: expected a JSON object")
+    blocked = [key for key in UNEXPRESSIBLE_FIELDS if key in existing]
+    if blocked:
+        raise CalibrationError(
+            f"refusing to replace {path}: existing overlay contains fields the "
+            f"calibration plan cannot preserve ({', '.join(blocked)}); edit it "
+            "manually or use a different output"
+        )
+
+
 def calibrate(
     document: Any,
     *,
@@ -455,10 +487,13 @@ def calibrate(
     output = Path(out)
     written = False
     if write:
+        _refuse_protected_output(output)
         if output.exists() and not force:
             raise CalibrationError(
                 f"{output} already exists; rerun with --force to replace it"
             )
+        if output.exists() and force:
+            _refuse_unexpressible_replacement(output)
         _write_overlay(output, render_overlay(overlay))
         written = True
 
