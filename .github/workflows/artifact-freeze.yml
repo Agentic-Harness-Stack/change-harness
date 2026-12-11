@@ -1,0 +1,277 @@
+name: artifact-freeze
+
+# Non-publishing: this workflow builds and collects release artifacts, then
+# uploads them as workflow artifacts. It never logs in to a registry, pushes an
+# image or chart, creates a GitHub Release, publishes to PyPI, or creates a tag.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release label recorded in the freeze manifest (default v0.2)
+        required: false
+        default: v0.2
+        type: string
+      commit:
+        description: Commit SHA to freeze; defaults to the dispatched ref
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: artifact-freeze-${{ inputs.commit || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 1
+
+      - name: Assert the checkout is the requested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ inputs.commit || github.sha }}"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Compile the freeze tool
+        run: python -m compileall -q tools/artifact_freeze.py
+
+  python-dist:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Install the build frontend
+        run: python -m pip install --upgrade build
+
+      - name: Build the five Python distributions
+        run: |
+          set -euo pipefail
+          python tools/artifact_freeze.py build \
+            --output freeze \
+            --release "${{ inputs.release }}" \
+            --commit "${{ inputs.commit || github.sha }}" \
+            --skip-native --skip-image --skip-helm --skip-sbom \
+            --fail-on-incomplete
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: freeze-python
+          path: freeze/dist/
+          if-no-files-found: error
+
+  native-linux:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Install both distributions and PyInstaller
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet .
+          .venv/bin/python -m pip install --quiet "./services/control-plane[server]"
+          .venv/bin/python -m pip install --quiet "pyinstaller==6.20.0"
+
+      - name: Install pinned nfpm
+        run: |
+          set -euo pipefail
+          version=2.43.0
+          base="https://github.com/goreleaser/nfpm/releases/download/v${version}"
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/nfpm_${version}_Linux_x86_64.tar.gz" \
+            "${base}/nfpm_${version}_Linux_x86_64.tar.gz"
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/nfpm-checksums.txt" "${base}/checksums.txt"
+          (cd "$RUNNER_TEMP" && grep " nfpm_${version}_Linux_x86_64.tar.gz$" nfpm-checksums.txt | sha256sum -c -)
+          tar -xzf "$RUNNER_TEMP/nfpm_${version}_Linux_x86_64.tar.gz" -C "$RUNNER_TEMP" nfpm
+          chmod +x "$RUNNER_TEMP/nfpm"
+
+      - name: Freeze and package the Linux artifacts
+        run: |
+          set -euo pipefail
+          .venv/bin/python tools/build_native.py --dist freeze/payload --work build/native-freeze freeze
+          .venv/bin/python tools/build_native.py --dist freeze/payload --out freeze/native --nfpm "$RUNNER_TEMP/nfpm" linux-packages
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: freeze-native-linux
+          path: |
+            freeze/native/*.deb
+            freeze/native/*.rpm
+            freeze/native/SHA256SUMS
+          if-no-files-found: error
+
+  native-windows:
+    needs: preflight
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Install both distributions and PyInstaller
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install --quiet --upgrade pip
+          .venv\Scripts\python -m pip install --quiet .
+          .venv\Scripts\python -m pip install --quiet "./services/control-plane[server]"
+          .venv\Scripts\python -m pip install --quiet "pyinstaller==6.20.0"
+
+      - name: Freeze and package the portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          .venv\Scripts\python tools\build_native.py --dist freeze\payload --work build\native-freeze freeze
+          .venv\Scripts\python tools\build_native.py --dist freeze\payload --out freeze\native windows-zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: freeze-native-windows
+          path: |
+            freeze/native/*.zip
+            freeze/native/*.zip.sha256
+          if-no-files-found: error
+
+  container-helm:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned Helm
+        run: |
+          set -euo pipefail
+          version=3.16.4
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" \
+            "https://get.helm.sh/helm-v${version}-linux-amd64.tar.gz"
+          echo "fc307327959aa38ed8f9f7e66d45492bb022a66c3e5da6063958254b9767d179  $RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" "$RUNNER_TEMP/bin/helm"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/helm" version
+
+      - name: Build the image tar and package the Helm chart
+        run: |
+          set -euo pipefail
+          python tools/artifact_freeze.py build \
+            --output freeze \
+            --release "${{ inputs.release }}" \
+            --commit "${{ inputs.commit || github.sha }}" \
+            --skip-python --skip-native --skip-sbom \
+            --fail-on-incomplete
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: freeze-container
+          path: |
+            freeze/control-plane-image.tar
+            freeze/chart/
+          if-no-files-found: error
+
+  freeze:
+    needs: [python-dist, native-linux, native-windows, container-helm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: freeze-python
+          path: freeze/dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: freeze-native-linux
+          path: freeze/native
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: freeze-native-windows
+          path: freeze/native
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: freeze-container
+          path: freeze
+
+      - name: Install pinned syft
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/syft.tar.gz" \
+            https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
+          echo "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  $RUNNER_TEMP/syft.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/syft.tar.gz" -C "$RUNNER_TEMP" syft
+
+      - name: Hash, inventory, and report the freeze
+        run: |
+          set -euo pipefail
+          python tools/artifact_freeze.py collect \
+            --output freeze \
+            --release "${{ inputs.release }}" \
+            --commit "${{ inputs.commit || github.sha }}" \
+            --syft "$RUNNER_TEMP/syft" \
+            --fail-on-incomplete
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v0.2-artifact-freeze
+          path: freeze/
+          if-no-files-found: error
+          retention-days: 14

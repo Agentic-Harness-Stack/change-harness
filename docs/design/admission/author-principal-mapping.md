@@ -3,8 +3,12 @@
 ## Status
 
 Implemented in `scripts/check_admission_inputs.py` and wired into the live
-admission workflows; see [Live workflow wiring](#live-workflow-wiring). The
-optional operator-variable path remains unimplemented.
+admission workflows as an explicit opt-in; see
+[Live workflow wiring](#live-workflow-wiring). The overlay is **off by default**:
+admission stays author-agnostic unless the deployment sets the repository
+variable `CHANGE_HARNESS_AUTHOR_OVERLAY=true`. Multiple aliases and a
+`CHANGE_HARNESS_AUTHOR_PRINCIPALS` list remain unimplemented; the current
+config path still supplies at most one alias.
 
 This is an optional deployment policy. ADR 0009 keeps admission author-agnostic:
 the gate does not need an author to decide a change, and an author alias is not
@@ -61,9 +65,19 @@ tokens, cloud keys, bearer tokens, JWTs), and a bare `github:` with no login all
 fail with exit status 2 (`InputError`). There is no partial application: one bad
 alias rejects the whole invocation.
 
-## Operator mapping
+## Opt-in and operator mapping
 
-The two principals have different sources:
+The overlay is enabled only by the repository variable
+`CHANGE_HARNESS_AUTHOR_OVERLAY`. The value is normalized case-insensitively:
+
+| Value | Overlay |
+|---|---|
+| unset or empty | **off** (author-agnostic default) |
+| `false`, `off`, `0` | off |
+| `true`, `on`, `1` | on |
+| anything else | refused; the admission step exits 1 |
+
+When the overlay is on, the two principals have different sources:
 
 | Principal | Source | Trust |
 |---|---|---|
@@ -76,20 +90,45 @@ agent identity; omit to use the PR principal at runtime". The operator mapping
 is therefore:
 
 ```text
-PR login L                       ->  --author "github:<lower(L)>"   (always)
+CHANGE_HARNESS_AUTHOR_OVERLAY=true
+PR login L                       ->  --author "github:<lower(L)>"
 change-harness.yaml author: A    ->  --author "A"                   (when set)
 ```
 
-Current implementation supports one main-pinned config `author` value. Multiple
-config aliases and the repository variable `CHANGE_HARNESS_AUTHOR_PRINCIPALS`
-are **target**, not implemented; do not describe them as available until the
-workflow reads them.
+When the overlay is off, the workflows pass **no** `--author` value and do not
+read the config `author:` key. The base admission path remains author-agnostic,
+so no attestation is excluded on author grounds. Current implementation
+supports one main-pinned config `author` value; multiple config aliases and a
+`CHANGE_HARNESS_AUTHOR_PRINCIPALS` list are **target**, not implemented.
 
-The alias belongs to the deployment, not to the PR. The workflow must read the
-config or variable from the protected base/main tree that the gate itself is
-pinned to, never from the PR head, PR body, labels, branch name, or commit
-metadata. A PR that can edit its own alias list could suppress a reviewer that
-would otherwise make quorum.
+The alias and the opt-in belong to the deployment, not to the PR. The workflow
+must read the config or variable from the protected base/main tree that the gate
+itself is pinned to, never from the PR head, PR body, labels, branch name, or
+commit metadata. A PR that can edit its own alias list could suppress a reviewer
+that would otherwise make quorum. Treat changes to the variable or the config
+key as a root/operator policy change.
+
+## Deployment requirement and compensating control
+
+Enabling the overlay is a deployment decision, not a base-contract default.
+Before relying on self-review exclusion, set the repository variable
+`CHANGE_HARNESS_AUTHOR_OVERLAY=true` (Settings -> Secrets and variables ->
+Actions -> Variables) and keep the variable and the main branch protected. An
+existing deployment that relied on the previous unconditional wiring must set
+the variable or accept the documented weaker policy.
+
+With the overlay off, every R1/R2/R3 admission step emits:
+
+- a `::warning` annotation visible on the check run, and
+- an "Author overlay disabled" section in the job step summary.
+
+Both state that admission is author-agnostic and self-review exclusion is **not
+enforced**. This recorded disclosure is the compensating detective control; it
+does not enforce anything. The deployment must either enable the overlay or
+enforce author/reviewer separation outside admission (for example with
+CODEOWNERS, ruleset-required reviewers, seat rotation, or an organizational
+employment policy) and record the explicit risk acceptance. Do not describe a
+deployment with the overlay off as enforcing self-review prevention.
 
 ## Trust boundary
 
@@ -114,17 +153,25 @@ would otherwise make quorum.
 
 ## Live workflow wiring
 
-`.github/workflows/verdict.yml:616-619` and
-`.github/workflows/change-harness-enforce.yml:891-894` pass the forge login and
-append one `--author <principal>` per alias from the main-pinned consumer
-config's `author:` key:
+`.github/workflows/verdict.yml` and
+`.github/workflows/change-harness-enforce.yml` read
+`CHANGE_HARNESS_AUTHOR_OVERLAY` from repository variables in their
+`Resolve admission quorum inputs` step. The overlay branch runs only when the
+value is `true`, `on`, or `1`:
 
-```text
---author "github:$AUTHOR_LOGIN" --author <alias>
-```
+- Resolve the forge login from the live PR object and append
+  `--author "github:<login>"`.
+- Read the main-pinned `change-harness.yaml` (the workflow checks out
+  `ref: main`) and append `--author <alias>` when the `author:` key is set.
+- Pass the accumulated `AUTHOR_ARGS` to `check_admission_inputs.py`.
 
-The workflows check out `ref: main` for that config. The optional repository
-variable `CHANGE_HARNESS_AUTHOR_PRINCIPALS` is still not read; only the config
-key is implemented.
+With the overlay off (unset/empty/`false`/`off`/`0`), neither the PR login nor
+the config alias is read and no `--author` value is passed; the step records the
+warning and step summary described above. An unrecognized non-empty value is
+refused instead of being treated as either state.
+
+The optional repository variable `CHANGE_HARNESS_AUTHOR_PRINCIPALS` is still not
+read; only the single config `author:` alias is implemented.
+
 - Keep the existing failure rule: exit 2 or a nonzero exit with no verdict file
   is a workflow error, not a quorum shortfall.

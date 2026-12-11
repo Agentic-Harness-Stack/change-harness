@@ -130,12 +130,33 @@ whole-module mutation score.
 
 ## Release matrix
 
-One command reproduces the four suites and checks the expected skip counts:
+One command reproduces the four suites and checks the expected skip counts. It
+is a release-validation entry point, not part of the PR fast path:
 
 ```bash
-PYTHONPATH=src:scripts:tests python3 tests/run_release_matrix.py --evidence /tmp/change-harness-matrix.json
+PYTHONPATH=src:scripts:tests python3 tests/run_release_matrix.py \
+  --evidence /tmp/change-harness-matrix.json \
+  --log-dir /tmp/change-harness-matrix-logs
 ```
 
-Use `--root-only` for a fast local pass. The runner does not install packages;
-it fails if the root suite does not have exactly 4 skips or the service suite
-exactly 1.
+Select suites with `--suites` (`root`, `service`, `node`, `hidden`; space or
+comma separated) or use `--root-only` as shorthand for `--suites root`. The
+runner does not install packages.
+
+Expected skips come from a named profile:
+
+| Profile | Root | Service | Use |
+|---|---:|---:|---|
+| `local` (default) | 4 | 1 | checkout without the service `server` extra |
+| `ci` | 4 | 0 | CI with `services/control-plane[server]` installed, so the FastAPI-absence skip does not apply |
+
+Override individual entries with `--expected-skips`, for example
+`--expected-skips root=4,service=0`. Any other skip is a failure.
+
+`--evidence PATH` writes a deterministic JSON document (git SHA, profile,
+resolved expected skips, selected suites, counts and command) on both success
+and failure. A failed suite also records `check`, `error` and its full
+ANSI-free output there. `--log-dir DIR` writes one full `<suite>.log` per suite.
+Failures print a single `release-matrix: <suite> (<check>): <reason>` line to
+stderr; if no evidence or log was requested, the full output is printed instead.
+Console and evidence output never contains ANSI colour codes.

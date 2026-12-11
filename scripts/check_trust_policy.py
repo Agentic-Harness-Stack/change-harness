@@ -234,6 +234,7 @@ GATE_SCRIPT_FILES = (
     # GATE_SCRIPT_PATTERNS are broad enough to catch non-Python scripts and
     # extensionless executables, so a new tracked tool fails closed until it is
     # either listed here or in GATE_UNPINNED_DEV.
+    "tools/artifact_freeze.py",
     "tools/build_native.py",
     "tools/check_docs_integrity.py",
     "tools/check_encoding.py",
@@ -438,6 +439,7 @@ GATE_UNPINNED_DEV = (
 )
 
 GATE_WORKFLOW_FILES = (
+    ".github/workflows/artifact-freeze.yml",
     ".github/workflows/base-ref.yml",
     ".github/workflows/change-harness-merge-group.yml",
     ".github/workflows/change-harness-pr.yml",
