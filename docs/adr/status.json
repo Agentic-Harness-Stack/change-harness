@@ -565,6 +565,15 @@
       "implementation": "none",
       "note": "Target: EvidenceCollection/EvidencePolicy, functionary map, Rego deny, expiry/coverage, offline verification; Witness is a model, not a dependency.",
       "scope": "target"
+    },
+    {
+      "file": "0049-upgrade-bootstrap-independent-of-the-gate.md",
+      "id": "0049",
+      "title": "Upgrade bootstrap is independent of the gate it replaces",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Target: separate deployment owner key and release manifest; bootstrap verifier for pin moves without the old gate; root recovery stays under ADR 0046; no consumer data in the product. Changes nothing in v0.1 until owner acceptance.",
+      "scope": "target"
     }
   ],
   "scope_values": [

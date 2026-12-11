@@ -115,15 +115,32 @@ def _closure() -> set[Path]:
                     elif name.split(".")[0] in scripts:
                         stack.append(scripts[name.split(".")[0]])
             elif isinstance(node, ast.ImportFrom):
+                resolved: Path | None = None
                 if node.level:
                     resolved = _resolve_relative(path, node.level, node.module)
                     if resolved is not None:
                         stack.append(resolved)
                 elif node.module:
                     if node.module in package:
-                        stack.append(package[node.module])
+                        resolved = package[node.module]
+                        stack.append(resolved)
                     elif node.module.split(".")[0] in scripts:
-                        stack.append(scripts[node.module.split(".")[0]])
+                        resolved = scripts[node.module.split(".")[0]]
+                        stack.append(resolved)
+                if resolved is None:
+                    continue
+                # ``from package import submodule`` executes submodule.py too;
+                # an alias that is an attribute (not a module) is ignored.
+                for alias in node.names:
+                    candidate = resolved.parent / f"{alias.name}.py"
+                    if candidate.is_file():
+                        stack.append(candidate)
+    # Importing a submodule executes every parent package's __init__.py.
+    for path in list(seen):
+        parent = path.parent
+        while parent != REPO and (parent / "__init__.py").is_file():
+            seen.add(parent / "__init__.py")
+            parent = parent.parent
     return seen
 
 
