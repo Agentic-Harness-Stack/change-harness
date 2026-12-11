@@ -35,6 +35,16 @@ root, layout, and control-plane questions. The evidence is decisive:
   audit, webhooks, and App clients; it has no accepted ADR and is not a gate
   dependency. ADR 0038 is Proposed in PR #689.
 
+## Implementation status (2026-12-11)
+
+- Domain/test moves landed as owner-authored/experimental work; the flat-tree
+  "no moves" snapshot is historical and ADR 0001/0039 remain Proposed/transitional.
+- The control plane is a 53-file experimental package in the v0.1.0.dev0 release,
+  not an 18-file unshipped skeleton.
+- `services/`, `deploy/`, `templates/`, and executable examples still fall to
+  default C0; explicit tiering is target.
+- `0024`/`0024-rev-1` remain separate; alias/renumber to `0026` is still open.
+
 ## Decision
 
 ### Q1 — C0 model (A)

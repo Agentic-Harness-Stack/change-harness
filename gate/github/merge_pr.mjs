@@ -61,6 +61,71 @@ export function requiresCandidateTree(riskClass) {
   return riskClass !== RISK_CLASS_R0;
 }
 
+export function selectVerdictCheck({
+  checkRuns,
+  expectedAppId,
+  externalId,
+  permitCheckRunId = 0,
+}) {
+  const verdict = (checkRuns || []).find(
+    (run) =>
+      run.name === "change-harness/verdict" &&
+      run.app?.id === expectedAppId &&
+      run.conclusion === "success" &&
+      run.external_id === externalId,
+  );
+  if (!verdict) refuse("no successful App-owned verdict for the current head");
+  // A permit issued before the field existed carries 0. A permit that names a
+  // check-run must name the exact App-owned verdict being merged.
+  if (permitCheckRunId && verdict.id !== permitCheckRunId) {
+    refuse(
+      "permit check_run_id does not match the published verdict",
+      "permit-check-run-mismatch",
+    );
+  }
+  return verdict;
+}
+
+function canonicalJson(value) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  if (typeof value === "object") {
+    const keys = Object.keys(value)
+      .filter((key) => value[key] !== undefined)
+      .sort();
+    return "{" + keys.map((key) => JSON.stringify(key) + ":" + canonicalJson(value[key])).join(",") + "}";
+  }
+  if (value === undefined) return "null";
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    refuse("ledger event contains a non-finite number");
+  }
+  return JSON.stringify(value);
+}
+
+export function canonicalLedgerEvent(event) {
+  if (event === null || typeof event !== "object" || Array.isArray(event)) {
+    refuse("ledger event is not an object");
+  }
+  const unsigned = { ...event };
+  delete unsigned.signature;
+  return canonicalJson(unsigned);
+}
+
+export function signLedgerEvent(event, privateKey, keyId) {
+  if (typeof keyId !== "string" || keyId.trim() === "") {
+    refuse("ledger signing key id is missing");
+  }
+  const unsigned = { ...event };
+  delete unsigned.signature;
+  const signature = crypto
+    .sign(null, Buffer.from(canonicalJson(unsigned), "utf8"), privateKey)
+    .toString("base64");
+  return {
+    ...unsigned,
+    signature: { key_id: keyId.trim(), alg: "ed25519", sig: signature },
+  };
+}
+
 export function validateCandidateCheck({ check, permit, baseSha }) {
   if (check === undefined || check === null) {
     refuse("candidate tree check is missing", "candidate-tree-missing");
@@ -376,6 +441,23 @@ async function main() {
 
   if (!appId || !installationId || !keyPath) refuse("merger app credentials are required");
 
+  const ledgerKeyPath = process.env.GH_LEDGER_SIGNING_KEY;
+  const ledgerKeyId = process.env.GH_LEDGER_KEY_ID;
+  if (Boolean(ledgerKeyPath) !== Boolean(ledgerKeyId)) {
+    refuse("ledger signing key and key id must be provided together");
+  }
+  let ledgerPrivateKey = null;
+  if (ledgerKeyPath) {
+    try {
+      ledgerPrivateKey = crypto.createPrivateKey(fs.readFileSync(ledgerKeyPath));
+    } catch (error) {
+      refuse(`ledger signing key is unreadable: ${error.message}`);
+    }
+    if (ledgerPrivateKey.asymmetricKeyType !== "ed25519") {
+      refuse("ledger signing key must be Ed25519");
+    }
+  }
+
   const base64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
   const header = base64url({ alg: "RS256", typ: "JWT" });
@@ -422,6 +504,10 @@ async function main() {
     if (!created.ok && created.status !== 422) refuse(`ledger branch create failed: ${created.status}`);
   }
 
+  // The verdict check-run is recorded on every event once it is selected below.
+  // It is the durable link between the published verdict and the merge.
+  let verdictCheckRunId = null;
+
   async function appendLedgerEvent(type, extra = {}) {
     await ensureLedgerBranch();
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -443,9 +529,9 @@ async function main() {
         result_tree_sha: permit.result_tree_sha,
         report_digest: report.report_digest,
         evidence_bundle_digest: permit.evidence_bundle_digest,
-        // The verdict check-run is optional in old permits; when present it must
-        // name the App-owned check that is being merged.
-        check_run_id: permit.check_run_id ?? null,
+        // The published check-run id, not the permit's optional copy. Old
+        // permits carry 0, but the merge still records which verdict ran.
+        check_run_id: verdictCheckRunId,
         // Which root authorized this event, or null for a change that needed none.
         // The permit carries this from the verified root-approval document. The
         // key is always written, even when null, so a reader can distinguish a
@@ -455,7 +541,10 @@ async function main() {
         at: new Date().toISOString(),
         ...extra,
       };
-      const content = ledger.text + JSON.stringify(event) + "\n";
+      const signedEvent = ledgerPrivateKey
+        ? signLedgerEvent(event, ledgerPrivateKey, ledgerKeyId)
+        : event;
+      const content = ledger.text + JSON.stringify(signedEvent) + "\n";
       const body = { message: `ledger: ${type.toLowerCase()} ${repo}#${pr}`, content: Buffer.from(content).toString("base64"), branch: ledgerBranch };
       if (ledger.sha) body.sha = ledger.sha;
       const put = await fetch(`${apiBase}/repos/${repo}/contents/${ledgerPath}`, {
@@ -463,7 +552,7 @@ async function main() {
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (put.ok) return event;
+      if (put.ok) return signedEvent;
       if (put.status !== 409 && put.status !== 422) refuse(`ledger append failed: ${put.status}`);
     }
     refuse("ledger append conflict after retries");
@@ -514,15 +603,13 @@ async function main() {
   );
   if (!checksResponse.ok) refuse(`verdict check fetch failed: ${checksResponse.status}`);
   const checks = await checksResponse.json();
-  const verdict = (checks.check_runs || []).find(
-    (run) =>
-      run.name === "change-harness/verdict" &&
-      run.app?.id === expectedCheckAppId &&
-      run.conclusion === "success" &&
-      run.external_id === report.external_id &&
-      (!permit.check_run_id || run.id === permit.check_run_id),
-  );
-  if (!verdict) refuse("no successful App-owned verdict for the current head");
+  const verdict = selectVerdictCheck({
+    checkRuns: checks.check_runs,
+    expectedAppId: expectedCheckAppId,
+    externalId: report.external_id,
+    permitCheckRunId: permit.check_run_id,
+  });
+  verdictCheckRunId = verdict.id;
 
   const consumed = await appendLedgerEvent("CONSUMED", { state: "CONSUMED" });
   const mergeResponse = await fetch(`${apiBase}/repos/${repo}/pulls/${pr}/merge`, {

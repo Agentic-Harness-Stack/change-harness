@@ -1,0 +1,15 @@
+docs/adr/0012-cli-c0-boundary.md
+docs/adr/0019-new-module-gate-registration.md
+docs/adr/0032-layout-authority.md
+docs/adr/0039-source-and-test-layout.md
+docs/design/coverage-matrix.md
+docs/design/history/lightweight-enforce.md
+docs/design/history/root-establishment.md
+docs/design/history/signature-choice.md
+docs/design/research/external-design-register.md
+docs/operations/gate/launch-gates.md
+docs/operations/r1/r1-readiness.md
+docs/operations/root/root-registry.md
+docs/reports/audits/2026-12-10-competitor-teardown.md
+docs/reviews/archive/0001-findings.md
+docs/rfc/0001-change-harness.md

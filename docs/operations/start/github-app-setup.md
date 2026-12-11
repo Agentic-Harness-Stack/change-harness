@@ -101,9 +101,10 @@ authoritative source.
 ## Verify before moving on
 
 There is **no automated check that an App exists, is installed, or carries the
-right permissions** at this HEAD. `ch doctor` reads `root/apps.yaml` only to
-confirm it carries no leftover factory placeholders; it does not contact GitHub
-or validate an installation.
+right permissions** at this HEAD. `ch doctor` reads `root/apps.yaml` to confirm
+it carries no leftover factory placeholders. With a token it contacts GitHub for
+the admission environment, branch policy, and secret names; it never validates
+the App installation.
 
 So verify this step by hand, once per App:
 

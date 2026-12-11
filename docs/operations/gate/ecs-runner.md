@@ -1,4 +1,4 @@
-# ECS self-hosted runner for doc-harness heavy phases
+# ECS self-hosted runner for change-harness heavy phases
 
 Status: operational. `scripts/install_ecs_runner.py` installs a keyless,
 non-root, ephemeral GitHub Actions runner on a systemd host (an EC2 instance,
@@ -28,7 +28,7 @@ Never run these there:
   (`scripts/bootstrap.py`, `scripts/root_*`);
 - any job that publishes a required check or claims admission authority.
 
-One distinction is easy to miss: `evidence.yml` also runs on this runner, but
+One distinction is easy to miss: `evidence.yml` is deliberately hosted, not on this runner;
 the script it invokes is `scripts/ci_evidence.py`, which produces **raw
 measurement only** and needs no secrets. `scripts/trusted_evidence.py` is the
 trusted, secret-bearing verifier and never runs on the ECS runner. The two
@@ -104,7 +104,7 @@ Optional flags:
 --token-env RUNNER_REGISTRATION_TOKEN   env var holding the token
 --runner-version 2.327.1                 pinned actions/runner release
 --runner-sha256 <sha256>                 required archive digest
---labels self-hosted,linux,x64,doc-harness,heavy
+--labels self-hosted,linux,x64,ecs
 --runner-user gh-runner                  dedicated non-root account
 --runner-dir /opt/actions-runner         install and work directory parent
 --work-dir /opt/actions-runner/_work     explicit work directory
@@ -143,9 +143,10 @@ token is missing or the caller is not root:
    extracts it;
 4. writes `config-runner.sh` (mode `0700`) that reads `$RUNNER_TOKEN` from the
    environment, so the token never appears in the file or in process arguments;
-5. runs `config.sh` as `gh-runner` with
-   `--labels self-hosted,linux,x64,doc-harness,heavy --unattended --replace
-   --ephemeral`;
+5. runs `config.sh` as `gh-runner`; the installer default is still the legacy
+   `self-hosted,linux,x64,doc-harness,heavy`, so pass
+   `--labels self-hosted,linux,x64,ecs` explicitly to match the live repo
+   variable. It also passes `--unattended --replace --ephemeral`;
 6. renders the unit, runs `systemctl daemon-reload`, and enables and starts
    `github-actions-runner.service`.
 
@@ -173,7 +174,7 @@ not show `admission`, `verify`, `merge`, or any key-related label.
 Select the runner explicitly and never rely on an implicit match:
 
 ```yaml
-runs-on: [self-hosted, linux, x64, doc-harness, heavy]
+runs-on: [self-hosted, linux, x64, ecs]
 ```
 
 A minimal advisory job:
@@ -191,7 +192,7 @@ permissions:
 
 jobs:
   benchmark:
-    runs-on: [self-hosted, linux, x64, doc-harness, heavy]
+    runs-on: [self-hosted, linux, x64, ecs]
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@<pinned-sha>

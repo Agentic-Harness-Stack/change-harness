@@ -1,0 +1,4 @@
+docs/design/adoption/adoption-experience.md
+docs/design/adoption/local-ui.md
+docs/design/adoption/new-project-bootstrap.md
+docs/design/control-plane/final-control-plane-service.md

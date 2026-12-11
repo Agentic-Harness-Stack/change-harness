@@ -43,7 +43,7 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 ## Blockers
 
 - P1 limits: merge-group revalidation, RootApproval automation, independent hidden tests, and agent quorum are not implemented. Trusted tests now rerun in the no-key phase; the merge-event ledger is persistent, permit consumption remains per-run.
-- Required verdict and auto-merge are active. The report is signed; remaining limits are per-run ledger, no merge_group, no RootApproval automation, and raw test evidence.
+- **H1-era statement only; not current enforcement.** The live main ruleset requires `test`, `test-311`, and `ledger-integrity`; `change-harness/verdict` is not required, auto-merge is disabled, and the User bypass remains. The report is signed; remaining limits are per-run ledger, no merge_group, no RootApproval automation, and raw test evidence.
 
 ## Decisions
 
@@ -53,7 +53,11 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 - A1: cosign key-based evidence signatures; root certifies evidence/permit public keys.
 - C0 changes require the root principal; agents never auto-merge gate/policy changes.
 
-## How to update
+## Historical note
+
+This page is a frozen H1 record; do not update it as current status. Use
+`docs/program-status.md` and `docs/roadmap.md`. `docs/plan.json` remains the H1
+plan record; the old update steps below are historical:
 
 1. Change `docs/plan.json` for node status/dependencies/evidence.
 2. Run `python scripts/check_plan.py`.

@@ -219,7 +219,7 @@ class CalibrationTests(unittest.TestCase):
 
     def test_write_refuses_an_existing_file_without_force(self) -> None:
         self.out.parent.mkdir(parents=True)
-        self.out.write_text("sentinel\n", encoding="utf-8")
+        self.out.write_text(json.dumps({"schema": OVERLAY_SCHEMA}), encoding="utf-8")
         with self.assertRaises(CalibrationError) as raised:
             calibrate(
                 self._plan(risk_overrides={"src/**": "R2"}),
@@ -227,7 +227,10 @@ class CalibrationTests(unittest.TestCase):
                 out=self.out,
             )
         self.assertIn("--force", str(raised.exception))
-        self.assertEqual(self.out.read_text(encoding="utf-8"), "sentinel\n")
+        self.assertEqual(
+            self.out.read_text(encoding="utf-8"),
+            json.dumps({"schema": OVERLAY_SCHEMA}),
+        )
 
         calibrate(
             self._plan(risk_overrides={"src/**": "R2"}),
@@ -305,6 +308,42 @@ class CalibrationTests(unittest.TestCase):
         self.assertEqual(ceiling, "R2")
         self.assertEqual(default_risk, "C0")
         self.assertEqual(c0, ["ops/**"])
+
+    def test_protected_policy_names_are_refused(self) -> None:
+        plan = self._plan(risk_overrides={"src/**": "R2"})
+        for name in ("universal.policy.json", "change-harness.policy.json"):
+            with self.subTest(name=name):
+                out = self.dir / "policies" / name
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text("sentinel\n", encoding="utf-8")
+                with self.assertRaises(CalibrationError) as raised:
+                    calibrate(plan, write=True, out=out, force=True)
+                self.assertIn("protected policy", str(raised.exception))
+                self.assertEqual(out.read_text(encoding="utf-8"), "sentinel\n")
+
+    def test_force_refuses_to_drop_unexpressible_fields(self) -> None:
+        out = self.dir / "policies" / "consumer.policy.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(
+            json.dumps(
+                {
+                    "schema": OVERLAY_SCHEMA,
+                    "packages": {"roots": ["apps"]},
+                    "r1": ["scripts/**"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        before = out.read_text(encoding="utf-8")
+        with self.assertRaises(CalibrationError) as raised:
+            calibrate(
+                self._plan(risk_overrides={"src/**": "R2"}),
+                write=True,
+                out=out,
+                force=True,
+            )
+        self.assertIn("cannot preserve", str(raised.exception))
+        self.assertEqual(out.read_text(encoding="utf-8"), before)
 
 
 if __name__ == "__main__":

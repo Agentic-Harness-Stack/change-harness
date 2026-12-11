@@ -5,6 +5,7 @@
 
 Status: historical design. Current code implements compromised epoch advance; ADR 0040 keeps the recovery/establishment path deferred.
 Date: 2026-12-05
+Body frozen at 2026-12-05; the status line records the later compromised-epoch implementation.
 Baseline: `8868809` (2026-12-05 07:46 +0800)
 
 ## 为什么需要状态机

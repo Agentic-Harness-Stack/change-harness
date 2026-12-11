@@ -11,6 +11,10 @@
 > 不变量：裁决仍由 `policy`/`verify`/`permit`/ledger 产生；控制台不是
 > authority；浏览器不持有 root/App/长期 secret。
 
+> **Pre-v1 snapshot note (2026-12-05):** section 0 and the 54-item coverage
+> table describe the early multi-column prototype, not the current Local UI or
+> hosted Remote UI target. Hosted UI scope is ADR 0041/0043 target.
+
 ## 0.0 早期 v0.1 多栏原型（历史）
 
 - 本地 workspace registry（`src/change_harness/local_ui/workspace.py`）：多 repo/checkout、去重、原子写、路径脱敏。

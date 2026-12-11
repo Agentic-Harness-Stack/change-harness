@@ -8,6 +8,10 @@
 - **Related:** ADR 0002 (agent-native authority), ADR 0013 (C0 approval path),
   `spec/admission/schemas/merge-permit.schema.json`, `docs/design/permits/permit-signing.md`.
 
+> **Implementation status (2026-12-11):** no production receipt producer or
+automated L1-L4 verifier is wired. The new signed local ledger records/checkpoints
+are not a `change-harness/receipt/v0.1` producer.
+
 > ADR 0045 terminology note: the "receipt" in this ADR is the landed-result
 > record (now called **LandingReceipt**). ADR 0045 adds a separate
 > **DecisionReceipt** (the gate's record of what was checked and the verdict).

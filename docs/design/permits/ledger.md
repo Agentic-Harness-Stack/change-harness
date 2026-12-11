@@ -35,23 +35,24 @@ Applying that ruleset is the first item under "Remaining for stable" below.
 
 - The intended ledger is a protected `ledger` branch with `ledger/events.jsonl`; write protection is **target/unverified** until the ruleset is applied.
 - The merger App creates the branch from `main` if absent.
-- It writes `CONSUMED` before the merge, then `MERGED` or `FAILED` after the merge attempt; events carry `seq`, `prev` hash, state, PR, permit, head/base, result tree, report/evidence digests, and timestamp.
+- It writes `CONSUMED` before the merge, then `MERGED` or `FAILED` after the merge attempt; events carry `seq`, `prev` hash, state, PR, permit, head/base, result tree, report/evidence digests, the published `check_run_id`, and timestamp. `MERGED` names `merge_style` so a single-parent squash/rebase commit can still be bound to the reviewed head.
 - Contents API `sha` provides compare-and-swap; conflicts retry up to 5 times.
 - The file is append-only by convention; branch protection is required before stable v0.1.
 
 ## Event schema
 
 ```json
-{"schema":"change-harness/ledger-event/v0.1","seq":2,"prev":"sha256:...","type":"MERGED","state":"MERGED","consumed_seq":1,"root_key_id":"...","repo":"...","pr":1,"permit_id":"...","base_sha":"...","head_sha":"...","result_tree_sha":"...","merge_commit_sha":"...","report_digest":"sha256:...","evidence_bundle_digest":"sha256:...","at":"..."}
+{"schema":"change-harness/ledger-event/v0.1","seq":2,"prev":"sha256:...","type":"MERGED","state":"MERGED","consumed_seq":1,"root_key_id":"...","repo":"...","pr":1,"permit_id":"...","check_run_id":123456,"merge_style":"squash","base_sha":"...","head_sha":"...","result_tree_sha":"...","merge_commit_sha":"...","report_digest":"sha256:...","evidence_bundle_digest":"sha256:...","at":"..."}
 ```
 
-`result_tree_sha` in this current schema is the candidate/result tree per ADR
-0045, not the PR head. The target schema adds `candidate_tree`, `landed_tree`,
-slot/attempt, signature, and checkpoint fields.
+In the current v0.1 gate path, `result_tree_sha` is the **PR head tree**, not a
+candidate/landing tree. v0.2 permits can carry `candidate_tree_sha`, but the
+live verdict/enforce path still issues v0.1. The target schema adds
+`candidate_tree`, `landed_tree`, slot/attempt, signature, and checkpoint fields.
 
 ## Remaining for stable
 
-- Apply a ruleset to `ledger`: no deletion, no force-push, merger App bypass only.
+- Apply a ruleset to `ledger`: no deletion, no force-push, merger App bypass only (target; live ruleset is empty).
 - The pre-merge `CONSUMED` event is now written; the remaining risk is ledger write protection and receipt chaining.
 - `merge_pr.mjs` now requires PR base == current main head and head/result tree match before merge.
 - Move from a growing JSONL file to Tessera/Postgres when volume grows.
@@ -90,6 +91,42 @@ authoritative ledger on the gate/merge path; a local ledger is observation-only.
 - The ledger proves inclusion and order, not completeness. Every receipt must
   say so.
 
-See [landing authority](../admission/landing-authority.md), [root lifecycle](../authority/root-manifest-lifecycle.md), [verifier provenance](../verification/verifier-provenance.md), and [evidence collection](../verification/evidence-collection.md). The current
-`MERGED`-only schema above remains a preview until signed pre-merge events,
-slot/attempt leases, checkpoints, and the landed-tree verification exist.
+### Local signed checkpoint (implemented slice)
+
+The local permit ledger can sign each `CONSUMED` record with an Ed25519 ledger
+key and write a signed checkpoint over the canonical record set. The ledger key
+is separate from the root key; the public key is the trust anchor. Operators
+run:
+
+```bash
+# The passphrase is read from CHANGE_HARNESS_LEDGER_PASSPHRASE.
+ch ledger checkpoint --ledger-dir .ch/ledger \
+  --key-file .ch/ledger-key.json --out .ch/ledger-checkpoint.json
+
+ch ledger verify --ledger-dir .ch/ledger \
+  --checkpoint .ch/ledger-checkpoint.json \
+  --trusted-key "<key-id>=<base64-public-key>"
+```
+
+`ch consume` and `python3 -m change_harness.admission_cli consume` accept the
+same `--ledger-key-file` and `--ledger-trusted-key` options; `ch verify` and the
+admission verifier accept `--ledger-checkpoint`. Unsigned legacy records remain
+readable but are not authoritative when a trusted key is configured.
+
+This signs the local permit ledger. The merge-event ledger now has an optional
+Ed25519 signing path and a verifier:
+
+```bash
+ch ledger verify-events --events ledger/events.jsonl \
+  --trusted-key "<key-id>=<base64-public-key>"
+```
+
+The merger signs new events only when both `GH_LEDGER_SIGNING_KEY` (an Ed25519
+private-key file) and `GH_LEDGER_KEY_ID` are set; one without the other refuses.
+Without both, events stay legacy-unsigned and a verifier with a trusted key
+rejects them. The signature covers the canonical event without its `signature`
+field, including `seq` and `prev`. Provisioning the ledger key as a root-pinned
+merger secret is still D-07 work; the merge-event schema remains a preview until
+signed pre-merge events, slot/attempt leases, and landed-tree verification exist.
+
+See [landing authority](../admission/landing-authority.md), [root lifecycle](../authority/root-manifest-lifecycle.md), [verifier provenance](../verification/verifier-provenance.md), and [evidence collection](../verification/evidence-collection.md).

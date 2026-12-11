@@ -9,9 +9,11 @@ privileged workflow wiring that would bypass the admission environment. It never
 executes a workflow, never uses the network, and never reads secret values.
 
 Because the guard runs on the PR checkout, a PR can edit workflow files or the
-guard itself. Required reviews for gate-critical files, the trusted base
-revision, and GitHub's environment configuration remain authoritative. A
-passing report is not proof that the live boundary is configured correctly.
+guard itself. Required reviews for gate-critical files and the trusted base
+revision are **target**, not current: the live main ruleset has 0 required
+approvals and no code-owner review. GitHub environment configuration and the
+trusted base remain authoritative where configured. A passing report is not
+proof that the live boundary is configured correctly.
 
 ## Rules
 

@@ -121,7 +121,7 @@ Remaining flat-module decisions (evidence at this HEAD):
 | `admission_cli.py` | `.github/workflows/verdict.yml` invokes `python3 -m change_harness.admission_cli`; `GATE_SCRIPT_FILES`; admission-closure root | top-level trusted entrypoint |
 | `report.py` | imported by `admission_cli`; `GATE_SCRIPT_FILES`; `tests/contract/pins/test_gate_import_closure.py` asserts the flat path is in the closure | top-level admission-closure module |
 | `resources.py` | imported by the pinned lowest-domain `policy/policy.py` and by `cli`, `custody`, `local_ui`, and `hosts/protection`; `GATE_SCRIPT_FILES` | top-level shared runtime path resolver |
-| `protection.py` | `review/r3.py` needs the read model; `refresh` calls `cli.onboard`; `tests/test_protection.py` covers both halves | split: `hosts/protection.py` read/derive, `cli/protection.py` refresh |
+| `protection.py` | `review/r3.py` needs the read model; `refresh` calls `cli.onboard`; `tests/unit/admission/test_protection.py` covers the read/derive/storage half; the refresh path is not directly exercised by this test | split: `hosts/protection.py` read/derive, `cli/protection.py` refresh |
 | `publisher.py` | used by `services/publisher`; imports only `evidence`, `trust_policy`, and `verification.verify`; outside the admission closure | moved to `verification/publisher.py` |
 | `trust_policy.py` | root-signed publisher policy boundary; imports only `evidence` and lazy `root` primitives; outside the admission closure | moved to `verification/trust_policy.py` |
 | `reviewer_onboarding.py` | reviewer-seat wizard; imports `review.reviewer_config` and the shared `resources` resolver; `GATE_SCRIPT_FILES` | moved to `review/reviewer_onboarding.py` |

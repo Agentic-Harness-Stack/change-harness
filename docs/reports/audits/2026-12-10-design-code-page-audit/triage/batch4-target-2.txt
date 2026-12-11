@@ -1,0 +1,7 @@
+docs/adr/0002-agent-native-authority.md
+docs/adr/0033-establishment-only-from-an-external-establishment-record.md
+docs/adr/0044-managed-app-key-custody-and-merge-authority.md
+docs/adr/0048-evidence-collection.md
+docs/design/adoption/provisioning-and-onboarding.md
+docs/design/research/upstream-adoption.md
+docs/operations/providers/gitlab-self-hosted.md

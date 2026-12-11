@@ -115,10 +115,9 @@ Success looks like:
 
 Two things in the stderr are normal and are not failures:
 
-- `note: gates.lock epoch (1) != revocations.json epoch (0); writing the
-  revocation epoch` — the verifier compares against `revocations.json`, so that
-  is the value written. Leave it, or pass `--epoch` if the ceremony state says
-  otherwise.
+- If a stale build reports a gates.lock/revocations epoch mismatch, `gates.lock`
+  is authoritative; pass `--epoch` only when the ceremony state explicitly
+  requires a different value.
 - PowerShell renders the script's stderr in red (`NativeCommandError`). That is
   how PowerShell shows any native stderr; it is not an error by itself. Judge by
   the JSON `"ok"` field and `$LASTEXITCODE`.
@@ -157,7 +156,7 @@ python -m change_harness.cli root sign `
   --key-id <ROOT_KEY_ID>
 ```
 
-Success prints a summary and writes `root-approval.json.bundle` next to the
+Success prints a summary and writes `root-approval.bundle` next to the
 document. The bundle contains `document`, `fingerprint`, `key_id`, `schema`,
 `signature`; it never contains private material, and the module rejects any
 field containing `PRIVATE` or `BEGIN `.
@@ -183,7 +182,7 @@ Uses only the public key, so an operator may run it.
 ```powershell
 python -m change_harness.cli root verify `
   --document D:\project\approve\pr$PR\root-approval.json `
-  --bundle D:\project\approve\pr$PR\root-approval.json.bundle `
+  --bundle D:\project\approve\pr$PR\root-approval.bundle `
   --public-key root/trustees.public.pem `
   --json
 ```
@@ -196,12 +195,12 @@ Common failures:
 |---|---|
 | `unavailable — trust could not be established`, detail `[WinError 2]` | cosign is missing. The signature cannot be checked without it, and missing never means "fine" |
 | `verdict: mismatch` | the document changed after signing, or you are verifying a different document than was signed |
-| `verdict: bad` | the signature does not verify under this public key: wrong key, or the signer used a different key id |
+| `verdict: unavailable` | the signature does not verify under this public key: wrong key, or the signer used a different key id |
 
-**Known edge.** If you omit `--bundle`, `verify` looks for `root-approval.bundle`
-(no `.json`), while `sign` and `upload-approval` both use
-`root-approval.json.bundle`. Always pass `--bundle` explicitly. See "Design
-gaps", item 1.
+**Known edge.** `sign` writes `root-approval.bundle` by default. The upload
+workflow stores an artifact named `root-approval`; that artifact contains the
+file `root-approval.json.bundle`. Pass `--bundle` explicitly and use the
+workflow file name when uploading. See "Design gaps", item 1.
 
 ---
 
@@ -210,7 +209,7 @@ gaps", item 1.
 ```powershell
 python -m change_harness.cli root upload-approval `
   --document D:\project\approve\pr$PR\root-approval.json `
-  --bundle D:\project\approve\pr$PR\root-approval.json.bundle `
+  --bundle D:\project\approve\pr$PR\root-approval.bundle `
   --pr $PR `
   --repo <OWNER/REPO> `
   --print-plan
@@ -245,7 +244,7 @@ sign`:
 | Part | Bytes |
 |---|---|
 | `root-approval.json` | 734 |
-| `root-approval.json.bundle` | 242 |
+| `root-approval.bundle` | 242 |
 | both, base64'd | 980 + 324 = 1304 chars |
 | full request body (`ref` + three inputs) | 1416 |
 | GitHub request-body cap | 65536 |
@@ -264,7 +263,7 @@ Common failures:
 
 | Error | Meaning |
 |---|---|
-| `root-approval.json.bundle is unreadable` | sign step did not finish, or you pointed at the wrong directory |
+| `root-approval.bundle is unreadable` | sign step did not finish, or you pointed at the wrong directory |
 | `… names 'other.json', not 'root-approval.json'` | the sidecar belongs to a different document |
 | `root approval head_sha is not a 40-character commit id` | the document was edited by hand |
 
@@ -279,7 +278,7 @@ target repository.
 gh auth status        # must show a token for <OWNER/REPO> with 'repo'
 python -m change_harness.cli root upload-approval `
   --document D:\project\approve\pr$PR\root-approval.json `
-  --bundle D:\project\approve\pr$PR\root-approval.json.bundle `
+  --bundle D:\project\approve\pr$PR\root-approval.bundle `
   --pr $PR `
   --repo <OWNER/REPO>
 ```
@@ -364,7 +363,7 @@ and an older one is hygiene to delete.
 `workflow_run` that still needs it reads "no pair" and fails C0. Seven days is
 longer than any sane approval window, so this only bites if a PR sits.
 
-**Concurrency.** The dispatch group is `upload-<run_id>`, so a dispatch is
+**Concurrency.** The dispatch group is `verdict-upload-<run_id>`, so a dispatch is
 never cancelled by a fresh `evidence` run, and two dispatches never share a
 group. `cancel-in-progress: true` only ever cancels a run in the same group,
 which for a dispatch is itself.
@@ -408,17 +407,12 @@ a tag, or a commit.
 
 These are observations, not fixes. Each was observed, not inferred.
 
-1. **Two names for one sidecar.** `ch root sign` writes
-   `root-approval.json.bundle`; `ch root verify` with no `--bundle` looks for
-   `root-approval.bundle` (`default_bundle_path` strips `.json`). `upload-approval`
-   resolves the correct name. Passing `--bundle` everywhere hides it, but the
-   default is wrong and no test covers it.
-2. **`pr` input is inert at upload time.** The upload job validates that `pr` is
-   numeric and then never uses it. The artifact is bound to a run, and the run
-   is not bound to a PR. A pair uploaded with `--pr 999` still lands on a run
-   whose artifact any C0 `workflow_run` for *that repository* may read. `head_sha`
-   and `result_tree_sha` keep this fail-closed, but `pr` reads as if it scoped
-   something and does not.
+1. **One sidecar name.** `ch root sign`, `ch root verify`, and upload all use
+   `root-approval.bundle`; `BundleNameAgreementTests` covers the agreement. Pass
+   `--bundle` explicitly when you use a custom output.
+2. **`pr` binds the upload.** The upload job validates `pr`, reads the PR live
+   head, and writes `pr.json`; the verdict run checks that binding. A mismatched
+   `--pr`/head fails closed instead of being ignored.
 3. **Dispatch inputs carry two files inline.** `root_approval_b64` and
    `root_approval_bundle_b64` are inputs, so their size is bounded by the
    dispatch API (65 KB per input today). The current pair is about 1 KB encoded,

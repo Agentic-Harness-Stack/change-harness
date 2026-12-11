@@ -442,6 +442,18 @@ def admit(
                 "policy_digest": request.policy_digest,
                 "now": now,
                 "quorum_ok": quorum_ok,
+                "seats": [
+                    {
+                        "seat": item.seat,
+                        "principal": item.principal,
+                        "key_id": item.key_id,
+                    }
+                    for item in (
+                        quorum_result.accepted_attestations
+                        if quorum_result is not None
+                        else ()
+                    )
+                ],
             }
             try:
                 # Verifiers may accept an optional scope context; the one-argument

@@ -1,0 +1,2 @@
+docs/adr/0013-c0-change-approval-path.md
+docs/adr/0020-receipt-trust-model.md

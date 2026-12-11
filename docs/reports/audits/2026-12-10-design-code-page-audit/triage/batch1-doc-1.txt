@@ -1,0 +1,4 @@
+docs/design/authority/c0-and-root.md
+docs/design/permits/mechanism-token.md
+docs/design/verification/trusted-verifier.md
+docs/operations/gate/permit-and-ledger.md

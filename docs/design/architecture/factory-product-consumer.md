@@ -28,9 +28,11 @@ folded into the same flow.
 
 - **Factory**: `change-harness` `main`. Fast development, direct pushes and
   admin bypass are allowed; the repository does not claim it is protected.
-- **Product**: immutable release tags. Wheel/container digests, manifests,
-  release notes and rollback are required. Consumers pin a release, never
-  `main`.
+- **Product (target)**: immutable release tags. Wheel/container digests,
+  manifests, release notes and rollback are required. The current `v0.1.0.dev0`
+  release reports `immutable: false` and has no tag ruleset or rollback path;
+  consumers pin an audited commit SHA today. Consumers pin a release, never
+  `main`, once the target is live.
 - **Consumer**: a separate deployment with its own root, review policy,
   standing grant, reviewers and evidence. The consumer does not inherit the
   factory or managed-service root.
@@ -42,9 +44,10 @@ folded into the same flow.
   version/release/SBOM/chart; ADR 0041/0043); the consumer installs the App and
   configures the repository. Root private keys remain local to the consumer.
   The local `ch ui` console is distinct from the service Remote UI.
-- **Self-hosted:** the consumer runs the control-plane image/container and
-  creates its own App via the GitHub App Manifest flow. GitLab/Gerrit use their
-  webhook/token equivalents.
+- **Self-hosted (target):** the consumer runs the control-plane image/container
+  and creates its own App via the GitHub App Manifest flow. The manifest flow is
+  target; current App setup is manual. GitLab is token-backed; Gerrit is
+  shape-only and has no HMAC/shared-token authenticity yet.
 
 Both modes use the same host-neutral `ch` core and host adapters. There is **no
 managed reviewer pool**: reviewers and their keys/tokens/runners are user-owned
@@ -52,7 +55,7 @@ managed reviewer pool**: reviewers and their keys/tokens/runners are user-owned
 
 ## Consumer input contract
 
-The consumer operator decides only:
+The target consumer operator decides only:
 
 1. install/connect mode;
 2. repository and branch;
@@ -62,8 +65,10 @@ The consumer operator decides only:
 
 Required checks, base-ref verification, sandbox/runtime, merge mode, evidence
 retention, and break-glass rules are change-harness policy defaults owned by
-the project's policy/security owners. Consumers do not freely choose them.
-A root-signed, time-bounded waiver is the only override.
+the project's policy/security owners. Current `consumer_config` still accepts
+merge mode/runtime/protections and `ch policy calibrate` adds consumer-owned
+risk policy; narrowing to five decisions is target. A root-signed, time-bounded
+waiver is target, not implemented.
 
 ## Root custody
 

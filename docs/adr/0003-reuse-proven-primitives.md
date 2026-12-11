@@ -4,6 +4,15 @@
 
 Accepted.
 
+## Implementation status (2026-12-11)
+
+- OPA remains a **shadow** implementation; the Python classifier is the current
+  policy authority. The authority switch is target.
+- SPIFFE/SPIRE is a **target/deferred** identity direction; no runtime, SVID, or
+  SPIRE deployment exists.
+- TUF four-role metadata is **target**; the signed trust policy plus epoch/validity
+  is not a TUF snapshot/timestamp implementation.
+
 ## Decision
 
 - Adopt the in-toto Statement v1 envelope; keep a custom predicate until a faithful SLSA mapping is verified.

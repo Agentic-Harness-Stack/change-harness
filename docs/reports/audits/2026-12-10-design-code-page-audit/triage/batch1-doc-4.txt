@@ -1,0 +1,3 @@
+docs/design/admission/role-contract.md
+docs/design/verification/keyless-signing-mode.md
+docs/design/architecture/repository-layout.md

@@ -1,0 +1,8 @@
+docs/design/adoption/new-project-bootstrap.md
+docs/operations/control-plane-upgrade.md
+docs/operations/gate/promotion-checklist.md
+docs/operations/pilots/final-sandbox.md
+docs/operations/r1/reviewer-runner.md
+docs/operations/root/root-limitations.md
+docs/operations/start/doc-harness-quickstart.md
+docs/operations/start/pilot.md

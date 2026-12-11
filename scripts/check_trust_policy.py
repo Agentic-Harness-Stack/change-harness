@@ -61,6 +61,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/root/pin.py",
     "src/change_harness/root/root_establishment.py",
     "src/change_harness/root/root_sign.py",
+    "src/change_harness/root/grant_authority.py",
     # The root package initializer is the import surface the verifier uses for
     # every root primitive; pin it with the modules it re-exports.
     "src/change_harness/root/__init__.py",
@@ -292,6 +293,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/artifact.py",
     "src/change_harness/attestation.py",
     "src/change_harness/consumer_config.py",
+    "src/change_harness/demo.py",
     "src/change_harness/dsse.py",
     "src/change_harness/establishment_records.py",
     "src/change_harness/evidence/intoto.py",

@@ -1,5 +1,7 @@
 # ADR 0006: Local agent trust boundary
 
+ > **Current-state note (2026-12-11):** D-13 is partially closed; local custody/secret assumptions and live agent-trust controls remain target, not a current enforcement claim.
+
 ## Status
 
 Accepted as a **policy boundary**; implementation is **partial**. In the reference

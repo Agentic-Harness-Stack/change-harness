@@ -1,0 +1,2 @@
+docs/adr/0027-evidence-tree-follows-pins.md
+docs/adr/0028-root-recovery.md

@@ -213,7 +213,7 @@ phases so a missing result is excused.
 
 Here `docs` is declared because `verdict.yml` never runs `make validate` (grep: 0 occurrences); the
 `ci / test` job's `Schema tests` step (`ci.yml:58`, `discover -s tests -v`) is what actually executes
-the `tests.test_schemas` module. The report then lists `docs` under `externally_satisfied` instead of
+the `tests.contract.schemas.test_schemas` module. The report then lists `docs` under `externally_satisfied` instead of
 `missing`.
 
 ### What the declaration does and does not do
@@ -249,36 +249,22 @@ does *not* by itself prove the covering step still covers the phase — see the 
 **Open item (F-A).** The digest pins the *bytes*, not the *relationship*. Neither side proves the
 other still covers the phase: narrowing the `discover` step and then recomputing `gates.lock`
 (which is a legitimate step, not a bypass) would leave `docs` delegated to a step that no longer runs
-`tests.test_schemas`, and nothing would report it. A second, closer drift surface: `docs` and the
+`tests.contract.schemas.test_schemas`, and nothing would report it. A second, closer drift surface: `docs` and the
 supplying step both run the *same* `tests/contract/schemas/test_schemas.py` module, and `tests/` is not in
 `GATE_SCRIPT_FILES` — so an edit to that file moves both paths at once, without touching any digest.
 
-That supply check now exists in `tests/contract/ci/test_externally_satisfied_is_supplied.py`: it parses the profile, resolves the supplying command, parses every `unittest discover` step, and requires each to collect `tests.test_schemas`. A narrowed discover is a negative control. The remaining residual is that `tests/contract/schemas/test_schemas.py` itself is not in `GATE_SCRIPT_FILES`.
+That supply check now exists in `tests/contract/ci/test_externally_satisfied_is_supplied.py`: it parses the profile, resolves the supplying command, parses every `unittest discover` step, and requires each to collect `tests.contract.schemas.test_schemas`. A narrowed discover is a negative control. The remaining residual is that `tests/contract/schemas/test_schemas.py` itself is not in `GATE_SCRIPT_FILES`.
 
-**How to re-measure (the command is part of the claim).** `discover` ids carry no `tests.` prefix,
-so compare by id, not by `set` of differently-prefixed names:
+**How to re-measure.** The supply-check test is authoritative:
+`tests/contract/ci/test_externally_satisfied_is_supplied.py`. It resolves the
+profile's supplying command and every `unittest discover` step, and requires
+each step to collect `tests.contract.schemas.test_schemas`.
 
-```python
-import unittest
-l = unittest.defaultTestLoader
-def ids(x):
-    for t in x:
-        if isinstance(t, unittest.TestSuite):
-            yield from ids(t)
-        else:
-            yield t.id()
-direct = list(ids(l.loadTestsFromName('tests.test_schemas')))      # 37, ids start with 'tests.'
-seen = [i for i in ids(l.discover('tests')) if i.startswith('test_schemas.')]  # 37; substring filtering also catches the supply check's own test name
-# discover ids carry NO 'tests.' prefix, so strip it before comparing sets:
-strip = lambda s: s[len('tests.'):] if s.startswith('tests.') else s
-assert {strip(i) for i in direct} == {strip(i) for i in seen}
-```
-
-Both paths collect the same 37 `tests.test_schemas` cases today: `make validate`
-runs them directly, and `ci.yml:58` runs them through `discover` (the discover
-sweep also collects 38 `test_schemas`-related ids because the new supply check
-itself is discovered). Different supply path — "who actually ran it" is decided
-by the workflow step, not by the module name.
+The direct module has 37 cases. The full `discover` sweep reports 38
+`test_schemas`-related ids because the supply-check test itself is collected;
+do not compare raw id prefixes across the two paths. Run the direct module with
+`python -m unittest tests.contract.schemas.test_schemas`; the supply test is the
+gate for the relationship.
 
 ## Tests that need an external environment
 

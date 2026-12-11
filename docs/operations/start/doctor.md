@@ -140,6 +140,7 @@ Exit codes follow the layers that ran:
 - `0`: no `FAIL` check in any layer that ran. A clean local layer with no token
   exits `0` even though `remote_status` is `SKIP`.
 - `1`: at least one `FAIL` check.
+- `2`: CLI usage error or an unreadable/unnameable `--repo` path; checks do not run.
 
 **Exit `0` does not mean the remote layer passed.** It means nothing that ran
 failed. Read `remote_status`: `PASS`/`WARN` verified the environment, `SKIP`
@@ -234,16 +235,16 @@ now a failure, not a warning.
 Doctor also fails if environment admins can bypass protection rules; current `admission` is expected to have `can_admins_bypass=false`.
 
 A token-less run against a consumer tree looks like this: local checks all pass,
-the missing templates warn, and the remote layer is skipped. Exit code `0`; set
+the empty root/template identity check is PASS, and the remote layer is skipped. Exit code `0`; set
 a read-only token to check the environment.
 
 ```text
 PASS profile: profile loads and defines static/tests phases, verify/merge cadences, and R0/R1 risks
 PASS root-instance: no self-hosted marker; treating this tree as a consumer deployment
-WARN template-identity: no root/*.example.* templates found to check
+PASS template-identity: root/ carries nothing to inherit: no templates and no root files
 PASS live-root-identity: no live root artifacts to check
 PASS repository: repository is owner/repo
-RESULT: WARN (pass=4 warn=1 fail=0)
-LAYERS: local=WARN remote=SKIP
+RESULT: PASS (pass=5 warn=0 fail=0)
+LAYERS: local=PASS remote=SKIP
 NOTE: remote checks were not run (no token); they did not pass. Set a read-only token and re-run to check the environment.
 ```

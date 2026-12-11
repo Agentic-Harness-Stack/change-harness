@@ -281,8 +281,10 @@ class DocumentedTestPathTests(unittest.TestCase):
             relative = path.relative_to(REPO).as_posix()
             if not is_frozen(relative) or path.name == "README.md":
                 continue
-            # The date is frequently only in the filename, so both are searched.
-            haystack = path.name + "\n" + path.read_text(encoding="utf-8")
+            # The date is frequently in the filename or in the dated audit
+            # directory that owns the page, so both are searched with the body.
+            relative = path.relative_to(REPO).as_posix()
+            haystack = relative + "\n" + path.name + "\n" + path.read_text(encoding="utf-8")
             if not _RECORD_MARKER.search(haystack):
                 offenders.append(relative)
         self.assertEqual(

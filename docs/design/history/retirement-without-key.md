@@ -3,9 +3,9 @@
 > Historical/design snapshot. Not current enforcement; see ADR 0037/0040.
 
 
-Status: historical design; classification code exists in `root/root_establishment.py`, but v0.1 does not grant this recovery path (ADR 0040).
+Status: historical design; classification code exists in `src/change_harness/root/root_establishment.py`, but v0.1 does not grant this recovery path (ADR 0040).
 Date: 2026-12-05
-Related: #299 (Zeren), #590 (lifecycle doc), #594 (compromised), #595 (evidence tool)
+Related: #299 (Zeren), #590 (lifecycle doc), #594 (compromised), #595 (evidence tool). ADR 0031 supersedes the Zeren premise; the path remains deferred/quarantined.
 
 ## 问题
 

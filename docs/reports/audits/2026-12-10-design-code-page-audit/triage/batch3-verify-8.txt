@@ -1,0 +1,4 @@
+docs/operations/start/github-app-setup.md
+docs/operations/start/install.md
+docs/operations/start/pilot.md
+docs/security/README.md

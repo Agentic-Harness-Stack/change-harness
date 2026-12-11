@@ -50,7 +50,7 @@ behalf. Three properties matter:
 1. **The draft comes from the directories that exist.** Discovery is shallow on
    purpose: it takes the first two path components of the repository's own
    directories and buckets the conventionally named ones (`deploy`, `infra`,
-   `migrations` → R3; `src`, `lib`, `api` → R2; `tests`, `docs` → R0). Nothing
+   `migrations` → R3; `src`, `lib`, `api` → R2; `tests` → R1; `docs` → R0). Nothing
    is inferred from file contents, git history, or a network call, so the same
    tree always yields the same draft.
 2. **The draft is validated before it is shown.** It is checked against
@@ -99,9 +99,9 @@ ch root policy --json
 ```
 
 The JSON form is the one to record: it reports `exists`, the `output` path, and
-the `policy` document it just validated (`"ok": false` with a
-`"field"` when validation fails), so a reviewer can diff the draft against the
-file on disk without re-running the derivation.
+the `policy` document it just validated. Validation failure is a stderr
+`error: ... (field: ...)` with exit 2, not a JSON error object, so a reviewer
+must capture stderr separately from the success JSON.
 
 `--force` is for the second and later drafts. The first `--apply` will not
 silently overwrite a policy someone reviewed, and the refusal names the file.

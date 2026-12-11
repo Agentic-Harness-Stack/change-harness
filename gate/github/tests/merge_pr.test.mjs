@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,11 +12,14 @@ import {
   MERGE_STRATEGY_MERGE_QUEUE,
   MergeRefusal,
   assertDirectMergeAllowed,
+  canonicalLedgerEvent,
   evaluateCandidateTree,
   parseArgs,
   requiresCandidateTree,
   resolveRiskClass,
   resolveStrategy,
+  selectVerdictCheck,
+  signLedgerEvent,
   validateCandidateTree,
   validateCandidateCheck,
   validateHeadTree,
@@ -517,5 +521,94 @@ test("CLI R0 dry-run stays compatible without a candidate tree check", () => {
     assert.equal(payload.risk_class, "R0");
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("ledger events sign canonically with Ed25519", () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
+  const event = {
+    schema: "change-harness/ledger-event/v0.1",
+    seq: 1,
+    prev: "sha256:" + "0".repeat(64),
+    type: "CONSUMED",
+    permit_id: "permit-1",
+    at: "2026-12-11T00:00:00Z",
+  };
+  const signed = signLedgerEvent(event, privateKey, "ledger-1");
+  assert.deepEqual(Object.keys(signed.signature).sort(), ["alg", "key_id", "sig"]);
+  assert.equal(signed.signature.alg, "ed25519");
+  assert.equal(signed.signature.key_id, "ledger-1");
+  const verify = (value) => crypto.verify(
+    null,
+    Buffer.from(canonicalLedgerEvent(value), "utf8"),
+    publicKey,
+    Buffer.from(value.signature.sig, "base64"),
+  );
+  assert.equal(verify(signed), true);
+  assert.equal(verify({ ...signed, seq: 2 }), false);
+});
+
+test("verdict selection binds a non-zero permit check_run_id", () => {
+  const run = {
+    id: 9001,
+    name: "change-harness/verdict",
+    app: { id: 4242 },
+    conclusion: "success",
+    external_id: "chv1:test",
+  };
+  assert.equal(
+    selectVerdictCheck({
+      checkRuns: [run],
+      expectedAppId: 4242,
+      externalId: "chv1:test",
+      permitCheckRunId: 9001,
+    }),
+    run,
+  );
+  assert.equal(
+    selectVerdictCheck({
+      checkRuns: [run],
+      expectedAppId: 4242,
+      externalId: "chv1:test",
+      permitCheckRunId: 0,
+    }),
+    run,
+  );
+  expectRefusal(
+    () =>
+      selectVerdictCheck({
+        checkRuns: [run],
+        expectedAppId: 4242,
+        externalId: "chv1:test",
+        permitCheckRunId: 9002,
+      }),
+    /permit check_run_id does not match the published verdict/,
+  );
+});
+
+test("verdict selection requires the App-owned check for the report", () => {
+  const base = {
+    id: 9001,
+    name: "change-harness/verdict",
+    app: { id: 4242 },
+    conclusion: "success",
+    external_id: "chv1:test",
+  };
+  const cases = [
+    { ...base, app: { id: 1 } },
+    { ...base, conclusion: "failure" },
+    { ...base, external_id: "chv1:other" },
+    { ...base, name: "other/check" },
+  ];
+  for (const run of cases) {
+    expectRefusal(
+      () =>
+        selectVerdictCheck({
+          checkRuns: [run],
+          expectedAppId: 4242,
+          externalId: "chv1:test",
+        }),
+      /no successful App-owned verdict/,
+    );
   }
 });

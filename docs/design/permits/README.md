@@ -1,6 +1,8 @@
 # Permit and Ledger Design
 
-Status: current local permit/ledger path; signed ledger events remain a gap.
+Status: local permit records and checkpoints are signed; merge events have
+optional Ed25519 signing and a verifier, but the root-pinned production key and
+default merger wiring remain target.
 
 - [Permit signing and consumption](permit-signing.md)
 - [Persistent merge ledger](ledger.md)

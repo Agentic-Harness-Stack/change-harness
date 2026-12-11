@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  merge_group:
 
 # Cost: a pull_request used to start six jobs here and five more in verdict.yml.
 # A branch push therefore paid for eleven jobs, and every saved edit re-ran them.
@@ -29,9 +30,17 @@ jobs:
     needs: service-authority
     if: always()
     timeout-minutes: 30
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # The root tests prove reuse-ref ancestry and read historical audit
+          # refs. A shallow GitHub-hosted checkout has no history to answer
+          # that question, so the test job must fetch the full repository.
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
       - name: Workflow secret boundary guard
         run: python3 scripts/check_workflow_boundaries.py --root . --environment admission
       - name: Compile
@@ -48,15 +57,23 @@ jobs:
           # it on GITHUB_PATH keeps every later step saying `python3` unchanged.
           python3 -m venv .venv
           .venv/bin/python -m pip install --quiet --upgrade pip
-          .venv/bin/python -m pip install --quiet -e .
+          .venv/bin/python -m pip install --quiet -e '.[test]'
           # Editable installs leave build metadata in the source tree. On a
           # persistent self-hosted workspace, that top-level directory makes
           # test_root_policy_tier_characterization treat the tree as dirty.
           rm -rf change_harness.egg-info src/change_harness.egg-info
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-      - name: Schema tests
+      - name: PR fast suite
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          PYTHONPATH=src python3 -m unittest discover -s tests/unit -t tests -v
+          PYTHONPATH=src python3 -m unittest discover -s tests/contract -t tests -v
+      - name: Full suite
+        if: github.event_name != 'pull_request'
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Runtime smoke
+        if: github.event_name != 'pull_request'
         run: PYTHONPATH=src python3 -m unittest tests.e2e.test_runtime -v
       - name: Upstream registry check
         run: python3 upstream/upstream_check.py
@@ -90,7 +107,7 @@ jobs:
           # it on GITHUB_PATH keeps every later step saying `python3` unchanged.
           python3 -m venv .venv
           .venv/bin/python -m pip install --quiet --upgrade pip
-          .venv/bin/python -m pip install --quiet -e .
+          .venv/bin/python -m pip install --quiet -e '.[test]'
           # Editable installs leave build metadata in the source tree. On a
           # persistent self-hosted workspace, that top-level directory makes
           # test_root_policy_tier_characterization treat the tree as dirty.
@@ -234,14 +251,11 @@ jobs:
 
   consumer-smoke:
     if: github.event_name == 'push'
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      # Hosted-only: the self-hosted runner is AnolisOS 8.8, for which
-      # actions/setup-python has no 3.12 build, so installing a matrix here would
-      # abort the job before any test ran. Self-hosted uses the runner's python3.
+      # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -365,13 +379,11 @@ jobs:
 
   package:
     if: github.event_name == 'push'
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      # Hosted-only: same AnolisOS 8.8 3.12 gap as consumer-smoke. Self-hosted
-      # uses the runner's python3.
+      # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -394,13 +406,11 @@ jobs:
     # runs on every push to main, so cap it: 20 minutes for the job, and the
     # download step carries its own bound (see Install pinned cosign).
     timeout-minutes: 20
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      # Hosted-only: same AnolisOS 8.8 3.12 gap as consumer-smoke. Self-hosted
-      # uses the runner's python3.
+      # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -425,7 +435,7 @@ jobs:
 
   promotion-check:
     timeout-minutes: 10
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: [self-hosted, linux, x64]
     permissions:
       contents: read
     steps:

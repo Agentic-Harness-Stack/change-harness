@@ -1,0 +1,2 @@
+docs/design/authority/c0-and-root.md
+docs/design/admission/author-principal-mapping.md

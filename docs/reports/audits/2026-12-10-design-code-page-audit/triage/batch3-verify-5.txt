@@ -1,0 +1,4 @@
+docs/operations/r1/r1-canary.md
+docs/operations/r1/r1-root-agent.md
+docs/operations/r1/reviewer-runner.md
+docs/operations/root/c0-approval-runbook.md

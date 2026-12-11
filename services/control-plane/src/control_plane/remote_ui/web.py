@@ -1600,6 +1600,7 @@ class RemoteUI:
                 body=body,
                 nav=True,
                 csrf_token=csrf,
+                active="dashboard",
             )
 
         @router.get("/ui/config")
@@ -1662,6 +1663,7 @@ class RemoteUI:
                 body=body,
                 nav=True,
                 csrf_token=csrf,
+                active="config",
             )
 
         @router.get("/ui/evidence")
@@ -1734,6 +1736,7 @@ class RemoteUI:
                 body=body,
                 nav=True,
                 csrf_token=csrf,
+                active="evidence",
             )
 
         @router.get("/ui/audit")
@@ -1793,6 +1796,7 @@ class RemoteUI:
                 body=body,
                 nav=True,
                 csrf_token=csrf,
+                active="audit",
             )
 
         @router.post("/ui/logout")
@@ -2046,6 +2050,7 @@ def _html_page(
     subtitle: str = "",
     nav: bool = False,
     csrf_token: str | None = None,
+    active: str = "",
     status_code: int = 200,
 ) -> Any:
     html = web_assets.page_shell(
@@ -2054,6 +2059,7 @@ def _html_page(
         subtitle=subtitle,
         nav=nav,
         csrf_token=csrf_token,
+        active=active,
     )
     response = HTMLResponse(html, status_code=status_code)
     _security_headers(response)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import threading
@@ -7,9 +8,18 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from change_harness.root.root_custody import HAVE_NACL, generate_root_key
+from change_harness.root.root_custody import (
+    HAVE_NACL,
+    EncryptedFileStore,
+    generate_root_key,
+)
+from change_harness.evidence.canonical import canonical_bytes
+from change_harness.root.root_custody import sign_payload
 from change_harness.verification.ledger import (
     LocalLedger,
+    check_ledger_text,
+    load_signing_key,
+    parse_trusted_keys,
     verify_ledger_record,
 )
 
@@ -306,6 +316,63 @@ class SignedLocalLedgerTests(unittest.TestCase):
             ledger.verify_checkpoint(checkpoint, now=NOW),
             ["ledger record signature is invalid"],
         )
+
+    def test_trusted_key_parser_round_trips(self) -> None:
+        parsed = parse_trusted_keys(
+            [f"{self.key.key_id}={self.key.public_key_b64}"]
+        )
+        self.assertEqual(parsed, {self.key.key_id: self.key.public_key_b64})
+
+    def test_trusted_key_parser_rejects_a_mismatched_id(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_trusted_keys(["0" * 64 + "=" + self.key.public_key_b64])
+
+    def test_encrypted_signing_key_round_trips(self) -> None:
+        path = self.root / "ledger-key.json"
+        EncryptedFileStore(path, "correct horse").save(self.key)
+        loaded = load_signing_key(path, "correct horse")
+        self.assertEqual(loaded.key_id, self.key.key_id)
+        self.assertEqual(loaded.public_key_b64, self.key.public_key_b64)
+
+    def test_signed_merge_event_verifies(self) -> None:
+        event = {
+            "schema": "change-harness/ledger-event/v0.1",
+            "seq": 1,
+            "prev": "sha256:" + hashlib.sha256(b"").hexdigest(),
+            "type": "CONSUMED",
+            "permit_id": "permit-1",
+            "at": "2026-12-11T00:00:00Z",
+        }
+        signature = sign_payload(self.key, canonical_bytes(event))
+        signed = dict(event)
+        signed["signature"] = {
+            "key_id": self.key.key_id,
+            "alg": "ed25519",
+            "sig": signature,
+        }
+        text = json.dumps(signed, separators=(",", ":")) + "\n"
+        self.assertEqual(check_ledger_text(text, self.trusted), ([], 0))
+        self.assertTrue(check_ledger_text(json.dumps(event), self.trusted)[0])
+
+    def test_tampered_merge_event_signature_is_rejected(self) -> None:
+        event = {
+            "schema": "change-harness/ledger-event/v0.1",
+            "seq": 1,
+            "prev": "sha256:" + hashlib.sha256(b"").hexdigest(),
+            "type": "CONSUMED",
+            "permit_id": "permit-1",
+            "at": "2026-12-11T00:00:00Z",
+        }
+        signature = sign_payload(self.key, canonical_bytes(event))
+        signed = dict(event)
+        signed["signature"] = {
+            "key_id": self.key.key_id,
+            "alg": "ed25519",
+            "sig": signature,
+        }
+        signed["permit_id"] = "permit-2"
+        errors, _ = check_ledger_text(json.dumps(signed), self.trusted)
+        self.assertTrue(any("signature is invalid" in error for error in errors), errors)
 
     def test_checkpoint_from_another_key_is_rejected(self) -> None:
         ledger = self.ledger()

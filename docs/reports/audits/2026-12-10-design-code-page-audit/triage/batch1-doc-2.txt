@@ -1,0 +1,4 @@
+docs/design/admission/author-principal-mapping.md
+docs/design/permits/merger-identity.md
+docs/design/verification/verification-profile.md
+docs/operations/gate/required-check-audit.md

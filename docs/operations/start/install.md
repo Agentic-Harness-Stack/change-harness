@@ -63,7 +63,7 @@ Harness requires **Python 3.12 or newer**; `pip` refuses the package on 3.11 and
 older. Do not use the Python install as the end-user delivery path.
 
 The test suite is standard-library `unittest`, but it is not dependency-free:
-`tests/test_gh_aw_attest.py` imports PyNaCl behind `skipUnless(HAVE_NACL)`, so
+`tests/integration/gate/test_gh_aw_attest.py` imports PyNaCl behind `skipUnless(HAVE_NACL)`, so
 26 cases silently turn into skips unless the `test` extra is installed. A
 skipped suite is not a passing suite - the gate reads it as unevaluable, and CI
 fails on it. Install the extra before running the suite:
@@ -114,8 +114,8 @@ python -m pip install -e ".[bootstrap]"
 
 The `test` extra pins PyNaCl, PyYAML, ruff, and mypy: without them
 `pip install -e ".[test]"` is not a zero-skip run, because
-`tests/test_gh_aw_attest.py` skips without PyNaCl and the lint/type guards in
-`tests/test_tooling_baseline.py` skip when `ruff` or `mypy` is missing.
+`tests/integration/gate/test_gh_aw_attest.py` skips without PyNaCl and the lint/type guards in
+`tests/contract/tooling/test_tooling_baseline.py` skip when `ruff` or `mypy` is missing.
 The `dev` extra is intentionally empty; install additional developer tooling
 separately if you want it.
 
@@ -168,6 +168,19 @@ python -m pip show -f change-harness
 
 The first command prints `True`; the second lists the installed files, including
 the `share/change-harness` data.
+
+## Try the local demo
+
+After installing, create a secret-free local demo of the v0.2 onboarding path:
+
+```bash
+ch demo
+```
+
+It writes a reviewable R2 policy overlay, a three-seat reviewer plan, and a
+README into a new temporary directory. It creates no root/reviewer keys, App
+IDs, registry signature, or live enforcement. Use `ch demo --root DIR` to keep
+the demo in a chosen directory.
 
 ## Zero-flag bootstrap
 
@@ -231,7 +244,7 @@ instead of setting `PYTHONPATH`:
 make install    # python3 -m pip install -e ".[test]"
 make test       # install, then run the full stdlib unittest suite
 make runtime    # install, then run tests.e2e.test_runtime
-make validate   # install, then run tests.test_schemas
+make validate   # install, then run tests.contract.schemas.test_schemas
 make check      # dependency-free compileall over src tests scripts gate tools
 make lint       # ruff over src/change_harness (requires: python -m pip install ruff)
 make type       # mypy --config-file mypy.ini (requires: python -m pip install mypy;

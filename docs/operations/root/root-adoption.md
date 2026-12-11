@@ -121,7 +121,7 @@ own attester.
 One PR, one commit: the literal in
 `src/change_harness/root/establishment_records.py` changes in the same merge whose file
 it names, so `main` and the literal cannot disagree (R4). The parity test
-`tests/test_establishment_record_parity.py` requires that this literal equals the
+`tests/unit/admission/test_establishment_record_parity.py` requires that this literal equals the
 one `check_lightweight_trust` imports. A record that merges without its digest
 here is present in the tree but not audited, and R4 refuses it.
 
