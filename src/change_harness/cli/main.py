@@ -1773,6 +1773,36 @@ def _add_observe_parser(sub: argparse._SubParsersAction) -> None:
     observe.add_argument("--head")
 
 
+def _add_landing_parser(sub: argparse._SubParsersAction) -> None:
+    landing = sub.add_parser(
+        "landing",
+        help="check landing observations without authorizing a merge",
+    )
+    commands = landing.add_subparsers(dest="landing_command", required=True)
+    check = commands.add_parser(
+        "check",
+        help=(
+            "compare a permit with a landing observation and report "
+            "landed/mismatch/expired/slot replay; never authorizes a merge"
+        ),
+    )
+    check.add_argument("--permit", required=True, type=Path)
+    check.add_argument("--observation", required=True, type=Path)
+    check.add_argument("--landed-commit")
+    check.add_argument("--landed-tree")
+    check.add_argument(
+        "--consumed-slots",
+        type=Path,
+        default=None,
+        help=(
+            "JSON object or list of earlier consumption slots with "
+            "consumption_slot and landing_object_id fields"
+        ),
+    )
+    check.add_argument("--now")
+    check.add_argument("--json", action="store_true")
+
+
 def _add_self_review_parser(sub: argparse._SubParsersAction) -> None:
     self_review = sub.add_parser(
         "self-review",
@@ -3051,6 +3081,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_verify_parser(sub)
     _add_why_parser(sub)
     _add_observe_parser(sub)
+    _add_landing_parser(sub)
     _add_self_review_parser(sub)
     _add_runtime_parser(sub)
     _add_profile_parser(sub)
@@ -3997,6 +4028,56 @@ def _verify_root(args: argparse.Namespace):
     )
 
 
+def _landing_error(message: str) -> dict[str, Any]:
+    return {
+        "schema": "change-harness/landing-check/v0.1",
+        "mode": "shadow",
+        "state": "INVALID",
+        "ok": False,
+        "reason": message,
+        "authorizes_merge": False,
+        "authorizes_landing": False,
+        "non_authoritative": True,
+        "read_only": True,
+        "executes_merge": False,
+        "external_actions": False,
+    }
+
+
+def _run_landing_check(args: argparse.Namespace) -> int:
+    from ..merge_queue import landing_check_document
+
+    try:
+        _permit_bytes, permit = _read(args.permit)
+        _observation_bytes, observation = _read(args.observation)
+        consumed_slots: list[dict[str, Any]] = []
+        if args.consumed_slots is not None:
+            _slot_bytes, slot_document = _read(args.consumed_slots)
+            if isinstance(slot_document, list):
+                consumed_slots = slot_document
+            elif isinstance(slot_document, dict):
+                consumed_slots = [slot_document]
+            else:
+                raise ValueError(
+                    "consumed slots must be a JSON object or list"
+                )
+        report = landing_check_document(
+            permit,
+            observation,
+            landed_commit=args.landed_commit,
+            landed_tree=args.landed_tree,
+            consumed_slots=consumed_slots,
+            now=args.now,
+        )
+    except (OSError, ValueError, TypeError) as exc:
+        print(
+            json.dumps(_landing_error(str(exc)), indent=2, sort_keys=True)
+        )
+        return 2
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0 if report["state"] == "LANDED" else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     try:
@@ -4323,6 +4404,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         print(json.dumps(observe_result, indent=2, sort_keys=True))
         return int(observe_result["exit_code"])
+
+    if args.command == "landing":
+        return _run_landing_check(args)
 
     if args.command == "self-review":
         try:
