@@ -431,6 +431,7 @@ GATE_UNPINNED_DEV = (
     "tools/required_check_audit.py",
     "tools/ruleset_plan.py",
     "tools/final_state_e2e.py",
+    "tools/v02_release_acceptance.py",
     "tools/trust_policy_pin.py",
     "tools/ruleset_diff.py",
     "tools/final_sandbox.py",

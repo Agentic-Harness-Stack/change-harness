@@ -140,6 +140,19 @@ python3 tools/upstream_watch.py --root . --json
 python3 tools/upstream_watch.py --root . --fail-on-issues
 ```
 
+`v02_release_acceptance.py` is a **read-only, offline** matrix for the v0.2
+single-repository release gates that can be tested without live GitHub, App,
+OAuth, or root credentials. It runs the policy R2/no-effective-R3 fixture,
+reviewer quorum and C0 grant positives/negatives, the publisher/merger
+fake-host fail-closed path, the control-plane upgrade drill local mode,
+docs/pins/trust checks, and an optional artifact manifest. Live checks are
+reported as `blocked`; missing local materials are `skipped` with a reason.
+It is not a release authorization and never edits a pin or artifact.
+
+```bash
+python3 tools/v02_release_acceptance.py --json --require-pass
+```
+
 `integration_readiness.py` is a **read-only** gap report for the OSS integration backlog. It scans
 workflow action references for mutable refs, and checks whether every P0
 candidate in `tools/oss_candidates.json` has a pin, an `integrations/*.json`
