@@ -30,7 +30,7 @@ from change_harness.hosts import (
 from .settings import ConfigurationError, Settings
 from .webhooks import dispatch_webhook
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.2.0"
 
 __all__ = [
     "CHECK_NAME",
