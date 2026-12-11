@@ -199,6 +199,7 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/tests/test_control_plane_service.py",
     "services/control-plane/tests/test_control_plane_store.py",
     "services/control-plane/tests/test_control_plane_tenant.py",
+    "services/control-plane/tests/test_control_plane_upgrade_drill.py",
     "services/control-plane/tests/test_control_plane_web.py",
     "services/control-plane/tests/test_discovery.py",
     "services/signer/pyproject.toml",
