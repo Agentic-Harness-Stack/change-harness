@@ -2550,6 +2550,20 @@ def _add_r3_parser(sub: argparse._SubParsersAction) -> None:
     evidence.add_argument("--json", action="store_true")
 
 
+def _add_demo_parser(sub: argparse._SubParsersAction) -> None:
+    demo = sub.add_parser(
+        "demo",
+        help="create a secret-free local policy/reviewer demo",
+    )
+    demo.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="demo directory (default: a new temporary directory)",
+    )
+    demo.add_argument("--json", action="store_true")
+
+
 def _add_policy_parser(sub: argparse._SubParsersAction) -> None:
     # Calibration is a plan/apply command like bootstrap: the plan is read and
     # validated, the merged classification is previewed, and nothing is written
@@ -3014,6 +3028,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ui_parser(sub)
     _add_server_parser(sub)
     _add_protection_parser(sub)
+    _add_demo_parser(sub)
     _add_policy_parser(sub)
     _add_adopt_parser(sub)
     _add_r3_parser(sub)
@@ -4183,6 +4198,20 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "reviewer":
         return _run_reviewer(args)
+
+    if args.command == "demo":
+        from ..demo import run_demo
+
+        try:
+            document = run_demo(args.root)
+        except (OSError, ValueError) as exc:
+            print(
+                json.dumps({"ok": False, "error": str(exc)}, indent=2, sort_keys=True),
+                file=sys.stderr,
+            )
+            return 2
+        print(json.dumps(document, indent=2, sort_keys=True))
+        return 0
 
     if args.command == "onboard":
         return _run_onboard(args)
