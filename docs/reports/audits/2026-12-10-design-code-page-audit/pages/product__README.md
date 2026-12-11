@@ -21,7 +21,7 @@ Post-base changes are noted only where they move a dependency.
 | ID | Quote / line | Claim type | Presented as | Evidence | Status | Drift hint |
 |---|---|---|---|---|---|---|
 | C01 | "Status: target product documentation; current v0.1 remains R0-only." (L3) | status | target/current | Same page L3; `root/authority.yaml:19-24` (`current_mode: R0-only-preview`, ceiling R0); `docs/program-status.md:3-10,16-17`. | verified | Correct split. |
-| C02 | "Final product: one repository, hermetic gate, control-plane service, Managed App, Remote UI, private GitLab." (L5-6) | product scope | target | Monorepo contains `src/change_harness` and `services/control-plane`; the gate import boundary is tested (`tests/test_control_plane_import_boundary.py:19-37`); service package/entrypoints exist (`services/control-plane/pyproject.toml:6-7,36-41`); `deploy/control-plane/Dockerfile` and Helm chart exist; adjudicator/merger Apps are split (`root/apps.yaml:3-36`); Remote UI routes exist (`services/control-plane/src/control_plane/remote_ui/web.py:1349-1845`); GitLab adapter/template exist (`src/change_harness/hosts/gitlab.py`, `templates/hosts/gitlab/gitlab-ci.yml`). | verified | The target is structurally present at the package/adapter level. Production service, Managed App custody, and live GitLab are not. |
+| C02 | "Final product: one repository, hermetic gate, control-plane service, Managed App, Remote UI, private GitLab." (L5-6) | product scope | target | Monorepo contains `src/change_harness` and `services/control-plane`; the gate import boundary is tested (`tests/test_control_plane_import_boundary.py:19-37`); service package/entrypoints exist (`services/control-plane/pyproject.toml:6-7,36-41`); `deploy/control-plane/Dockerfile` and Helm chart exist; adjudicator and merger Apps are split (`root/apps.yaml:3-36`); Remote UI routes exist (`services/control-plane/src/control_plane/remote_ui/web.py:1349-1845`); GitLab adapter/template exist (`src/change_harness/hosts/gitlab.py`, `templates/hosts/gitlab/gitlab-ci.yml`). | verified | The target is structurally present at the package/adapter level. Production service, Managed App custody, and live GitLab are not. |
 | C03 | "Editions: open-source base and a private, license-gated enterprise overlay in the same build." (L7-8) | product/edition model | target | Page L7-8; `docs/adr/0041...:100-108`; `docs/adr/0043...:82-88`. No license-gate code, overlay package, or edition manifest was found; repository "overlay" hits are consumer policy overlays, not the enterprise overlay. | not-found | Valid owner direction, but no implementation or build/licensing design exists. This is the page's main unimplemented sub-claim. |
 | C04 | "Current status: [program status] (../program-status.md)." (L9) | link/status | current | `docs/program-status.md:3-10,26-28` exists and says the final-state target is not live; current authority remains ADR 0040. | verified | Link resolves; current status is accurately delegated. |
 | C05 | "Product boundary: [factory, product, and consumer modes] (../design/architecture/factory-product-consumer.md)." (L10) | link/architecture | current | `docs/design/architecture/factory-product-consumer.md:3-7` exists; says managed mode is the final-state target, not live in v0.1, and no managed reviewer pool. | verified | Link resolves; boundary is correct. |
@@ -43,7 +43,7 @@ Post-base changes are noted only where they move a dependency.
 - C02/C09/C10: the product architecture is materially present. The gate import
   closure test, the separate `change-harness-control-plane` package with a
   `server` extra, `deploy/control-plane` Dockerfile/Helm assets, the
-  adjudicator/merger App split, read-only Remote UI routes, and the GitLab
+  adjudicator and merger App split, read-only Remote UI routes, and the GitLab
   adapter/template all exist. One release workflow builds the core and service
   packages from one version/tag. That is real structural progress, not just
   prose.
@@ -96,7 +96,7 @@ Post-base changes are noted only where they move a dependency.
 | Dimension | Rating | Notes |
 |---|---|---|
 | Problem validity | strong | The product surface gap (Managed App, hosted UX, private GitLab, editions) is real and the final-state shape is coherent. |
-| Authority/security fit | adequate | The hermetic gate, no service keys, adjudicator/merger split, and Remote UI reader/drafter boundary fit. HSM/KMS custody, tenancy, and live wiring are unproven. |
+| Authority/security fit | adequate | The hermetic gate, no service keys, adjudicator and merger split, and Remote UI reader/drafter boundary fit. HSM/KMS custody, tenancy, and live wiring are unproven. |
 | Advancedness | adequate | The one-repository/one-build service model and separate package/runtime are advanced; the page itself is an index. |
 | Dependency readiness | weak | #672/root, ADR 0043 G1-G11, HSM/KMS, live publisher/merger, HA/tenancy, and GitLab are all missing. |
 | Operability | weak | The experimental service is single-tenant/single-node; production operations, SLOs, and Managed App custody are target. |

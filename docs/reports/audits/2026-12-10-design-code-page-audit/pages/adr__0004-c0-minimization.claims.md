@@ -17,12 +17,12 @@ Code verifier: pending
 | C05 | "files in `GATE_SCRIPT_FILES` are pinned, so changing one moves `root/gates.lock` and is C0 **by composition**." (L10-L12) | classification/behavior | current | candidate: `GATE_SCRIPT_FILES`; lock generator | pending | Composition mechanism. |
 | C06 | "Lockfiles and most agent configuration are R2 and are not currently pinned; truth documents are R3." (L12-L13) | classification | current | candidate: policy R2/R3 rules; pin set | pending | "most"/"currently" are temporal. |
 | C07 | "The policy declares `risk_ceiling: R3` as the target; the reference deployment is `current_risk_ceiling: R0`." (L13-L15) | config | target + current | candidate: policy `risk_ceiling`; `root/authority.yaml` | pending | Two carriers; test both. |
-| C08 | "ADR 0044 records target-only adjudicator/merger authority and does not change current classification." (L15-L16) | authority/status | target | candidate: ADR 0044 merge authority | pending | Target-only marker. |
+| C08 | "ADR 0044 records target-only adjudicator and merger authority and does not change current classification." (L15-L16) | authority/status | target | candidate: ADR 0044 merge authority | pending | Target-only marker. |
 | C09 | "The admission-import and executable-hook pin closure is an open follow-up, not a solved control." (L16-L17) | status/open | current | candidate: pin coverage; admission import closure | pending | Explicit unresolved gap. |
 | C10 | "C0 is exactly `root/**`, `spec/**`, and `.github/workflows/**`" (L25) | classification/amendment | current | candidate: amendment table; policy `c0` | pending | "exactly" makes exhaustiveness testable. |
 | C11 | "New executables must be pinned, explicitly allowlisted, or fall to the C0 backstop." (L25) | behavior/policy | current | candidate: registration check; `default_risk` | pending | Three allowed dispositions. |
 | C12 | "requires known non-C0 top-level paths to be explicitly tiered; keeps the no-root preview and R0-only containment." (L26) | policy/live-control | current | candidate: policy tier coverage; `root/authority.yaml` | pending | ADR 0040 confirmation. |
-| C13 | "Records the adjudicator/merger split and permit-based merge authority." (L27) | authority | target | candidate: ADR 0044; merge permission path | pending | Target-only. |
+| C13 | "Records the adjudicator and merger split and permit-based merge authority." (L27) | authority | target | candidate: ADR 0044; merge permission path | pending | Target-only. |
 | C14 | "C0 protects the decision boundary; it is a constitutional class, not a directory inventory." (L31-L32) | classification/rationale | current | candidate: C0 classification design; ADR 0045 language rule | pending | "constitutional" constrained by ADR 0045. |
 | C15 | "Do not lower protection until admission, reviewer quorum, deterministic verification, merge-queue/candidate-tree recheck, and the secret/environment boundary are wired and independently tested." (L33-L35) | constraint/timing | current | candidate: admission, quorum, verifier, merge queue, secret boundary | pending | Five preconditions; "reviewer quorum" vs "agent quorum" L120. |
 | C16 | "`default_risk: C0` remains the fail-closed backstop for any path no lower rule names." (L36-L37) | policy/behavior | current | candidate: `default_risk`; classifier | pending | Fail-closed. |
@@ -53,7 +53,7 @@ Code verifier: pending
 
 ## Scope notes
 
-- ADR status: Accepted 2026-11-23; **amended, not superseded**. ADR 0036 (2026-12-08) supersedes the §Decision C0 path list; ADR 0040 (2026-12-09) confirms three-pattern C0 and the default backstop; ADR 0044 is target-only for adjudicator/merger authority and does not change current classification.
+- ADR status: Accepted 2026-11-23; **amended, not superseded**. ADR 0036 (2026-12-08) supersedes the §Decision C0 path list; ADR 0040 (2026-12-09) confirms three-pattern C0 and the default backstop; ADR 0044 is target-only for adjudicator and merger authority and does not change current classification.
 - Current vs historical: L5-L6 and L29-L40 are still in force; L42-L59, L86-L88, and L131-L135 label material historical; L109-L112 marks only the "promote to C0" and "new gate-critical path must be explicitly C0" bullets historical. C33 and C36 are in that unmarked remainder.
 - Intra-page conflict: L103 ("`risk_ceiling` stays `R0`") repeats a sentence L55-L56 explicitly calls historical and corrects to policy target R3 with reference-deployment `current_risk_ceiling: R0`. The verifier should read L55-L56 and the header as the status of record; C27 records the unmarked occurrence.
 - Wording variance: L33 requires "reviewer quorum"; L120 says "agent quorum"; both otherwise list the same five preconditions.

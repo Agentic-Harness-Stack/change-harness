@@ -33,7 +33,7 @@ target-labelled.
 ## Findings
 
 - The target is coherent and materially implemented at the package boundary:
-  the adjudicator/merger App split is in `root/apps.yaml`, the control plane has
+  the adjudicator and merger App split is in `root/apps.yaml`, the control plane has
   no App-key signer, the signer service owns token minting, and the publisher/
   merger packages enforce "verify, do not decide/merge." This is not a paper
   design.
@@ -101,7 +101,7 @@ target-labelled.
 
 | Dimension | Rating | Notes |
 |---|---|---|
-| Problem validity | strong | A project-held `contents:write` key is a real vendor trust domain; the app-global/per-installation-token correction and the adjudicator/merger split are necessary. |
+| Problem validity | strong | A project-held `contents:write` key is a real vendor trust domain; the app-global/per-installation-token correction and the adjudicator and merger split are necessary. |
 | Authority/security fit | adequate | The split, publisher verification, and no-service-key boundary fit. HSM/KMS custody, rotation/revocation, break-glass, and #672 are unresolved. |
 | Advancedness | strong | Separate identities, permit-bound publication, and a signer boundary that rejects in-process App keys are advanced and testable. |
 | Dependency readiness | weak | HSM/KMS, live wiring, Managed App qualification, security review, and #672 are all missing. |

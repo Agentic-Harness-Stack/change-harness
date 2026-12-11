@@ -35,7 +35,7 @@ Code verifier: pending
 | A17 | "**统一 required check 名字为 `change-harness/verdict`**。" (L672) | config | target | candidate: `gate/github/check_run.mjs:7`; `src/change_harness/github_settings.py` `REQUIRED_CHECK` | pending | Docs must stop using `<adjudicator-slug>/verdict`. |
 | A18 | "\| 2 \| 用法错误 / 不可 onboard 的树（`root/self-hosted.json`） \|" (L843) | exit codes | target | candidate: `src/change_harness/onboarding/errors.py`; CLI exit handling | pending | Table also assigns 0 = satisfied/deferred, 1 = stage failure, 3 = unavailable/prerequisite missing, 4 = conflict (L841-845). |
 | A19 | "`ch support-bundle --out support.zip`" (L969) "默认不自动上传；用户自己附到 issue。v0.1 不做遥测。" (L976) | command/status | target | candidate: support-bundle command; telemetry config | pending | Bundle contents at L970-974. |
-| A20 | `"checks": "write", "contents": "read", "pull_requests": "read", "metadata": "read"` (L550-555) and `"checks": "read", "contents": "write", "pull_requests": "write", "actions": "read", "metadata": "read"` (L563-569) | permissions/schema | target | candidate: GitHub App manifest flow; adjudicator/merger permission validation | pending | Adjudicator and merger permissions are deliberately non-overlapping. |
+| A20 | `"checks": "write", "contents": "read", "pull_requests": "read", "metadata": "read"` (L550-555) and `"checks": "read", "contents": "write", "pull_requests": "write", "actions": "read", "metadata": "read"` (L563-569) | permissions/schema | target | candidate: GitHub App manifest flow; adjudicator and merger permission validation | pending | Adjudicator and merger permissions are deliberately non-overlapping. |
 
 ## Findings
 

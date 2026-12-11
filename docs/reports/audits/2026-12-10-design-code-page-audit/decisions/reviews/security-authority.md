@@ -34,7 +34,7 @@ Live controls were re-queried read-only on 2026-12-11.
   `check_trust_policy.py`/`live_pins.py` (strict YAML/format refusal is absent).
   Root-approval nonce replay is still unimplemented; a nonce is schema-required
   but not recorded or checked.
-- **Least privilege.** The adjudicator/merger App split is real
+- **Least privilege.** The adjudicator and merger App split is real
   (`checks:write`/`contents:read` vs `contents:write`/`checks:read`), and the
   control plane rejects App private keys. But the verdict workflow still holds
   the App private key and publishes the check, so the target "App-owned check,
