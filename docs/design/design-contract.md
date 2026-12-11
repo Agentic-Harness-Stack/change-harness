@@ -243,7 +243,8 @@ independent sequence spaces. Their sequences are not compared, but the root
 checkpoint’s `ledger_anchor` must be checked: the presented ledger checkpoint
 must be at or beyond the anchor, equal sequence numbers must have the same
 digest, and a later checkpoint must present a checkpoint-chain/inclusion proof
-from the anchor. The permit/collection/receipt bind both the ledger checkpoint
+(`prev_checkpoint_digest`/`records_root`) from the anchor. The
+permit/collection/receipt bind both the ledger checkpoint
 **seq and digest**; a bare seq is not enough to detect a same-seq fork. Both bindings
 appear in the permit/receipt.
 
@@ -358,11 +359,13 @@ Quorum rules:
   required_seats; the permit and seat proofs bind candidate/policy/evidence.
   Do not require the scope grant to bind a candidate it never saw. Without a
   grant, R3 uses per-change root or blocks.
-- C0: `C0Approval = {root_threshold_proof, seat_threshold_proof (two C0-scoped
-  seats), candidate_tree, policy_digest, epoch, c0_paths_digest,
+- C0: `C0Approval = {repo, base_sha, head_sha, result_tree_sha,
+  root_threshold_proof, seat_threshold_proof (two C0-scoped seats),
+  candidate_tree, policy_digest, epoch, c0_paths_digest,
   evidence_collection_digest, evidence_summary_digest,
-  verifier_provenance_digest}`. Both proofs and all digests are verified
-  atomically. A singleton root approval, root-only approval, one-seat approval,
+  verifier_provenance_digest, nonce, approved_at, expires_at}`. Both proofs
+  carry the same `payload_digest` over this canonical object and all digests are
+  verified atomically. A singleton root approval, root-only approval, one-seat approval,
   or substituted evidence is rejected; there is no C0 standing grant.
 
 Independence is not “a different model” or “a different prompt”. It is a
@@ -546,7 +549,7 @@ evidence, or an author-signed approval.
 
 | Actor | Produces | Authority | Never |
 |---|---|---|---|
-| Author/agent | change, intent, fixes | none | review own change, sign permit |
+| Author/agent | change, intent, fixes | none | review own change at R2+, sign permit |
 | CI | test reports, artifacts | none | authorize landing |
 | Security workflow | scans, SBOM/AIBOM | none | self-approve |
 | Independent verifier | provenance, verification result | none | issue permit |
@@ -587,7 +590,7 @@ This page does not duplicate it. Its states are:
 ```
 OBSERVED → RESERVED → VERIFIED → ADJUDICATED → PERMITTED
   → ACTIVE → QUEUED → LANDING → LANDED → VERIFIED_LANDING
-  → REVERTED / INVALIDATED / FROZEN / EXPIRED / ABANDONED / CLOSED
+  → REVERTED / INVALIDATED / SUPERSEDED / FROZEN / EXPIRED / ABANDONED / CLOSED
   → INCIDENT / REVERT_PENDING / RECEIPT_PENDING / PARTIAL_LANDING
 ```
 
@@ -623,8 +626,10 @@ merge queue, consume permit, land, observe result.
 - Input: landing object, host adapter credentials, candidate tree check.
 - Output: landing result, landed tree, host receipt.
 - Invariants: candidate tree check before consume; landed tree check after;
-  no direct merge bypass. `CONSUMED` is a lease with owner/deadline/fencing
-  token; a crash is reconciled against the forge, not retried blindly.
+  no direct merge bypass. `LEASE_ACQUIRED` carries attempt/owner/deadline/
+  fencing token; `CONSUMED` is written after forge confirmation; a crash is
+  reconciled against the forge, not retried blindly. The host must reject a
+  stale fence or record weaker coverage.
 - Errors: stale/missing candidate, host conflict, merge refused, landed-tree
   mismatch after merge (incident, not success).
 - First adapter: GitHub. GitLab target. Gerrit gap. Merge-queue prewarm is
@@ -686,8 +691,10 @@ Authorization for one landing object.
 - Errors: stale base, candidate mismatch, replay, expired/revoked permit.
 - Permit TTL is capped by the earliest of policy expiry, root manifest/checkpoint
   freshness, ledger checkpoint freshness, evidence/provenance expiry,
-  seat-registry validity, C0 approval expiry, and the permit TTL. The 600s cap is current behavior; a queue wait
-  longer than the remaining freshness must re-issue at activation or block.
+  seat-registry validity, C0 approval expiry, and the permit TTL. The 600s cap is
+  current behavior; a queue wait longer than the remaining freshness must
+  re-issue atomically: the old permit becomes `SUPERSEDED`/`INVALIDATED`, a new
+  `permit_id`/generation is issued, and `ACTIVE` binds the new permit digest.
 - Current status: v0.2 is implemented as an opt-in path; v0.1 remains the
   default. That gap must not be described as full default enforcement.
 - Detail: [permit signing](permits/permit-signing.md).
@@ -706,9 +713,10 @@ Append-only consumption/landing order with signed checkpoints/events.
 - A permit authorizes one eventual landing but may have bounded lease attempts:
   `LEASE_ACQUIRED`/`LEASE_RENEWED` carry `(landing_object_id, slot, attempt,
   owner, deadline, fencing_token)`; a takeover increments attempt and fence.
-  `CONSUMED` records the successful consumption, not the first attempt. A
-  conflict first reconciles the forge; `LANDED`/`VERIFIED_LANDING`,
-  `ABANDONED`, and `INCIDENT` are distinct outcomes.
+  `CONSUMED` is written only after forge confirmation of merge (or
+  reconciliation confirms landed), not at the first attempt. A conflict first
+  reconciles the forge; `LANDED`/`VERIFIED_LANDING`, `ABANDONED`, and `INCIDENT`
+  are distinct outcomes.
 - Errors: gap, replay, stale fencing token, duplicate terminal event, invalid
   signature, checkpoint/anchor mismatch, landed-tree mismatch.
 - Current status: local permit records/checkpoints and optional merge-event
@@ -723,7 +731,8 @@ Policy sovereign and trust anchor lifecycle.
 - Input: root ceremony, policy/spec/pins, seat registry, grants.
 - Output: root manifest, checkpoints, approvals, rotation/revocation/freeze.
 - Invariants: profiles/thresholds, offline/human custody, epoch propagation,
-  successor/rotation/revocation explicit, no per-change root for R1–R3.
+  successor/rotation/revocation explicit; R1/R2 need no per-change root; R3
+  needs a valid standing grant, otherwise per-change root or block.
 - Errors: root unavailable, stale checkpoint, revoked epoch, freeze.
 - Current status: single Ed25519 root; rotation/revocation/freeze runtime is a
   target gap. ADR 0046 is Proposed/Target.
@@ -747,7 +756,7 @@ A seat’s decision over the exact subject.
 
 - Input: subject, seat/role, reviewed diff, scope, method, decision.
 - Output: signed attestation (human or agent), findings/coverage.
-- Invariants: cannot review own change; R2+ excludes author and same operator;
+- Invariants: R2+ cannot review own change and excludes author/same operator;
   exact subject; role/scope; nonce/epoch; R3 independence verified. R3 review
   binds the candidate tree, or the page must require a delta attestation when
   head_tree != candidate_tree.
@@ -888,8 +897,10 @@ Rules:
 - permit TTL must cover the remaining root/checkpoint/evidence freshness plus
   the queue wait; if not, re-issue at `ACTIVE` or block; a 600s permit must not
   be used behind a 10–30 minute queue;
-- permit issuance is at queue activation or uses a bounded renewal; base/candidate
-  churn is a documented assumption, not hidden from SLOs;
+- permit issuance is at queue activation or uses a bounded renewal; a re-issue
+  atomically marks the old permit `SUPERSEDED` and binds the new permit digest
+  at activation; base/candidate churn is a documented assumption, not hidden
+  from SLOs;
 - C0 availability is a human/root duty-roster problem; it cannot be solved by
   weakening evidence.
 
@@ -938,7 +949,8 @@ Required-type mapping (draft):
 | `policy_decision` | policy | `change-harness/policy-decision/v1` |
 | `dependency_scan` | scan | `change-harness/dependency-scan/v1` |
 | `review_attestation` | review | `change-harness/review-attestation/v1` |
-| `sbom` / `aibom` | scan | CycloneDX/SPDX or `change-harness/aibom/v1` |
+| `sbom` | scan | CycloneDX or SPDX |
+| `aibom` | scan | `change-harness/aibom/v1` |
 
 A policy may add types; the mapping must be published before an external
 producer can be expected to satisfy it.

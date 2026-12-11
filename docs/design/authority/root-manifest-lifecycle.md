@@ -180,7 +180,8 @@ This prevents cross-object/cross-role signature replay.
 |---|---|---|
 | RootManifest | `application/vnd.change-harness.root-manifest.v1+json` | root threshold |
 | RootCheckpoint | `application/vnd.change-harness.root-checkpoint.v1+json` | checkpoint threshold |
-| C0 approval | `application/vnd.change-harness.c0-approval.v1+json` | root threshold |
+| C0 approval | `application/vnd.change-harness.c0-approval.v1+json` | root threshold + C0 seat threshold |
+| FreezeRecord | `application/vnd.change-harness.freeze-record.v1+json` | checkpoint/emergency role; unfreeze root threshold |
 | Merge permit | `application/vnd.change-harness.merge-permit.v2+json` | gate threshold |
 | EvidenceCollection | `application/vnd.change-harness.evidence-collection.v1+json` | observer/verifier per policy |
 | DecisionReceipt | `application/vnd.change-harness.decision-receipt.v1+json` | gate threshold |
@@ -318,7 +319,7 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 | Epoch mismatch on approval/permit | Refused; re-verify/re-permit |
 | `activation_epoch` not reached | N+1 not active |
 | `checkpoint.state != active` | FROZEN; no permit/consumption |
-| Frozen gate / missed freeze | Epoch bump + checkpoint state stop consumption |
+| Frozen gate / missed freeze | FreezeRecord + freeze_seq; checkpoint state binds it |
 | Checkpoint missing/expired/stale | INCOMPLETE; no pass |
 | Evidence/provenance expiry before consumption | INCOMPLETE; re-collect/re-verify |
 | Basic profile attempts C0-critical | Refused; upgrade/defer |

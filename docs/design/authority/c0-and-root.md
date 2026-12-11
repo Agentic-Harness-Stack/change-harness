@@ -140,16 +140,19 @@ The target gate verifies:
 - `c0_paths_digest` matches the base-tree C0 list;
 - `result_tree_sha` matches the candidate tree;
 - `policy_digest` matches the policy in force;
-- `epoch` matches `root/gates.lock` (single authority; `root/revocations.json`
-  carries the same counter as metadata);
+- `epoch` matches the current `RootManifest.epoch` and the `root/gates.lock`
+  epoch; the approval binds the manifest digest, so a split-source epoch is
+  invalid. `root/revocations.json` carries the same counter as metadata.
 - every root/seat key is not revoked and the threshold is not rolled back;
 - TTL is valid;
 - nonce is recorded and checked. The replay store/check is **not implemented**
   in `verification/root_approval.py` (only the schema requires a nonce); C0 is
   target-only until it exists.
 
-A singleton root approval, a root-only approval, a one-seat approval, or an
-approval whose evidence digest differs from the permit is denied.
+Both threshold proofs must carry the same `payload_digest`, equal to the
+canonical digest of `C0Approval` without proof signatures. A singleton root
+approval, a root-only approval, a one-seat approval, or an approval whose
+evidence digest differs from the permit is denied.
 
 Permit verification with `--ledger-dir` also rejects a permit or live anchor
 whose epoch is below the highest epoch recorded by a consumed permit. That is

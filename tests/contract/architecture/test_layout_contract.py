@@ -219,6 +219,7 @@ class LayoutContractTests(unittest.TestCase):
             "platform-smoke.yml": "pull_request",
             "release.yml": "push",
             "native-build.yml": "pull_request",
+            "v02-acceptance.yml": "workflow_dispatch",
             "verdict.yml": "workflow_run",
         }
         self.assertEqual(set(expected), {p.name for p in WORKFLOWS.glob("*.yml")})

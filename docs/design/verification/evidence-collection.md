@@ -90,7 +90,7 @@ items: [
     type: <in-toto predicate type or receipt schema>,
     digest: <envelope digest>,
     signer: {kind: key|certificate|workload, identity, key_id},
-    subject: {base, head, head_tree, candidate_tree, policy_digest},
+    subject: {repo, base, head, head_tree, candidate_tree, diff_digest, policy_digest},
     coverage: {executed, observed, unobserved, reasons[]},
     expires_at, nonce, epoch
   }
@@ -101,17 +101,19 @@ collection_digest: <JCS(header + canonical items + conflicts, excluding this fie
 
 Rules:
 
-- Canonicalization is JCS (RFC 8785) over the header + items, excluding
-  `collection_digest`, `trust`, and summary fields. Items are ordered by
+- Canonicalization is JCS (RFC 8785) over the header + canonically sorted items
+  + `conflicts`, excluding `collection_digest`, `trust`, and summary fields. Items are ordered by
   `(kind, type, signer.key_id, digest)`; dedupe by digest **before** hashing;
   conflicting duplicates are retained in a canonical `conflicts` list **before**
   hashing so the conflict is part of the digest.
-- Every item's own `subject`/materials must bind base/head/head_tree/
-  candidate_tree/policy; the collection header is not a substitute for
-  per-item binding. A collector cannot label arbitrary bytes as tree-bound.
-- Binding classes: review binds `head_tree + policy`; tests/scans bind
-  `base + candidate_tree + policy`; agent trace binds `head_tree` (observed);
-  verifier provenance binds `candidate_tree + policy + root/epoch`.
+- Every item's own `subject`/materials must bind repo/base/head/head_tree/
+  candidate_tree/diff_digest/policy; the collection header is not a substitute
+  for per-item binding. A collector cannot label arbitrary bytes as tree-bound.
+- Binding classes are **additional** requirements, not replacements: review
+  additionally binds `head_tree + policy`; tests/scans additionally bind
+  `base + candidate_tree + policy`; agent trace additionally binds `head_tree`
+  (observed); verifier provenance additionally binds `candidate_tree + policy +
+  root/epoch`.
 - `candidate_tree: null` is allowed only for pre-queue observation. An enforce
   permit/collection requires a candidate tree; a null candidate in enforce is
   INCOMPLETE.
@@ -282,7 +284,7 @@ an observer/collector outside the sandbox; the sandbox never holds the trust key
 |---|---|
 | Required type missing | INCOMPLETE |
 | Policy expired/unsigned/wrong audience/epoch | Refused |
-| Signer not a functionary | Raw; excluded from enforce |
+| Signer not a functionary | Claimed; excluded from required types |
 | Signature invalid/tampered | Refused |
 | Per-item/collection tree/policy digest mismatch | Refused; re-collect |
 | Duplicate/conflicting evidence | INCOMPLETE unless policy allows multiplicity |

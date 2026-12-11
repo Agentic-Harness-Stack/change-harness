@@ -33,7 +33,7 @@ host-specific status payload. The control plane does not merge code.
 
 | Host | Event | Verdict surface | Merge execution |
 |---|---|---|---|
-| GitHub | `pull_request`, `merge_group` | check-run `change-harness/verdict` | merger App direct squash merge; auto-merge/merge queue target |
+| GitHub | `pull_request`, `merge_group` | check-run `change-harness/verdict` | merger App direct squash merge; auto-merge/merge queue target. `activate/enqueue/landing` carry `(attempt, fencing_token)`; the host must reject a stale fence or record weaker coverage. |
 | GitLab | merge request webhook | commit status only | MR approval/merge train target |
 | Gerrit | `patchset-created` hook | `Verified` label/comment shape | self-hosted submit target |
 

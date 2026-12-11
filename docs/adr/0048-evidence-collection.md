@@ -27,8 +27,8 @@ policies, and policy expiry.
    never produces a permit.
 2. **Evidence is a thin raw EvidenceCollection plus a verifier Summary.** The
    collection is an ordered, JCS-canonical, digest-bound manifest over raw
-   evidence envelopes; the digest covers header + items but excludes
-   `collection_digest`, `trust`, and summary fields. The verifier emits a
+   evidence envelopes; the digest covers header + canonically sorted items +
+   conflicts but excludes `collection_digest`, `trust`, and summary fields. The verifier emits a
    separate signed EvidenceSummary with per-item trust/coverage and the
    aggregate verdict.
 3. **Policy is a signed, expiring profile inside the existing policy bundle.**

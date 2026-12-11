@@ -46,9 +46,10 @@ authorization if added without a boundary.
 3. **INCOMPLETE never passes; coverage is first-class.** A missing transcript,
    failed session copy, unreadable material, missing test evidence, failed
    check, redaction failure, or unknown schema makes the result `INCOMPLETE`
-   with a reason. Receipts state `executed/observed/unobserved` for activity and
-   `verified/claimed/unverified` for authority (independence, identity, policy,
-   evidence). An empty or partial evidence set never becomes a silent pass.
+   with a reason. Receipts state `executed/observed/unobserved` for activity,
+   `raw/claimed/verified` for evidence trust, and `claimed/verified` for
+   independence/identity. An empty or partial evidence set never becomes a
+   silent pass.
 4. **Split objects; a receipt is not authority.** EvidenceEnvelope,
    ReviewAttestation, Permit, DecisionReceipt, LandingReceipt, and ACA are
    separate objects linked by digest. A decision receipt records what was
