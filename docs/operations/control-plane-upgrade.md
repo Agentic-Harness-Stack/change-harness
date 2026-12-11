@@ -51,8 +51,9 @@ first if you also need a byte-for-byte audit copy.
 
    ```bash
    docker compose run --rm --no-deps control-plane ch server --check
-   # --check validates Settings/provider/publishing only. It does not build the
-   # Remote UI, open the store, or validate OAuth/tenant; those fail at startup.
+   # --check validates Settings/provider/publishing and, when the Remote UI is
+   # enabled, OAuth/tenant plus the store path. It does not build the UI, open
+   # or create the store, or contact GitHub.
    ```
 
 3. Stop the service and take the backup above.

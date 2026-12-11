@@ -126,6 +126,26 @@ PROVIDERS_ENV = (
     "CHANGE_HARNESS_PROVIDER",
     "CONTROL_PLANE_PROVIDER",
 )
+REMOTE_UI_ENV = (
+    "CHANGE_HARNESS_REMOTE_UI",
+    "CONTROL_PLANE_REMOTE_UI",
+)
+REMOTE_UI_AUDIT_LOG_ENV = (
+    "CHANGE_HARNESS_REMOTE_UI_AUDIT_LOG",
+    "CHANGE_HARNESS_AUDIT_LOG",
+    "CONTROL_PLANE_AUDIT_LOG",
+)
+REMOTE_UI_TRUSTED_ORIGINS_ENV = (
+    "CHANGE_HARNESS_REMOTE_UI_TRUSTED_ORIGINS",
+    "CONTROL_PLANE_REMOTE_UI_TRUSTED_ORIGINS",
+)
+STORE_ENV = (
+    "CHANGE_HARNESS_STORE",
+    "CHANGE_HARNESS_STORE_PATH",
+    "CONTROL_PLANE_STORE",
+)
+_ENABLED_VALUES = frozenset({"1", "true", "yes", "on"})
+_DISABLED_VALUES = frozenset({"", "0", "false", "no", "off"})
 
 # Canonical order; also the only accepted names in CHANGE_HARNESS_PROVIDERS.
 PROVIDER_NAMES = ("github", "gitlab", "gerrit")
@@ -146,6 +166,33 @@ def _lookup(
         if isinstance(value, str) and value.strip():
             return value
     return None
+
+
+def remote_ui_enabled(
+    environ: Mapping[str, str] | None = None,
+) -> bool:
+    """Return whether the deployment explicitly enabled the Remote UI.
+
+    An absent flag keeps the previous application surface.  Recognized true
+    and false values are accepted; any other value fails closed with a fixed
+    message that carries no configuration values.
+    """
+
+    env = os.environ if environ is None else environ
+    for name in REMOTE_UI_ENV:
+        value = env.get(name)
+        if value is None:
+            continue
+        normalized = value.strip().casefold()
+        if normalized in _ENABLED_VALUES:
+            return True
+        if normalized in _DISABLED_VALUES:
+            return False
+        raise ConfigurationError(
+            "the Remote UI enable flag must be one of "
+            "1/0, true/false, yes/no, or on/off"
+        )
+    return False
 
 
 def _normalize_providers(value: object) -> tuple[str, ...] | None:
@@ -645,8 +692,13 @@ __all__ = [
     "PROVIDERS_ENV",
     "PROVIDER_NAMES",
     "PUBLISH_ENABLED_ENV",
+    "REMOTE_UI_AUDIT_LOG_ENV",
+    "REMOTE_UI_ENV",
+    "REMOTE_UI_TRUSTED_ORIGINS_ENV",
     "SIGNER_TOKEN_ENV",
     "SIGNER_URL_ENV",
+    "STORE_ENV",
     "Settings",
     "SettingsError",
+    "remote_ui_enabled",
 ]

@@ -625,10 +625,12 @@ def _run_server_check() -> int:
 
     try:
         settings_module = importlib.import_module("control_plane.settings")
+        readiness_module = importlib.import_module("control_plane.readiness")
     except ImportError:
         return _server_unavailable()
     settings_type = getattr(settings_module, "Settings", None)
-    if not callable(settings_type):
+    readiness = getattr(readiness_module, "remote_ui_readiness", None)
+    if not callable(settings_type) or not callable(readiness):
         return _server_unavailable()
     try:
         config = settings_type.from_env()
@@ -654,6 +656,30 @@ def _run_server_check() -> int:
             )
         )
         return 2
+    try:
+        remote_ui = readiness(_server_check_environ())
+    except ValueError as exc:
+        print(
+            json.dumps(
+                {"ok": False, "check": "server", "error": str(exc)},
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 2
+    except Exception:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "check": "server",
+                    "error": "the Remote UI configuration is invalid",
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 2
     providers = getattr(config, "enabled_providers", None)
     enabled = list(providers()) if callable(providers) else []
     print(
@@ -664,6 +690,7 @@ def _run_server_check() -> int:
                 "providers": enabled,
                 "check_name": getattr(config, "check_name", None),
                 "publish_enabled": bool(getattr(config, "publish_enabled", False)),
+                "remote_ui": remote_ui,
             },
             indent=2,
             sort_keys=True,
@@ -677,6 +704,17 @@ _NATIVE_STORE_ENV = (
     "CHANGE_HARNESS_STORE_PATH",
     "CONTROL_PLANE_STORE",
 )
+
+
+def _server_check_environ() -> dict[str, str]:
+    """Mirror the server's native store default without creating anything."""
+
+    env = dict(os.environ)
+    if any((env.get(name) or "").strip() for name in _NATIVE_STORE_ENV):
+        return env
+    if resources.is_frozen():
+        env["CHANGE_HARNESS_STORE"] = str(resources.default_store_path(env))
+    return env
 
 
 def _apply_native_store_default(

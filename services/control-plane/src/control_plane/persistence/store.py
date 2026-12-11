@@ -652,6 +652,16 @@ def _resolve_store_path(
     return str(candidate), root_path
 
 
+def validate_store_path(
+    path: str | os.PathLike[str],
+    *,
+    root: str | os.PathLike[str] | None = None,
+) -> None:
+    """Validate a store path without creating a directory or opening SQLite."""
+
+    _resolve_store_path(path, root)
+
+
 def _check_table_columns(connection: sqlite3.Connection) -> None:
     tables = {
         str(row[0])

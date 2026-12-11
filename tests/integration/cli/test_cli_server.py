@@ -19,6 +19,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -134,7 +135,145 @@ class ServerCheckTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["check"], "server")
         self.assertEqual(payload["providers"], ["github"])
+        self.assertEqual(payload["remote_ui"], {"enabled": False})
         self.assertNotIn(SECRET, stdout)
+
+    def test_check_validates_remote_ui_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "control-plane.sqlite3"
+            environ = {
+                "CHANGE_HARNESS_PROVIDERS": "github",
+                "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET": SECRET,
+                "CHANGE_HARNESS_EXPECTED_REPO": "owner/repo",
+                "CHANGE_HARNESS_REMOTE_UI": "1",
+                "CHANGE_HARNESS_GITHUB_OAUTH_CLIENT_ID": "oauth-client-id",
+                "CHANGE_HARNESS_GITHUB_OAUTH_REDIRECT_URI": (
+                    "https://example.test/ui/callback"
+                ),
+                "CHANGE_HARNESS_GITHUB_OAUTH_STATE_SECRET": (
+                    "oauth-state-secret-value"
+                ),
+                "CHANGE_HARNESS_TENANT_ID": "tenant-1",
+                "CHANGE_HARNESS_TENANT_PROVIDER": "github",
+                "CHANGE_HARNESS_STORE": str(store),
+            }
+            with mock.patch.dict(os.environ, environ, clear=True), mock.patch.dict(
+                sys.modules, {"uvicorn": None, "control_plane.app": None}
+            ):
+                code, stdout, stderr = invoke(["server", "--check"])
+
+            self.assertEqual(code, 0)
+            self.assertEqual(stderr, "")
+            payload = json.loads(stdout)
+            self.assertEqual(
+                payload["remote_ui"],
+                {
+                    "enabled": True,
+                    "oauth": True,
+                    "tenant": True,
+                    "store": True,
+                },
+            )
+            self.assertFalse(
+                store.exists(),
+                "--check must not create or open the configured store",
+            )
+
+    def test_check_uses_the_native_default_store_without_creating_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "state" / "control-plane.sqlite3"
+            environ = {
+                "CHANGE_HARNESS_PROVIDERS": "github",
+                "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET": SECRET,
+                "CHANGE_HARNESS_EXPECTED_REPO": "owner/repo",
+                "CHANGE_HARNESS_REMOTE_UI": "1",
+                "CHANGE_HARNESS_GITHUB_OAUTH_CLIENT_ID": "oauth-client-id",
+                "CHANGE_HARNESS_GITHUB_OAUTH_REDIRECT_URI": (
+                    "https://example.test/ui/callback"
+                ),
+                "CHANGE_HARNESS_GITHUB_OAUTH_STATE_SECRET": (
+                    "oauth-state-secret-value"
+                ),
+                "CHANGE_HARNESS_TENANT_ID": "tenant-1",
+            }
+            with mock.patch.object(
+                cli.resources, "is_frozen", return_value=True
+            ), mock.patch.object(
+                cli.resources, "default_store_path", return_value=store
+            ), mock.patch.dict(os.environ, environ, clear=True):
+                code, stdout, stderr = invoke(["server", "--check"])
+
+            self.assertEqual(code, 0)
+            self.assertEqual(stderr, "")
+            self.assertEqual(json.loads(stdout)["remote_ui"]["store"], True)
+            self.assertFalse(store.exists())
+            self.assertFalse(store.parent.exists())
+
+    def test_check_fails_closed_when_remote_ui_oauth_is_missing(self) -> None:
+        environ = {
+            "CHANGE_HARNESS_PROVIDERS": "github",
+            "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET": SECRET,
+            "CHANGE_HARNESS_EXPECTED_REPO": "owner/repo",
+            "CHANGE_HARNESS_REMOTE_UI": "1",
+        }
+        with mock.patch.dict(os.environ, environ, clear=True):
+            code, stdout, _stderr = invoke(["server", "--check"])
+
+        self.assertEqual(code, 2)
+        payload = json.loads(stdout)
+        self.assertFalse(payload["ok"])
+        self.assertIn("OAuth/tenant", payload["error"])
+        self.assertNotIn(SECRET, stdout)
+
+    def test_check_fails_closed_when_remote_ui_store_is_missing(self) -> None:
+        environ = {
+            "CHANGE_HARNESS_PROVIDERS": "github",
+            "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET": SECRET,
+            "CHANGE_HARNESS_EXPECTED_REPO": "owner/repo",
+            "CHANGE_HARNESS_REMOTE_UI": "1",
+            "CHANGE_HARNESS_GITHUB_OAUTH_CLIENT_ID": "oauth-client-id",
+            "CHANGE_HARNESS_GITHUB_OAUTH_REDIRECT_URI": (
+                "https://example.test/ui/callback"
+            ),
+            "CHANGE_HARNESS_GITHUB_OAUTH_STATE_SECRET": (
+                "oauth-state-secret-value"
+            ),
+            "CHANGE_HARNESS_TENANT_ID": "tenant-1",
+        }
+        with mock.patch.dict(os.environ, environ, clear=True):
+            code, stdout, _stderr = invoke(["server", "--check"])
+
+        self.assertEqual(code, 2)
+        payload = json.loads(stdout)
+        self.assertFalse(payload["ok"])
+        self.assertIn("no store is configured", payload["error"])
+        self.assertNotIn("oauth-state-secret-value", stdout)
+
+    def test_check_rejects_an_invalid_remote_ui_store_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            environ = {
+                "CHANGE_HARNESS_PROVIDERS": "github",
+                "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET": SECRET,
+                "CHANGE_HARNESS_EXPECTED_REPO": "owner/repo",
+                "CHANGE_HARNESS_REMOTE_UI": "1",
+                "CHANGE_HARNESS_GITHUB_OAUTH_CLIENT_ID": "oauth-client-id",
+                "CHANGE_HARNESS_GITHUB_OAUTH_REDIRECT_URI": (
+                    "https://example.test/ui/callback"
+                ),
+                "CHANGE_HARNESS_GITHUB_OAUTH_STATE_SECRET": (
+                    "oauth-state-secret-value"
+                ),
+                "CHANGE_HARNESS_TENANT_ID": "tenant-1",
+                "CHANGE_HARNESS_STORE": tmp,
+            }
+            with mock.patch.dict(os.environ, environ, clear=True):
+                code, stdout, _stderr = invoke(["server", "--check"])
+
+            self.assertEqual(code, 2)
+            payload = json.loads(stdout)
+            self.assertFalse(payload["ok"])
+            self.assertIn("store path", payload["error"])
+            self.assertNotIn(tmp, stdout)
 
     def test_check_fails_closed_without_a_provider(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=True):
