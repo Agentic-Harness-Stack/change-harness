@@ -102,3 +102,7 @@ Revalidated against live main `dd7ea5e` (worktree advanced from `91e32e7`; page 
 - Remaining: C1/C6/C10/C11/C32/C39 (the ADR body still says 18 files, "not shipped", no persistence/Remote UI/CI/Docker build, `adapters/`, and the wrong historical commit). The status-index note at `docs/adr/status.json:413-417` repeats the 18-file/not-shipped text.
 - New: `services/control-plane/tests/test_control_plane_error_paths.py` (added in `3f0d28c`, registered in `a903b3c`) is the 53rd service file and is already pinned; no new behavior contradicts the quarantine, but the count and evidence paths in this page need the current values.
 
+
+## Repair applied 2026-12-11T02:42Z
+
+service count/shipped/Dockerfile/persistence/CI/templates facts corrected.

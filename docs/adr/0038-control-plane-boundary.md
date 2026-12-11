@@ -1,6 +1,6 @@
 # ADR 0038: The control plane is an optional service boundary, not a gate dependency
 
-- Status: Experimental (owner direction), 2026-12-09; code exists but is not shipped; corrected to the actual 18-file/auth/tenant scope.
+- Status: Experimental (owner direction), 2026-12-09; experimental code is packaged in the v0.1.0.dev0 release; current scope is 53 tracked files, single-tenant, with no HA/tenant routing.
 - Amended by ADR 0041 and ADR 0043 for the final-state hosted service target;
   this v0.1 experimental/quarantine classification remains current until the
   same-repository service package/runtime target and its security review exist.
@@ -35,10 +35,11 @@
 
 FastAPI is optional: `control_plane.api.app` imports without it, and `create_app`
 raises `FastAPIUnavailableError` when the `server` extra is absent. The package
-has its own `pyproject.toml`, a Dockerfile, and a dependency on
-`change-harness`. It has single-tenant auth/tenant/credentials and no
-multi-tenant routing, persistence, remote UI, HA, or host mutation from the
-routes, and no dedicated CI/Docker build. The service files are already pinned
+has its own `pyproject.toml`, `deploy/control-plane/Dockerfile`, and a
+dependency on `change-harness`. It has single-tenant auth/tenant/credentials,
+SQLite persistence, a preview Remote UI, and a `service-authority` CI job plus
+container smoke. It has no multi-tenant routing, HA, or host mutation from the
+routes. The service files are already pinned
 in `GATE_SCRIPT_FILES`; moving them changes `root/gates.lock` and is a C0
 change by composition (ADR 0036).
 
@@ -104,7 +105,7 @@ service.
 ## Consequences
 
 - The gate remains hermetic; a control-plane outage cannot block admission.
-- `services/` remains a top-level experimental service for v0.1; `adapters/`
+- `services/` remains a top-level experimental service for v0.1; `templates/hosts/`
   remains a top-level pinned consumer-template surface. Neither is moved to
   unpinned `examples/`.
 - The service target stays in this repository; only obsolete skeleton code may

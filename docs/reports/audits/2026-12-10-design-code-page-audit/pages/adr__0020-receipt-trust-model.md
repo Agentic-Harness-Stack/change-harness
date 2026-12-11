@@ -87,3 +87,7 @@ Targets: origin/main `91e32e7` and live main `dd7ea5e` (one commit ahead). Audit
 - No production receipt assembler and no automated L2/L4 verifier; the ADR should label the latter manual or add a small binding verifier.
 - The permit-schema sentence that names the wrong consumers and says `verify.py` never reads `signatures` is still stale.
 - The new ledger signing is not wired to the default admission/CLI ledger path, so it does not make receipts authoritative.
+
+## Repair applied 2026-12-11T02:42Z
+
+no producer/automated verifier and local-ledger caveat.

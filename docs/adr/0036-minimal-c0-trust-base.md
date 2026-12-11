@@ -24,6 +24,14 @@ documents. The result was three problems:
 3. Root workload grew with the C0 list even though most of those files were
    already digest-pinned. The pin, not the C0 label, was doing the work.
 
+## Implementation status (2026-12-11)
+
+- `services/`, `deploy/`, `templates/`, and executable `examples/` paths still
+  fall to `default_risk: C0` without explicit tier matches; explicit tiering is
+  target.
+- The gate-import closure test exists and is pinned; an `extends` subset test is
+  still absent.
+
 ## Decision
 
 ### 1. C0 classification is the minimal un-pinnable trust base

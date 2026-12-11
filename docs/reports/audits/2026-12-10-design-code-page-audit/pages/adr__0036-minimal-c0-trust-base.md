@@ -94,3 +94,7 @@ Revalidated against live main `dd7ea5e` (the clean worktree entered at `91e32e7`
 - Remaining: C13 (untiered service/deploy/template paths), C23 (executable-hook/initializer gap), C31/C32 (stale closure-test text), and C36 (`extends` subset test absent).
 - New: `dd7ea5e` moved the WorkBuddy bridge to `examples/community/workbuddy/` and removed its two pin entries, but `scripts/check_trust_policy.py:273-276` still says the bridge is pinned because it is under `templates/`. The bridge is now C0-by-default and unpinned; the comment is stale, and the new path is another concrete instance of C13.
 
+
+## Repair applied 2026-12-11T02:42Z
+
+explicit tiering, closure and extends status.
