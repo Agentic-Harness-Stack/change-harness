@@ -334,6 +334,21 @@ class SignedLocalLedgerTests(unittest.TestCase):
         self.assertEqual(loaded.key_id, self.key.key_id)
         self.assertEqual(loaded.public_key_b64, self.key.public_key_b64)
 
+    def test_cross_language_conformance_vector_verifies(self) -> None:
+        fixture = json.loads(
+            (Path(__file__).resolve().parents[2] / "fixtures" / "ledger-event-signature.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        signed = dict(fixture["event"])
+        signed["signature"] = fixture["signature"]
+        text = json.dumps(signed, separators=(",", ":")) + "\n"
+        trusted = {fixture["key_id"]: fixture["public_key_b64"]}
+        self.assertEqual(check_ledger_text(text, trusted), ([], 0))
+        signed["event"] = "tampered"
+        errors, _ = check_ledger_text(json.dumps(signed), trusted)
+        self.assertTrue(any("signature is invalid" in error for error in errors), errors)
+
     def test_signed_merge_event_verifies(self) -> None:
         event = {
             "schema": "change-harness/ledger-event/v0.1",
