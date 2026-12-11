@@ -1,6 +1,13 @@
 # ADR 0039: Break the verification cycle before any package move
 
-- Status: Proposed, 2026-12-09; only Slice 0 is normative (ADR 0040 Q3); the 56-module map is a candidate.
+- Status: Accepted, 2026-12-11. Slice 0 is normative; the owner-authorized
+  domain/test/service moves are the current experimental domain layout. The
+  56-module/238-test map remains a non-normative candidate. No further moves
+  without a new ADR.
+- Amendment (2026-12-11): the 2026-12-09 "no directory moves" boundary is
+  historical. The completed moves were owner-authorized and are now ratified as
+  the current experimental layout; that ratification does not authorize
+  additional moves. ADR 0001 remains the long-term target sketch.
 - Implementation note (2026-12-09): the hosted `service-authority` job now
   installs `-e . -e "services/control-plane[server]"`, runs the service
   discovery/count guard and tests, and gates the required `test` check. The
@@ -16,8 +23,10 @@ ADR 0001 is a target sketch: a 13-line tree and five `src` layer names with no
 module, test, or dependency map. The first detailed draft (56 modules, 238
 tests, 56 scripts, 33 tools) was reviewed by five roles and rejected as scoped.
 
-The review found the real blocker: the current top-level import SCC is
-`{ledger, policy, root_approval, verify}`. `verify.py` imports
+At the 2026-12-09 snapshot, the top-level import SCC was
+`{ledger, policy, root_approval, verify}`. Slice 0 removed the cycle; the
+`canonical.py` extraction and the SCC/import test now enforce the corrected
+graph. `verify.py` imports
 `root_establishment`, `root_sign`, `grants`, `establishment_records`,
 `root_approval`, and `ledger`, so a package map that puts root approval in
 `custody` and leaves verification importing it remains cyclic. Making root
@@ -62,10 +71,12 @@ change on a repo with no root key (ADR 0037) and #672 closed without the control
    `scripts/`/`tools/` stay flat for v0.1; pin machinery, the four shipped flat
    scripts, and `data-files`/`_scripts_dir` paths do not move. The service stays
    separate and experimental.
-5. **ADR 0001 remains the accepted target sketch.** ADR 0039 does not replace
-   its `src` decision by implication. It can amend ADR 0001 explicitly when
-   accepted; until then, no directory moves are authorized and the current tree
-   and contract are authoritative.
+5. **ADR 0001 remains the accepted long-term target sketch.** ADR 0039 does not
+   replace its `src` decision by implication. Since the 2026-12-11
+   ratification, the completed owner-authorized domain/test/service moves are
+   the current experimental domain layout; no further directory moves are
+   authorized without a new ADR. The current tree and contract are
+   authoritative.
 6. **Every move preserves C0/pin/install safety.** Update
    `GATE_SCRIPT_FILES`/`GATE_R2_ALLOWLIST`, `root/gates.lock`, policy globs,
    hardcoded verifier paths, and both non-delegable path barriers in the same
@@ -79,7 +90,9 @@ change on a repo with no root key (ADR 0037) and #672 closed without the control
 - The 56-module/238-test map is a candidate catalog; each domain's move has its
   own review and acceptance.
 - ADR 0001 stops being the only layout document without creating a competing
-  normative target: ADR 0039 is Proposed and limited to Slice 0 + framework.
+  normative target: at the 2026-12-09 decision ADR 0039 was Proposed and limited
+  to Slice 0 + framework; it was accepted as the framework for the current
+  experimental layout on 2026-12-11.
 - The service remains an optional experimental package; the gate stays hermetic
   and offline.
 
@@ -93,12 +106,13 @@ change on a repo with no root key (ADR 0037) and #672 closed without the control
   test/package coupling remain, so any future move is unsafe.
 - **Keep ADR 0001 as the only target.** Rejected for the same reason the user
   raised: it is too shallow to drive a refactor, but it should not be replaced
-  by a Proposed ADR without an explicit amendment.
+  by a then-Proposed ADR without an explicit amendment.
 
 ## Review status
 
-Proposed after a five-role review (chief architect, security/governance,
-delivery/ops, code/DX, red team). The red team rejected the earlier detailed
+Initially proposed after a five-role review (chief architect, security/governance,
+delivery/ops, code/DX, red team); accepted by owner direction on 2026-12-11 as
+the framework for the current experimental domain layout. The red team rejected the earlier detailed
 draft; this ADR incorporates the corrections: no big-bang, no injectable
 security, actual SCC, root layer, test/packaging prerequisites, and per-domain
 gates.

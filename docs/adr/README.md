@@ -7,17 +7,17 @@ relations. If the table and an ADR body disagree, the body and implementation
 evidence win, and both files must be corrected.
 
 **ADR 0040 is the effective v0.1 authority decision**: minimal C0 with the
-default-C0 backstop, no-root preview, current flat layout, experimental control
-plane. See its entry for the status sweep.
+default-C0 backstop, no-root preview, current experimental domain layout,
+experimental control plane. See its entry for the status sweep.
 
 **ADR 0041 records the owner's final-state target** (Managed GitHub + Remote UI
 + private GitLab), but v0.1 ADR 0040 remains current until ADR 0041's
 implementation/security gates pass.
 
-ADR 0038 is Experimental; ADR 0039 is Proposed with only Slice 0 normative.
+ADR 0038 is Experimental; ADR 0039 is Accepted as the framework for the current experimental domain layout, with Slice 0 normative.
 
 **Scope:** ADR 0041/0042/0043/0044 are the final-state **target**;
-ADR 0036/0037/0038 and ADR 0040 remain **current/transitional** until cutover.
+ADR 0036/0037/0038/0039 and ADR 0040 remain **current/transitional** until cutover.
 
 **Product/repository model:** `change-harness` is one product repository. The
 final product builds one tool/image/chart from `src/change_harness` (core),
@@ -28,7 +28,7 @@ license-gated overlay in the same build system.
 
 | ADR | Title | Status | Implementation | Notes |
 | --- | --- | --- | --- | --- |
-| [0001](0001-layout.md) | Target layout and C0 migration | Accepted | partial | Amended by ADR 0040: current flat tree authoritative; no moves; target sketch. |
+| [0001](0001-layout.md) | Target layout and C0 migration | Accepted | partial | Long-term target sketch; current experimental domain layout ratified 2026-12-11; no further moves without a new ADR. |
 | [0002](0002-agent-native-authority.md) | Agent-native authority for R0-R3 | Accepted | partial | Accepted as target; current containment is R0-only (ADR 0040). |
 | [0003](0003-reuse-proven-primitives.md) | Reuse proven primitives and standards | Accepted | partial | Primitives adopted in part; not all proposed standards are in use. |
 | [0004](0004-c0-minimization.md) | C0 minimization to gate, root, and security boundaries | Accepted | partial | Minimization principle and default-C0 backstop remain current; the §Decision C0 list is historical, superseded by ADR 0036 and clarified by ADR 0040. ADR 0044 is target-only merge authority. |
@@ -62,8 +62,8 @@ license-gated overlay in the same build system.
 | [0036](0036-minimal-c0-trust-base.md) | The minimal C0 trust base and pin-coupled changes | Accepted | partial | Accepted; amends ADR 0004; amended by ADR 0040. Three-pattern C0 and C0-by-composition are current and checked; executable hooks, admission-import closure, pin operations, and the required verdict/root-approval path remain open. Reference has no active root; #672 not applied; D-13 open. |
 | [0037](0037-no-root-reference-bootstrap.md) | No-root bootstrap for the reference repository | Accepted | shipped | Accepted time-boxed exception per ADR 0040; #672 was closed without applying the ruleset control. |
 | [0038](0038-control-plane-boundary.md) | The control plane is an optional service boundary, not a gate dependency | Experimental | partial | Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending. Amended by ADR 0041/0043 for the final-state hosted service package/runtime target in this same repository (one version/release/SBOM/manifest/chart). |
-| [0039](0039-source-and-test-layout.md) | Break the verification cycle before any package move | Proposed | partial | Slice 0 only (canonical extraction + SCC/import test + test/package prerequisites); the 56-module/238-test map is a non-normative candidate. Code: PR #694. |
-| [0040](0040-v0-1-authority-decisions.md) | v0.1 authority decisions — minimal C0, no-root preview, current layout, experimental control plane | Accepted | partial | Owner-direction decision record: minimal C0, no-root preview, current layout, experimental control plane; implementation pending Slice 0; #672 closed without the ruleset verdict/root-approval control. Amended by ADR 0041/0042 for the final-state target. |
+| [0039](0039-source-and-test-layout.md) | Break the verification cycle before any package move | Accepted | partial | Slice 0 normative; owner-ratified current experimental domain layout (#694, #718); the 56-module/238-test map is non-normative; no further moves without a new ADR. |
+| [0040](0040-v0-1-authority-decisions.md) | v0.1 authority decisions — minimal C0, no-root preview, current layout, experimental control plane | Accepted | partial | Owner-direction decision record: minimal C0, no-root preview, current layout, experimental control plane; Slice 0 landed and the current experimental domain layout is ratified (2026-12-11); #672 closed without the ruleset verdict/root-approval control. Amended by ADR 0041/0042 for the final-state target. |
 | [0041](0041-final-state-managed-control-plane.md) | Final-state hosted control plane, Managed App, Remote UI, and private GitLab | Accepted | none | Owner direction for the final-state target; amends ADR 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation/security gates pass; full service is a separate package/runtime target in this repository (one version/release/SBOM/manifest/chart) with security review; open-source base includes core+service, enterprise is a license overlay in the same build. |
 | [0042](0042-final-state-authority-and-rollout.md) | Final-state authority, target/current reconciliation, and rollout | Accepted | none | Target authority: final-state target vs current v0.1; service package/runtime target stays in this repository (one version/release/SBOM/manifest/chart); offline root; product supports R3; 2026-12-10 owner clarification allows a consumer with no R3 path to deploy at R2 (PPTForge Phase B), without claiming R3 and without lifting the release freeze; a real PPTForge R3 change live remains the release condition; root/pin gates. |
 | [0043](0043-hosted-service-contract-and-security.md) | Hosted control-plane service contract, tenancy, Remote UI, and private GitLab | Accepted | none | Target hosted service package/runtime in this repository: one version/release/SBOM/manifest/chart; multi-tenant contract, OAuth/session/CSRF/RBAC, Remote UI reader/drafter, publisher permit verification, private GitLab custody, persistence/HA/security review; no separate Git repository. |
