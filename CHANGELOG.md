@@ -61,6 +61,13 @@ All notable changes to Change Harness are recorded here. The format is based on
 - Issue forms warn reporters not to publish vulnerability details and direct
   security-sensitive reports to the private process in `SECURITY.md`.
 
+### Added
+
+- `tests/contract/authority/c0_effective_map.py`: read-only effective C0 map showing policy C0,
+  consumer-floor C0, protected paths, pin-coupled C0, hidden C0, default-C0
+  paths and pin-registration gaps. `--check` enforces mechanical map
+  invariants; it does not change authority.
+
 ### Documentation
 
 - Publish the canonical C0 authority model: C0-Critical (root-only trust anchor,

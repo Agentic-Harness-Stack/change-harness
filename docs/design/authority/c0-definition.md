@@ -128,6 +128,29 @@ a pin alone.
   C0-C kernel/oracle image);
 - any file whose only reason for C0 is that it is pinned (pin != authority).
 
+## Effective map (Phase 1)
+
+The read-only map tool makes the current union visible without changing policy,
+pins, or authority:
+
+```bash
+PYTHONPATH=src python3 tests/contract/authority/c0_effective_map.py --check
+PYTHONPATH=src python3 tests/contract/authority/c0_effective_map.py --json
+```
+
+It reports:
+
+- paths that are effective C0 because of policy, the consumer floor, the
+  protected barrier, or the current pin set;
+- `hidden C0`: paths the self-policy labels R0-R3 that are still effective C0;
+- default-C0 paths with no explicit policy match;
+- pin-registration gaps and executable/install hooks that are not yet effective
+  C0.
+
+`--check` only enforces mechanical map invariants (missing pins, undeclared
+pattern matches, non-empty conservative hidden C0). It does not grant root
+authority and does not make the canonical C0-C/C0-S migration live.
+
 ## Current implementation status (2026-12-11)
 
 This section is deliberately explicit; it is not the normative target.

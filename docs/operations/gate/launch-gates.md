@@ -77,6 +77,7 @@ claim before launch:
 
 - Read-only command guarantees (`ch doctor`, `ch observe`, `ch why`, `ch ui`).
 - Cross-forge parity of permit, ledger, and root semantics.
+- Effective C0 map: `PYTHONPATH=src python3 tests/contract/authority/c0_effective_map.py --check` (read-only; hidden C0 and pin gaps are visible).
 - Current C0-by-composition for pinned gate/policy/scripts/tools inputs. The canonical target treats pins as integrity and separates C0-Critical from C0-Scoped; `services/`, `deploy/`, `templates/`, and `examples/` are explicitly tiered R3/R2 and removed from the service/template pin set.
 - Admission import closure: `evidence/__init__.py`, `evidence/intoto.py`,
   `evidence/junit.py`, and the review/hosts closure reached by
