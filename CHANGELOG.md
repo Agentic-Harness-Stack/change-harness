@@ -47,6 +47,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- ADR 0003: corrected the OPA/classifier authority direction. The Python
+  classifier is the current policy authority and OPA is shadow/parity only;
+  SPIFFE/SPIRE and TUF four-role metadata remain target/deferred. The Decision
+  bullets now carry current vs target labels.
 - ADR 0002: recorded that C0-scoped is target-only and not a routed risk class;
   the standing-grant delegation path is not live and must not be enabled until
   signatures/quorum are independently verified and the test-file boundary is
