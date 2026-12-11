@@ -2,7 +2,8 @@
 
 Status: current R0/shadow path; R1+ and standing grants are target.
 
-- [Role contract](role-contract.md) — author-agnostic roles.
+- [Role contract](role-contract.md)
+- [Seat registry](seat-registry.md) — author-agnostic roles.
 - [Author-principal aliases](author-principal-mapping.md) — optional deployment
   policy; not identity evidence.
 - [R1 live admission](r1-live-admission.md) — target.

@@ -2,6 +2,13 @@
 
 Status: governance inventory (2026-12-10). This page lists every design page and its lifecycle. It is navigation, not an enforcement claim.
 
+### Status vocabulary
+
+The `Status` column is a **lifecycle/document-kind** label, not an ADR decision
+state. `target` means not live even when its ADR is accepted; `historical`
+includes dated audit records; `research` is reference. ADR decision state lives
+in the ADR index/status JSON.
+
 | Page | Status | Evidence / disposition |
 |---|---|---|
 | [README.md](README.md) | index | Directory/index navigation. |
@@ -12,8 +19,10 @@ Status: governance inventory (2026-12-10). This page lists every design page and
 | [admission/r1-live-admission.md](admission/r1-live-admission.md) | target | Target design; not live in v0.1. |
 | [admission/reviewer-onboarding.md](admission/reviewer-onboarding.md) | target | Target design; not live in v0.1. |
 | [admission/role-contract.md](admission/role-contract.md) | mixed | Current subset plus target expansion; check the page status. |
+| [admission/seat-registry.md](admission/seat-registry.md) | target | Target design; root-signed seat/identity registry; not live in v0.1. |
 | [adoption/README.md](adoption/README.md) | index | Directory/index navigation. |
 | [adoption/adoption-experience.md](adoption/adoption-experience.md) | target | Target design; not live in v0.1. |
+| [adoption/first-value.md](adoption/first-value.md) | target | Tier 0–2 first-value flow, metrics, and upgrade boundaries; not live. |
 | [adoption/local-ui.md](adoption/local-ui.md) | current | Current implementation contract; code/tests win over prose. |
 | [adoption/new-project-bootstrap.md](adoption/new-project-bootstrap.md) | current | Current implementation contract; code/tests win over prose. |
 | [adoption/provisioning-and-onboarding.md](adoption/provisioning-and-onboarding.md) | target | Target design; not live in v0.1. |
@@ -56,6 +65,9 @@ Status: governance inventory (2026-12-10). This page lists every design page and
 | [research/external-design-register.md](research/external-design-register.md) | research | Research/reference; design-only, no runtime dependency. |
 | [research/oss-integration-backlog.md](research/oss-integration-backlog.md) | research | Research/reference; not a live contract. |
 | [research/prior-art.md](research/prior-art.md) | research | Research/reference; not a live contract. |
+| [research/standards-claim-register.md](research/standards-claim-register.md) | research | Research/reference; single standards claim vocabulary; not a conformance certificate. |
+| [research/design-decision-register.md](research/design-decision-register.md) | research | Research/governance; single open/recommended/deferred decision register; not a contract. |
+| [research/design-assurance-plan.md](research/design-assurance-plan.md) | research | Research/governance; external review/formal/conformance/benchmark plan; not a certification. |
 | [research/upstream-adoption.md](research/upstream-adoption.md) | research | Research/reference; not a live contract. |
 | [verification/README.md](verification/README.md) | index | Directory/index navigation. |
 | [verification/evidence-collection.md](verification/evidence-collection.md) | target | Target design; enforce-mode only, not live in v0.1. |
@@ -64,3 +76,4 @@ Status: governance inventory (2026-12-10). This page lists every design page and
 | [verification/trusted-verifier.md](verification/trusted-verifier.md) | current | Current implementation contract; code/tests win over prose. |
 | [verification/verification-profile.md](verification/verification-profile.md) | current | Current implementation contract; code/tests win over prose. |
 | [verification/verifier-provenance.md](verification/verifier-provenance.md) | target | Target design; enforce-mode only, not emitted today. |
+| [verification/conformance-vectors.md](verification/conformance-vectors.md) | target | Design fixtures and negative cases for verifier/evidence conformance; not executable tests. |
