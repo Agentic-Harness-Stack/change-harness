@@ -173,6 +173,24 @@ class WorkflowScriptArgsTests(unittest.TestCase):
         self.assertIn("pull_requests[0].number", flags.get("--audited-ref", ""))
         self.assertEqual(flags.get("--audited-workflow"), "evidence.yml")
 
+    def test_enforce_reuse_sha_reads_the_harness_history(self) -> None:
+        """A pin move must not be judged by the consumer's git history.
+
+        Regression for the preview.6 repin: the reuse-sha check ran with
+        ``--git-dir .`` (the consumer checkout), which has no harness commits,
+        so every PR failed the reuse-sha check after the pin move. The
+        harness checkout must carry full history and be the git-dir.
+        """
+
+        source = (WORKFLOWS / "change-harness-enforce.yml").read_text(encoding="utf-8")
+        check_at = source.find("--git-dir .change-harness")
+        self.assertNotEqual(check_at, -1, "reuse-sha check must read the harness checkout")
+        harness_at = source.rfind("path: .change-harness", 0, check_at)
+        self.assertNotEqual(harness_at, -1, "no harness checkout before the reuse-sha check")
+        checkout_block = source[max(0, harness_at - 700) : check_at]
+        self.assertIn("fetch-depth: 0", checkout_block,
+                      "the harness checkout must fetch history for the ancestry check")
+
     def test_enforce_inspect_step_binds_caller_and_reusable_identity(self) -> None:
         """The reusable caller path must keep its two-sided binding."""
 
