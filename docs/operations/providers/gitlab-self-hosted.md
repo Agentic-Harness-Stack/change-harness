@@ -217,7 +217,7 @@ protected base-ref CI overlay instead of duplicating that logic.
 Run the matrix without a live GitLab:
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m unittest tests.test_gitlab_sandbox -q
+PYTHONPATH=src .venv/bin/python -m unittest tests.integration.gate.test_gitlab_sandbox -q
 PYTHONPATH=src .venv/bin/python tools/gitlab_sandbox.py \
   --matrix --json --require-pass
 ```
