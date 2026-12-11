@@ -30,7 +30,8 @@ Checks:
 * ``artifact_manifest`` -- the supplied release artifact manifest is present,
   parseable, non-empty, and has unique artifact names.
 * live checks are always ``blocked``: real R0/R1/R2 canaries, root approval,
-  OAuth/Remote UI, live ruleset application, and a host publisher/merger drill.
+  hosted Remote UI/OAuth (out of v0.2 scope), live ruleset application, and a
+  host publisher/merger drill.
 
 The report is local evidence only. It is not a release authorization, not a
 live GitHub/App/root run, and not a merge authority.
@@ -132,11 +133,6 @@ _EXTERNAL_BLOCKERS = (
         "live_c0_root_approval",
         "the C0 root-approval canary requires the consumer offline root key and a "
         "live approval artifact",
-    ),
-    (
-        "live_remote_ui_oauth",
-        "Remote UI OAuth/session/CSRF/origin checks require a live-like "
-        "single-tenant deployment with GitHub OAuth credentials",
     ),
     (
         "live_ruleset_apply",
@@ -2306,7 +2302,7 @@ def run_acceptance(
         },
         "note": (
             "Local deterministic acceptance evidence only. Live GitHub, App, "
-            "OAuth, root, ruleset, and publisher/merger host checks are "
+            "root, ruleset, and publisher/merger host checks are "
             "blocked, not passed. This report is not a release authorization "
             "and not a merge authority."
         ),
