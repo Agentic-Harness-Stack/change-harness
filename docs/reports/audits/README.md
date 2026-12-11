@@ -11,6 +11,7 @@ Status: historical evidence; not current-state claims.
 - [2026-12-10 deployment/release dry run](2026-12-10-deployment-release-dry-run.md)
 - [2026-12-10 competitor teardown](2026-12-10-competitor-teardown.md)
 - [2026-12-10 design consistency audit](2026-12-10-design-consistency-audit.md)
+- [2026-12-10 design page audit](2026-12-10-design-page-audit.md)
 - [2026-12-10 TUF/Tekton/Witness teardown](2026-12-10-tuf-tekton-witness-teardown.md)
 
 - [2026-12-10 page-first design/code audit](2026-12-10-design-code-page-audit/README.md)
