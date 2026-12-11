@@ -1,5 +1,11 @@
 # ADR 0002: Agent-native authority for R0-R3
 
+> ADR 0045 terminology note (2026-12-10): “independent attestations” in this
+> ADR means attestations in distinct claimed seats. Verified independence
+> requires supporting registry evidence (or credential/trust-domain evidence
+> once those target fields exist); the base contract does not prove pairwise
+> independence.
+
 ## Status
 
 Accepted for the target architecture; **ADR 0040 (2026-12-09):** target only; current containment is R0-only. R0-only remains the current containment until independent tests, mandatory seat registry, and the secret boundary land.

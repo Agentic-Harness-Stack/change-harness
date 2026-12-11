@@ -28,7 +28,8 @@
   明确不联网、不创建 App、不碰 key（`src/change_harness/onboard.py:1-33`）。
 
 本文设计一条 **四级信任阶梯**，每一级独立可用、独立可验证，且绝不把低一级
-误称为高一级：
+误称为高一级。Tier 0–2 的 first-value 流程、指标和升级边界见
+[first-value.md](first-value.md)。
 
 | 层级 | 一句话 | 时间 | 凭证 | 命令 |
 |---|---|---|---|---|
@@ -37,6 +38,19 @@
 | **Tier 2 Shadow** | 在真实 PR 上得到风险报告，不改设置、不装 App | 10 分钟 | GitHub 仓库 | `ch onboard --tier shadow` |
 | **Tier 3 Enforce R0** | 自己的 root、两个 App、可自动合并的闸门 | 约 30 分钟 | 2 次 App 安装点击 + 1 次 root 恢复确认 | `ch onboard` |
 | **Tier 4 R1+** | 明确不开放 | — | — | `ch onboard` 会说 “blocked” |
+
+### Tier necessity matrix
+
+这张表回答“这一层到底为什么存在、最低需要什么、绝不能要求什么、还缺什么”。
+它不是实现状态；Current/Target 以页面状态头为准。
+
+| Tier | 用户得到什么 | 最低设计/产品构件 | 绝不能要求 | 当前缺口 / 延后 |
+|---|---|---|---|---|
+| **Tier 0 Demo** | 60 秒看见 allow/deny/回执/篡改/replay | 复用生产 policy/verify/permit/ledger 的合成 demo；明确标注真实/合成；无状态 | 账号、App、root、GitHub、Docker、Python | `ch demo` 仍是 target；Tier 0 尚未闭环 |
+| **Tier 1 Observe** | 2 分钟在本地仓库得到风险摘要和下一步 | `ch observe` / `ch doctor`；只读；本地 policy/verify 输出 | GitHub 写权限、App、root、secrets | Tier 1 体验/指标仍是 target；不得把摘要冒充完整裁决 |
+| **Tier 2 Shadow** | 10 分钟在真实 PR 得到风险报告，不改设置 | 单 workflow shadow；公开上游零 secret；私有上游只读 checkout 凭证 | App、root、签名 key、enforce、required check | Shadow 不得发布 `change-harness/verdict` success；私有上游需明说 token |
+| **Tier 3 Enforce R0** | 自己的 root/App/ruleset，exact-tree gate | 两个 App、environment/secrets、root ceremony、ruleset、canary | hosted control plane、R1+、手工逐 PR 审批 | R0 可自动合并；R1+ 仍 blocked；root/规则集是部署 gate |
+| **Tier 4 R1+** | 明确不开放 | reviewer seat registry、evidence/quorum、root 生命周期 | 任何“已开放”暗示 | 保持 blocked；需要 P1 设计与部署证据 |
 
 从“今天要做什么”到“设计后要做什么”：
 
