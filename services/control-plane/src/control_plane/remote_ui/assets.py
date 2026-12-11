@@ -55,6 +55,28 @@ STYLESHEET = """\
   box-sizing: border-box;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 1000;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+.skip-link:focus {
+  left: 1rem;
+  top: 1rem;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -338,16 +360,21 @@ def page_shell(
     subtitle: str = "",
     nav: bool = False,
     csrf_token: str | None = None,
+    active: str = "",
 ) -> str:
     """Wrap rendered body HTML in the shared page shell."""
 
     links = ""
     if nav:
+        def link(href: str, label: str, key: str) -> str:
+            current = ' aria-current="page"' if active == key else ""
+            return f'<a href="{href}"{current}>{label}</a>'
+
         links = (
             '<nav class="links" aria-label="Remote UI">'
-            '<a href="/ui/">Dashboard</a>'
-            '<a href="/ui/config">Configuration</a>'
-            '<a href="/ui/evidence">Evidence</a>'
+            + link("/ui/", "Dashboard", "dashboard")
+            + link("/ui/config", "Configuration", "config")
+            + link("/ui/evidence", "Evidence", "evidence")
             + _logout_form(csrf_token)
             + "</nav>"
         )
@@ -364,11 +391,12 @@ def page_shell(
         f'<link rel="stylesheet" href="{STYLESHEET_PATH}">'
         "</head>"
         "<body>"
+        '<a class="skip-link" href="#main">Skip to content</a>'
         '<header class="site"><div class="bar">'
         "<strong>Change Harness Remote UI</strong>"
         f"{links}"
         "</div></header>"
-        f'<main><h1>{esc(title)}</h1>{subtitle_html}{body}</main>'
+        f'<main id="main" tabindex="-1"><h1>{esc(title)}</h1>{subtitle_html}{body}</main>'
         "</body>"
         "</html>"
     )
