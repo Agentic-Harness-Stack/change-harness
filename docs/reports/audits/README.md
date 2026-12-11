@@ -9,6 +9,7 @@ Status: historical evidence; not current-state claims.
 - [2026-12-09 fresh-user run](2026-12-09-fresh-user-run.md)
 - [2026-12-09 offline bundle drill](2026-12-09-offline-bundle-drill.md)
 - [2026-12-10 deployment/release dry run](2026-12-10-deployment-release-dry-run.md)
+- [2026-12-10 v0.1.0-preview.6 failed-tag incident](2026-12-10-v0.1.0-preview.6-tag-incident.md)
 - [2026-12-10 competitor teardown](2026-12-10-competitor-teardown.md)
 - [2026-12-10 design consistency audit](2026-12-10-design-consistency-audit.md)
 - [2026-12-10 design page audit](2026-12-10-design-page-audit.md)
