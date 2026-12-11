@@ -111,8 +111,9 @@ authorization if added without a boundary.
   and ledger consumption.
 - Agent hooks create a new trust boundary. They must be versioned, pinned,
   conformance-tested, and treated as untrusted input to the gate.
-- ACA, DecisionReceipt, Permit, and LandingReceipt become public, versioned
-  contracts; changes to them are C0/evidence-schema changes.
+- ACA, DecisionReceipt, and LandingReceipt become public, versioned
+  contracts; Permit/Root objects remain internal authorization contracts.
+  Changes to any of them are C0/evidence-schema changes.
 - Chainloop, Skylos, Bernstein, and git-ai can be integrated first as evidence
   adapters; porting their internals is a later, scoped decision, not a
   prerequisite.

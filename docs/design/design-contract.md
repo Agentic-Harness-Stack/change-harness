@@ -30,7 +30,8 @@ that the decision can be replayed.
 In scope:
 
 - OSS single-deployment proof and Enterprise managed operations;
-- R0/R1/R2/R3/C0 as first-class paths, with R1–C0 fully defined;
+- R1/R2/R3 plus the C0 authority class fully defined; R0-preview is the
+  current v0.1 path and is not a target risk class;
 - exact landing, evidence, permits, ledger, root lifecycle, seats, review,
   merger, receipts/ACA, GitHub-first hosts, local UI/CLI, and the Enterprise
   control plane boundary;
@@ -88,7 +89,11 @@ managed operations.
 
 ### 2.3 First 60 seconds
 
-The first workflow is a local exact-landing refusal demo:
+**Status: target.** The current `ch demo` is a scaffold that does not yet run
+the full verdict/permit/ledger path; it must not be presented as the completed
+first-value proof. The canonical acceptance flow is:
+
+A local exact-landing refusal demo:
 
 1. a temporary repository and a simulated change;
 2. a “looks green” landing where the base is stale, the candidate tree differs,
@@ -98,11 +103,29 @@ The first workflow is a local exact-landing refusal demo:
 5. no GitHub App, root, network, or account is required;
 6. the result is marked `non-authoritative` because it uses ephemeral test keys.
 
-This is the product’s proof of relevance: it shows the difference between
-“approval” and “authorization of the object that lands” before asking for trust
-anchors.
+The differentiating scenario is not “a stale PR is refused” (native rulesets
+and merge queues already handle some of that). It is:
+
+1. a PR head has valid signed evidence, a green required check, and a reviewer
+   approval;
+2. the queue/rebase produces a different candidate tree;
+3. the evidence still points at the PR head, so it is not evidence for the
+   object that would land;
+4. a native ruleset/merge queue can merge the green PR, while Change Harness
+   refuses because the authorization subject is not the candidate;
+5. after candidate-bound evidence, distinct authorization seats, and a separate
+   merger consume a permit, the landing is allowed and replayable.
+
+That is the product’s proof of relevance: it shows the difference between
+“approval” and “authorization of the object that lands”, and between “signed
+evidence” and “authorization”, before asking for trust anchors.
 
 ### 2.4 OSS and Enterprise
+
+**Status: target.** The current live ceiling is R0-preview, single-tenant. OSS
+“complete single-deployment proof”, self-hosted root, R1–R3/C0, and Enterprise
+managed custody/compliance/SLA are targets until their not-live items in §16
+close. The table is not a current capability claim.
 
 | Capability | OSS | Enterprise |
 |---|---|---|
@@ -116,25 +139,75 @@ anchors.
 The OSS boundary is the complete single-deployment proof. Enterprise never gates
 a security invariant behind a paid tier.
 
+Key custody boundary:
+
+| Key / role | OSS holder | Enterprise holder | Invariant |
+|---|---|---|---|
+| Root / policy / spec / pins | Consumer, offline/human-held | Consumer; never the managed service | Enterprise must not become root |
+| Permit / gate / merger / ledger / checkpoint | Consumer-controlled or consumer HSM/workload | Consumer-controlled; managed service may operate a consumer-controlled signer, not hold the key | No managed key may authorize or land |
+| Seat / reviewer | Seat owner (human or agent); root-signed registry | Seat owner; tenant registry | Managed service never signs as a reviewer |
+| Managed GitHub App | Consumer BYO App for Regulated; optional managed App | Explicit vendor trust domain | Managed App must be declared; Regulated needs BYO App or consumer-controlled merger |
+
+The managed control plane is operations only. It may hold service data keys,
+audit/retention storage, and short-lived installation tokens; it must not hold
+root/policy/spec/gate/verifier/merger/ledger/checkpoint/seat/reviewer private
+keys. A managed App is a separate vendor trust domain, not “the same trust
+model”; say so in procurement and receipts.
+
 ### 2.5 Success metrics
 
 - time-to-first-proof (local demo, no credentials);
-- share of gate-mediated landings with a valid proof;
-- false allow / false deny on the adversarial corpus;
-- R1/R2/R3 p95 enforce latency and INCOMPLETE rate;
+- share of protected-repository landings that are gate-mediated with a valid
+  proof, and bypass/drift incidents;
+- false allow on the adversarial corpus and false deny on a benign/representative
+  corpus (do not use the adversarial corpus for both);
+- machine-only and end-to-end R1/R2/R3 p95 latency; INCOMPLETE rate and
+  reviewer/verifier queue time;
 - evidence completeness and replay success;
+- first protected repo, time-to-enforce, auditor replay success, and
+  production false-deny rate;
 - number of external producers/consumers passing conformance;
 - design-partner deployments with a real root and a C0 drill.
 
+### 2.6 Design completeness vs launch scope
+
+All R1–R3/C0 paths are first-class in this design; none may be left undefined.
+That is not a promise that all are live. Launch scope is:
+
+| Stage | Capability | Gate |
+|---|---|---|
+| Current | R0-preview / observe / scaffold demo | must stay labeled preview |
+| Design partner | R1 single deployment with root, seat registry, isolated test evidence | registry + R1 canary; R1 accepts same-operator residual risk |
+| Later | R2/R3 with role quorum, verified independence, candidate-bound review | author/operator exclusion + trust-domain fields + evidence producers |
+| C0 | per-change root + two C0-scoped seats | root ceremony + nonce replay store + C0 drill |
+| Enterprise | managed custody/HA/compliance/SLA | custody matrix + air-gap/SLA evidence |
+
+A design-complete path is not a live claim; §16 is the authoritative not-live
+list.
+
 ## 3. System model and glossary
 
-**Landing object**: the tuple a permit authorizes:
+**Landing object**: the canonical schema is [landing authority §1](admission/landing-authority.md).
+This page does not re-list it. Summary:
 
 ```
-(repo, base_sha, head_sha, head_tree_sha, candidate_tree_sha,
- diff_digest, policy_digest, evidence_collection_digest,
- risk_class, epoch, nonce, expires_at, consumption_slot)
+(repo, base_tree, base_sha, head_sha, head_tree, candidate_tree,
+ diff_digest, changed_paths, policy_digest,
+ evidence_collection_digest, evidence_summary_digest,
+ verifier_provenance_digest, review_attestation_digests,
+ seat_registry_digest/version/epoch,
+ root_manifest_digest/epoch, root_checkpoint seq/digest/state,
+ ledger_checkpoint seq/digest, threshold_proof,
+ evidence/provenance expiry, landing_group_id/members,
+ nonce, issued_at, expires_at)
 ```
+
+`landing_object_id` excludes permit envelope fields (`permit_id`, `nonce`,
+`issued_at`, `expires_at`, signatures) and `consumption_slot`/`attempt`; those
+identify an attempt, not the object. A permit and every ledger event carry the
+`landing_object_id`. C0 objects additionally carry `c0_authority_proof` with the
+root threshold proof, two C0-scoped seat proofs, and the candidate/policy/epoch/
+C0-path/evidence digests; a root-only approval is invalid.
 
 **Evidence**: a structured, subject-bound claim about a fact. It is not a log, a
 green check, or a prose statement. A test report is evidence only when it binds
@@ -151,9 +224,12 @@ required, with what coverage/trust/freshness, and what counts as a conflict.
 evidence collection, risk class, epoch, expiry, and consumption slot. It is
 single-use. A permit is not evidence; evidence never authorizes.
 
-**Receipt / ACA**: the public proof record that says what was authorized, with
-which evidence/policy/coverage, by which actors. ACA is a predicate for external
-consumption; it never authorizes.
+**DecisionReceipt / LandingReceipt**: proof records of adjudication/landing.
+They state what was authorized, with which evidence/policy/coverage, by which
+actors. They never authorize.
+
+**ACA**: an observation predicate for an agent change/evidence; it is external
+consumption input, not authorization and not a landing receipt.
 
 **Ledger**: the append-only order of consumption and landing events. It proves
 inclusion/order, not completeness; the receipt must state that limit.
@@ -162,8 +238,14 @@ inclusion/order, not completeness; the receipt must state that limit.
 seat/identity registries, grants, and C0 approvals; it does not approve every
 change.
 
-**RootCheckpoint / LedgerCheckpoint**: separately signed freshness objects. They
-are not compared to each other; both bindings appear in the permit/receipt.
+**RootCheckpoint / LedgerCheckpoint**: separately signed freshness objects with
+independent sequence spaces. Their sequences are not compared, but the root
+checkpoint’s `ledger_anchor` must be checked: the presented ledger checkpoint
+must be at or beyond the anchor, equal sequence numbers must have the same
+digest, and a later checkpoint must present a checkpoint-chain/inclusion proof
+from the anchor. The permit/collection/receipt bind both the ledger checkpoint
+**seq and digest**; a bare seq is not enough to detect a same-seq fork. Both bindings
+appear in the permit/receipt.
 
 **Seat**: a registered review identity and role. A seat may be human or agent;
 identity, key/workload, role, and independence are explicit.
@@ -172,12 +254,24 @@ identity, key/workload, role, and independence are explicit.
 independence constraints.
 
 **Epoch**: the policy/root validity generation. A permit/approval from an older
-epoch is invalid after rotation/revocation/freeze.
+epoch is invalid after root rotation/revocation. Freeze is a separate
+`freeze_seq` generation and does not bump the authority epoch.
 
 **Coverage**: `executed`, `observed`, `unobserved` for what ran vs what was seen.
 
-**Trust**: `verified`, `claimed`, `unverified` for the provenance of a claim.
-Missing, expired, conflicting, or unverified required evidence is `INCOMPLETE`.
+**Trust**: `raw < claimed < verified` for a claim’s provenance. `raw` is
+unsigned/unstructured; `claimed` is signed/asserted but not checked against a
+trusted functionary, subject, coverage, or independence requirement;
+`verified` passes those checks. “Unverified” is a predicate, not a fourth level.
+Missing, expired, conflicting, or below-required trust is `INCOMPLETE`.
+
+**Independence**: a separate `verified | claimed` dimension for seats/operators.
+It is not the same field as evidence trust.
+
+**Verdict**: `ALLOW | DENY | INCOMPLETE` for adjudication. `PASS` is an
+evidence-summary result, not a gate verdict. `FROZEN`, `INCIDENT`,
+`REVERT_PENDING`, and `RECEIPT_PENDING` are operational states/events, not
+verdict synonyms.
 
 ## 4. Authority model
 
@@ -197,7 +291,8 @@ Missing, expired, conflicting, or unverified required evidence is `INCOMPLETE`.
 - Evidence is input.
 - Policy is the rule.
 - Permit is authorization.
-- LandingReceipt/ACA is proof of authorization.
+- DecisionReceipt / LandingReceipt are proof records; ACA is an observation
+  predicate and never authorizes.
 - Ledger is order/consumption.
 
 A green check is not merge authority. A permit is not a correctness proof. A
@@ -227,25 +322,48 @@ downgrade. Classification failure fails closed upward. Policy changes require
 root. The classification result and policy digest enter the permit, evidence,
 and ledger.
 
-| Risk | Meaning | Required review / authority | Minimum evidence | Latency target |
+| Class | Kind | Required review / authority | Minimum evidence | Latency target |
 |---|---|---|---|---|
-| R0 | Legacy/preview path; no general authority claim | exact landing where enabled; no review claim | policy decision; current preview evidence | immediate |
-| R1 | Low-risk, reversible, non-critical path | 1 valid seat | verifier provenance, test report, policy decision | p95 ≤ 2 min |
-| R2 | Material change, normal production path | 2 distinct seats | R1 + dependency/security evidence; candidate-tree binding | p95 ≤ 10 min |
-| R3 | High-consequence or broad-scope change | 1 owner/domain + 1 independent/security seat | R2 + independent verifier/observer, hidden tests, runtime/e2e, SBOM/AIBOM | p95 ≤ 30 min |
-| C0 | Root/policy/spec/pins/workflow trust base | human/offline root + 2 C0-scoped seats | R3 + root approval, spec/policy diff, ceremony/C0 evidence, security review | human-bound |
+| R0-preview | Current v0.1 preview, not a target risk class | 0 reviewers; exact landing where enabled; no general authority claim | policy decision; current preview evidence | immediate |
+| R1 | Low-risk, reversible, non-critical path | 1 valid seat | verifier provenance, isolated test report, policy decision | machine p95 ≤ 2 min |
+| R2 | Material change, normal production path | 2 distinct seats; exclude author/same operator | R1 + dependency/security evidence; candidate-tree binding | machine p95 ≤ 10 min |
+| R3 | High-consequence or broad-scope change | 1 owner/domain + 1 independent/security seat; root-signed standing grant (or per-change root) | R2 + independent verifier/observer, hidden tests, runtime/e2e, SBOM/AIBOM | machine p95 ≤ 30 min |
+| C0 | Authority class for root/policy/spec/pins/workflow trust base; not a numeric risk level | per-change human/offline root + 2 C0-scoped seats; no standing grant | R3 + root approval, spec/policy diff, ceremony/C0 evidence, security review | human-bound |
 
 Quorum rules:
 
-- seats must come from a valid registry;
-- the same identity/key cannot count twice;
-- R1–R3 may use agent seats; agents cannot review their own authored change;
-- R2 requires distinct identities/keys; independence may be `claimed`;
+- R0-preview is the current adoption Tier 3 preview, not a claim that R0 is a
+  general authority class. The target risk classes are R1–R3; C0 is an
+  authority class triggered by protected scope.
+- R1–R3 may use agent seats. R1 explicitly accepts residual same-operator
+  self-review risk; it does not prove author exclusion. R2+ excludes the author
+  and any seat controlled by the same operator.
+- The base admission path is currently author-agnostic; R2+ is therefore blocked
+  until author/operator exclusion is enforced. Until then, do not claim
+  self-review prevention.
+- R2 requires distinct identities/keys; independence may be `claimed`.
 - R3’s independent/security seat must be `verified` as a different
-  operator/trust domain;
-- C0 uses per-change root approval plus two scoped seats; no standing grant for
-  C0; break-glass is explicit root action with incident/freeze record;
+  operator/trust domain; the registry must carry the trust-domain/credential
+  evidence. Without it, R3 is `INCOMPLETE`, not silently downgraded.
+- R3 root authority may be a root-signed standing grant scoped to R3; if no
+  grant, per-change root approval or block.
+- C0 is always per-change root approval plus two C0-scoped seats. A C0-scoped
+  standing grant or C0 grant route is rejected; “C0-scoped seat” means a seat
+  role, not a delegated C0 scope. Break-glass is explicit root action with
+  incident/freeze record.
+- The current live C0 path has 0 reviewers; the target is root + two scoped
+  seats. Until that closes, C0 is target-only in this contract.
 - regulated/enterprise profiles may require human seats by policy.
+- R3 with a standing grant: the grant binds scope/paths/risk/epoch/
+  required_seats; the permit and seat proofs bind candidate/policy/evidence.
+  Do not require the scope grant to bind a candidate it never saw. Without a
+  grant, R3 uses per-change root or blocks.
+- C0: `C0Approval = {root_threshold_proof, seat_threshold_proof (two C0-scoped
+  seats), candidate_tree, policy_digest, epoch, c0_paths_digest,
+  evidence_collection_digest, evidence_summary_digest,
+  verifier_provenance_digest}`. Both proofs and all digests are verified
+  atomically. A singleton root approval, root-only approval, one-seat approval,
+  or substituted evidence is rejected; there is no C0 standing grant.
 
 Independence is not “a different model” or “a different prompt”. It is a
 different seat identity/key and a different operator/trust domain, proven by the
@@ -262,12 +380,26 @@ An evidence item has:
 - `producer` identity and key/workload;
 - `method` (command, tool, version, environment, review scope);
 - `coverage` (`executed|observed|unobserved`);
-- `trust` (`verified|claimed|unverified`);
+- `trust` (`raw|claimed|verified`);
 - `result` (`pass|fail|incomplete`);
 - `expires_at`, `nonce`, `epoch`;
 - `digest`, `signatures`.
 
 No subject means no evidence. No producer/coverage means no authoritative use.
+`raw` is not usable for a required type. `claimed` is observation/non-required
+material; a required type must be `verified`: trusted functionary, matching
+subject, policy-approved coverage, and freshness. Policy may add requirements,
+not lower a required type to `claimed`.
+
+A test report is `verified` only when **both** its result channel and its test
+inputs/config are outside candidate control: a separate process/container, clean
+import path, pinned launcher/config, a result/exit code the candidate cannot
+rewrite, and a base-controlled/hidden or digest-pinned test corpus. Candidate
+changes to tests, `conftest.py`, `sitecustomize.py`, `.pth`, pytest config, or
+the startup hooks invalidate a required test or escalate the change to C0. An
+isolated result channel alone is not enough: if the candidate can change the
+tests to trivially pass, the report remains `claimed` and cannot satisfy a
+required `test` type for R2+.
 
 ### 6.2 Collection and policy
 
@@ -275,9 +407,13 @@ No subject means no evidence. No producer/coverage means no authoritative use.
   fields from its digest.
 - EvidencePolicy uses the signed policy bundle; no second PKI or policy engine.
 - Required types, functionary mapping, freshness, coverage, and conflict rules
-  are explicit.
-- Missing, expired, conflicting, unsigned, or unverified required evidence is
+  are explicit; required types must be `verified`.
+- Missing, expired, conflicting, unsigned, or below-required-trust evidence is
   `INCOMPLETE`, never `PASS`.
+- Policy carries per-type `max_age`, `required_coverage`, and minimum trust; a
+  producer cannot self-assign a longer expiry than policy allows.
+- Coverage is attested by the observer/verifier, or the item’s coverage is
+  `claimed` and the policy must say whether that is acceptable.
 - Observe mode may use raw envelopes without a collection/permit; it is never
   authority.
 
@@ -285,9 +421,12 @@ No subject means no evidence. No producer/coverage means no authoritative use.
 
 Machine evidence is automatic:
 
-- test reports from CI;
+- CI test reports are observed/`claimed`; the independent verifier must
+  reproduce required tests in an isolated result channel before they count as
+  `verified`;
 - dependency/security scans and SBOM/AIBOM from security workflows;
 - verifier provenance from the independent verifier;
+- an isolated test result channel from the verifier wrapper;
 - policy decisions from the policy engine.
 
 Human/agent action is limited to:
@@ -309,8 +448,11 @@ Timeline:
    producer is the PR workflow, so trust is `claimed`.
 3. Security workflow emits a `dependency-scan`; trust is `verified` if its
    workflow/key is main-controlled.
-4. Independent verifier (separate workflow/key) recomputes the candidate tree
-   and emits SLSA provenance covering the verification; trust is `verified`.
+4. Independent verifier (separate workflow/key) recomputes the candidate tree,
+   re-executes the required tests in an isolated process/container, and emits
+   both the isolated test result and SLSA provenance; trust is `verified`. If
+   the verifier cannot isolate the result channel, the test remains `claimed`
+   and R2 is `INCOMPLETE`.
 5. Two registered seats (owner and security) approve the exact subject through
    the review UI/CLI; each emits a signed `review-attestation`; R2 allows
    `claimed` independence but requires distinct identities.
@@ -320,7 +462,8 @@ Timeline:
 8. On pass, a v0.2 permit binds `candidate_tree_sha` and
    `evidence_collection_digest`.
 9. Merger consumes the permit, rechecks candidate/live tree, and lands.
-10. Ledger records the consumption; receipt/ACA records the proof and coverage.
+10. Ledger records the consumption; DecisionReceipt/LandingReceipt record the
+    proof and coverage. ACA, if used, records the observation predicate only.
 
 User-visible result:
 
@@ -358,28 +501,46 @@ evidence, or an author-signed approval.
 
 1. **Exact object**: a permit authorizes exactly one landing object; any base/
    head/tree/policy/epoch change invalidates it.
-2. **Single use**: one live permit/lease per landing object; replay is refused.
+2. **Single use**: one live permit per `landing_object_id`, enforced by the
+   authoritative ledger/forge; replay and a second live permit are refused.
+   A permit may have bounded lease attempts, but at most one eventual landing.
+   Issuance and lease acquisition are recorded/CAS-guarded, not just checked at
+   consumption.
 3. **Candidate binding**: the tested candidate tree is the authorized landing
    tree; head-tree-as-result is forbidden for v0.2.
 4. **Evidence binding**: every required evidence item binds the same subject;
    cross-tree mixing is refused.
 5. **No self-graded evidence**: evidence from the change under review cannot
-   satisfy an independence requirement by itself.
-6. **Coverage honesty**: executed/observed/unobserved and verified/claimed/
-   unverified are first-class; incomplete never passes.
+   satisfy an independence requirement by itself. A test result is `verified`
+   only when its result channel **and** its test inputs/config are outside
+   candidate-controlled code; otherwise it is `claimed`. Candidate test/config
+   changes are C0 or invalidate the required test.
+6. **Coverage honesty**: executed/observed/unobserved and raw/claimed/verified
+   are first-class; incomplete never passes. Independence is a separate
+   `verified|claimed` dimension.
 7. **Root is policy, not per-change approval**: root signs rules/registries/
    C0; it does not approve every R1–R3.
 8. **Epoch/freeze**: rotation, revocation, freeze, or stale checkpoint invalidates
    old permits/approvals.
-9. **Append-only order**: ledger events are hash-chained; checkpoints are signed;
-   truncation/reorder is detected. The ledger proves order/inclusion, not
-   completeness.
+9. **Append-only order**: ledger events are hash-chained; checkpoints are
+   signed; truncation/reorder is detected relative to a pinned fresh checkpoint
+   (an independent witness is target). Root and ledger checkpoint sequences are
+   independent, but the root checkpoint’s `ledger_anchor` must match or precede
+   the presented ledger checkpoint; the permit binds the ledger checkpoint
+   digest as well as seq. The ledger proves order/inclusion, not completeness.
 10. **Fail closed**: ambiguity, missing evidence, classification failure, or
     unverifiable signatures become DENY/INCOMPLETE/FREEZE, never PASS.
 11. **Deterministic adjudication**: models may draft/attest; they never
     authorize.
 12. **Standard proof**: ACA/EvidenceCollection use in-toto/DSSE/Sigstore;
-    no private envelope where a standard exists.
+    no private envelope where a standard exists. Until the public profile has
+    schemas and executable vectors, it is a draft target, not a public contract.
+13. **Author/operator separation**: R2+ excludes the author and any seat
+    controlled by the same operator; R3 requires verified operator/trust-domain
+    independence. Base admission does not yet enforce this, so R2+ is blocked
+    until it does.
+14. **Canonical object/state**: the landing object and state machine have one
+    normative schema in `landing-authority.md`; subordinate pages reference it.
 
 ## 8. Actors and trust boundaries
 
@@ -395,17 +556,20 @@ evidence, or an author-signed approval.
 | Merger | landing | consumes permit only | forge evidence/review |
 | Ledger | order/consumption | none | authorize |
 | Observer | records | none | mutate decision |
-| Enterprise control plane | custody/retention/HA | operations only | become a second trust model |
+| Enterprise control plane | custody/retention/HA | operations only | hold root/policy/gate/verifier/merger/ledger/checkpoint/seat/reviewer private keys, or become a second consumer trust model |
 
 Trust boundaries:
 
 - PR-controlled workflows are untrusted for independence; their output is
   `claimed` unless verified by a main-controlled observer/verifier.
 - The verifier runs outside the change’s control; signing keys are not in the
-  test sandbox.
+  test sandbox. Its result channel must be outside candidate-controlled code.
 - Root keys are offline/human-held; ledger/seat keys are separate.
 - The merger has landing authority, not evidence/review authority.
-- Enterprise custody changes operations, not the invariants above.
+- Enterprise custody changes operations, not the invariants above. A managed
+  GitHub App is an explicit vendor trust domain; Regulated deployments need a
+  BYO App or consumer-controlled merger. The managed service must not hold
+  authorization/landing-adjacent private keys.
 
 ## 9. Landing lifecycle
 
@@ -417,25 +581,33 @@ propose → observe evidence → local trace/receipt → no permit → non-autho
 
 Enforce:
 
+The normative state machine is [landing authority §3](admission/landing-authority.md).
+This page does not duplicate it. Its states are:
+
 ```
-PROPOSED
-  → CLASSIFIED (risk, policy, epoch)
-  → EVIDENCE_PENDING
-  → INCOMPLETE / READY
-  → PERMITTED (permit issued)
-  → CONSUMED (single-use lease)
-  → LANDED / FAILED
-  → RECEIPT/ACA + LEDGER
+OBSERVED → RESERVED → VERIFIED → ADJUDICATED → PERMITTED
+  → ACTIVE → QUEUED → LANDING → LANDED → VERIFIED_LANDING
+  → REVERTED / INVALIDATED / FROZEN / EXPIRED / ABANDONED / CLOSED
+  → INCIDENT / REVERT_PENDING / RECEIPT_PENDING / PARTIAL_LANDING
 ```
+
+`CONSUMED` is an event/lease inside `LANDING`, not a terminal state. `LANDED`
+is an observation, not success; `VERIFIED_LANDING` requires the landed tree and
+member set to match the authorized candidate. A post-merge tree mismatch is
+`INCIDENT`/`REVERT_PENDING`, never `FAILED`. A failed receipt is
+`RECEIPT_PENDING`, not a successful landing.
 
 Failure paths:
 
-- stale base or changed candidate → reclassify/re-verify; permit invalid;
-- missing/expired/conflicting evidence → INCOMPLETE; no permit;
-- replay/double consume → DENY + incident;
-- root freeze/revocation/epoch change → DENY; re-verify;
-- partial/batch landing → FAILED/incident; no silent success;
-- verifier/root compromise → FREEZE; do not auto-recover.
+- stale base or changed candidate before merge → `INVALIDATED`/re-verify;
+- missing/expired/conflicting evidence → `INCOMPLETE`; no permit;
+- replay/double consume or stale fencing token → `DENY` + incident;
+- crash after `CONSUMED` → reconcile forge first; `ABANDONED` only if not
+  landed, `VERIFIED_LANDING`/`INCIDENT` if landed;
+- root freeze/revocation/epoch change → `FROZEN`/`INVALIDATED`; re-verify;
+- partial/batch landing → `PARTIAL_LANDING` incident; no silent success;
+- verifier/root compromise → `FREEZE`; do not auto-recover;
+- receipt failure after landing → `RECEIPT_PENDING`; retry idempotently.
 
 ## 10. Module contracts
 
@@ -451,9 +623,12 @@ merge queue, consume permit, land, observe result.
 - Input: landing object, host adapter credentials, candidate tree check.
 - Output: landing result, landed tree, host receipt.
 - Invariants: candidate tree check before consume; landed tree check after;
-  no direct merge bypass.
-- Errors: stale/missing candidate, host conflict, merge refused.
-- First adapter: GitHub. GitLab target. Gerrit gap.
+  no direct merge bypass. `CONSUMED` is a lease with owner/deadline/fencing
+  token; a crash is reconciled against the forge, not retried blindly.
+- Errors: stale/missing candidate, host conflict, merge refused, landed-tree
+  mismatch after merge (incident, not success).
+- First adapter: GitHub. GitLab target. Gerrit gap. Merge-queue prewarm is
+  target, not live.
 - Detail: [host adapters](hosts/host-adapters.md),
   [landing authority](admission/landing-authority.md).
 
@@ -479,7 +654,7 @@ required types/coverage/trust/freshness.
 - Invariants: subject binding, no missing/expired/conflicting required items,
   no self-graded independence.
 - Errors: unsigned vendor claim, duplicate conflict, expired policy/evidence,
-  unverified required signer.
+  below-required-trust signer.
 - Detail: [evidence collection](verification/evidence-collection.md).
 
 ### 10.4 Verifier and provenance
@@ -490,7 +665,12 @@ Independent execution and signed provenance for the verifier run.
 - Output: verification result, SLSA provenance, coverage statement.
 - Invariants: no signing key in the test sandbox; provenance binds inputs,
   builder, workflow, runner image; verifier identity is separate from author.
-- Errors: unavailable verifier, provenance mismatch, unobserved required stage.
+- Errors: unavailable verifier, provenance mismatch, unobserved required stage,
+  result channel inside candidate-controlled code.
+- Current gap: the main verifier can run candidate code in the same interpreter
+  that writes PASS, and test/config files are not yet base-pinned; provenance
+  may be valid while the test report remains `claimed`. R2+ required tests are
+  not unblocked until result-channel and test-input isolation exist.
 - Detail: [verifier provenance](verification/verifier-provenance.md),
   [trusted verifier](verification/trusted-verifier.md).
 
@@ -504,6 +684,10 @@ Authorization for one landing object.
 - Invariants: single-use, exact candidate tree, result tree = candidate tree,
   no head-tree-as-result, epoch/revocation/expiry bound.
 - Errors: stale base, candidate mismatch, replay, expired/revoked permit.
+- Permit TTL is capped by the earliest of policy expiry, root manifest/checkpoint
+  freshness, ledger checkpoint freshness, evidence/provenance expiry,
+  seat-registry validity, C0 approval expiry, and the permit TTL. The 600s cap is current behavior; a queue wait
+  longer than the remaining freshness must re-issue at activation or block.
 - Current status: v0.2 is implemented as an opt-in path; v0.1 remains the
   default. That gap must not be described as full default enforcement.
 - Detail: [permit signing](permits/permit-signing.md).
@@ -515,13 +699,21 @@ Append-only consumption/landing order with signed checkpoints/events.
 - Input: permit consumption, landing result, evidence digests.
 - Output: events, checkpoint, ledger receipt.
 - Invariants: hash chain, monotonic seq, prev binding, truncation/reorder
-  detection; checkpoint signature; event signatures optional but authoritative
-  when trusted keys are configured.
-- Errors: gap, replay, duplicate terminal event, invalid signature, checkpoint
-  mismatch.
+  detection relative to a pinned fresh checkpoint (independent witness target);
+  root checkpoint `ledger_anchor` checked; permit binds checkpoint seq+digest;
+  checkpoint signature; event signatures optional but authoritative when
+  trusted keys are configured.
+- A permit authorizes one eventual landing but may have bounded lease attempts:
+  `LEASE_ACQUIRED`/`LEASE_RENEWED` carry `(landing_object_id, slot, attempt,
+  owner, deadline, fencing_token)`; a takeover increments attempt and fence.
+  `CONSUMED` records the successful consumption, not the first attempt. A
+  conflict first reconciles the forge; `LANDED`/`VERIFIED_LANDING`,
+  `ABANDONED`, and `INCIDENT` are distinct outcomes.
+- Errors: gap, replay, stale fencing token, duplicate terminal event, invalid
+  signature, checkpoint/anchor mismatch, landed-tree mismatch.
 - Current status: local permit records/checkpoints and optional merge-event
-  signatures are implemented; root-pinned production key and default merger
-  signing remain target.
+  signatures are implemented; root-pinned production key, default merger
+  signing, persistent lease/fencing, and post-merge reconcile remain target.
 - Detail: [ledger](permits/ledger.md).
 
 ### 10.7 Root lifecycle
@@ -545,8 +737,8 @@ Registered review identities, roles, keys, independence, expiry.
 - Output: valid seats, quorum eligibility, offline cache with digest/epoch.
 - Invariants: distinct keys, role constraints, no duplicate seat, independence
   provenance, expiry tied to root/checkpoint.
-- Errors: unregistered/expired seat, duplicate identity, unverified
-  independence, revoked seat.
+- Errors: unregistered/expired seat, duplicate identity, claimed-only
+  independence where verified is required, revoked seat.
 - Detail: [seat registry](admission/seat-registry.md).
 
 ### 10.9 Review attestation
@@ -555,9 +747,14 @@ A seat’s decision over the exact subject.
 
 - Input: subject, seat/role, reviewed diff, scope, method, decision.
 - Output: signed attestation (human or agent), findings/coverage.
-- Invariants: cannot review own change; exact subject; role/scope; nonce/epoch;
-  R3 independence verified.
-- Errors: stale subject, invalid key, role mismatch, duplicate seat.
+- Invariants: cannot review own change; R2+ excludes author and same operator;
+  exact subject; role/scope; nonce/epoch; R3 independence verified. R3 review
+  binds the candidate tree, or the page must require a delta attestation when
+  head_tree != candidate_tree.
+- Errors: stale subject, author/operator conflict, invalid key, role mismatch,
+  duplicate seat.
+- Current gap: the base admission path is author-agnostic; R3 binds head tree.
+  R2+ is blocked until target author/candidate binding exists.
 - Detail: [reviewer onboarding](admission/reviewer-onboarding.md),
   [role contract](admission/role-contract.md).
 
@@ -577,10 +774,14 @@ Consumes permit and lands; no authority to create evidence/review.
 Public proof of authorization and coverage.
 
 - Input: permit, policy, evidence collection, quorum, root/epoch, landing.
-- Output: LandingReceipt/DecisionReceipt, ACA predicate, coverage statement.
-- Invariants: ACA never authorizes; receipt states what is not proven; digest
-  chain; no secret leakage.
+- Output: DecisionReceipt/LandingReceipt, ACA observation predicate, coverage
+  statement.
+- Invariants: ACA never authorizes; receipts state what is not proven; digest
+  chain; no secret leakage. Receipt v1 must carry coverage/trust, evidence
+  digests, root/checkpoint bindings, and a signature bundle.
 - Errors: missing coverage, inconsistent digest, unverifiable signature.
+- Current status: v0.1 receipt has no signature/coverage and depends on the
+  permit bundle; it is not the target public audit object.
 - Detail: [receipt trust model](../adr/0020-receipt-trust-model.md),
   [evidence collection](verification/evidence-collection.md).
 
@@ -602,31 +803,39 @@ Managed operations for the same proof model.
 
 - Input: tenant/deployment, custody/retention policy, telemetry.
 - Output: managed custody, HA, multi-tenant routing, audit/export, SLA.
-- Invariants: no second trust model; no root-key takeover; tenant isolation;
-  same schemas/invariants.
+- Invariants: no second consumer trust model; no root-key takeover; tenant
+  isolation; same schemas/invariants; no authorization/landing-adjacent private
+  keys. A Managed App is an explicit vendor trust domain; Regulated uses BYO App
+  or a consumer-controlled merger.
 - Errors: custody unavailable, tenant boundary violation, retention conflict.
 - Detail: [control plane service](control-plane/final-control-plane-service.md).
 
 ## 11. Failure and recovery model
 
-| Failure | Detection | Verdict | Recovery |
+| Failure | Detection | Verdict / state | Recovery |
 |---|---|---|---|
-| Stale base | live base ≠ permit base | DENY/INCOMPLETE | re-verify/rebind |
-| Rebase/squash changes tree | candidate/landed tree mismatch | DENY | re-verify |
-| Replay/double consume | permit/lease already consumed | DENY + incident | new permit after investigation |
+| Stale base | live base ≠ permit base | DENY/INVALIDATED | re-verify/rebind |
+| Rebase/squash before merge | candidate tree ≠ authorized tree | DENY/INVALIDATED | re-verify |
+| Landed tree ≠ candidate | forge landed result | INCIDENT/REVERT_PENDING | do not write FAILED; revert or new admitted change |
+| Replay/double consume | permit/lease/fencing token reused | DENY + incident | new permit only after investigation |
+| Crash after CONSUMED | ledger has lease, forge unknown | reconcile | forge-first: LANDED/ABANDONED/INCIDENT |
 | Forged check/evidence | producer/signature/subject mismatch | INCOMPLETE/DENY | re-produce by trusted source |
+| Self-graded test result | result channel inside candidate code | INCOMPLETE/claimed | isolate result channel or remove required type |
 | Missing evidence | required type absent | INCOMPLETE | produce required evidence |
 | Expired evidence | expiry < now | INCOMPLETE | refresh |
 | Conflicting evidence | duplicate/type conflict | INCOMPLETE | resolve; no majority vote |
 | Duplicate seat | same identity/key counted twice | INCOMPLETE | distinct seat |
+| Author/same-operator seat | R2+ target conflict | INCOMPLETE | independent operator/seat |
 | Non-independent R3 seat | registry says same operator | INCOMPLETE | verified independent seat |
 | Reviewer compromised | revocation/incident | FREEZE | revoke/re-review |
 | Verifier compromised | provenance/attestation failure | FREEZE | revoke/re-verify |
-| Root freeze | root checkpoint/freeze | DENY | wait for unfreeze/new epoch |
-| Root rotation/revocation | epoch mismatch | DENY | re-issue under new epoch |
+| Root freeze | root checkpoint/freeze record | FROZEN/DENY | wait for root-signed unfreeze/new freeze_seq |
+| Root rotation/revocation | epoch mismatch | INVALIDATED | re-issue under new epoch |
 | Key loss | no valid signer | INCOMPLETE/FREEZE | recovery ceremony |
-| Partial/batch landing | host result mismatch | FAILED/incident | reconcile, no silent success |
-| Ledger truncation/reorder | seq/prev/checkpoint mismatch | FREEZE | restore/incident |
+| Partial/batch landing | host result mismatch | PARTIAL_LANDING/INCIDENT | reconcile, no silent success |
+| Receipt failure after landing | no signed receipt | RECEIPT_PENDING | retry idempotently |
+| Ledger truncation/reorder | seq/prev/checkpoint/anchor mismatch | FREEZE | restore/incident |
+| Root compromise | external signal, not gate-detectable | FREEZE/incident | external recovery; do not auto-rotate |
 | Break-glass | explicit root action | ALLOW with incident | post-hoc review/freeze |
 
 Ambiguity is never PASS. Recovery must be explicit, auditable, and bound to a new
@@ -638,60 +847,118 @@ Modes:
 
 - **Demo**: local, ephemeral test keys, no root, non-authoritative.
 - **Observe**: real repo, evidence/trace feedback, no permit/authority.
+- **Shadow**: observe on a real PR; never publishes a `change-harness/verdict`
+  success and never becomes required.
 - **Enforce**: root-backed exact landing; required for merge authority.
 
-Editions:
+Editions (target/current):
 
-- **OSS**: complete single-deployment proof; self-hosted root; GitHub enforce;
-  local UI/CLI; R1–R3/C0 defined.
-- **Enterprise**: same proof model with managed custody/HSM/KMS, HA,
-  multi-tenant control plane, retention/compliance/export, SLA/support.
+- **OSS**: target complete single-deployment proof; self-hosted root; GitHub
+  enforce; local UI/CLI; R1–R3/C0 defined. Current live ceiling is R0-preview,
+  single-tenant; R1+ is blocked.
+- **Enterprise**: target same proof model with managed custody/HSM/KMS, HA,
+  multi-tenant control plane, retention/compliance/export, SLA/support. Managed
+  custody does not hold root or authorization/landing-adjacent private keys; a
+  managed App is a declared vendor trust domain.
 
 Hosts: GitHub first (App/merge queue/checks). GitLab self-hosted is the second
 adapter; Gerrit remains a documented gap. `LandingPort` is provider-neutral.
 
 Root profiles: Basic/Standard/Regulated defaults, with the security threshold
-raised, never lowered, by deployment policy. Enterprise managed keys never
-become the consumer’s root.
+raised, never lowered, by deployment policy. Basic must not claim separation of
+powers if gate/verifier/merger/ledger share one key; R2+ needs at least
+Standard. Enterprise managed keys never become the consumer’s root.
 
 ## 13. Latency and bottleneck controls
 
-Enforce p95 targets, excluding reviewer/root wait:
+Machine-only p95 targets (evidence start → verdict, excluding reviewer/root
+wait):
 
-| Risk | p95 |
-|---|---|
-| R1 | ≤ 2 minutes |
-| R2 | ≤ 10 minutes |
-| R3 | ≤ 30 minutes |
-| C0 | human-bound; no automated budget |
+| Risk | Machine-only p95 | End-to-end target |
+|---|---|---|
+| R1 | ≤ 2 minutes | same; one seat |
+| R2 | ≤ 10 minutes | includes two-seat wait; measure separately |
+| R3 | ≤ 30 minutes | includes independent/security seat wait |
+| C0 | human-bound | no automated SLO |
+
+Rules:
+
+- publish machine-only and end-to-end p95 separately; never hide reviewer/root
+  wait in the machine-only number;
+- permit TTL must cover the remaining root/checkpoint/evidence freshness plus
+  the queue wait; if not, re-issue at `ACTIVE` or block; a 600s permit must not
+  be used behind a 10–30 minute queue;
+- permit issuance is at queue activation or uses a bounded renewal; base/candidate
+  churn is a documented assumption, not hidden from SLOs;
+- C0 availability is a human/root duty-roster problem; it cannot be solved by
+  weakening evidence.
 
 Controls:
 
 - parallel evidence collection;
 - reuse by exact base/candidate/policy;
-- candidate/merge-queue prewarm;
+- candidate/merge-queue prewarm (target, not live);
 - fail-fast with actionable missing/expired reasons;
 - local preflight for authors, authoritative verifier still independent;
 - one verifier run can attest multiple facts;
 - risk-tiered evidence; no R3 checks on R1;
 - no manual evidence JSON; no duplicate scans;
-- observe/async first, enforce only where policy requires.
+- observe/shadow first, enforce only where policy requires.
 
 Bottleneck metrics: verifier queue time, independent-seat availability, C0 root
-latency, INCOMPLETE rate, evidence collection time. High-risk paths may be slower
-by design; they must not silently lower evidence to hit a budget.
+latency, INCOMPLETE rate, evidence collection time, reviewer attestation intake.
+High-risk paths may be slower by design; they must not silently lower evidence
+to hit a budget.
 
 ## 14. Assurance and standards
 
-Public interoperability contract: **ACA + EvidenceCollection**, using
-in-toto/DSSE/Sigstore. Permit/RootManifest/RootCheckpoint remain internal
-authorization objects; receipts are public audit objects.
+**Draft target public profile**, not yet a public contract: **ACA +
+EvidenceCollection**, using in-toto/DSSE/Sigstore. Permit/RootManifest/
+RootCheckpoint remain internal authorization objects; DecisionReceipt/
+LandingReceipt are public audit objects. ACA is an observation predicate, not a
+receipt and not authorization.
+
+Object boundary:
+
+| Object | Mode | Public? | Role | Current status |
+|---|---|---|---|---|
+| ACA | observe | draft | observation predicate | target; no public schema/vector yet |
+| EvidenceCollection | enforce | draft | evidence set | target |
+| EvidencePolicy / EvidenceSummary | enforce | draft | rules / summary | target |
+| Permit | enforce | internal | sole authorization | v0.1 live; v0.2 opt-in |
+| RootManifest / RootCheckpoint | root | internal | trust anchor/freshness | target; single-key current |
+| DecisionReceipt / LandingReceipt | audit | draft | proof record | v0.1 not coverage/signature complete |
+
+Required-type mapping (draft):
+
+| Policy required type | Item kind | Item `type` |
+|---|---|---|
+| `verifier_provenance` | verifier | `https://slsa.dev/provenance/v1` |
+| `test` | test | `change-harness/test-report/v1` |
+| `policy_decision` | policy | `change-harness/policy-decision/v1` |
+| `dependency_scan` | scan | `change-harness/dependency-scan/v1` |
+| `review_attestation` | review | `change-harness/review-attestation/v1` |
+| `sbom` / `aibom` | scan | CycloneDX/SPDX or `change-harness/aibom/v1` |
+
+A policy may add types; the mapping must be published before an external
+producer can be expected to satisfy it.
+
+Before calling this a public profile, the following must exist:
+
+1. one `spec/public/profile.md` naming payload types, schema `$id`s, canonical
+   fields, and exclusions;
+2. versioned JSON Schemas for ACA and EvidenceCollection (then Policy/Summary/
+   Receipt);
+3. DSSE/in-toto envelope rules and a `VerificationBundle` with root/checkpoint/
+   revocation/keys;
+4. executable positive and negative vectors, not placeholder tables;
+5. one external producer and one external consumer passing the vectors.
 
 Assurance gates:
 
 1. independent security/distributed-systems review of ADR 0045–0048 and this
    contract;
-2. versioned schemas + conformance vectors, including negative cases;
+2. versioned schemas + executable conformance vectors, including negative cases;
 3. an external producer and consumer passing the vectors;
 4. a formal model of landing/permit/ledger/root properties;
 5. an adversarial benchmark against documented baselines;
@@ -700,7 +967,8 @@ Assurance gates:
 Current status: internal design is strong; external review/formal/benchmark and
 external implementation are not done. The ledger event signature has a
 cross-language conformance vector; that is evidence of canonicalization, not
-external interoperability. Do not use “advanced”, “industry-leading”, or
+external interoperability. The v0.1 receipt is not the target public audit
+object. Do not use “advanced”, “industry-leading”, “public contract”, or
 “conforms” publicly before the gates.
 
 ## 15. Traceability matrix
@@ -709,19 +977,20 @@ external interoperability. Do not use “advanced”, “industry-leading”, or
 |---|---|---|---|---|---|
 | Approval is prose | exact authority | I1–I4 | permit, landing, evidence | stale/rebase/replay vectors | D2, D43 |
 | Approved object ≠ landed object | authorize the object | I1–I3 | LandingPort, permit, merger | candidate-tree mismatch | D29–D31 |
-| Evidence grades own homework | independent evidence | I5–I6 | verifier, evidence | forged-check/negative vectors | D18–D20, D44 |
-| Authority is conflated | separation of powers | I7–I8, I11 | root, seats, merger | seat/quorum tests | D33–D37, D45 |
+| Evidence grades own homework | independent evidence + isolated result channel | I5–I6 | verifier, evidence | forged-check/negative vectors | D18–D20, D44, D50 |
+| Authority is conflated | separation of powers + author exclusion | I7–I8, I11, I13 | root, seats, merger | seat/quorum tests | D33–D37, D45, D51 |
 | Decision evaporates | replayable proof | I9 | ledger, receipts | chain/checkpoint vectors | D10, D14 |
 | Per-PR burden | automation/latency | I10, §13 | CI, collector, verifier | p95/INCOMPLETE metrics | D46 |
 | Developer first minute | local exact-landing | §2.3 | CLI/UI, demo | demo acceptance | D49 |
-| Interoperability | standard proof | I12 | ACA/collection | external producer/consumer | D43, D6, D8 |
+| Interoperability | standard proof (draft until schemas/vectors) | I12 | ACA/collection | external producer/consumer | D43, D6, D8 |
 | Enterprise scale | same proof, ops | §2.4 | control plane | tenant/custody tests | D48 |
 
 ## 16. Open, deferred, and not-live
 
 Recommended/external decisions:
 
-- D6: neutral home/namespace for ACA; public profile is decided, venue is not.
+- D6: neutral home/namespace for ACA; the ACA/EvidenceCollection object choice
+  is decided, but the public profile is draft until schemas/vectors exist.
 - D8: first external producer/consumer; candidates only, no interop claim yet.
 - D16: managed/BYOK custody details; Enterprise boundary is decided.
 - D38: reviewer setup primary path (UI vs TUI); agent seats are decided.
@@ -738,14 +1007,26 @@ Blocked:
 
 Not live (design target):
 
-- v0.2 candidate-tree default enforcement;
-- root-pinned merge-ledger key and default merger signing;
-- root rotation/revocation/freeze runtime;
-- live root-signed seat registry and C0 approval/revocation closure;
+- R1/R2/R3 live routing; the current live ceiling is R0-preview, and R1+ is
+  blocked by the missing registry/admission variables. R0-preview is the
+  adoption Tier 3 preview, not a general authority class.
+- v0.2 candidate-tree default enforcement; v0.1 still uses the head tree.
+- root-pinned merge-ledger key, default merger signing, persistent lease/
+  fencing, and post-merge reconcile.
+- root rotation/revocation/freeze runtime; single-key root, ADR 0046 Proposed.
+- live root-signed seat registry; R2+ author/operator exclusion; R3 verified
+  trust-domain independence; R3 review candidate binding.
+- C0 target path: per-change root + two C0-scoped seats. Current C0 has 0
+  reviewers; C0 standing grants are rejected.
 - EvidenceCollection/EvidencePolicy and verifier provenance enforcement;
-- local `ch demo` first-value workflow;
-- independent external review/formal model/conformance/benchmark;
-- Enterprise managed custody/HA/multi-tenant/compliance.
+  isolated test result channel and base-controlled test/config inputs;
+  per-type max-age/coverage.
+- DecisionReceipt/LandingReceipt v1 coverage/signature; public receipt schema.
+- local `ch demo` first-value workflow; the current command is a scaffold.
+- draft public profile schemas/vectors; independent external review/formal
+  model/conformance/benchmark.
+- Enterprise managed custody/HA/multi-tenant/compliance/SLA; managed custody
+  key boundary; air-gapped profile.
 
 ## 17. References
 

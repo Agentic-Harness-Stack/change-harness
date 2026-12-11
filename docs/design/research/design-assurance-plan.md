@@ -138,7 +138,7 @@ The design docs are the source; this plan does not authorize code changes.
 - Design audit: complete at design level; PR #786 is merged. The
   [design contract](../design-contract.md) now synthesizes the product,
   architecture, and module decisions.
-- Decision register: 41 decided, 4 recommended (D6 ACA home, D8 first external
+- Decision register: 43 decided, 4 recommended (D6 ACA home, D8 first external
   producer/consumer, D16 managed/BYOK assurance, D38 reviewer setup), 0 open,
   3 deferred, 1 blocked-on-root.
 - Conformance vectors: ledger-event signature has a cross-language vector; no

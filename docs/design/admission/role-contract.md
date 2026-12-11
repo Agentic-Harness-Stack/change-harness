@@ -24,27 +24,67 @@ Quorum and routing are **reviewer-only**.
 
 | Risk | Reviewers | Additional authority |
 |---|---|---|
-| R0 | 0 | verifier + adjudicator + merger |
+| R0-preview | 0 | verifier + adjudicator + merger; current v0.1 preview only |
 | R1 | 1 registered reviewer + hidden/verification | verifier + adjudicator + merger |
 | R2 | 2 distinct reviewer seats (independence claimed; verified only with supporting evidence) | verifier + adjudicator + merger |
-| R3 | 2 distinct reviewer seats (independence claimed; verified only with supporting evidence) | root authority via signed standing grant; per-change root only for C0-critical |
-| C0-scoped **target** | 2 distinct reviewer seats (independence claimed) | root-signed standing grant; no per-PR root; **not a current routed risk class** |
-| C0-critical **current** | 0 | per-change root approval; never auto-merge |
+| R3 | 2 distinct reviewer seats: owner/domain + independent/security; independent/security seat must be verified; claimed ⇒ INCOMPLETE | root authority via root-signed R3 standing grant; otherwise per-change root or block |
+| C0 **target, all scopes** | 2 distinct C0-scoped reviewer seats | per-change root approval + seat threshold proof; **no C0 standing grant** |
+| C0 **current** | 0 | per-change root approval; never auto-merge |
 
-The C0-scoped row is target-only. `src/change_harness/policy/roles.py` has no
-`C0-scoped` profile; the current `C0` route is per-change root with 0 reviewers.
-The standing-grant verifier branch is not live and must not be enabled until it
-verifies signatures and recomputes quorum. See ADR 0002's implementation status.
+The C0 row is target-only: `src/change_harness/policy/roles.py` still routes C0
+as per-change root with 0 reviewers. The target is per-change root plus two
+scoped seats, not a C0-scoped standing grant. R3 may use a root-signed standing
+grant, but that grant cannot cover C0. The standing-grant verifier branch is not
+live and must not be enabled until it verifies signatures and recomputes quorum.
+See ADR 0002's implementation status.
 
-R1 deliberately does **not** claim pairwise/strong independence: one registered reviewer cannot prove that it is not the author, and author identity is out of scope. R1 is a **conditional risk acceptance**: tests-only scope, one registered reviewer, hidden/verification, and full audit; R2 requires two reviewers before expansion. Hidden/verification reduce test bypass and code-quality risk, but they do not prevent a same operator from controlling the author and reviewer. R2 requires two reviewers in different seats; verified independence can only start there, and only with supporting registry/credential evidence. On top of that, `_distinct_conflict` can require that accepted reviewers differ in vendor, model family, framework and context, each governed by its own `require_distinct_*` policy flag. Credential and trust domain are **not** checked, because `Attestation` carries no such fields: a claim that two reviewers hold different credentials or live in different trust domains cannot currently be verified by this gate. Every one of these claims is self-reported at attestation time, so distinctness here means "the claims differ", not "independent judgments were proven".
+R1 deliberately does **not** claim pairwise/strong independence: one registered
+reviewer cannot prove that it is not the author, and author identity is out of
+scope in the current base path. R1 is a **conditional risk acceptance**:
+tests-only scope, one registered reviewer, hidden/verification, and full audit;
+R2 requires two reviewers before expansion. Hidden/verification reduce test
+bypass and code-quality risk, but they do not prevent a same operator from
+controlling the author and reviewer. R2 requires two reviewers in different
+seats; verified independence can only start there, and only with supporting
+registry/credential evidence. On top of that, `_distinct_conflict` can require
+that accepted reviewers differ in vendor, model family, framework and context,
+each governed by its own `require_distinct_*` policy flag. Credential and trust
+domain are **not** checked in the current schema, because `Attestation` carries
+no such fields: a claim that two reviewers hold different credentials or live in
+different trust domains cannot currently be verified by this gate. Every one of
+these claims is self-reported at attestation time, so distinctness here means
+"the claims differ", not "independent judgments were proven".
 
-There is no author-framework inequality requirement. The author's identity, vendor, model, framework, and context are not read by admission.
+Target rule (Design Contract): R2+ excludes the author and any seat controlled
+by the same operator; R3 requires verified operator/trust-domain independence.
+The base path does not enforce this yet, so R2+ is blocked until it does.
 
-Attestations bind repository, change id, head_sha/head_tree, policy, nonce, and expiry. Base is recorded as context, not as a reuse key. The landing object (including the candidate/result tree) is bound at permit issuance, not by the reviewer attestation. The authority set is hashed into the permit.
+There is no author-framework inequality requirement in the current base path.
+The target adds author/operator exclusion; it does not infer independence from
+model family alone.
+
+Attestations bind repository, change id, head_sha/head_tree, policy, nonce, and
+expiry. Base is recorded as context, not as a reuse key. The landing object
+(including the candidate/result tree) is bound at permit issuance, not by the
+reviewer attestation. The authority set is hashed into the permit. Target R3
+review binds the candidate tree, or requires a delta attestation when
+head_tree != candidate_tree; current attestations bind the head tree.
 
 ## Self-review
 
-Self-review prevention is explicitly **out of scope** for the base admission contract. The base path does not resolve or consume author identity, so it does not and cannot establish whether an approver is the author or fixer. A deployment that requires that separation opts in to the optional ADR 0009 overlay (`author-principal-mapping`), which supplies author aliases and an auditable binding; it excludes matching attestations from quorum but is not identity evidence, independence, or part of this base contract. The overlay is off by default; with it off the live workflow records that self-review exclusion is not enforced.
+Self-review prevention is explicitly **out of scope** for the current base
+admission contract. The base path does not resolve or consume author identity,
+so it does not and cannot establish whether an approver is the author or fixer.
+A deployment that requires that separation opts in to the optional ADR 0009
+overlay (`author-principal-mapping`), which supplies author aliases and an
+auditable binding; it excludes matching attestations from quorum but is not
+identity evidence, independence, or part of this base contract. The overlay is
+off by default; with it off the live workflow records that self-review exclusion
+is not enforced.
+
+Design Contract target: R2+ must exclude the author and same-operator seats;
+R3/C0 require verified operator/trust-domain separation. Until the base path
+enforces this, the target rule is not live and R2+ is blocked.
 
 ## Feedback loop
 
@@ -80,11 +120,12 @@ target makes that honesty part of the evidence contract.
   receipt must say which it is; do not render both at one confidence. The
   current attestation schema has no credential/trust-domain fields.
 - Attestations and decision receipts carry coverage:
-  `executed/observed/unobserved` for activity and
-  `verified/claimed/unverified` for authority (independence, identity, policy,
-  evidence). Missing required coverage is `INCOMPLETE`. A decision receipt names
-  a detached signature bundle; it does not embed a signature and is not a
-  permit.
+  `executed/observed/unobserved` for activity, `raw/claimed/verified` for
+  evidence trust, and `claimed/verified` for independence/identity. `raw` is not
+  usable for required evidence; required types need `verified`; R3
+  independent/security independence needs `verified`. Missing required coverage
+  is `INCOMPLETE`. A decision receipt names a detached signature bundle; it does
+  not embed a signature and is not a permit.
 - Agent reviewer seats are identities with keys, not free-text names. Agent
   model/provider provenance is self-reported unless provider/gateway-signed;
   it is an input, never authority.

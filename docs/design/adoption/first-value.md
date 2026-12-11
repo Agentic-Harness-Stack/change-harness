@@ -43,7 +43,7 @@ marketing page:
 ```
 schema: change-harness/demo/v0.1
 scenario: clean | forge-check | rebase-stale | replay | tamper
-verdict: PASS | BLOCKED | INCOMPLETE
+verdict: ALLOW | DENY | INCOMPLETE
 checks: [{id, status, reason, real|synthetic}]
 receipt: {schema, digest, signature: null}   # non-authoritative
 authorizes_merge: false

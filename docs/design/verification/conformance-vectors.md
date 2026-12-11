@@ -39,6 +39,8 @@ Related: [verifier provenance](verifier-provenance.md),
         "root_checkpoint_digest": "sha256:<root-checkpoint>",
         "root_checkpoint_state": "active",
         "ledger_checkpoint_seq": 17,
+  "ledger_checkpoint_digest": "sha256:<ledger-checkpoint>",
+      "ledger_checkpoint_digest": "sha256:<ledger-checkpoint>",
         "seat_registry_digest": "sha256:<seat-registry>",
         "gate_nonce": "<gate-nonce>",
         "command": ["ch", "verify", "--repo", "owner/repo"]
@@ -91,6 +93,7 @@ unique; signature covers the DSSE PAE; provenance is not expired.
   "base": {"commit": "<base>", "tree": "<base-tree>"},
   "head": {"commit": "<head>", "tree": "<head-tree>"},
   "candidate_tree": {"tree": "<candidate-tree>", "strategy": "merge"},
+  "diff_digest": "sha256:<diff>",
   "policy": {"id": "default", "version": 1, "digest": "sha256:<policy>", "engine": "opa", "epoch": 7},
   "root_manifest_digest": "sha256:<root-manifest>",
   "epoch": 7,
@@ -98,9 +101,16 @@ unique; signature covers the DSSE PAE; provenance is not expired.
   "root_checkpoint_digest": "sha256:<root-checkpoint>",
   "root_checkpoint_state": "active",
   "ledger_checkpoint_seq": 17,
+  "ledger_checkpoint_digest": "sha256:<ledger-checkpoint>",
+      "ledger_checkpoint_digest": "sha256:<ledger-checkpoint>",
   "seat_registry_digest": "sha256:<seat-registry>",
   "seat_registry_version": 3,
   "seat_registry_epoch": 7,
+  "coverage": {
+    "executed": ["verifier", "test", "policy", "scan", "review"],
+    "observed": [],
+    "unobserved": []
+  },
   "items": [
     {
       "kind": "verifier",
@@ -114,14 +124,58 @@ unique; signature covers the DSSE PAE; provenance is not expired.
       "epoch": 7
     },
     {
+      "kind": "test",
+      "type": "change-harness/test-report/v1",
+      "digest": "<test-envelope-digest>",
+      "signer": {"kind": "workload", "identity": "https://change-harness.dev/verifier/<deployment>", "key_id": "<verifier-key>"},
+      "subject": {"base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "policy_digest": "sha256:<policy>"},
+      "coverage": {"executed": ["unit", "integration"], "observed": [], "unobserved": []},
+      "expires_at": "2026-12-10T16:00:00Z",
+      "nonce": "<nonce-test>",
+      "epoch": 7
+    },
+    {
+      "kind": "scan",
+      "type": "change-harness/dependency-scan/v1",
+      "digest": "<dependency-scan-envelope-digest>",
+      "signer": {"kind": "workload", "identity": "https://security.example/workflow", "key_id": "<security-key>"},
+      "subject": {"base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "policy_digest": "sha256:<policy>"},
+      "coverage": {"executed": ["dependency-scan"], "observed": [], "unobserved": []},
+      "expires_at": "2026-12-10T16:00:00Z",
+      "nonce": "<nonce-scan>",
+      "epoch": 7
+    },
+    {
+      "kind": "policy",
+      "type": "change-harness/policy-decision/v1",
+      "digest": "<policy-decision-envelope-digest>",
+      "signer": {"kind": "workload", "identity": "https://change-harness.dev/verifier/<deployment>", "key_id": "<verifier-key>"},
+      "subject": {"base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "policy_digest": "sha256:<policy>"},
+      "coverage": {"executed": ["policy"], "observed": [], "unobserved": []},
+      "expires_at": "2026-12-10T16:00:00Z",
+      "nonce": "<nonce-policy>",
+      "epoch": 7
+    },
+    {
       "kind": "review",
       "type": "change-harness/review-attestation/v1",
-      "digest": "<review-envelope-digest>",
+      "digest": "<review-envelope-digest-a>",
       "signer": {"kind": "key", "identity": "seat-a", "key_id": "<seat-a-key>"},
       "subject": {"base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "policy_digest": "sha256:<policy>"},
       "coverage": {"executed": ["review"], "observed": [], "unobserved": []},
       "expires_at": "2026-12-10T16:00:00Z",
-      "nonce": "<nonce>",
+      "nonce": "<nonce-a>",
+      "epoch": 7
+    },
+    {
+      "kind": "review",
+      "type": "change-harness/review-attestation/v1",
+      "digest": "<review-envelope-digest-b>",
+      "signer": {"kind": "key", "identity": "seat-b", "key_id": "<seat-b-key>"},
+      "subject": {"base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "policy_digest": "sha256:<policy>"},
+      "coverage": {"executed": ["review"], "observed": [], "unobserved": []},
+      "expires_at": "2026-12-10T16:00:00Z",
+      "nonce": "<nonce-b>",
       "epoch": 7
     }
   ],
@@ -130,9 +184,15 @@ unique; signature covers the DSSE PAE; provenance is not expired.
 }
 ```
 
-Acceptance: JCS digest covers header + items + conflicts, excluding
+Acceptance: this is an illustrative target vector, not yet an executable
+fixture. JCS digest covers header + items + conflicts, excluding
 `collection_digest`/`trust`/summary; every item binds its own subject; no raw
-item satisfies a required type.
+item satisfies a required type. The R2 policy below requires two review seats;
+the collection now carries two distinct review items. Items are shown in
+logical order; the canonical JCS order is `(kind, type, signer.key_id, digest)`
+before hashing. Item subjects in this example are abbreviated; the canonical
+subject also carries `repo`, `epoch`, and `diff_digest`, and repeated
+header/item fields must match.
 
 ## 3. EvidenceSummary vector
 
@@ -142,21 +202,26 @@ item satisfies a required type.
   "collection_digest": "sha256:<collection>",
   "verifier_key_id": "<verifier-key>",
   "coverage": {
-    "activity": {"executed": ["verifier", "review"], "observed": [], "unobserved": []},
-    "authority": {"verified": ["review"], "claimed": [], "unverified": []},
+    "activity": {"executed": ["verifier", "test", "policy", "scan", "review"], "observed": [], "unobserved": []},
+    "authority": {"verified": ["review"], "claimed": [], "raw": []},
     "incomplete_reasons": []
   },
   "items": [
     {"digest": "<provenance-envelope-digest>", "trust": "verified", "reason": "functionary+freshness+subject"},
-    {"digest": "<review-envelope-digest>", "trust": "verified", "reason": "seat key registered"}
+    {"digest": "<test-envelope-digest>", "trust": "verified", "reason": "isolated result channel + subject"},
+    {"digest": "<policy-decision-envelope-digest>", "trust": "verified", "reason": "policy functionary + subject"},
+    {"digest": "<dependency-scan-envelope-digest>", "trust": "verified", "reason": "security functionary + subject"},
+    {"digest": "<review-envelope-digest-a>", "trust": "verified", "reason": "seat-a key registered"},
+    {"digest": "<review-envelope-digest-b>", "trust": "verified", "reason": "seat-b key registered"}
   ],
   "verdict": "PASS",
   "signature_bundle": {"digest": "sha256:<summary-sig>", "media_type": "application/vnd.dev.sigstore.bundle+json;version=0.3"}
 }
 ```
 
-Acceptance: summary is verifier-signed; `verified` is required for every
-required type; `claimed`/`raw` never satisfy; `INCOMPLETE` never passes.
+Acceptance: illustrative target only; summary is verifier-signed; `verified` is
+required for every required type; `claimed`/`raw` never satisfy; `INCOMPLETE`
+never passes. Executable fixtures are required before a conformance claim.
 
 ## 4. EvidencePolicy vector
 
@@ -172,9 +237,14 @@ required type; `claimed`/`raw` never satisfy; `INCOMPLETE` never passes.
   "epoch": 7,
   "stages": {
     "verifier": {
-      "required": ["verifier_provenance", "test", "policy_decision"],
+      "required": ["verifier_provenance", "test", "policy_decision", "dependency_scan"],
       "functionaries": [{"type": "key", "id": "<verifier-key>"}],
       "rego": [{"name": "tests", "module_digest": "sha256:<rego>"}]
+    },
+    "security": {
+      "required": ["dependency_scan"],
+      "functionaries": [{"type": "key", "id": "<security-key>"}],
+      "rego": []
     },
     "review": {
       "required": ["review_attestation"],

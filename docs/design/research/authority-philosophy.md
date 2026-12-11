@@ -97,8 +97,8 @@ The principles that follow:
 
 - **Epistemic honesty.** Bernstein's "receipt states its own coverage gap" is a
   higher standard than our current evidence story. We need `executed`,
-  `observed`, and `unobserved` and, for authority, `verified`, `claimed`, and
-  `unverified` to be machine-readable.
+  `observed`, and `unobserved`, evidence `raw/claimed/verified`, and
+  independence/identity `claimed/verified` to be machine-readable.
 - **Deterministic coordination.** Bernstein publicly claims no LLM in the
   coordination loop. Reviewer seats can be models, so the defensible claim is:
   **deterministic adjudication over untrusted attestations; models may draft and
@@ -129,7 +129,7 @@ Six principles:
 3. **Produce evidence outside the change and recompute it in the gate.** The PR
    cannot grade its own homework.
 4. **State the coverage.** Executed/observed/unobserved and
-   verified/claimed/unverified are first-class; `incomplete` blocks; "nothing
+   raw/claimed/verified are first-class; `incomplete` blocks; "nothing
    happened here" and "we were not watching here" stay distinguishable offline.
    Independence, identity, policy, and evidence all carry a coverage/trust
    statement.
@@ -235,7 +235,7 @@ metaphor.
 | Principle | Design change |
 |---|---|
 | Proof of authorization | Separate EvidenceEnvelope, ReviewAttestation, Permit, DecisionReceipt, LandingReceipt, ACA; ACA never authorizes |
-| Coverage-honest | `executed/observed/unobserved` + `verified/claimed/unverified`; `incomplete` never passes; expired evidence is incomplete |
+| Coverage-honest | `executed/observed/unobserved` + `raw/claimed/verified` (independence `claimed/verified`); `incomplete` never passes; expired evidence is incomplete |
 | Entrenched root | Root signs policy/spec/pins/grants; amendment/succession; no public "constitutional" claim before the root ceremony and #672 |
 | Separation of powers | Verifier/adjudicator/merger/root identities; check is not merge authority |
 | Deterministic adjudication | Models may draft/attest; deterministic code counts, checks, orders, permits, lands; pin Git/merge algorithm |

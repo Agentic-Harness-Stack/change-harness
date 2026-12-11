@@ -141,13 +141,16 @@ The service, its database, its workers, its backups, and the Remote UI MUST NOT
 hold or receive:
 
 - consumer root private keys, passphrases, or root signing material;
+- gate, permit, verifier, merger, ledger, checkpoint, or seat private keys;
 - reviewer private keys, reviewer model tokens, or reviewer inference
   credentials/costs;
 - Managed App private keys;
 - private-deployment GitLab bot tokens or any host credential that can merge.
 
 The Managed App private key is **app-global** and lives in an HSM/KMS controlled
-by the signer/publisher (ADR 0044 §1). Installation access tokens are
+by the signer/publisher (ADR 0044 §1). It is an explicit **vendor trust domain**,
+not the same trust model as a consumer root; Regulated deployments must use a
+BYO App or a consumer-controlled merger. Installation access tokens are
 per-installation, short-lived, and cached no longer than their expiry minus a
 safety margin. There is no per-installation private key. The service stores
 secret **references** (KMS key ids, secret-manager paths) only; a secret broker

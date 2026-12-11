@@ -3,7 +3,7 @@
 
 # Change Harness
 
-### Code trust infrastructure for the agent era
+### The merge gate for agent-written changes
 
 <p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"/></a>
@@ -17,7 +17,7 @@
 
 </div>
 
-Concretely, Change Harness is an **authorization and evidence layer for code changes**. As agents take on a growing share of software development, it answers one question at the point of merge: is this exact code tree authorized, who authorized it, on what evidence, and can that be verified again later?
+Concretely, Change Harness is a **merge gate and authorization/evidence layer for code changes** — not a merge queue or a test runner. It decides whether a candidate tree may enter one, and why. As agents take on a growing share of software development, it answers one question at the point of merge: is this exact code tree authorized, who authorized it, on what evidence, and can that be verified again later?
 
 A change lands not because of who the agent is or what status check it reports, but because of evidence collected independently of the change, a single-use authorization bound to the exact code, and human-held top-level authority. Every decision is signed and recorded.
 
@@ -139,15 +139,15 @@ The comparison reflects native/default capabilities as of December 2026; configu
 
 | Level | Typical scope | Admission |
 | --- | --- | --- |
-| R0 | Docs, tests, dependency updates with provenance | Deterministic auto-merge |
+| R0-preview | Current v0.1 preview; docs/tests with provenance | Deterministic auto-merge only as the preview path; not a general authority class |
 | R1 | Small non-protected code changes | One registered reviewer plus evidence |
 | R2 | Ordinary code, contracts, schemas, deploy config | Two independent reviewers |
 | R3 | Security, auth, release, infrastructure | Two independent reviewers plus a root-signed standing grant |
-| C0 | Root, spec, `.github/workflows/**` | Root approval; never auto-merges |
+| C0 | Root, spec, `.github/workflows/**` | Per-change root approval + two C0-scoped seats; never auto-merges |
 
-In the target state, risk levels R0–R3 apply. C0 is the constitutional set, not a risk level: `root/**`, `spec/**`, and `.github/workflows/**`. Pinned gate inputs are R2 and become C0 by composition when their pin moves. The reference deployment remains R0-only (see Status). Risk is computed by the gate from the real diff and policy; a change cannot choose its own.
+Backward-compatible policy/API labels still say R0–R3. In the target state, risk levels are R1–R3; R0 is the current v0.1 preview, not a general authority class. C0 is an authority class, not a numeric risk level: `root/**`, `spec/**`, and `.github/workflows/**`. Pinned gate inputs are R2 and become C0 by composition when their pin moves. The reference deployment remains R0-preview (see Status). Risk is computed by the gate from the real diff and policy; a change cannot choose its own.
 
-**Threat boundary:** Change Harness is designed to stop agent self-approval, self-generated evidence, check-name forgery, drift between the approved head and the landing tree, and permit replay. It does not defend against a malicious code-host administrator, a compromised root key, or a compromised privileged runner; these are explicitly drawn trust boundaries, not silent assumptions. See [RFC 0001](docs/rfc/0001-change-harness.md), [C0 and root](docs/design/authority/c0-and-root.md), and [permit and ledger semantics](docs/operations/gate/permit-and-ledger.md).
+**Threat boundary:** Change Harness is designed to stop agent self-approval, self-generated evidence, check-name forgery, drift between the approved head and the landing tree, and permit replay at R2+; R1 is a conditional risk acceptance and explicitly accepts residual same-operator self-review risk. It does not defend against a malicious code-host administrator, a compromised root key, or a compromised privileged runner; these are explicitly drawn trust boundaries, not silent assumptions. See [RFC 0001](docs/rfc/0001-change-harness.md), [C0 and root](docs/design/authority/c0-and-root.md), and [permit and ledger semantics](docs/operations/gate/permit-and-ledger.md).
 
 ## Documentation
 

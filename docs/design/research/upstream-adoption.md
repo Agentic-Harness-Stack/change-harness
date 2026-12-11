@@ -23,8 +23,8 @@
 |---|---|
 | `docs/rfc/0001-change-harness.md` §12-§15 | upstream 列表、stable seam、version channels、upstream watch、24h/72h、30 天 upstream-first、cost、C0/trust model |
 | `docs/design/authority/c0-and-root.md` | `upstream/pins.yaml` 与 `root/gates.lock` 属于 C0；root approval；revocations；forge lock/drift 为目标；freeze；1-of-1 风险 |
-| `docs/design/admission/c0-standing-grants.md` | R0-R3、C0-scoped、C0-critical 三层；standing grant + 两个独立 reviewer seats |
-| `docs/design/admission/role-contract.md` | R0/R1/R2/R3/C0 的 reviewer routing；reviewer-only independence 是 machine-checked tuple；author 不在范围内；secrets P0 |
+| `docs/design/admission/c0-standing-grants.md` | R0-preview / R1–R3 风险层；R3 standing grant；C0 所有 scope per-change root + 两个 C0-scoped seats；C0 grant 被拒绝 |
+| `docs/design/admission/role-contract.md` | R0-preview/R1/R2/R3/C0 的 reviewer routing；R2+ target author/operator exclusion；R3 candidate binding；secrets P0 |
 | `docs/design/architecture/runtime-contract.md` | evidence 必须由 main-controlled runner 生成，不能信任 PR job |
 | `docs/design/verification/verification-profile.md` | verify/merge/daily/weekly 四种 cadence；profile 是 adopter-owned contract |
 | `docs/design/history/signature-choice.md` | A1：cosign + root-held key；A2 keyless 后置 |
@@ -101,9 +101,8 @@
 | R0 | 0 | verifier + adjudicator + merger |
 | R1 | 1 registered reviewer + hidden/verification | verifier + adjudicator + merger |
 | R2 | 2 reviewer seats (independence claimed; verified only with supporting evidence) | verifier + adjudicator + merger |
-| R3 | 2 reviewer seats (independence claimed; verified only with supporting evidence) | root-signed standing grant; per-change root only for C0-critical |
-| C0-scoped | 2 reviewer seats (claimed independence) | root-signed standing grant；no per-PR human |
-| C0-critical | 0 | per-change root approval；never auto-merge |
+| R3 | 2 reviewer seats: owner/domain + independent/security | root-signed R3 standing grant; otherwise per-change root or block |
+| C0 (all scopes) | 2 C0-scoped reviewer seats (target); current 0 | per-change root approval + two seat proofs；**no C0 standing grant** |
 
 `role-contract.md` 的 base contract 只检查 distinct claimed principal/seat；vendor/model family/framework/context 的差异按 provenance 计入；credential/trust domain 不是当前 `Attestation` 字段，不能声称已验证。author 的身份/框架/model/context 不是 admission 输入，self-review 不在 base contract 范围内（ADR 0009）。`role-contract.md` 还指出一个 blocking P0：**repo-scoped Actions secrets 必须移到 protected environment 或 external signer，才能让 untrusted collaborators/agents 安全运行 PR workflows**。
 
@@ -547,7 +546,7 @@ upstream-watch opens task/PR
 - 两个独立 seat 的 attestation 可验证；
 - model unknown 不伪造；
 - non-gate upstream bump 不需要人工；
-- C0-scoped 走 grant，C0-critical 走 root。
+- C0 所有 scope 都走 per-change root；standing grant 只覆盖 R3，不能覆盖 C0。
 
 ### Phase 3（post-v0.1）：多 forge/ledger 后端
 
@@ -614,7 +613,7 @@ upstream-watch opens task/PR
 
 ## 14. 开放问题（需 C0/root 决策）
 
-1. **R3 root approval vs L5 no-human**：`role-contract.md` 的 R3 要求 root approval；`c0-standing-grants.md:7` 说 R0-R3 no human。哪个是目标？建议 R3 走 reviewer quorum + standing grant，per-change root 仅 C0-critical；但这要更新 role-contract。
+1. **R3 root authority**：R3 may use a root-signed R3 standing grant; without one it uses per-change root or blocks. C0 is always per-change root + two C0-scoped seats; C0 standing grants are rejected. This is aligned with the Design Contract.
 2. **OPA 迁移**：OPA 是 RFC/roadmap 目标；当前 custom classifier 是 shadow。确认迁移时间、bundle 签名、policy 分发。
 3. **DSSE/in-toto**：A1 cosign blob 是否足够 v0.1？A2/DSSE 何时必须？predicate 由谁定义？
 4. **Merge queue**：v0.1 是否接受 serial + actual tree + auto-revert 作为 exact-tree 的临时替代？还是必须上 merge queue？
@@ -641,7 +640,7 @@ upstream-watch opens task/PR
 | UP-008 | MergeQueuePort ADR | v0.1 fallback or post-v0.1 |
 | UP-009 | Ledger pre-merge CONSUMED + protection | replay/crash |
 | UP-010 | AgentPort/RuntimeManifest/attestation | M4 quorum; model unknown |
-| UP-011 | upstream standing grant | C0-scoped; C0-critical root |
+| UP-011 | upstream standing grant | R3 only; C0 uses per-change root |
 | UP-012 | `upstream-watch.yml` | weekly advisory/task |
 | UP-013 | docs/claims alignment | OPA/in-toto/ledger/merge queue no drift |
 | UP-014 | plan.json upstream node | roadmap/plan aligned |

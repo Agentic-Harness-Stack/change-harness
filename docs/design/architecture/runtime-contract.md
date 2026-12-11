@@ -41,5 +41,5 @@ with signed evidence, exact-tree binding, and a consumed permit can change that.
 A decision receipt with a detached signature bundle is also not authority: the
 merger requires a separate permit bound to the landing object and a consumed
 ledger slot. The receipt and ACA state their coverage
-(`executed/observed/unobserved`, `verified/claimed/unverified`) and what they do
+(`executed/observed/unobserved`, `raw/claimed/verified`) and what they do
 not prove.

@@ -3,7 +3,7 @@
 
 # Change Harness
 
-### 智能体时代的代码信任基础设施
+### 面向智能体变更的合并闸门
 
 <p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"/></a>
@@ -17,7 +17,7 @@
 
 </div>
 
-具体而言，Change Harness 是代码变更的**授权与证据层**。当智能体大规模参与软件开发，它在代码合并这一环节回答一个问题：将要落地的这棵精确代码树，是否经过独立验证、由谁授权、依据什么证据，以及事后能否复验。
+具体而言，Change Harness 是面向代码变更的**合并闸门与授权/证据层**——不是 merge queue，也不是 test runner；它决定一棵候选树是否允许进入合并，以及为什么。当智能体大规模参与软件开发，它在代码合并这一环节回答一个问题：将要落地的这棵精确代码树，是否经过独立验证、由谁授权、依据什么证据，以及事后能否复验。
 
 变更能否落地，不取决于智能体的身份或它给出的状态检查，而取决于在变更之外独立采集的证据、与实际代码严格绑定的一次性授权，以及人类保留的最高权限。每一次裁决都被签名记录。
 
@@ -141,13 +141,13 @@ ch why <变更路径> --policy policies/change-harness.policy.json
 | --- | --- | --- |
 | R0 | 文档、测试、带来源证明的依赖更新 | 确定性自动合并 |
 | R1 | 非保护代码的小幅变更 | 一名注册评审者加验证证据 |
-| R2 | 普通代码、契约、模式、部署配置 | 两名独立评审者 |
-| R3 | 安全、认证、发布、基础设施 | 两名独立评审者加根权限签署的常设授权 |
+| R2 | 普通代码、契约、模式、部署配置 | 两个不同 seat；独立性为 claimed，只有 registry 证据才 verified |
+| R3 | 安全、认证、发布、基础设施 | owner + independent/security seat，需验证 trust-domain 独立性，并加 root 签署的 R3 grant |
 | C0 | 根权限、规范、`.github/workflows/**` | 根权限审批，永不自动合并 |
 
-目标态下适用 R0–R3 风险等级。C0 是宪法级集合，不是风险等级：`root/**`、`spec/**` 和 `.github/workflows/**`。被 pin 的 gate 输入属于 R2，pin 移动时会因组合而成为 C0。参考部署仍是 R0-only（见「现状」）。风险由门禁根据真实 diff 和策略计算，变更不能自行选择。
+兼容策略/API 仍使用 R0–R3 标签。目标态风险等级是 R1–R3；R0 是当前 v0.1 预览，不是通用授权类。C0 是权威类，不是数字风险等级：`root/**`、`spec/**` 和 `.github/workflows/**`。被 pin 的 gate 输入属于 R2，pin 移动时会因组合而成为 C0。参考部署仍是 R0-preview（见「现状」）。风险由门禁根据真实 diff 和策略计算，变更不能自行选择。
 
-**威胁边界：** Change Harness 用于阻止智能体自审批、变更自造证据、检查名称伪造、批准版本与落地树漂移以及许可重放。它不防御恶意的代码托管平台管理员、被攻破的根权限密钥或被攻陷的特权运行器，这些是明确划定的信任边界，而非隐含假设。详见 [RFC 0001](docs/rfc/0001-change-harness.md)、[C0 与根权限](docs/design/authority/c0-and-root.md)与[许可与账本语义](docs/operations/gate/permit-and-ledger.md)。
+**威胁边界：** Change Harness 在 R2+ 用于阻止智能体自审批、变更自造证据、检查名称伪造、批准版本与落地树漂移以及许可重放；R1 是条件性风险接受，明确接受同 operator 自审的残余风险。它不防御恶意的代码托管平台管理员、被攻破的根权限密钥或被攻陷的特权运行器，这些是明确划定的信任边界，而非隐含假设。详见 [RFC 0001](docs/rfc/0001-change-harness.md)、[C0 与根权限](docs/design/authority/c0-and-root.md)与[许可与账本语义](docs/operations/gate/permit-and-ledger.md)。
 
 ## 文档
 

@@ -79,19 +79,26 @@ authoritative ledger on the gate/merge path; a local ledger is observation-only.
   `payloadType`, signatures over PAE); Basic may use a single ledger key only
   with its recorded profile coverage. A shape-checked signature is not enough.
 - **One live permit/lease per `landing_object_id`.** A second permit is refused
-  unless the first is `FAILED`/`ABANDONED`/`EXPIRED`/`INVALIDATED`; the ledger
-  records the transition, not just the attempt.
-- Events: `LEASE_ACQUIRED`, `LEASE_RENEWED`, `LEASE_EXPIRED`, `CONSUMED`,
-  `LANDED`, `VERIFIED_LANDING`, `FAILED`, `ABANDONED`, `REVERTED`,
-  `ROOT_ACTIVATED`, `ROOT_FROZEN`, `ROOT_UNFROZEN`, `PARTIAL_LANDING`,
-  `CHECKPOINT`.
+  unless the first is `ABANDONED`/`EXPIRED`/`INVALIDATED`; a landed-but-mismatched
+  object is `INCIDENT`, not `FAILED`. The ledger records the transition, not
+  just the attempt.
+- Events: `PERMIT_ISSUED`, `LEASE_ACQUIRED`, `LEASE_RENEWED`, `LEASE_EXPIRED`,
+  `CONSUMED`, `LANDED`, `VERIFIED_LANDING`, `ABANDONED`, `INCIDENT`,
+  `REVERTED`, `RECEIPTED`, `ROOT_ACTIVATED`, `ROOT_FROZEN`, `ROOT_UNFROZEN`,
+  `PARTIAL_LANDING`, `CHECKPOINT`.
+- `CONSUMED` is a lease event; a crash is reconciled against the forge, not
+  treated as a terminal failure. The current gate still writes `CONSUMED`
+  before merge and `FAILED` after a mismatch; that is a current gap to replace
+  with `INCIDENT`/reconcile.
 - `CONSUMED` is a bounded lease `(landing_object_id, slot, attempt, lease_owner,
   lease_deadline, fencing_token)`, not a one-shot irreversible write; a stale
   fencing token is replay.
 - **LedgerCheckpoint** is a separate signed object (`...ledger-checkpoint/v1`)
   over `(ledger_seq, records_digest, issued_at, expires, root_manifest_digest,
   epoch)`; it is distinct from the RootCheckpoint sequence. Both checkpoint
-  seqs are bound in the permit/receipt; they are never compared to each other.
+  seqs are bound in the permit/receipt. Their sequence spaces are not compared
+  directly, but the root checkpoint’s `ledger_anchor` must be at or before the
+  presented ledger checkpoint; equal seq means equal digest.
 - Pointer-based evidence: events carry `{uri, digest, media_type,
   retention_class, expires_at}`; raw evidence lives in CAS/object store, never
   inline. Expired evidence verifies as `INCOMPLETE`, never `PASS`.
