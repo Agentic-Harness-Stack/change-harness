@@ -11,6 +11,7 @@
 > 发布与声明边界：[Release channels](../../operations/release-channels.md)。
 > 设计审计：[Design Audit 2026-12-10](../../reports/audits/2026-12-10-design-page-audit.md)。
 > 页面细节：[页面清单](page-inventory.md)。
+> 产品系统重设计：[UI v2 product system](product-system-v2/README.md)。
 
 ## 0. 文档地图
 
