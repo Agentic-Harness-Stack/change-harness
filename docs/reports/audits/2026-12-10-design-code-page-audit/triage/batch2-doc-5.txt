@@ -1,0 +1,3 @@
+docs/adr/0009-author-agnostic-admission.md
+docs/adr/0023-live-root-placeholder-scope.md
+docs/adr/0030-reuse-ref-is-a-floor.md

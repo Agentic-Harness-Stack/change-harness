@@ -33,7 +33,8 @@ Last updated 2026-12-10 against `origin/main` `2d54dc3`; test counts are reporte
   native packaging, and the release/native/container/platform workflows.
 - **Still not implemented or claimed**: versioned multi-tenant service, HA
   Postgres/object-store/queue, Managed App HSM/KMS custody, live publisher/merger
-  wiring, GitLab UI, and ADR 0043 §6.3 gates G1-G11.
+  wiring, GitLab UI, and the G1-G11/G12 gates in
+`docs/design/control-plane/final-control-plane-service.md`.
 - **v0.1 distribution gap**: `ch demo`, PyPI trusted publishing, and the `uvx`
   path remain unfinished; the native/service artifacts are target previews, not
   v0.1 production claims. See [release channels](operations/release-channels.md).
@@ -53,12 +54,12 @@ Percentages are weighted against the target architecture, not the preview.
 | Verification framework | 15% | 78% | cadence/profile/execution/artifact digest, merge-tree prediction, structured hidden-test results; no merge_group scheduler |
 | Provider neutrality | 15% | 50% | ForgePort + GitHub/GitLab adapters; no Gerrit/integration |
 | Secrets/root governance | 15% | 40% | environment secrets done; ADR 0007 root-per-deployment, consumer scaffold, doctor identity checks; live signed registry open |
-| Pilot/adoption | 5% | 25% | preflight + runbook ready for one-repo adoption; zeren/doc-harness not yet adopted |
+| Pilot/adoption | 5% | 25% | Zeren is live enforce/R0 with a required verdict; doc-harness is shadow/R1; WorkBuddy is community-only; neither is L5. |
 | Operations/observability | 5% | 25% | `ch why` / `ch observe` read-only audit; no dashboard/cost |
 | Prior art / standards adoption | 5% | 60% | ADR + in-toto/DSSE/identity/merge-queue/parity, artifact schemas, machine-validated upstream pins |
 
-**Weighted target completion: ~58%.**
-**R0-only preview completeness: ~92%.**
+**Weighted target completion: ~58% (historical self-estimate; weights sum to 105%, normalized ~63%; do not treat as a measured KPI).**
+**R0-only preview completeness: ~92% (historical self-estimate; no stated method).**
 **L5 target: not achieved.**
 
 Branch state: feature branches are expected; a protected merge queue is target, not current.
@@ -95,7 +96,7 @@ Closed by evidence this cycle: D-03, D-04, D-09, D-11, D-16, D-17, D-18.
 4. Independent hidden-test oracle outside the head process (D-15).
 5. `merge_group` candidate queue, auto-revert path, signed receipts (D-06).
 6. Layer/packaging/README restructure (D-12); custody outside this account (D-13).
-7. Adopt profiles in zeren/doc-harness with their own roots and run a real R0 merge.
+7. Zeren is live enforce/R0 with a required verdict; doc-harness is shadow/R1; run the remaining doc-harness R1 canary and do not describe either as L5.
 
 ## Closed by decision
 

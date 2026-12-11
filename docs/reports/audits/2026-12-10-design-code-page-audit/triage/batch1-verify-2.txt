@@ -1,0 +1,4 @@
+docs/design/admission/reviewer-onboarding.md
+docs/design/permits/permit-signing.md
+docs/design/architecture/factory-product-consumer.md
+docs/glossary.md

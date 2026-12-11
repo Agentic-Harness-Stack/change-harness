@@ -144,7 +144,9 @@ Example binding:
 }
 ```
 
-The result can be read by `change_harness.registry.load_seat_registry`. The loader
+The result can be read by `change_harness.registry.load_seat_registry` through
+the compatibility shim; the canonical loader is `change_harness.custody.registry`
+and signature verification still belongs to the admission path. The loader
 treats `key_id` as metadata; the admission-input verdict tool treats it as authority:
 `scripts/check_admission_inputs.py --agent-keys-dir <dir>` hashes every `.pub` in that
 directory, resolves the key bound to each seat, and verifies each attestation with that
@@ -174,8 +176,10 @@ registry effective:
    agent roster in ADR 0005.
 2. Root signs the registry with the offline root key, using the same detached
    cosign bundle pattern as `root/trust-policy.json` and
-   `root/standing-grants.json` (`scripts/ceremony/root_sign_policy.ps1`,
-   `scripts/ceremony/root_sign_grants.ps1` are the local references).
+   `root/standing-grants.example.json` for the signed-artifact pattern
+   (`scripts/ceremony/root_sign_policy.ps1`,
+   `scripts/ceremony/root_sign_grants.ps1` are the local references); a live
+   `root/standing-grants.json` is deployment-owned and not tracked here.
 3. The signed artifact, bundle, digest, and any pin change go through the C0/root
    path. Consumers must fail closed on a missing, unsigned, or unpinned registry.
 

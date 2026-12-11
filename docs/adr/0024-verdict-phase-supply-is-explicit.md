@@ -66,6 +66,14 @@ Row R1 is the only one that works, and that is not luck: `ce51686` (`feat(verifi
 
 Checked and **not** a problem, recorded so nobody re-opens it: `verdict.yml:269-273` passes `--deps-dir "${DEPS_DIR:-}"`; `scripts/trusted_tests.py:1095-1102` (the `--deps-dir` argument) and `:156-157` (`CH_DEPS_BIN`) consume it; `scripts/ci/prepare_test_deps.sh:82,90-96` writes `DEPS_DIR` to `$GITHUB_ENV`. The three ends agree, so a verdict run does not fail on the dependency hook once it gets past the report step.
 
+## Implementation status (2026-12-11)
+
+- D8.3 practical coverage is machine-checked by
+  `tests/contract/ci/test_externally_satisfied_is_supplied.py`; D8.4 remains open.
+- Test paths moved to `tests/contract/ci/`, `tests/integration/gate/`, and
+  `tests/contract/schemas/`; older line references are historical.
+- The live ruleset still requires only `test`, `test-311`, and `ledger-integrity`.
+
 ## Decision
 
 ### D1 — the verdict never executes a phase from the PR tree

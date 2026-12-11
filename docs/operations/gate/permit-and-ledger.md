@@ -14,7 +14,7 @@ records what each audit field means so a reader does not have to infer it.
 | `authority_set_hash` | gate quorum decision | which accepted seats authorized the change |
 | `verification_digest` | verification report | report the decision rested on |
 | `artifact_digest` | verification artifact | evidence of the checks that ran |
-| `check_run_id` | optional | when non-zero, the verdict check-run that must match at merge |
+| `check_run_id` | optional | currently written by the issuer but **not matched or recorded by the merger**; do not rely on it for dedupe |
 | `ledger_seq` | optional, advisory | the sequence the issuer *expected*; see below |
 | `result_tree_sha` | gate | the tree the permit authorizes to land |
 
@@ -26,21 +26,21 @@ or a validated revocation list is refused at issue time.
 `ledger_seq` on a permit is advisory. The ledger's own sequence is assigned when
 the merger consumes the permit:
 
-1. `CONSUMED` records `seq` (the next ledger position), `permit_id`, and the
-   verdict `check_run_id`.
+1. `CONSUMED` records `seq` (the next ledger position) and `permit_id`. The
+   permit may carry `check_run_id`, but the current merger does not record it.
 2. `MERGED` records its own `seq`, `consumed_seq`, the merge commit, and the
    landed tree.
 3. `FAILED` records `consumed_seq` and a reason.
 
 No component treats a permit's `ledger_seq` as truth. It exists so an issuer can
 state what it expected; the pair `CONSUMED.seq` / `MERGED.consumed_seq` is the
-audit trail. `ch why` shows the permit's value and the ledger events side by
-side, which makes a mismatch visible.
+audit trail. `ch why` currently shows permit fields, not ledger events; a
+side-by-side ledger view is target behavior.
 
 ## Ledger integrity
 
-`scripts/check_ledger.py --events ledger/events.jsonl` verifies three things from
-the file alone:
+`scripts/check_ledger.py --repo . --events ledger/events.jsonl` verifies three
+things from the file and repository:
 
 - each event's `prev` equals the sha256 of the text before that line, so any edit
   or reordering breaks the chain;
@@ -48,13 +48,18 @@ the file alone:
 - every `MERGED` or `FAILED` references a `CONSUMED` at `consumed_seq` for the
   same `permit_id`, and no permit is merged twice.
 
-Exit 0 means consistent, 1 lists the problems, 2 means the file is unreadable.
+Exit 0 means consistent, 1 lists the problems, and 2 means usage or file-read
+failure.
 The CI job `ledger-integrity` runs it against the `ledger` branch on every PR and
 main push. Events from before the `CONSUMED` protocol began are grandfathered:
 a `MERGED` with no `consumed_seq` is counted as legacy while it precedes the
 first `CONSUMED`, and is an error after it.
 
 Signatures on those events are not verified yet (D-07).
+
+v0.2 permits can carry `candidate_tree_sha`; the live verdict/enforce path still
+issues v0.1 permits and `result_tree_sha` remains the PR head tree. Candidate-tree
+binding is not a live merge guarantee yet.
 
 ## Gate coverage
 

@@ -1,0 +1,8 @@
+docs/design/adoption/adoption-experience.md
+docs/design/hosts/host-adapters.md
+docs/operations/gate/ecs-runner.md
+docs/operations/known-gaps.md
+docs/operations/r1/r1-canary.md
+docs/operations/root/root-ceremony.md
+docs/operations/start/bootstrap.md
+docs/operations/start/github-app-setup.md

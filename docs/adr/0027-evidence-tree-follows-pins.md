@@ -1,5 +1,7 @@
 # ADR 0027: The evidence tree takes the head's pinned files and the head's lock
 
+> **Current-state note (2026-12-11):** the live workflow still copies non-pinned head `src/` into the base overlay; only the pin set is trusted. This is an implementation gap, not a completed pin invariant.
+
 Status: Accepted by ADR 0040 (2026-12-09); shipped #558.
 
 ## Context

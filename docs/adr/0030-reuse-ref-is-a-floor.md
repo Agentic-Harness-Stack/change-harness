@@ -1,5 +1,7 @@
 # ADR 0030: `reuse.ref` is a floor, not a pin
 
+> **Current-state note (2026-12-11):** path-like `extends` can still raise the effective policy floor; an audited-ref scenario test is absent. Treat the floor as target, not a closed invariant.
+
 Status: Accepted by ADR 0040 (2026-12-09); implemented #628.
 Date: 2026-12-06
 Implemented: #628 (`3019a423585ea7930f81ca133ca410d0585dfb54`)

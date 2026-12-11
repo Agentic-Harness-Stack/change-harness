@@ -1,0 +1,8 @@
+docs/adr/0001-layout.md
+docs/adr/0014-consumer-risk-policy-ownership.md
+docs/adr/0043-hosted-service-contract-and-security.md
+docs/adr/0047-verifier-provenance.md
+docs/design/admission/r1-live-admission.md
+docs/design/research/competitor-design-adoption.md
+docs/operations/pilots/pptforge-pilot.md
+docs/service/README.md

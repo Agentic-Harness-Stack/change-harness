@@ -1,0 +1,8 @@
+docs/design/control-plane/final-control-plane-service.md
+docs/operations/final-e2e.md
+docs/operations/gate/workflow-boundaries.md
+docs/operations/pilots/gh-aw-adoption.md
+docs/operations/root/c0-approval-runbook.md
+docs/operations/root/root-policy.md
+docs/operations/start/doctor.md
+docs/security/README.md

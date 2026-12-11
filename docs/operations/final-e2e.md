@@ -1,5 +1,8 @@
 # Final-state local end-to-end harness
 
+> **Current-state gap (2026-12-11):** the ruleset stage can copy desired into current, making the weakening check vacuous. Do not claim the no-weakening guarantee until the diff uses real current state.
+
+
 Status: local fake evidence. It is not a live GitHub, GitLab, root, or GitHub
 App run, it is not a merge authority, and it is not part of the enforced merge
 path.

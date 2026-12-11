@@ -61,6 +61,11 @@ The verified state of the four facts in the ticket (first measured on `92aba10`;
 
 That last row decides B's soundness, and it is the one that cannot be read from a repository clone — it was answered from the repository ruleset on 2026-12-04.
 
+## Implementation status (2026-12-11)
+
+- D8.3 practical coverage is covered by the #561 collection test; D8.4 remains
+  open. Test paths moved with the tier migration; old paths are historical.
+
 ## Decision
 
 ### D8 — answer to the ticket's A/B/C: **B, hardened** — not plain B

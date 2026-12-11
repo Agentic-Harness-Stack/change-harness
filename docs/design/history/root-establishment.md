@@ -3,7 +3,7 @@
 > Historical/design snapshot. Not the current root path; see ADR 0037/0040/0042.
 
 
-Status: historical design note for ADR 0028 revision; implementation exists in `root/root_establishment.py`, but ADR 0040 defers/quarantines the v0.1 authority path.
+Status: historical design note for ADR 0028 revision; implementation exists in `src/change_harness/root/root_establishment.py`, but ADR 0040 defers/quarantines the v0.1 authority path.
 Date: 2026-12-04
 
 ## The problem, stated once
@@ -13,8 +13,8 @@ C0 requires a root approval, and a root approval is signed by the root key.
 That rule is correct and should stay.
 
 It has no answer for the state where **there is no root key to sign with**, and
-that state has four forms the current design conflates (ADR 0033 adds the
-fourth; the table's "credentials" column is now four values, not three):
+that state has five rows grouped into four credential forms; the table's
+"credentials" column has four labels, not five (ADR 0033 adds the fourth):
 
 | state | how it arose | credential that admits it | how the rules offer it today |
 |---|---|---|---|

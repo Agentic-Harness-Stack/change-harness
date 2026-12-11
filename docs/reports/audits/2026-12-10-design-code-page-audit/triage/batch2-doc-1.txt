@@ -1,0 +1,4 @@
+docs/adr/0003-reuse-proven-primitives.md
+docs/adr/0011-third-party-integrations.md
+docs/adr/0024-verdict-phase-supply-is-explicit.md
+docs/adr/0034-the-pin-that-reaches-the-establishment-path.md

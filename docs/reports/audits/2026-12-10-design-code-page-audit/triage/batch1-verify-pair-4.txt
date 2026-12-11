@@ -1,0 +1,2 @@
+docs/design/permits/merger-identity.md
+docs/design/permits/permit-signing.md

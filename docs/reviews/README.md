@@ -1,5 +1,7 @@
 # Change Harness Active Review Findings
 
+> **Snapshot note (2026-11-24):** active finding count is 9 at this snapshot; revalidate against the page-audit bundle before treating it as current.
+
 - 状态：Active；仅保留后续必须修改的走查意见
 - 最后确认：2026-11-24；基于 `6e233d6`（`main`）加本 PR 移植的离线提交 `4f582de`（R1+ gate authority）。**Snapshot warning:** this registry predates ADR 0040-0044 and the current ruleset; revalidate before relying on any open finding.
 - 本文件是唯一 active findings registry；历史快照、已修复项、已由 ADR 解决的设计选择、长文评审均已删除

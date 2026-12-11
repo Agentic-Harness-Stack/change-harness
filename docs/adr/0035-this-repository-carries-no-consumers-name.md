@@ -1,6 +1,6 @@
 # ADR 0035: This repository carries no consumer's name
 
-Status: Rejected as written by ADR 0040 (2026-12-09); root/apps.yaml and establishments/ name Zeren/doc-harness.
+Status: Rejected as written by ADR 0040 (2026-12-09); `establishments/` has since been removed and `root/apps.yaml` carries only the reference repo, not a consumer name.
 Date: 2026-12-08
 Amends: ADR 0033 (`docs/adr/0033-establishment-only-from-an-external-establishment-record.md`) §1 and the adoption procedure, ADR 0034 (`docs/adr/0034-the-pin-that-reaches-the-establishment-path.md`) §"Where the record lives"
 Baseline: `dc46e91c1c3f412fcc6d374b129c81138cb6d21c` (change-harness origin/main, 2026-12-08)

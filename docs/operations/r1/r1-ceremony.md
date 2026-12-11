@@ -27,7 +27,7 @@ never reads a real key and writes nothing outside that directory. If it fails, t
 real ceremony will fail the same way; fix that first.
 
 The `ceremony-dryrun` CI job runs the same rehearsal with the pinned cosign on
-every pull request, so a cosign upgrade that breaks the path is caught before an
+the configured push trigger, so a cosign upgrade that breaks the path is caught before an
 operator reaches step 4.
 
 ## 1. Collect public keys (agent side)
@@ -89,7 +89,7 @@ The tool never reads the private key itself; cosign signs the registry's canonic
 bytes and the tool writes the envelope (`key_id`, base64 `payload`, hex `digest`,
 base64 `value`). The registry digest is unchanged by signing.
 
-`tests/test_r1_ceremony_end_to_end.py` exercises this whole path with injected
+`tests/integration/r1/test_r1_ceremony_end_to_end.py` exercises this whole path with injected
 signers: real public-key files, the same envelope, the same verifier, and two
 attestations that satisfy quorum through `check_admission_inputs`. If it passes,
 the format is consistent before any offline step runs.
@@ -109,9 +109,10 @@ unreadable.
 
 ## 6. Pin the digest and turn on R1
 
-Add `seat_registry_digest` to `root/trust-policy.json` with the digest from step
-5, sign the policy with the offline key, and commit both the signed registry and
-the policy in one change. The gate refuses a registry whose digest is not pinned.
+Pin the registry through the current detached signature/public-key-digest gate
+(not a `seat_registry_digest` field in `root/trust-policy.json`), and commit the
+signed registry and any required pin change together. The gate refuses a
+registry whose signature or key binding is not valid.
 
 Then open a tests-only pull request. It should reach `verdict: success` with one
 registered reviewer attestation and merge without a human click. If it does not, the

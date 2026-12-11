@@ -45,13 +45,14 @@ Applying that ruleset is the first item under "Remaining for stable" below.
 {"schema":"change-harness/ledger-event/v0.1","seq":2,"prev":"sha256:...","type":"MERGED","state":"MERGED","consumed_seq":1,"root_key_id":"...","repo":"...","pr":1,"permit_id":"...","base_sha":"...","head_sha":"...","result_tree_sha":"...","merge_commit_sha":"...","report_digest":"sha256:...","evidence_bundle_digest":"sha256:...","at":"..."}
 ```
 
-`result_tree_sha` in this current schema is the candidate/result tree per ADR
-0045, not the PR head. The target schema adds `candidate_tree`, `landed_tree`,
-slot/attempt, signature, and checkpoint fields.
+In the current v0.1 gate path, `result_tree_sha` is the **PR head tree**, not a
+candidate/landing tree. v0.2 permits can carry `candidate_tree_sha`, but the
+live verdict/enforce path still issues v0.1. The target schema adds
+`candidate_tree`, `landed_tree`, slot/attempt, signature, and checkpoint fields.
 
 ## Remaining for stable
 
-- Apply a ruleset to `ledger`: no deletion, no force-push, merger App bypass only.
+- Apply a ruleset to `ledger`: no deletion, no force-push, merger App bypass only (target; live ruleset is empty).
 - The pre-merge `CONSUMED` event is now written; the remaining risk is ledger write protection and receipt chaining.
 - `merge_pr.mjs` now requires PR base == current main head and head/result tree match before merge.
 - Move from a growing JSONL file to Tessera/Postgres when volume grows.

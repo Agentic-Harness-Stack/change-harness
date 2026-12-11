@@ -1,0 +1,4 @@
+docs/adr/0006-local-agent-trust-boundary.md
+docs/adr/0020-receipt-trust-model.md
+docs/adr/0027-evidence-tree-follows-pins.md
+docs/adr/0038-control-plane-boundary.md

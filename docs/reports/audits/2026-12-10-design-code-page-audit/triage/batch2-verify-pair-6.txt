@@ -1,0 +1,2 @@
+docs/adr/0024-verdict-phase-supply-is-explicit.md
+docs/adr/0024-rev-1-static-supply.md

@@ -34,15 +34,15 @@ absent by accident.
   allowed, hosted control plane, Remote UI, Managed App) is **specified but not
   implemented**. No target page is evidence of live capability, and the R2 path
   is not R3 evidence.
-- ADR 0045 (local-first evidence) is a **reviewed target**: observe/enforce
+- ADR 0045 (local-first evidence) is a **Proposed target**: observe/enforce
   separation, split receipt/permit/ACA objects, coverage honesty, capture-only
   hooks, and landing-object/ledger prerequisites are not live.
-- ADR 0046-0048 are **reviewed targets**: root lifecycle, verifier-run
+- ADR 0046-0048 are **Proposed targets**: root lifecycle, verifier-run
   provenance, and evidence collection/policy are not live.
 - Known design/operations gaps: Gerrit live path, Managed App HSM/KMS custody
   and rotation runbook, hosted-service operations/security review, image secret
   scan, tagged release evidence, upgrade/rollback drills, HA, and live
   R1/R2/R3 canaries.
-- Docs structure Phase 1 (this index) is complete when
+- Docs structure Phase 1 (`docs/README.md`) is complete when
   `tests/contract/docs/test_docs_index.py` passes; moving historical pages into an archive is
   Phase 2.

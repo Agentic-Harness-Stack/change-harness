@@ -81,7 +81,8 @@ refreshes state.
 > check (#672 was closed without applying the control).
 
 - Required checks: `quality (3.11/3.12/3.13)`, `base-ref`, and
-  `change-harness/verdict`; `render-preview` stays advisory.
+  `change-harness/verdict`; `change-harness/root-approval` applies to
+  C0/root changes; `render-preview` stays advisory.
 - Merge: host-native auto-merge, never manual for R3.
 - Hidden suites are optional and only enabled when the owner commits to
   maintaining them; base-ref tests are the default.
