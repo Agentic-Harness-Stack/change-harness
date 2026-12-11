@@ -39,3 +39,7 @@ Code verifier: n/a
 - `repair_target`: doc
 - `owner_decision`: no
 - Next action: when the page is touched, replace the baseline citations with `docs/operations/consumer-root.md:79-80` and `:192-196` (qualified as the 2026-12-07 path), or state that the current `start/` path is a later move. Keep the deferred status; do not implement the layout authority from this page.
+
+## Repair applied 2026-12-11T02:40Z
+
+historical baseline path note and moved-path citations corrected.

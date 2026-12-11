@@ -6,6 +6,10 @@
 - Related: ADR 0014 (consumer risk policy ownership), ADR 0023 (live-root placeholder scope), ADR 0007 (root is per deployment)
 - Baseline: `Agentic-Harness-Stack/change-harness` `main` = `2320b0253243853cf0568f42770eb6373e878151`
 
+> **Historical-path note:** this ADR was verified at `2320b02`, when the file was
+> `docs/operations/consumer-root.md`. Citations below that use the later
+> `docs/operations/start/consumer-root.md` refer to the moved path.
+
 ## Context
 
 A consumer deployment signs one of two shapes of `root/`:
@@ -82,7 +86,7 @@ decide which layout to be", and no other ADR does either (`docs/adr/README.md`
 has no such entry). This is a rule gap, not an implementation bug — except for
 line `:1953`, which becomes a bug the moment this rule exists.
 
-`docs/operations/start/consumer-root.md:79-80` states the split as if it were a rule:
+`docs/operations/consumer-root.md:79-80` (now under `start/`) states the split as if it were a rule:
 
 ```
 79: `ch bootstrap` defaults to `--mode shadow`, so follow the bootstrap `next_steps` and add
@@ -138,13 +142,13 @@ split. It must be rewritten, not merely extended.
   replaced by reading `args.layout`. This is the one behaviour change that is
   mandatory and non-negotiable. The comments at `:1951-1952` and the
   `root_layout` strings at `:1956-1958` that explain the derivation go with it.
-- **`docs/operations/start/consumer-root.md:79-80` must be rewritten.** The sentence
+- **`docs/operations/consumer-root.md:79-80` (now under `start/`) must be rewritten.** The sentence
   "`ch bootstrap` defaults to `--mode shadow`, so … add `--mode lightweight`
   here — only an `--mode enforce` (full) onboarding writes `root/gates.lock`"
   encodes the derivation this ADR removes. It becomes a statement that the
   layout is chosen by `--layout` and that `shadow`/`enforce` only affect whether
   the gate blocks.
-- **`docs/operations/start/consumer-root.md:192-196` must be rewritten too.** The
+- **`docs/operations/consumer-root.md:192-196` (now under `start/`) must be rewritten too.** The
   "**Lightweight layout.**" paragraph there repeats the same rule — "The
   `lightweight` scaffold (`init_consumer_root.py --mode lightweight`) does not
   write `root/trust-policy.json`; it writes `root/lightweight-policy.json` …" —
@@ -214,7 +218,7 @@ Anchors a reviewer can re-run (all on the baseline commit):
 - `scripts/consumer_init.py:2163-2166` — `--mode` `choices=("shadow", "enforce")`
 - `scripts/init_consumer_root.py:687-690` — `--mode` `choices=("full", "lightweight")`, `default="full"`
 - `scripts/init_consumer_root.py:288-289` — `templates_for(mode)` returns the scaffold's own file set: `LIGHTWEIGHT_TEMPLATES if mode == "lightweight" else FULL_TEMPLATES`
-- `docs/operations/start/consumer-root.md:79-80` — the derivation sentence quoted above
+- `docs/operations/consumer-root.md:79-80` (now under `start/`) — the derivation sentence quoted above
 - `src/change_harness/onboard.py:70-75` — the comment "A tree carries one of them depending on the scaffold mode", then `POLICY_DOCUMENTS = ("root/trust-policy.json", "root/lightweight-policy.json")`
 
 A grep for a `layout:` key in `change-harness.yaml` finds none in

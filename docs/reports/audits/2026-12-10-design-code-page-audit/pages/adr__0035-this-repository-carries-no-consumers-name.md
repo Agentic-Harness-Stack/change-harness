@@ -59,3 +59,7 @@ partial application, e.g. "Rejected as written by ADR 0040; `establishments/`
 has since been removed, root/apps.yaml names only the reference repo, and the
 test renames landed." Keep the ADR and its context as historical decision value;
 do not archive it.
+
+## Repair applied 2026-12-11T02:40Z
+
+status note corrected for removed establishments and reference-only apps.

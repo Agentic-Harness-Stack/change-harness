@@ -45,3 +45,7 @@ Code verifier: Kilo (batch2-verify-pair-1, independent)
 - `repair_target`: both (doc status labels; implementation if the owner continues the OPA/SPIFFE/TUF adoption).
 - `owner_decision`: yes (whether to prioritize OPA authority, SPIFFE/SPIRE, and TUF metadata, or formally defer them in the ADR).
 - Next action: ADR owner to add an implementation-status section; implementation owner to either land the OPA authority switch and identity/TUF controls or record them as deferred with an ADR status change.
+
+## Repair applied 2026-12-11T02:40Z
+
+OPA/SPIFFE/TUF implementation-status labels added.
