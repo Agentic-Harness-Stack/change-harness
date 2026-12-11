@@ -7,10 +7,8 @@ from pathlib import Path
 
 try:
     from hypothesis import given, settings, strategies as st
-except ImportError:  # base installs without the test extra
-    hypothesis = None
-else:
-    hypothesis = True
+except ImportError as exc:  # base installs without the test extra
+    raise ImportError("hypothesis is installed by the test extra") from exc
 
 try:
     from tests.paths import repo_root
@@ -22,7 +20,6 @@ from change_harness.local_ui.workspace import RepoEntry
 from change_harness.policy.policy import RISK_LABELS, classify, load_policy, normalize_paths
 
 
-@unittest.skipUnless(hypothesis, "hypothesis is installed by the test extra")
 class CorePropertyTests(unittest.TestCase):
     @settings(max_examples=40, deadline=None)
     @given(st.lists(st.text(alphabet="abc/._-", max_size=20), max_size=10))
