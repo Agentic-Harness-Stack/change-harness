@@ -259,6 +259,20 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(result["risk"], "R2")
                 self.assertFalse(result["c0"])
 
+    def test_service_deploy_templates_examples_are_explicitly_tiered(self) -> None:
+        policy = load_policy(CHANGE_POLICY)
+        expected = {
+            "services/control-plane/src/control_plane/main.py": "R3",
+            "deploy/control-plane/Dockerfile": "R3",
+            "templates/hosts/github/base-ref.yml": "R2",
+            "examples/example.py": "R2",
+        }
+        for path, risk in expected.items():
+            with self.subTest(path=path):
+                result = classify([path], policy)
+                self.assertEqual(result["risk"], risk)
+                self.assertTrue(result["matched_paths"])
+
     def test_change_merge_queue_is_c0(self) -> None:
         result = classify(["src/change_harness/review/merge_queue.py"], load_policy(UNIVERSAL_POLICY))
         self.assertEqual(result["risk"], "C0")

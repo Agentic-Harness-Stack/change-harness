@@ -23,6 +23,7 @@
 | 2026-12-08 | Original | Accepted; C0 minimized to three patterns; a pin move is C0 by composition. |
 | 2026-12-09 | [ADR 0040](0040-v0-1-authority-decisions.md) | Confirms the default-C0 backstop and explicit non-C0 classifications; keeps the reference deployment R0-only. |
 | 2026-12-10 | Implementation review | Implementation marked partial; scope marked transitional. The three-pattern model and pin movement remain current, but the executable-hook and admission-import closure is not shipped. See §Implementation status. |
+| 2026-12-11 | Owner decision | Explicitly tiers `services/**` and `deploy/**` as R3 and `templates/**`/`examples/**` as R2; removes service/template pin coupling. Gate/policy/scripts/tools pins remain C0 by composition. |
 
 ## Context
 
@@ -44,11 +45,13 @@ documents. The result was three problems:
 
 ## Implementation status (2026-12-11)
 
-- `services/`, `deploy/`, `templates/`, and executable `examples/` paths still
-  fall to `default_risk: C0` without explicit tier matches; explicit tiering is
-  target.
-- The gate-import closure test exists and is pinned; an `extends` subset test is
-  still absent.
+- `services/**` and `deploy/**` are explicit **R3**; `templates/**` and
+  `examples/**` are explicit **R2** (README truth docs remain R3). `services/`
+  and `templates/` are removed from `GATE_SCRIPT_FILES` and
+  `GATE_SCRIPT_PATTERNS`; changes there no longer move `root/gates.lock`.
+- Gate/policy/scripts/tools pins remain C0 by composition. The gate-import
+  closure test exists and is pinned; an `extends` subset test is still absent.
+- Executable hooks and package-initializer closure remain open (see below).
 
 ## Decision
 
