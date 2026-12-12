@@ -139,11 +139,11 @@ ch why <变更路径> --policy policies/change-harness.policy.json
 
 | 等级 | 典型范围 | 准入方式 |
 | --- | --- | --- |
-| R0 | 文档、测试、带来源证明的依赖更新 | 确定性自动合并 |
+| R0-preview | 文档、测试、带来源证明的依赖更新 | 确定性自动合并，仅作为预览路径 |
 | R1 | 非保护代码的小幅变更 | 一名注册评审者加验证证据 |
 | R2 | 普通代码、契约、模式、部署配置 | 两个不同 seat；独立性为 claimed，只有 registry 证据才 verified |
 | R3 | 安全、认证、发布、基础设施 | owner + independent/security seat，需验证 trust-domain 独立性，并加 root 签署的 R3 grant |
-| C0 | 根权限、规范、`.github/workflows/**` | 根权限审批，永不自动合并 |
+| C0 | 根权限、规范、`.github/workflows/**` | 逐变更 root 审批加两个 C0 席位，拒绝常设授权，永不自动合并 |
 
 兼容策略/API 仍使用 R0–R3 标签。目标态风险等级是 R1–R3；R0 是当前 v0.1 预览，不是通用授权类。C0 是权威类，不是数字风险等级：`root/**`、`spec/**` 和 `.github/workflows/**`。被 pin 的 gate 输入属于 R2，pin 移动时会因组合而成为 C0。参考部署仍是 R0-preview（见「现状」）。风险由门禁根据真实 diff 和策略计算，变更不能自行选择。
 
