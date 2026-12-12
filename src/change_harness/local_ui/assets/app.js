@@ -2300,7 +2300,7 @@
     ]);
   }
 
-  function renderTrust(document, setupDocument, r3Document) {
+  function renderTrust(document, setupDocument) {
     const view = $("view");
     clear(view);
     const repo = document.repo || setupDocument?.repo || {};
@@ -2314,10 +2314,6 @@
     const publicKeys = items.filter((item) => item.kind === "public-key");
     const apps = items.filter((item) => item.kind === "app");
     const environment = items.find((item) => item.kind === "environment");
-    const r3Checks = !isErrorDocument(r3Document) ? array(r3Document?.checks) : [];
-    const policyChecks = r3Checks.filter((check) =>
-      ["review_policy", "seat_registry", "standing_grant", "authority", "root_policy"].includes(check.id)
-    );
 
     const seatCards = seats.map((seat) =>
       el(
@@ -2443,32 +2439,28 @@
 
     const policyPanel = el(
       "section",
-      { class: "section panel" },
+      { class: "section panel trust-boundary" },
       el(
         "div",
         { class: "section-head panel-head" },
-        el("div", {}, el("h3", { text: "评审策略" }), el("p", { text: "展示实例就绪检查中的策略状态；quorum 与席位注册表通过交接更新。" }))
-      ),
-      policyChecks.length
-        ? el(
-            "ul",
-            { class: "check-list" },
-            ...policyChecks.map((check) =>
-              el(
-                "li",
-                {},
-                el(
-                  "div",
-                  {},
-                  el("strong", { text: r3CheckLabel(check.id) }),
-                  el("p", { text: diagnosticText(check.detail, "实例检查未通过；请在终端运行 ch doctor 获取诊断。") }),
-                  check.fix ? el("p", { text: `修复：${diagnosticText(check.fix, "请重新检查或在终端运行 ch doctor。")}` }) : null
-                ),
-                checkBadge(check.status === "pass" ? "pass" : "fail")
-              )
-            )
+        el(
+          "div",
+          {},
+          el("h3", { text: "实例级策略" }),
+          el(
+            "p",
+            {
+              text: "评审策略、席位注册表、常设授权等实例级就绪状态在实例运维查看；本页只保留仓库级信任元数据与交接入口。",
+            }
           )
-        : el("p", { class: "muted small", text: "评审策略状态暂不可用；请到实例运维查看。" })
+        ),
+        el("button", {
+          class: "btn btn-ghost btn-small",
+          type: "button",
+          text: "查看实例运维",
+          onclick: () => navigate(`#/r/${repo.repo_id}/operations`),
+        })
+      )
     );
 
     const credentialItems = [
@@ -2528,7 +2520,7 @@
     );
 
     append(view, [
-      pageHead("信任与权限", "仓库信任配置", "查看评审席位、Root、评审策略与凭据边界；敏感变更通过交接完成。"),
+      pageHead("信任与权限", "仓库信任配置", "查看评审席位、Root、仓库信任元数据与凭据边界；敏感变更通过交接完成。"),
       setRepoHead(repo, [stateBadge(setupDocument?.protection?.display_state || setupDocument?.protection?.state || "in_progress")]),
       el(
         "div",
@@ -2785,7 +2777,7 @@
     if (value === null || value === undefined) return "";
     const text = String(value);
     const labels = {
-      "no self-hosted marker; treating this tree as a consumer deployment": "没有 self-hosted 标记；按消费者部署处理",
+      "no self-hosted marker; treating this tree as a consumer deployment": "未标记为维护者实例；按普通仓库处理",
       "profile loads and defines static/tests phases, verify/merge cadences, and R0/R1 risks": "验证配置可加载，包含 static/tests 阶段、verify/merge 节奏和 R0/R1 风险",
       "no root/*.example.* templates found to check": "没有找到 root/*.example.* 模板可检查",
       "no live root artifacts to check": "没有可检查的 Root 产物",
@@ -2980,7 +2972,7 @@
           optionalApi(`/api/v1/repos/${parsed.repoId}/r3`),
         ]);
         if (sequence !== state.routeSeq) return;
-        renderTrust(document, setupDocument, r3);
+        renderTrust(document, setupDocument);
       } else if (parsed.area === "operations") {
         const [metaDocument, r3] = await Promise.all([
           apiRequest("/api/v1/meta"),
