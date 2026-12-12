@@ -45,17 +45,18 @@ and relies on snapshot/timestamp freshness to detect freeze and rollback.
 5. **Epoch-bound authority.** A root/policy/spec/trust-root/gate/verifier/
    merger/ledger/checkpoint key/role change increments the epoch. Permits,
    approvals, grants, and leases carry `root_manifest_digest`, `epoch`,
-   `root_checkpoint_seq/digest/state`, `ledger_checkpoint_seq`, and a threshold
-   proof; `CONSUMED` checks them atomically. A routine policy content edit is a
-   policy-digest change, not an epoch bump.
+   `root_checkpoint_seq/digest/state`, `ledger_checkpoint_seq/digest`, and a
+   threshold proof; `CONSUMED` checks them atomically. A routine policy content
+   edit is a policy-digest change, not an epoch bump.
 6. **Revocation, freeze, rollback, and expiry fail closed.** Revoked keys are
-   removed and recorded; freeze/unfreeze increments the epoch and sets the
-   RootCheckpoint `state` (`active|frozen|recovering`); a partitioned merger is
-   caught by the epoch/checkpoint-state check. The merger checks the bound
-   RootCheckpoint digest/state at `CONSUMED`, not only at issuance.
+   removed and recorded. Freeze/unfreeze is a separate `FreezeRecord` generation
+   (`freeze_seq`, state, authority epoch) and does not bump the authority epoch;
+   unfreeze requires a root threshold co-sign. A partitioned merger is caught by
+   the pinned current freeze record and checkpoint state at `CONSUMED`.
 7. **RootCheckpoint freshness is a separate object.** A signed
    RootCheckpoint `(seq, issued_at, expires, state, manifest_digest,
-   ledger_anchor)` is published at a fixed cadence and pinned externally
+   freeze_seq, freeze_record_digest, ledger_anchor)` is published at a fixed
+   cadence and pinned externally
    (release/Git tag, later Rekor). It is distinct from the LedgerCheckpoint and
    has its own sequence space. A missing/expired/frozen/stale checkpoint blocks
    consumption. Basic may use 1-of-1 with a risk acceptance; Standard uses

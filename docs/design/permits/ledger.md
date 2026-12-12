@@ -74,7 +74,7 @@ authoritative ledger on the gate/merge path; a local ledger is observation-only.
   `lease_owner`, `lease_deadline`, `fencing_token`, base/head/head_tree/
   candidate_tree/landed_tree/merge_commit, policy/evidence/report digests,
   authority set, root manifest/epoch, root checkpoint seq/digest/state, ledger
-  checkpoint seq, evidence/provenance expiry, actor role, timestamp.
+  checkpoint seq/digest, evidence/provenance expiry, actor role, timestamp.
 - The event is signed by the **ledger role threshold** (DSSE, unique
   `payloadType`, signatures over PAE); Basic may use a single ledger key only
   with its recorded profile coverage. A shape-checked signature is not enough.
@@ -82,16 +82,17 @@ authoritative ledger on the gate/merge path; a local ledger is observation-only.
   unless the first is `ABANDONED`/`EXPIRED`/`INVALIDATED`; a landed-but-mismatched
   object is `INCIDENT`, not `FAILED`. The ledger records the transition, not
   just the attempt.
-- Events: `PERMIT_ISSUED`, `LEASE_ACQUIRED`, `LEASE_RENEWED`, `LEASE_EXPIRED`,
+- Events: `PERMIT_ISSUED`, `PERMIT_SUPERSEDED`, `LEASE_ACQUIRED`,
+  `LEASE_RENEWED`, `LEASE_EXPIRED`,
   `CONSUMED`, `LANDED`, `VERIFIED_LANDING`, `ABANDONED`, `INCIDENT`,
   `REVERTED`, `RECEIPT_PENDING`, `RECEIPTED`, `ROOT_ACTIVATED`, `ROOT_FROZEN`,
   `ROOT_UNFROZEN`,
   `PARTIAL_LANDING`, `CHECKPOINT`.
-- `CONSUMED` is a lease event; a crash is reconciled against the forge, not
+- `LEASE_ACQUIRED` is the attempt/lease event; `CONSUMED` records successful consumption after forge confirmation. A crash is reconciled against the forge, not
   treated as a terminal failure. The current gate still writes `CONSUMED`
   before merge and `FAILED` after a mismatch; that is a current gap to replace
   with `INCIDENT`/reconcile.
-- `CONSUMED` is a bounded lease `(landing_object_id, slot, attempt, lease_owner,
+- `LEASE_ACQUIRED` carries the bounded lease `(landing_object_id, slot, attempt, lease_owner,
   lease_deadline, fencing_token)`, not a one-shot irreversible write; a stale
   fencing token is replay.
 - **LedgerCheckpoint** is a separate signed object (`...ledger-checkpoint/v1`)
@@ -176,9 +177,12 @@ python3 scripts/receipt_issue.py --permit permit.json \
 The receipt records `permit_digest`, `consumption_slot`, `pr`, `head_sha`,
 `head_tree_sha`, the authorized `result_tree_sha`, the landed tree, the merge
 commit, `consumed_seq`, `merge_style`, and the checkpoint
-`ledger_records_digest` when supplied. `receipt.binding_errors()` re-checks a
-loaded receipt against the permit, event, and checkpoint. These fields are
-optional on read for older receipts. The receipt still carries no signature and
-does not authorize a merge; the detached permit bundle remains the trust input.
+`ledger_records_digest` when supplied. Target Receipt v1 also binds
+`ledger_checkpoint_seq`/`ledger_checkpoint_digest`, evidence/root coverage, and a
+detached signature bundle; the current v0.1 receipt does not, so it is not the
+target public audit object. `receipt.binding_errors()` re-checks a loaded receipt
+against the permit, event, and checkpoint. These fields are optional on read for
+older receipts. The receipt still carries no embedded signature and does not
+authorize a merge; the detached permit bundle remains the trust input.
 
 See [landing authority](../admission/landing-authority.md), [root lifecycle](../authority/root-manifest-lifecycle.md), [verifier provenance](../verification/verifier-provenance.md), and [evidence collection](../verification/evidence-collection.md).

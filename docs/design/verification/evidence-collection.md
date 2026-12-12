@@ -163,7 +163,7 @@ stages:
     min_seats: 1|2
     functionaries: [...]
   security:
-    required: [scan, sbom]
+    required: [dependency_scan, sbom]
     rego: [...]
 artifacts:
   bind: [base, head, candidate_tree, diff_digest]
@@ -265,7 +265,7 @@ an observer/collector outside the sandbox; the sandbox never holds the trust key
 - **DecisionReceipt**: includes `evidence_collection_digest`,
   `evidence_summary_digest`, per-check `evidence_digest`,
   `root_manifest_digest`, `epoch`, `root_checkpoint_seq`,
-  `root_checkpoint_digest`, `root_checkpoint_state`, `ledger_checkpoint_seq`,
+  `root_checkpoint_digest`, `root_checkpoint_state`, `ledger_checkpoint_seq`, `ledger_checkpoint_digest`,
   `evidence_expires_at`, and coverage.
 - **Permit**: references the collection and summary digests; a permit is not
   issued for an INCOMPLETE collection or a summary that is not verifier-signed.

@@ -49,7 +49,7 @@ The private key is stored only in Actions secrets and the offline key directory;
    not claim exact-tree fencing;
 7. merge with the expected head SHA.
 
-R0 permits keep the legacy direct path (items 1-4 and 6).
+R0 permits keep the legacy direct path (items 1-4 and 7; no fence claim).
 
 It does not create checks, edit rulesets, or bypass the required check.
 
@@ -80,7 +80,7 @@ these fields.
 - A provider-neutral `LandingPort` supplies the candidate tree from the merge
   queue/train/submit; a base advance invalidates pending permits and requires
   re-verification/re-permit.
-- `CONSUMED` is a bounded lease `(landing_object_id, slot, attempt, lease_owner,
+- `LEASE_ACQUIRED` carries the bounded lease `(landing_object_id, slot, attempt, lease_owner,
   lease_deadline, fencing_token)`; crash recovery reconciles the ledger with the
   forge. A process crash must not permanently consume a permit without an
   `ABANDONED`/`INCIDENT` outcome; `FAILED` is not a target state.

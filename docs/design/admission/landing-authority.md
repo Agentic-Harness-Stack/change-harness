@@ -52,10 +52,13 @@ Rules:
   `INVALIDATED`; a landed mismatch is `INCIDENT`, not `FAILED`. The ledger
   records the transition, not just the attempt.
 - `CONSUMED(slot, attempt)` checks the landing_object_id, root manifest digest,
-  epoch, root checkpoint seq/digest/state, ledger checkpoint seq, threshold
-  proof, evidence collection/summary digest, verifier provenance digest, seat
-  registry digest/version/epoch, candidate tree, and every expiry atomically.
-  Any mismatch/freeze is `INVALIDATED`/`INCOMPLETE`, not a merge.
+  epoch, root checkpoint seq/digest/state, ledger checkpoint seq/digest,
+  threshold proof, evidence collection/summary digest, verifier provenance
+  digest, seat registry digest/version/epoch, current freeze record
+  (`freeze_seq`/digest), candidate tree, and every expiry atomically. It resolves
+  current registry/revocation/freeze from a pinned channel; a permit-embedded
+  stale value is not enough. Any mismatch/freeze is `INVALIDATED`/`INCOMPLETE`,
+  not a merge.
 - Permit TTL is capped by the earliest of: policy expiry, root manifest expiry,
   root checkpoint freshness, ledger checkpoint freshness, evidence/summary
   expiry, verifier-provenance expiry, seat-registry validity, C0 approval
@@ -77,11 +80,11 @@ LandingPort:
   observe(change_ref) -> {base_sha, head_sha, head_tree}
   reserve(change_id, idempotency_key) ->
     {entry_ref, candidate_tree, strategy, group_id} | unsupported
-  activate(entry_ref, landing_object_id, permit_digest) -> entry_ref
+  activate(entry_ref, landing_object_id, permit_digest, attempt, fencing_token) -> entry_ref
   candidate(landing_group) -> {candidate_tree, strategy, members} | unsupported
-  enqueue(landing_object_id, entry_ref, idempotency_key) -> entry_ref
-  dequeue/invalidate(entry_ref)
-  landing(entry_ref) -> {landed_commit, landed_tree, members}
+  enqueue(landing_object_id, entry_ref, attempt, fencing_token, idempotency_key) -> entry_ref
+  dequeue/invalidate(entry_ref, attempt, fencing_token)
+  landing(entry_ref, attempt, fencing_token) -> {landed_commit, landed_tree, members}
   revert(landing_ref) -> new_change_ref | unsupported
   capabilities() -> {
     serial | batch,
@@ -136,9 +139,9 @@ must state the weaker coverage; it cannot claim landing authority.
 | `VERIFIED_LANDING` | landed tree == candidate tree; member set matches | `(merge_commit, tree, members)` | mismatch → `INCIDENT`/`REVERT_PENDING` |
 | `REVERTED` | a new admitted revert change or root break-glass | new permit | — |
 | `INVALIDATED` | base/candidate/epoch/checkpoint/expiry mismatch | `(landing_object_id, reason_digest)` | re-verify/re-permit |
-| `SUPERSEDED` | old permit invalidated by an atomic re-issue before activation; new permit_id/generation | `(landing_object_id, old_permit_id)` | activate under new permit |
+| `SUPERSEDED` | old permit invalidated by an atomic re-issue before/at activation; if already ACTIVE, dequeue first; new permit_id/generation | `(landing_object_id, old_permit_id)` | activate under new permit |
 | `EXPIRED` | permit TTL/freshness elapsed before consumption | `(landing_object_id, expires_at)` | new permit only after re-verify |
-| `ABANDONED` | not landed and lease expired/owner crashed | `(landing_object_id, attempt)` | reconcile, then new attempt |
+| `ABANDONED` | reconcile confirms not landed and permit expired; lease expiry alone is `LEASE_EXPIRED` | `(landing_object_id, attempt)` | new permit after re-verify |
 | `INCIDENT` | landed result cannot be verified/matched | `(landing_object_id, landed_tree)` | freeze/revert/incident |
 | `REVERT_PENDING` | incident requires a new admitted revert | revert change | new permit |
 | `RECEIPT_PENDING` | `VERIFIED_LANDING` but signed receipt missing; owner/receipt producer retries | `(landing_object_id, merge_commit, receipt_attempt)` | retry; timeout → `INCIDENT`/escalation |

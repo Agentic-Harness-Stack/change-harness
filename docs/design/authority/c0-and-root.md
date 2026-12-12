@@ -27,7 +27,8 @@ a C0 drill exist). Target root lifecycle:
 
 ## Current C0 mapping (2026-12-11)
 
-The canonical target is C0-Critical (root-only) + C0-Scoped (grant/quorum) in
+The canonical target is C0-Critical (never delegated) + C0-Scoped (same per-change
+root + quorum, no C0 grant) in
 [c0-definition.md](c0-definition.md). The current conservative self-policy still
 uses a three-pattern classification:
 
@@ -123,7 +124,7 @@ per-change:
 
 ```text
 C0Approval = DSSE({
-  repo, base_sha, head_sha, result_tree_sha,  # candidate/landing tree, not PR head
+  repo, base_sha, head_sha, candidate_tree,  # wire alias result_tree_sha; not PR head
   c0_paths_digest, policy_digest, epoch,
   evidence_collection_digest, evidence_summary_digest,
   verifier_provenance_digest,

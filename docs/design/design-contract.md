@@ -262,8 +262,8 @@ epoch is invalid after root rotation/revocation. Freeze is a separate
 
 **Trust**: `raw < claimed < verified` for a claim’s provenance. `raw` is
 unsigned/unstructured; `claimed` is signed/asserted but not checked against a
-trusted functionary, subject, coverage, or independence requirement;
-`verified` passes those checks. “Unverified” is a predicate, not a fourth level.
+trusted functionary, subject, or coverage requirement; `verified` passes those
+checks. “Unverified” is a predicate, not a fourth level.
 Missing, expired, conflicting, or below-required trust is `INCOMPLETE`.
 
 **Independence**: a separate `verified | claimed` dimension for seats/operators.
@@ -359,9 +359,9 @@ Quorum rules:
   required_seats; the permit and seat proofs bind candidate/policy/evidence.
   Do not require the scope grant to bind a candidate it never saw. Without a
   grant, R3 uses per-change root or blocks.
-- C0: `C0Approval = {repo, base_sha, head_sha, result_tree_sha,
+- C0: `C0Approval = {repo, base_sha, head_sha, candidate_tree,
   root_threshold_proof, seat_threshold_proof (two C0-scoped seats),
-  candidate_tree, policy_digest, epoch, c0_paths_digest,
+  policy_digest, epoch, c0_paths_digest,
   evidence_collection_digest, evidence_summary_digest,
   verifier_provenance_digest, nonce, approved_at, expires_at}`. Both proofs
   carry the same `payload_digest` over this canonical object and all digests are
@@ -379,7 +379,7 @@ registry. A claim that cannot be proven is `claimed`, not `verified`.
 An evidence item has:
 
 - `type` (e.g. `slsa-provenance/v1`, `test-report/v1`, `review-attestation/v1`);
-- `subject` binding repo/base/head/head_tree/candidate_tree/policy/epoch;
+- `subject` binding repo/base/head/head_tree/candidate_tree/diff/policy;
 - `producer` identity and key/workload;
 - `method` (command, tool, version, environment, review scope);
 - `coverage` (`executed|observed|unobserved`);
@@ -406,8 +406,9 @@ required `test` type for R2+.
 
 ### 6.2 Collection and policy
 
-- EvidenceCollection binds the exact landing object and excludes circular
-  fields from its digest.
+- EvidenceCollection binds the exact landing object. Its digest preimage is
+  JCS(header + canonically sorted items + `conflicts`), excluding
+  `collection_digest`, `trust`, and summary fields.
 - EvidencePolicy uses the signed policy bundle; no second PKI or policy engine.
 - Required types, functionary mapping, freshness, coverage, and conflict rules
   are explicit; required types must be `verified`.
@@ -589,12 +590,13 @@ This page does not duplicate it. Its states are:
 
 ```
 OBSERVED → RESERVED → VERIFIED → ADJUDICATED → PERMITTED
-  → ACTIVE → QUEUED → LANDING → LANDED → VERIFIED_LANDING
+  → ACTIVE → QUEUED → REVERIFY → LANDING → LANDED → VERIFIED_LANDING
   → REVERTED / INVALIDATED / SUPERSEDED / FROZEN / EXPIRED / ABANDONED / CLOSED
-  → INCIDENT / REVERT_PENDING / RECEIPT_PENDING / PARTIAL_LANDING
+  → INCIDENT / REVERT_PENDING / RECEIPT_PENDING / RECEIPTED / PARTIAL_LANDING
 ```
 
-`CONSUMED` is an event/lease inside `LANDING`, not a terminal state. `LANDED`
+`CONSUMED` is the successful-consumption event inside `LANDING`, not a lease or
+a terminal state; `LEASE_ACQUIRED`/`LEASE_EXPIRED` carry attempts. `LANDED`
 is an observation, not success; `VERIFIED_LANDING` requires the landed tree and
 member set to match the authorized candidate. A post-merge tree mismatch is
 `INCIDENT`/`REVERT_PENDING`, never `FAILED`. A failed receipt is
@@ -655,7 +657,8 @@ Collect signed envelopes for one landing object, detect conflicts, evaluate
 required types/coverage/trust/freshness.
 
 - Input: evidence envelopes, subject, signed policy.
-- Output: EvidenceCollection, EvidenceSummary, INCOMPLETE/READY.
+- Output: EvidenceCollection, EvidenceSummary, `INCOMPLETE|COMPLETE`
+  (collection readiness, not a gate verdict).
 - Invariants: subject binding, no missing/expired/conflicting required items,
   no self-graded independence.
 - Errors: unsigned vendor claim, duplicate conflict, expired policy/evidence,
@@ -827,7 +830,7 @@ Managed operations for the same proof model.
 | Rebase/squash before merge | candidate tree ≠ authorized tree | DENY/INVALIDATED | re-verify |
 | Landed tree ≠ candidate | forge landed result | INCIDENT/REVERT_PENDING | do not write FAILED; revert or new admitted change |
 | Replay/double consume | permit/lease/fencing token reused | DENY + incident | new permit only after investigation |
-| Crash after CONSUMED | ledger has lease, forge unknown | reconcile | forge-first: LANDED/ABANDONED/INCIDENT |
+| Crash after LEASE_ACQUIRED | ledger has lease, forge unknown | reconcile | forge-first: LANDED/ABANDONED/INCIDENT |
 | Forged check/evidence | producer/signature/subject mismatch | INCOMPLETE/DENY | re-produce by trusted source |
 | Self-graded test result | result channel inside candidate code | INCOMPLETE/claimed | isolate result channel or remove required type |
 | Missing evidence | required type absent | INCOMPLETE | produce required evidence |
