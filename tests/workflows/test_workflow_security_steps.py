@@ -17,9 +17,9 @@ ADMISSION_WORKFLOWS = {
     "verdict": REPO / ".github" / "workflows" / "verdict.yml",
     "enforce": REPO / ".github" / "workflows" / "change-harness-enforce.yml",
 }
-# enforce.yml makes the live-author resolution unconditional; only verdict.yml
-# still has the opt-in CHANGE_HARNESS_AUTHOR_OVERLAY switch.
-OVERLAY_WORKFLOWS = {"verdict": ADMISSION_WORKFLOWS["verdict"]}
+# Both live admission workflows use the opt-in CHANGE_HARNESS_AUTHOR_OVERLAY
+# switch and bind the subject tree/policy.
+OVERLAY_WORKFLOWS = ADMISSION_WORKFLOWS
 ADMISSION_STEP = "- name: Resolve admission quorum inputs"
 ADMISSION_STEP_END = "- name: Recompute trusted evidence"
 
@@ -176,6 +176,15 @@ class AdmissionAuthorOverlayTests(unittest.TestCase):
                     disabled.lower(),
                 )
                 self.assertIn("compensating control", disabled.lower())
+
+
+    def test_both_admission_workflows_bind_tree_and_policy(self) -> None:
+        for name, path in ADMISSION_WORKFLOWS.items():
+            step = admission_step(path)
+            with self.subTest(workflow=name):
+                self.assertIn("SUBJECT_TREE=$(gh api", step)
+                self.assertIn('--tree "$SUBJECT_TREE"', step)
+                self.assertIn('--policy-digest "$POLICY_DIGEST"', step)
 
     def test_admission_steps_keep_ttl(self) -> None:
         for name, path in OVERLAY_WORKFLOWS.items():
