@@ -88,7 +88,7 @@
 因此：
 
 - **不能把 `upstream/pins.yaml` 整体降级为 R2/R3**；这本身是 C0 变更。
-- 常规 upstream bump 如果要少人工，应走 **root-signed standing grant + reviewer quorum**，不是改 C0 分类。
+- 常规 upstream bump 是 C0：走 **per-change root + 两个 C0-scoped seats**，不是 C0 standing grant；只有 R3 才使用 root-signed standing grant。
 - gate-critical upstream（cosign/OPA/in-toto/merge queue/verifier）仍是 C0-critical：per-change root 或由 root 明确签发的窄 grant。
 - 如果未来要把“非 gate 工具”拆到单独 registry，必须先通过 C0/root 修改 C0 集和 policy；不能在本设计中默认发生。
 
@@ -112,7 +112,7 @@
 - upstream 维护的 quorum 必须按 role contract 的 routing，不得自创“两个 agent 就够”；
 - model family 的可获得性问题见 §9.3，不能假装一定拿得到。
 
-> R3 的 root authority 采用 root-signed standing grant；C0-critical 才 per-change root。R1 只承诺 1 个 registered reviewer + hidden/verification，不承诺强 pairwise independence；author/self-review 不在 admission 范围内（ADR 0009）。
+> R3 的 root authority 采用 root-signed standing grant；C0-C/C0-S 都使用 per-change root + 两个 C0-scoped seats，C0 grant 被拒绝。R1 只承诺 1 个 registered reviewer + hidden/verification，不承诺强 pairwise independence；author/self-review 不在 admission 范围内（ADR 0009）。
 
 ### 2.3 Runtime/evidence 约束
 
@@ -649,7 +649,7 @@ upstream-watch opens task/PR
 
 ## 16. 结论
 
-- 现有设计已经把 **C0、standing grant、role contract、runtime contract、verification profile、A1 signature、permit/ledger、merger identity、root ceremony** 定义清楚；上游引入必须建立在这些之上，而不是绕开它们。
+- 现有设计已经把 **C0 per-change approval、R3 standing grant、role contract、runtime contract、verification profile、A1 signature、permit/ledger、merger identity、root ceremony** 定义清楚；上游引入必须建立在这些之上，而不是绕开它们。
 - v0.1 的正确动作是：**registry + pin + CI + conformance + SBOM + OPA/JUnit 迁移**，不是引入一堆新轮子。
 - 长期动作是：**AgentPort/attestation、standing grant、merge queue、DSSE、多 forge、Tessera**，按 roadmap M4/M5/post-v0.1。
 - 一切上游引入都必须满足：**可 pin、可验证、可回滚、有 exit、agent 可维护、root 守宪法**。
