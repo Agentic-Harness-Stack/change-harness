@@ -3,9 +3,9 @@
 > **Canonical C0 definition (2026-12-11):**
 > [c0-definition.md](../design/authority/c0-definition.md) is normative. This
 > ADR's three-pattern self-policy and pin-coupled implementation remain the
-> current conservative map; the canonical target separates C0-Critical
-> (root-only) from C0-Scoped (grant + independent quorum) and treats pins as
-> integrity rather than authority.
+> current conservative map; the canonical target treats C0-Critical and
+> C0-Scoped as per-change root threshold + two C0-scoped seats (no C0 standing
+> grant) and treats pins as integrity rather than authority.
 
 
 - Status: Accepted, 2026-12-08; amended by ADR 0040 (2026-12-09).

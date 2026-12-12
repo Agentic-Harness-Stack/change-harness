@@ -1,6 +1,10 @@
 # ADR 0009: Author-agnostic admission and reviewer-only independence
 
 > **Current-state note (2026-12-11):** the base library is author-agnostic. The live verdict/enforce path binds tree and policy, exposes the ADR 0009 author overlay as an explicit repository-variable opt-in (`CHANGE_HARNESS_AUTHOR_OVERLAY`, default off), and warns when the overlay is off. Evidence/grant binding remains an approved target (`--evidence-digest`, `--grant-id` are not passed yet).
+>
+> **2026-12-12 amendment:** C0 standing grants are rejected by the canonical
+> model. C0-scoped is a policy/schema scope requiring per-change root plus two
+> C0-scoped seats; it is not a standing-grant route.
 
 ## Status
 
@@ -29,7 +33,7 @@ Reviewer independence does not need the author. It needs reviewers who can form 
 
 2. **Reviewer independence is among reviewers only.** Two reviewers are independent when they occupy different seats and, where the quorum policy requires it, differ in vendor, model family, framework and context. Those four fields are self-reported; `verify_quorum` accepts them as distinctness inputs, not as evidence that the reviewers reasoned independently. Credential and trust domain are not comparable, because `Attestation` does not carry them - this ADR does not claim a check the code cannot perform.
 
-3. **R1 quorum is reviewer-only.** R1 requires one registered reviewer with hidden/verification evidence; it is a conditional risk acceptance and does **not** claim strong independence. R2/R3 require two reviewer attestations in distinct seats (independence claimed; verified only with supporting evidence), plus a root-signed standing grant for R3. C0-scoped uses a root-signed standing grant plus reviewer quorum; C0-critical requires per-change root approval. No risk class requires the author or fixer to differ from a reviewer.
+3. **R1 quorum is reviewer-only.** R1 requires one registered reviewer with hidden/verification evidence; it is a conditional risk acceptance and does **not** claim strong independence. R2/R3 require two reviewer attestations in distinct seats (independence claimed; verified only with supporting evidence), plus a root-signed standing grant for R3. C0-C and C0-S require a per-change root threshold plus two C0-scoped seats; C0 standing grants are rejected. No risk class requires the author or fixer to differ from a reviewer.
 
 4. **Self-review prevention is out of scope.** Change Harness does not resolve author identity in the base contract. A deployment that wants to prevent the same principal from authoring and reviewing may add the optional `author-principal-mapping` overlay (described in `docs/design/admission/author-principal-mapping.md`) with author aliases and an auditable binding. When enabled it excludes matching attestations from quorum, but it is additional deployment policy, not identity evidence, reviewer independence, or the base admission contract.
 

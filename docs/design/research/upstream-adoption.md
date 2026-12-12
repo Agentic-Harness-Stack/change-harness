@@ -207,7 +207,7 @@
 | Ledger | persistent merge branch + local permit ledger | pre-merge `CONSUMED` receipt、签名、链验证仍缺 |
 | Agent seats | `root/authority.yaml` 配置 + `grants.py` parser | 未接线 attestation/quorum；model family 获取不可靠 |
 | Supply chain | cosign checksum；Actions SHA | 无 SBOM/license/dependency review；Python/Node/OPA/runner 未 pin |
-| Agent maintenance | upstream 是 C0；standing grant 未接线 | 常规 bump 仍需 root bypass，和少人工目标冲突 |
+| Agent maintenance | upstream 是 C0；C0 per-change approval 未接线 | 常规 bump 需要 root + 两个 C0-scoped seats；没有 C0 standing grant，复杂度和少人工目标有冲突 |
 | v0.1 scope | R0-only；upstream 全 pending | 不能把上游引入当成恢复 R1-R3 的捷径 |
 
 ---
@@ -234,7 +234,7 @@
    - 其他轮子按 roadmap M4/M5/post-v0.1 引入。
 
 6. **Agent-maintained, root-constitutional**
-   - `upstream/pins.yaml` 保持 C0；常规 bump 走 root-signed standing grant + reviewer quorum；
+   - `upstream/pins.yaml` 保持 C0；常规 bump 走 per-change root + 两个 C0-scoped seats；standing grant 只覆盖 R3，不能覆盖 C0；
    - gate-critical 走 C0-critical/per-change root；
    - 不增加 per-PR human review。
 
@@ -426,7 +426,7 @@ make upstream-sbom
 
 策略（对齐 RFC §12）：
 
-- gate-critical bump **never auto-merge**（`docs/rfc:417`）；走 C0-critical/standing grant。
+- gate-critical bump **never auto-merge**（`docs/rfc:417`）；走 per-change root + 两个 C0-scoped seats。
 - security advisory：24h 评估，72h mitigate（`docs/rfc:418`）。
 - breaking change：一个 release 内修复（`docs/rfc:419`）。
 - upstream-first：下游 patch 30 天后必须 upstream 或移除（`docs/rfc:421`）。
@@ -441,8 +441,8 @@ make upstream-sbom
 
 | 变更 | 授权 |
 |---|---|
-| `upstream/pins.yaml`、`root/gates.lock` | **C0**；root-signed standing grant + reviewer quorum，或 per-change root |
-| cosign/OPA/in-toto/merge queue/verifier | **C0-critical**；per-change root 或窄 grant |
+| `upstream/pins.yaml`、`root/gates.lock` | **C0**；per-change root + 两个 C0-scoped seats；无 C0 standing grant |
+| cosign/OPA/in-toto/merge queue/verifier | **C0-critical**；per-change root + 两个 C0-scoped seats |
 | adapter code（非 gate） | 按 risk；R1/R2 需 role-contract 的 reviewer routing |
 | docs/status/plan/reviews | truth docs；reviewer quorum + signed attestation；宪法级才 C0 |
 | non-gate tooling（如未来拆出） | 只有在 root 批准新 C0 集/registry 后才可 R2/R3；本文不默认 |
@@ -458,14 +458,14 @@ upstream-watch opens task/PR
   -> run conformance/canary (profile cadence)
   -> sign evidence
   -> reviewer attestations in distinct seats (independence claimed/verified per role contract)
-  -> C0 gate: standing grant/quorum or root
+  -> C0 gate: per-change root + two C0-scoped seats
   -> admission/merge
   -> post-merge canary
   -> update status/plan
 ```
 
 - 常规 bump 不需要人工 per PR；需要的是 root 预先签发的窄 grant + reviewer quorum。
-- C0-critical 仍需要 root/standing grant；不能由 agent 自授权。
+- C0-C/C0-S 仍需要 per-change root + 两个 C0-scoped seats；没有 C0 standing grant；不能由 agent 自授权。
 - secrets P0（`role-contract.md` 的 Current implementation）：在 untrusted agents 能安全运行 PR workflow 之前，先把 repo-scoped Actions secrets 移到 protected environment 或 external signer；upstream adapter 不得在带 secrets 的 job 里执行 PR 代码。
 
 ### 9.3 Model family 与独立性
@@ -495,7 +495,7 @@ upstream-watch opens task/PR
   1. role-contract routing + agent attestation/quorum 可验证；
   2. main-controlled runner 的独立测试证据（JUnit/log/hidden）；
   3. exact-tree 事前阻止（merge queue 或 serial + auto-revert）；
-  4. C0/standing grant 接线；
+  4. C0 per-change approval + 两个 C0-scoped seats 接线；
   5. upstream registry/conformance/SBOM 全绿；
   6. secrets P0 解决（role-contract）。
 - 在这些条件满足前，R0-only 是 containment，不是产品终态。

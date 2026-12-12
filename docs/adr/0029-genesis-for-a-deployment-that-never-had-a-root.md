@@ -569,4 +569,4 @@ pins match" is not read as "nobody touched the verifier".
 - [Design: how a root becomes trusted](../design/history/root-establishment.md)
 - [Design: root identity lifecycle state machine](../design/history/root-lifecycle.md)
 - [Design: retirement of a root without its key](../design/history/retirement-without-key.md)
-- [C0 standing grants and reviewer quorum](../design/admission/c0-standing-grants.md)
+- [R3 standing grants and reviewer quorum](../design/admission/c0-standing-grants.md)

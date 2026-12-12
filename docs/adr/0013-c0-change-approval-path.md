@@ -1,6 +1,10 @@
 # ADR 0013: The C0 approval path — one signed file, two read sites, zero new capabilities
 
 > **Current-state note (2026-12-11):** signature scope, nonce replay, `c0_paths_digest`, schema reader, epoch source, and sidecar naming still differ from the accepted path. v0.2 candidate-tree work is partial; do not treat the runbook as complete.
+>
+> **2026-12-12 amendment:** the canonical C0 model rejects C0 standing grants.
+> C0-scoped is a policy/schema scope, not a delegated C0 route. C0-C and C0-S
+> both require a per-change root threshold plus two C0-scoped seats.
 
 - **Status:** Accepted, 2026-11-28; implemented by PR #378 on main (`ec2036a`). **ADR 0040 (2026-12-09):** accepted but unexercised in the reference repo (ADR 0037). The design below is the third revision.
 - **Classification of this change:** R3 (`docs/adr/**` plus `docs/adr/README.md`), **not C0**.
@@ -497,11 +501,12 @@ So the PR #367 draft's premise is wrong twice:
 ADR 0002 draws a distinction the verifier does not implement, and this ADR keeps
 that distinction:
 
-- **C0-scoped** changes may be admitted by a root-signed standing grant plus two
-  independent attestations (`grants.authorize_c0`, `admission._ROOT_RISKS`).
+- **C0-scoped** changes are a bounded C0 policy/schema scope. They require a
+  per-change root threshold plus two C0-scoped seats; **no C0 standing grant**
+  is accepted.
 - **C0-critical** changes — `root/`, gate/verifier, signing keys, agent
-  permissions, required checks — require per-change root approval and may never
-  be self-authorized.
+  permissions, required checks — require the same per-change root threshold
+  plus two C0-scoped seats and may never be self-authorized.
 
 `verify_documents` today refuses *all* C0 with one string, so it conflates the
 two. The verifier change in §3 accepts a root approval for every C0 class; it

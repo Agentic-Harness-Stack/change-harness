@@ -38,16 +38,33 @@ class C0AuthorityConsistencyTests(unittest.TestCase):
         self.assertIn("there is no c0 standing grant", contract)
 
     def test_old_c0_delegation_phrases_are_gone(self) -> None:
+        old_phrases = (
+            "c0-scoped changes require a root-signed standing grant",
+            "c0-scoped changes may be admitted by a root-signed",
+            "c0-scoped/r3: root-signed standing grant",
+            "c0-scoped uses a root-signed standing grant",
+            "c0-scoped | grant + quorum",
+            "c0-scoped 用 standing grant",
+            "c0 gate: standing grant/quorum",
+            "c0-critical/standing grant",
+            "standing grant/quorum or root",
+        )
         for relative in (
             "docs/adr/0002-agent-native-authority.md",
             "docs/adr/0005-human-minimal-operating-policy.md",
+            "docs/adr/0009-author-agnostic-admission.md",
+            "docs/adr/0013-c0-change-approval-path.md",
+            "docs/adr/0036-minimal-c0-trust-base.md",
+            "docs/adr/README.md",
+            "docs/operations/r1/r1-readiness.md",
+            "docs/status.md",
+            "docs/reviews/README.md",
+            "docs/design/research/upstream-adoption.md",
         ):
             with self.subTest(relative=relative):
                 text = _text(relative)
-                self.assertNotIn(
-                    "c0-scoped changes require a root-signed standing grant", text
-                )
-                self.assertNotIn("c0-scoped/r3: root-signed standing grant", text)
+                for phrase in old_phrases:
+                    self.assertNotIn(phrase, text)
 
 
 if __name__ == "__main__":
