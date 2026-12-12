@@ -1,0 +1,255 @@
+# Public evidence profile
+
+Status: **draft target profile**, 2026-12-12. This page defines the intended
+public wire contract for evidence, receipts, and observation. It is a design
+contract, not a published schema or conformance claim. `spec/public/profile.md`
+and the versioned JSON Schemas remain required implementation artifacts; until
+they exist, this page must not be cited as “the public contract” or “conforms”.
+
+Related: [design contract](../design-contract.md),
+[EvidenceCollection](evidence-collection.md),
+[verifier provenance](verifier-provenance.md),
+[conformance vectors](conformance-vectors.md),
+[permit and ledger](../permits/ledger.md),
+[root lifecycle](../authority/root-manifest-lifecycle.md),
+[standards claim register](../research/standards-claim-register.md),
+[ADR 0045](../../adr/0045-local-first-evidence-observation.md),
+[ADR 0048](../../adr/0048-evidence-collection.md).
+
+## 1. Purpose and boundary
+
+The profile is the smallest interoperable surface for an external producer or
+consumer:
+
+- a producer can emit evidence and observation records without importing Change
+  Harness code;
+- a consumer can verify subject binding, signatures, coverage/trust, policy
+  requirements, and receipt/ACA contents without a private SDK;
+- a deployment can replace the producer or consumer without changing the
+  authorization model.
+
+Public/draft objects:
+
+- ACA (observation predicate);
+- EvidenceCollection, EvidencePolicy, EvidenceSummary;
+- DecisionReceipt, LandingReceipt.
+
+Internal authorization objects:
+
+- Permit, RootManifest, RootCheckpoint, FreezeRecord, C0Approval.
+
+ACA is an observation predicate, not a receipt and not authorization. A
+receipt records proof/coverage; it never authorizes. Only a permit bound to the
+landing object authorizes.
+
+## 2. Envelope and canonicalization
+
+Every public object is a DSSE v1 envelope:
+
+- `payloadType` is unique per object type;
+- signatures are over DSSE PAE (`PAE(type, payload)`) and the `signatures` field
+  is excluded from the signed payload;
+- the payload is UTF-8 JSON canonicalized with JCS (RFC 8785), unless the
+  underlying predicate (e.g. in-toto Statement) defines its own canonical form;
+- a detached Sigstore/DSSE bundle may carry the signatures/transparency
+  material; a bare `messageSignature` is not the v1 interoperability profile;
+- no private envelope is introduced where in-toto/DSSE/Sigstore already exists.
+
+Planned payload types (draft; schema `$id` is not yet published):
+
+| Object | `payloadType` | Role | Public |
+|---|---|---|---|
+| ACA | `application/vnd.change-harness.aca.v1+json` | observation predicate | draft |
+| EvidenceCollection | `application/vnd.change-harness.evidence-collection.v1+json` | evidence set | draft |
+| EvidencePolicy | `application/vnd.change-harness.evidence-policy.v1+json` | requirements | draft |
+| EvidenceSummary | `application/vnd.change-harness.evidence-summary.v1+json` | verification result | draft |
+| DecisionReceipt | `application/vnd.change-harness.decision-receipt.v1+json` | adjudication proof | draft |
+| LandingReceipt | `application/vnd.change-harness.landing-receipt.v1+json` | landing proof | draft |
+| Permit | internal | sole authorization | internal |
+| RootManifest / RootCheckpoint | internal | trust anchor/freshness | internal |
+
+Schema `$id`s must be immutable and versioned by path (for example
+`https://change-harness.dev/schema/evidence-collection/v1`). Adding an
+incompatible field creates a new version; it never edits an existing `$id`.
+
+## 3. Subject and evidence item fields
+
+A public evidence item must carry:
+
+```
+kind: verifier|test|policy|scan|review|agent-trace|receipt|other
+type: <in-toto predicate type or versioned Change Harness type URI>
+digest: sha256:<JCS canonical payload digest>
+signer: {kind: key|certificate|workload, identity, key_id}
+subject: {
+  repo, base, head, head_tree, candidate_tree,
+  diff_digest, policy_digest
+}
+coverage: {executed[], observed[], unobserved[], reasons[]}
+policy_digest: sha256:<policy>
+expires_at, nonce, epoch
+```
+
+`epoch` is item-level, not part of the signed subject object. Every item binds
+its own subject; the collection header is not a substitute. A review item may
+bind the head tree for R1/R2, but target R3 review binds the candidate tree (or
+adds a delta attestation when `head_tree != candidate_tree`). Tests/scans bind
+the candidate tree and are accepted only with base-controlled/hidden or
+digest-pinned inputs/config.
+
+Required-type mapping:
+
+| Policy required type | Item kind | Item `type` |
+|---|---|---|
+| `verifier_provenance` | verifier | `https://slsa.dev/provenance/v1` |
+| `test` | test | `change-harness/test-report/v1` |
+| `policy_decision` | policy | `change-harness/policy-decision/v1` |
+| `dependency_scan` | scan | `change-harness/dependency-scan/v1` |
+| `review_attestation` | review | `change-harness/review-attestation/v1` |
+| `sbom` | scan | CycloneDX or SPDX |
+| `aibom` | scan | `change-harness/aibom/v1` |
+
+A policy may add types, but the mapping must be published before an external
+producer can satisfy it.
+
+## 4. EvidenceCollection canonical digest
+
+The collection payload contains:
+
+```
+schema, repo, change_ref,
+base {commit, tree}, head {commit, tree}, candidate_tree, diff_digest,
+policy_digest, evidence_policy_digest,
+root_manifest_digest, epoch,
+root_checkpoint_seq/digest/state,
+freeze_seq/freeze_record_digest,
+ledger_checkpoint_seq/digest,
+seat_registry_digest/version/epoch,
+items[], conflicts[],
+coverage {executed[], observed[], unobserved[]}
+```
+
+Digest preimage:
+
+```
+JCS({
+  header: <all collection header fields above, excluding collection_digest>,
+  items: <items sorted by (kind, type, signer.key_id, digest), deduped by digest>,
+  conflicts: <canonical conflict list>
+})
+```
+
+Exclude `collection_digest`, `trust`, and summary fields. A collection digest
+without a subject binding, or with an item from another base/head/candidate/
+policy, is invalid.
+
+Required types must be `verified`; `claimed` and `raw` never satisfy a required
+type. A missing, expired, conflicting, or below-required-trust item is
+`INCOMPLETE`, never `PASS`.
+
+## 5. EvidenceSummary result
+
+EvidenceSummary is verifier-signed and maps collection results to a result:
+
+```
+summary_result: PASS | BLOCKED | INCOMPLETE
+```
+
+Mapping to the gate verdict:
+
+- `PASS` → `ALLOW` only if the permit is also valid;
+- `BLOCKED` → `DENY`;
+- `INCOMPLETE` → `INCOMPLETE`.
+
+The summary must carry per-item `raw|claimed|verified`, activity/independence
+coverage, reasons, collection digest, and verifier signature. `PASS` is not a
+permit and never authorizes.
+
+## 6. Receipts
+
+DecisionReceipt/LandingReceipt are public proof records, not permits:
+
+- bind permit digest, landing object/candidate tree, policy/epoch, evidence
+  collection/summary/provenance digests;
+- bind root manifest/checkpoint, freeze record, ledger checkpoint seq+digest,
+  consumption seq, landed tree/member set;
+- carry coverage and a detached signature bundle;
+- no embedded signature; the envelope/signature bundle is separate;
+- `RECEIPT_PENDING` is an operational state; a missing receipt is not a
+  successful landing.
+
+Receipt v1 must state what is not proven (coverage/unobserved) rather than imply
+global completeness. The current v0.1 receipt is not the target public object.
+
+## 7. VerificationBundle
+
+A consumer needs a self-contained, non-secret bundle:
+
+```
+VerificationBundle {
+  schema: change-harness/verification-bundle/v1,
+  root_manifest: DSSE | digest,
+  root_checkpoint: DSSE | digest,
+  freeze_record: DSSE | digest | null,
+  revocations: signed/digest,
+  seat_registry: DSSE | digest,
+  policy: DSSE | digest,
+  evidence_collection: DSSE | digest,
+  evidence_summary: DSSE | digest,
+  permit: internal DSSE | digest | null,
+  receipt: DSSE | digest | null,
+  keys/certificates: only public material
+}
+```
+
+No private keys, secrets, tokens, or mutable control-plane credentials. The
+bundle must be replayable offline; a consumer that cannot obtain a current
+root/ledger/freeze anchor returns `INCOMPLETE` or `FROZEN`, not `PASS`.
+
+## 8. Error semantics
+
+| Condition | Result |
+|---|---|
+| Missing required type | INCOMPLETE |
+| Expired evidence/policy/checkpoint | INCOMPLETE |
+| Wrong subject/base/head/candidate | INCOMPLETE/DENY |
+| Unsigned/raw required item | INCOMPLETE |
+| Functionary/key not trusted | INCOMPLETE |
+| Duplicate/conflict | INCOMPLETE (no majority vote) |
+| Tampered collection/checkpoint | INCOMPLETE/DENY + incident |
+| Unsupported schema/version | DENY/INCOMPLETE (fail closed) |
+| Valid summary but no valid permit | DENY |
+| Missing current freeze/root anchor | FROZEN/INCOMPLETE |
+
+No error path yields `PASS` or a permit.
+
+## 9. Conformance and external adoption
+
+Existing artifacts:
+
+- the ledger-event signature has a cross-language (Node/Python) vector;
+- the R2 collection/summary/policy vector is illustrative and must be made
+  executable;
+- negative vectors cover forged check, self-graded test, wrong tree, expired
+  evidence, replay, and incomplete collection (see
+  [conformance vectors](conformance-vectors.md)).
+
+Before claiming interoperability:
+
+1. publish `spec/public/profile.md` with schema `$id`s and payload types;
+2. publish versioned JSON Schemas for ACA and EvidenceCollection (then Policy/
+   Summary/Receipt);
+3. make the positive R2 vector executable and run it against the schema;
+4. add an external producer (e.g. Chainloop/Skylos/hook) and an external
+   consumer (independent verifier) that pass the vectors and reject the negative
+   cases;
+5. decide the neutral namespace/home (D6) before using a `change-harness.dev`
+   namespace publicly.
+
+## 10. Open items
+
+- exact ACA predicate fields and observation-only schema;
+- schema `$id` namespace and versioning policy;
+- Sigstore bundle/transparency inclusion format;
+- neutral home (D6) and first external producer/consumer (D8);
+- executable vectors and external adoption evidence.

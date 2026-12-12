@@ -5,7 +5,8 @@ JSON vectors and negative cases for ADR 0047 (verifier provenance) and ADR 0048
 (evidence collection). They are design fixtures, not executable tests; P1 turns
 them into conformance tests. No real keys, digests, or secrets.
 
-Related: [verifier provenance](verifier-provenance.md),
+Related: [public profile](public-profile.md),
+[verifier provenance](verifier-provenance.md),
 [evidence collection](evidence-collection.md),
 [landing authority](../admission/landing-authority.md),
 [root lifecycle](../authority/root-manifest-lifecycle.md),

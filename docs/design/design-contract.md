@@ -961,7 +961,8 @@ producer can be expected to satisfy it.
 Before calling this a public profile, the following must exist:
 
 1. one `spec/public/profile.md` naming payload types, schema `$id`s, canonical
-   fields, and exclusions;
+   fields, and exclusions; the design draft is
+   [public evidence profile](verification/public-profile.md);
 2. versioned JSON Schemas for ACA and EvidenceCollection (then Policy/Summary/
    Receipt);
 3. DSSE/in-toto envelope rules and a `VerificationBundle` with root/checkpoint/
