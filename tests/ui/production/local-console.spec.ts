@@ -80,7 +80,8 @@ test.describe("real local console", () => {
 
     await expect(page.getByRole("heading", { name: "评审席位（Reviewer）" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Root 与信任锚" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "评审策略" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "实例级策略" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "查看实例运维" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "凭据与轮换" })).toBeVisible();
     await expect(page.locator('input[type="password"], textarea')).toHaveCount(0);
 
