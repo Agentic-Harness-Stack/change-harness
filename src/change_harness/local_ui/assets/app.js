@@ -2966,10 +2966,9 @@
         if (sequence !== state.routeSeq) return;
         renderEvidence(document);
       } else if (parsed.area === "trust") {
-        const [document, setupDocument, r3] = await Promise.all([
+        const [document, setupDocument] = await Promise.all([
           apiRequest(`/api/v1/repos/${parsed.repoId}/trust`),
           optionalApi(`/api/v1/repos/${parsed.repoId}/setup`),
-          optionalApi(`/api/v1/repos/${parsed.repoId}/r3`),
         ]);
         if (sequence !== state.routeSeq) return;
         renderTrust(document, setupDocument);
