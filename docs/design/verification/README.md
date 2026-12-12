@@ -11,5 +11,6 @@ ruleset.
   verifier-run provenance (ADR 0047).
 - [Evidence collection](evidence-collection.md) — **target**: signed
   EvidencePolicy over functionary-mapped attestations (ADR 0048).
+- [Public profile](public-profile.md) — **target draft**: objects, envelope, canonicalization, required-type mapping, VerificationBundle.
 - [Conformance vectors](conformance-vectors.md) — **target**: verifier/evidence
   JSON fixtures and negative cases; not executable tests.
