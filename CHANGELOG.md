@@ -81,6 +81,11 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- C0 critical review: align ADR 0002/0005 with the 2026-12-12 canonical model.
+  C0 standing grants are rejected; C0-C/C0-S require a per-change root
+  threshold + two C0-scoped seats; R3 may use a standing grant. Clarify that
+  C0-Scoped is a scope, not a delegated C0 authority path, and that C0-C cannot
+  be changed by a seat quorum alone.
 - Publish the canonical C0 authority model: C0-Critical (root-only trust anchor,
   verifier kernel, merge actuator, hidden oracle, C0 invariants), C0-Scoped
   (root-signed grant + independent quorum for policy/schema/config), R2

@@ -40,7 +40,7 @@
       "title": "Agent-native authority for R0-R3",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Accepted as target; current containment is R0-only (ADR 0040). C0-scoped is not a routed risk class and the standing-grant delegation path is not live; do not enable c0_delegation until signature/quorum verification and the test boundary exist.",
+      "note": "Accepted as target; current containment is R0-only (ADR 0040). C0-scoped is a bounded C0 scope, not a routed/delegated risk class; no C0 standing grant. Target: per-change root threshold + two C0-scoped seats for C0-C/C0-S; R3 may use a standing grant. Do not enable c0_delegation.",
       "scope": "target",
       "amended_by": [
         "0040"
@@ -73,7 +73,7 @@
       "title": "Human-minimal operating policy",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Accepted target policy; current containment R0-only; amended by ADR 0040. ADR 0009 (Proposed) proposes author/fixer-agnostic admission and reviewer-only independence; base contract partially implemented, root/C0 acceptance pending.",
+      "note": "Accepted target policy; current containment R0-only; amended by ADR 0040 and the 2026-12-12 canonical C0 model. No C0 standing grant; C0-C/C0-S require per-change root threshold + two C0-scoped seats; R3 may use a standing grant. ADR 0009 Proposed; root/C0 acceptance pending.",
       "amended_by": [
         "0040"
       ],

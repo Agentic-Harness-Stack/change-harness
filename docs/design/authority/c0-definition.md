@@ -35,11 +35,11 @@ manifest, not a directory convention, is the authoritative range. It contains:
 | Merge actuator | Required verdict App/check, ruleset/branch-protection binding, and any workflow that can emit or act on that verdict | It can merge without a verdict |
 | Hidden oracle | Hidden/admission test code, runner image/harness digest and isolation boundary | It is the authoritative source of "green" |
 
-C0-C paths cannot be changed by a standing grant or a C0-scoped quorum. Every
-C0-C change requires a per-change C0Approval: root threshold + two C0-scoped
-seat proofs, bound to the exact candidate/policy/epoch/C0-path/evidence. A
-root-only or singleton approval is invalid. C0-C is intentionally small; if a
-change does not affect these capabilities, it does not belong here.
+C0-C paths cannot be changed by a standing grant or by a C0-scoped seat quorum
+alone. Every C0-C change requires a per-change C0Approval: root threshold + two
+C0-scoped seat proofs, bound to the exact candidate/policy/epoch/C0-path/
+evidence. A root-only or singleton approval is invalid. C0-C is intentionally
+small; if a change does not affect these capabilities, it does not belong here.
 
 ### C0-Scoped (C0-S): bounded authority, same per-change approval
 
@@ -60,9 +60,11 @@ Every C0-S change requires the same per-change approval as C0-C:
 4. a transparency/audit record and revocation path. **No C0 standing grant is
    allowed**; a grant may cover R3 only.
 
-C0-S is a target capability. It is not routed in the current reference
-deployment; the current `C0` route is root-only with zero reviewers, which is a
-known gap. The target is root threshold + two seats for both C0-C and C0-S.
+C0-S is a **scope within the C0 authority class, not a delegated C0 grant**.
+It is not routed in the current reference deployment; the current `C0` route is
+root-only with zero reviewers, which is a known gap. The target is root
+threshold + two C0-scoped seats for both C0-C and C0-S. Do not describe C0-S as
+a standing grant or use it to claim autonomous C0 policy changes.
 
 ### R2: integrity-governed product/gate surface
 
@@ -183,6 +185,30 @@ This section is deliberately explicit; it is not the normative target.
   initializers/imports, review/hosts closure, `setup.py`/`conftest`/`.pth`/
   `sitecustomize`, executable hooks and lockfiles are not fully pinned or
   classified C0-C.
+
+## Critical review findings (2026-12-12)
+
+The 2026-12-12 lease-model alignment (`#905`) deliberately removed C0 standing
+grants. The critical review found and resolved these design inconsistencies:
+
+- **ADR 0002/0005 drift — corrected.** Both still described C0-scoped as a
+  root-signed standing-grant delegation. They are amended to the canonical
+  model: R3 may use a root-signed standing grant; C0-C and C0-S both require a
+  per-change root threshold plus two C0-scoped seats. No C0 standing grant.
+- **C0-C wording — corrected.** "Cannot be changed by a C0-scoped quorum" was
+  ambiguous; the rule is "not by a standing grant or a C0-scoped seat quorum
+  alone" and the per-change root threshold is still required.
+- **C0-S is not autonomy — clarified.** It is a bounded policy/schema scope,
+  not a delegated C0 authority path. The rings differ by scope and invariant
+  checks, not by a lower approval bar. Autonomy for non-C0 changes remains
+  R3/standing-grant and R0-R2.
+- **Open implementation gaps** (not resolved by the model): root-threshold and
+  seat-proof nonce replay, the root-signed C0-C manifest, the lock split,
+  required verdict/docs-only coverage, and D-13 local key custody.
+
+Acceptance for the design: no C0 standing grant is accepted; C0-S cannot expand
+C0-C or lower `default_risk`; R3 grants cannot cover C0; a C0 change without
+the per-change root threshold plus two distinct C0-scoped seats fails closed.
 
 ## Migration order
 
