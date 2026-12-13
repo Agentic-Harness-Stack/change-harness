@@ -6,7 +6,10 @@ import json
 import unittest
 from pathlib import Path
 
+from tests.contract.schemas.test_schemas import validate
+
 ROOT = Path(__file__).resolve().parents[3]
+SCHEMAS = ROOT / "spec" / "public" / "schemas"
 FIXTURES = ROOT / "docs" / "design" / "verification" / "fixtures" / "public-profile-bundles"
 RECEIPT_FIELDS = {
     "decision-receipt.json": {
@@ -57,6 +60,18 @@ class PublicBundleFixtureTests(unittest.TestCase):
                     self.assertIsNotNone(data["decision_receipt"])
                     self.assertIsNotNone(data["landing_receipt"])
                     self.assertIsNotNone(data["consumption_proof"])
+
+    def test_fixtures_validate_against_published_schemas(self) -> None:
+        cases = {
+            "decision-receipt.json": "decision-receipt.schema.json",
+            "landing-receipt.json": "landing-receipt.schema.json",
+            "decision-bundle.json": "verification-bundle.schema.json",
+            "landing-bundle.json": "verification-bundle.schema.json",
+        }
+        for fixture_name, schema_name in cases.items():
+            with self.subTest(fixture=fixture_name):
+                schema = json.loads((SCHEMAS / schema_name).read_text(encoding="utf-8"))
+                validate(self.load(fixture_name), schema)
 
     def test_fixtures_have_no_duplicate_json_keys(self) -> None:
         def no_dupes(pairs):
