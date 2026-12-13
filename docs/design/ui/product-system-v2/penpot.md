@@ -9,18 +9,29 @@ in this public document.
 
 Current file contents:
 
-- `00 Foundations` — imported token/type/spacing/status board.
-- `01 Components` — imported actions/status/field/card/stepper/evidence board.
-- `02 Shell` — imported local/remote shell layout board.
-- `03 High fidelity` — imported high-fidelity reference board for the seven
-  prototype screens.
-- `04 Mid fidelity` — imported Repositories/Trust/Instance Operations board.
-- `05 Flows` — imported first-run, blocked/fix, and remote read-only flow board.
-- `06 Handoff` — imported token/implementation/acceptance board.
+- `00 Foundations` — Penpot Board containing the foundation/reference board.
+- `01 Components` — a native main component with a Penpot variant.
+- `02 Shell` — a Penpot Board for the local/remote shell.
+- `03 High fidelity` — a Penpot Board with the high-fidelity reference sheet.
+- `04 Mid fidelity` — a Penpot Board with Repositories/Trust/Operations.
+- `05 Flows` — a Penpot Board with first-run, blocked/fix, and remote flows.
+- `06 Handoff` — a Penpot Board with token/implementation/acceptance notes.
+
+Native tokens are active in the `light` theme / `core` set:
+
+- 10 color tokens (`bg`, `surface`, `text`, `muted`, `faint`, `accent`,
+  `accent-soft`, `success`, `warning`, `danger`).
+- 4 font-size tokens (`display`, `heading`, `body`, `small`).
+- 3 border-radius tokens (`card`, `control`, `pill`).
+- 3 spacing tokens (`page`, `section`, `gap`).
+
+Review comments are present on `02 Shell` and `06 Handoff`. The file still
+needs a dedicated per-component library (button/status/card/stepper/evidence),
+full native 1440×1024 frames for each page, prototype connectors, and product
+owner signoff. The imported/reference boards are retained as visual references;
+they are not a substitute for those native components.
 
 The clickable HTML prototype remains the higher-fidelity interaction reference.
-The Penpot file currently uses imported SVG/PNG boards rather than a complete
-native component library with variants; that is the remaining Penpot build.
 
 ## File
 
@@ -37,7 +48,9 @@ Pages:
 6. `05 Flows` — five prototype flows with connectors.
 7. `06 Handoff` — token JSON, measurements, component mapping, open questions.
 
-## Frames
+## Planned frames
+
+The table is the target frame inventory. The current file contains page-level reference boards; these individual frames are still to be split out.
 
 | Frame | Size | Fidelity |
 |---|---|---|
@@ -56,7 +69,7 @@ Pages:
 Use 8px grids and the token values in [product-design-system.md](product-design-system.md).
 Build components on `01 Components`; pages instance them, never detach.
 
-## Components
+## Planned components
 
 - Button variants: primary, secondary, ghost, danger, icon, small.
 - Status pill variants: ok, warn, danger, muted, info.
