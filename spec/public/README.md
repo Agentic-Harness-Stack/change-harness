@@ -8,7 +8,11 @@ certificate or an external-validation claim.
 |---|---|---|
 | [`profile.md`](profile.md) | v1 draft | wire objects, envelope, canonicalization, required-type mapping, VerificationBundle, error semantics |
 | [`schemas/evidence-collection.schema.json`](schemas/evidence-collection.schema.json) | v1 draft | JSON Schema 2020-12; validates the five R2 design fixtures |
-| EvidencePolicy / Summary / Receipt / VerificationBundle schemas | planned | not published |
+| [`schemas/evidence-policy.schema.json`](schemas/evidence-policy.schema.json) | v1 draft | required types, stages, functionaries, audience |
+| [`schemas/evidence-summary.schema.json`](schemas/evidence-summary.schema.json) | v1 draft | PASS/BLOCKED/INCOMPLETE summary |
+| [`schemas/decision-receipt.schema.json`](schemas/decision-receipt.schema.json) | v1 draft | pre-landing decision proof; no permit binding |
+| [`schemas/landing-receipt.schema.json`](schemas/landing-receipt.schema.json) | v1 draft | post-landing proof |
+| [`schemas/verification-bundle.schema.json`](schemas/verification-bundle.schema.json) | v1 draft | decision/landing offline bundle |
 
 Rules:
 

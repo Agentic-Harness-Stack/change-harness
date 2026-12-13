@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://changeharness.dev/spec/public/v1/landing-receipt.schema.json",
+  "title": "Change Harness LandingReceipt v1 (public draft)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "receipt_id", "decision_receipt_digest", "permit_digest", "landing_object_id", "landed_tree", "landed_members", "consumption_seq", "ledger_checkpoint_seq", "ledger_checkpoint_digest", "coverage", "issued_at", "nonce"],
+  "properties": {
+    "schema": {"const": "change-harness/landing-receipt/v1"},
+    "receipt_id": {"type": "string", "minLength": 1},
+    "decision_receipt_digest": {"$ref": "#/$defs/digest"},
+    "permit_digest": {"$ref": "#/$defs/digest"},
+    "landing_object_id": {"$ref": "#/$defs/digest"},
+    "landed_tree": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
+    "landed_members": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+    "consumption_seq": {"type": "integer", "minimum": 1},
+    "ledger_checkpoint_seq": {"type": "integer", "minimum": 0},
+    "ledger_checkpoint_digest": {"$ref": "#/$defs/digest"},
+    "coverage": {"type": "object", "additionalProperties": true},
+    "issued_at": {"type": "string", "format": "date-time"},
+    "nonce": {"type": "string", "minLength": 1}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  }
+}
