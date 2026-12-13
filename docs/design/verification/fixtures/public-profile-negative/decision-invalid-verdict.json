@@ -1,0 +1,51 @@
+{
+  "aca_digest": null,
+  "candidate_tree": "cccccccccccccccccccccccccccccccccccccccc",
+  "coverage": {
+    "activity": {
+      "executed": [
+        "verifier",
+        "test",
+        "policy",
+        "scan",
+        "review"
+      ],
+      "observed": [],
+      "unobserved": []
+    },
+    "authority": {
+      "claimed": [
+        "review_independence"
+      ],
+      "raw": [],
+      "verified": [
+        "review_key"
+      ]
+    },
+    "incomplete_reasons": []
+  },
+  "decision_id": "decision-1",
+  "epoch": 7,
+  "evidence_collection_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+  "evidence_summary_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
+  "expires_at": "2026-12-13T01:00:00Z",
+  "freeze_record_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000008",
+  "freeze_seq": 1,
+  "independence_class": "claimed",
+  "issued_at": "2026-12-13T00:00:00Z",
+  "landing_object_id": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+  "ledger_checkpoint_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000009",
+  "ledger_checkpoint_seq": 17,
+  "nonce": "nonce-decision",
+  "policy_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+  "root_checkpoint_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000007",
+  "root_checkpoint_seq": 42,
+  "root_checkpoint_state": "active",
+  "root_manifest_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000006",
+  "schema": "change-harness/decision-receipt/v1",
+  "seat_registry_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000a",
+  "seat_registry_epoch": 7,
+  "seat_registry_version": 1,
+  "verdict": "PASS",
+  "verifier_provenance_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000005"
+}

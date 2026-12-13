@@ -82,6 +82,7 @@ in the ADR index/status JSON.
 | [verification/formal/README.md](verification/formal/README.md) | target | Formal-model index; not a proof certificate. |
 | [verification/schemas/README.md](verification/schemas/README.md) | target | Draft schema index; not published C0 schema. |
 | [verification/fixtures/public-profile-bundles/README.md](verification/fixtures/public-profile-bundles/README.md) | target | Decision/Landing receipt and bundle examples for public schemas. |
+| [verification/fixtures/public-profile-negative/README.md](verification/fixtures/public-profile-negative/README.md) | target | Invalid public-schema fixtures; tests require rejection. |
 | [verification/formal/landing-model.md](verification/formal/landing-model.md) | target | Executable bounded landing/permit/ledger model; invariants and limits. |
 | [verification/fixtures/README.md](verification/fixtures/README.md) | target | Design-level fixture index; not production code. |
 | [verification/fixtures/public-profile/README.md](verification/fixtures/public-profile/README.md) | target | Executable R2 design corpus; not a published schema. |
