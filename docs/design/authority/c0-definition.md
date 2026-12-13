@@ -29,7 +29,7 @@ manifest, not a directory convention, is the authoritative range. It contains:
 
 | Capability | Range examples | Why C0-C |
 |---|---|---|
-| Root trust anchor | `root/**`: keys, trustees, trust policy, authority, revocation, root-signed manifest, C0 lock | Changing it changes the root itself |
+| Root trust anchor | `root/**`: keys, trustees, trust policy, authority, revocation, root-signed manifest, C0 lock; see [root continuity](root-continuity.md) for loss/rotation/re-adoption | Changing it changes the root itself |
 | C0 invariants | The C0 set/default/no-demotion rule, risk ceiling and autonomy ceiling | An agent that changes this can authorize itself |
 | Verifier kernel | The small root-signed verification kernel/hash that validates policy, evidence, permits, signatures, attestations, quorum and verdicts | It decides whether evidence is valid |
 | Merge actuator | Required verdict App/check, ruleset/branch-protection binding, and any workflow that can emit or act on that verdict | It can merge without a verdict |

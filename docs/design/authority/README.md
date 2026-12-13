@@ -10,6 +10,8 @@ Status: current v0.1 authority boundary.
   root boundary; live ruleset gaps are explicit.
 - [Root lifecycle](root-manifest-lifecycle.md) — **target**: RootManifest, thresholds,
   rotation, revocation, freeze, checkpoint, successor/recovery (ADR 0046).
+- [Root continuity](root-continuity.md) — **accepted design**: loss is not
+  recovery; external establishment and consumer re-adoption; 1-of-1 is pilot-only.
 
 The current authority decision is [ADR 0040](../../adr/0040-v0-1-authority-decisions.md).
 ADR 0046 is a reviewed target for root lifecycle; it is not live.
