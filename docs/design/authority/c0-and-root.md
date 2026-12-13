@@ -204,7 +204,7 @@ Freeze is not C0: it is the emergency stop. A separate freeze record
 checkpoint/emergency role so freeze does not require the offline root; unfreeze
 requires root threshold co-sign and advances `freeze_seq`, not the authority
 epoch. Permits bound to an older `freeze_seq` remain invalid and must be
-reissued. Consumption must read the pinned current freeze record and its digest,
+reissued. Lease acquisition must read the pinned current freeze record and its digest,
 not only the state embedded in the permit. Re-enabling requires root.
 
 ## 1-of-1 safeguards

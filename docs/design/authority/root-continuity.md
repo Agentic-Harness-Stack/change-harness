@@ -66,7 +66,7 @@ threshold is unavailable or compromised.
    A repository-contained `root/trust-policy.json` is not an external anchor.
 6. **Consumers fail closed on root change.** A fingerprint change requires an
    explicit `adopt-root`/re-onboarding operation; no automatic trust rollover.
-7. **C0 changes are per-change root + two C0-scoped seats.** There is no C0
+7. **C0 changes are per-change root + two C0-scoped seats (one verified independent/security).** There is no C0
    standing grant. Root lifecycle changes are C0-C.
 8. **External establishment is outside the admitted change.** The record cannot
    be written by the PR it authorizes; the reviewer verifies the old known use,
@@ -167,7 +167,7 @@ bootstrap state, not a live root.
 - Compromise freezes, revokes and invalidates old approvals; it does not
   "recover" by signing with a compromised threshold.
 - Root fingerprint is pinned outside the repository and re-adoption is explicit.
-- All root changes are C0-C, per-change root + two C0-scoped seats.
+- All root changes are C0-C, per-change root + two C0-scoped seats (one verified independent/security).
 - Drills produce transcripts and negative-test evidence.
 
 ## 10. Relationship to existing ADRs

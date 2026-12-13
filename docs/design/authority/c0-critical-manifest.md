@@ -117,6 +117,7 @@ For a candidate change, the kernel must:
 4. Verify the merge actuator is the required App/check/ruleset binding.
 5. Verify the hidden oracle runner/test digest.
 6. Verify the per-change C0Approval: root threshold + two distinct C0-scoped
+   seats (at least one verified independent/security)
    seats, same candidate/policy/epoch/C0-path/evidence, nonce, TTL, revocation.
 7. If any check fails, deny. A missing manifest is the legacy mode, never a
    pass for a C0-C path.
@@ -128,7 +129,7 @@ For a candidate change, the kernel must:
 ```text
 change C0-C path
   -> compute new manifest hashes
-  -> C0Approval: root threshold + two C0-scoped seats
+  -> C0Approval: root threshold + two C0-scoped seats (one verified independent/security)
   -> sign root/c0.lock
   -> update root/c0.lock
   -> verify
@@ -138,7 +139,7 @@ change C0-C path
 
 ```text
 change policy/schema/verifier config
-  -> C0Approval: root threshold + two C0-scoped seats
+  -> C0Approval: root threshold + two C0-scoped seats (one verified independent/security)
   -> verify invariant envelope (no C0-C expansion, no default-risk lowering)
   -> update policy/schema
   -> no C0-C manifest rewrite
@@ -170,7 +171,7 @@ change gate adapter/tool/test/build input
 - A manifest validates against the fields/invariants above.
 - Every C0-C path has exactly one hash; no R2 path is present.
 - A missing/invalid/stale manifest fails closed.
-- C0-C without root threshold + two C0-scoped seats fails.
+- C0-C without root threshold + two C0-scoped seats (one verified independent/security) fails.
 - R2 lock changes do not require root or a C0 approval.
 - A C0-C path cannot be moved into R2 lock.
 - The merge actuator and hidden oracle identities are bound and checked.

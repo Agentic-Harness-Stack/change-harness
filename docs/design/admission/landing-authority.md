@@ -9,7 +9,7 @@ is not a current implementation claim.
 A permit authorizes a **landing object**, not a PR head:
 
 ```
-landing_object:
+landing_object (subject):
   repo, base_sha, base_tree, head_sha, head_tree,
   candidate_tree,        # candidate/landing tree at the queue position
   diff_digest, changed_paths,
@@ -17,6 +17,10 @@ landing_object:
   evidence_collection_digest, evidence_summary_digest,
   verifier_provenance_digest,
   review_attestation_digests,
+  landing_group_id, members
+
+permit_envelope (authorization/freshness):
+  landing_object_id,
   seat_registry_digest, seat_registry_version, seat_registry_epoch,
   root_manifest_digest, epoch,
   root_checkpoint_seq, root_checkpoint_digest, root_checkpoint_state,
@@ -26,8 +30,7 @@ landing_object:
   c0_authority_proof: {c0_approval_digest, expires_at,
                        root_threshold_proof, seat_threshold_proof (2 seats)} | null,
   evidence_expires_at, provenance_expires_at,
-  landing_group_id, members,
-  nonce, issued_at, expires_at
+  nonce, issued_at, expires_at, consumption_slot, attempt
 ```
 
 `landing_object_id = digest(canonical({repo, base_sha, base_tree, head_sha,
@@ -72,9 +75,10 @@ Rules:
   root checkpoint freshness, ledger checkpoint freshness, evidence/summary
   expiry, verifier-provenance expiry, seat-registry validity, C0 approval
   expiry, and the permit TTL.
-  Consumption re-checks the bound expiry; a pointer that cannot be re-resolved
-  as current is INCOMPLETE.
-- The merger consumes the permit for the landing object and records the result.
+  Lease acquisition re-checks the bound expiry; a pointer that cannot be
+  re-resolved as current is INCOMPLETE.
+- The merger acquires a lease for the permit/landing object; CONSUMED is written
+  after the forge confirms the result.
 - The landed tree is recorded after the forge reports it; a mismatch is an
   incident, not a silent success.
 
@@ -89,7 +93,7 @@ LandingPort:
   observe(change_ref) -> {base_sha, head_sha, head_tree}
   reserve(change_id, idempotency_key) ->
     {entry_ref, candidate_tree, strategy, group_id} | unsupported
-  activate(entry_ref, landing_object_id, permit_digest, attempt, fencing_token) -> entry_ref
+  activate(entry_ref, landing_object_id, permit_digest) -> entry_ref
   candidate(landing_group) -> {candidate_tree, strategy, members} | unsupported
   enqueue(entry_ref, permit_digest, idempotency_key) -> entry_ref
   dequeue/invalidate(entry_ref)
@@ -154,7 +158,7 @@ must state the weaker coverage; it cannot claim landing authority.
 | `INCIDENT` | landed result cannot be verified/matched | `(landing_object_id, landed_tree)` | freeze/revert/incident |
 | `REVERT_PENDING` | incident requires a new admitted revert | revert change | new permit |
 | `RECEIPT_PENDING` | `VERIFIED_LANDING` but signed receipt missing; owner/receipt producer retries | `(landing_object_id, merge_commit, receipt_attempt)` | retry; timeout → `INCIDENT`/escalation |
-| `RECEIPTED` | signed DecisionReceipt/LandingReceipt digest recorded | `(landing_object_id, receipt_digest)` | — |
+| `RECEIPTED` | signed **LandingReceipt** digest recorded after landing | `(landing_object_id, receipt_digest)` | — |
 | `PARTIAL_LANDING` | batch provider landed only a prefix | `(landing_group_id, prefix_digest)` | incident; no per-PR success |
 | `CLOSED` | change withdrawn/superseded before landing | `(repo, change_ref, head_sha)` | invariant invalidation |
 | `FROZEN` | root/checkpoint/freeze record says frozen | `(landing_object_id, freeze_seq)` | no merge; drain; unfreeze → `REVERIFY`/`INVALIDATED`, old permit invalid |
@@ -232,9 +236,13 @@ Minimal v0.1:
   authority set, `root_key_id`, actor role, timestamp.
 - **Ed25519 signature** over canonical event bytes; key pinned in the root
   registry; verify on read and in CI.
-- Events: `PERMIT_ISSUED`, `CONSUMED`, `LEASE_ACQUIRED`, `LEASE_EXPIRED`,
-  `LANDED`, `VERIFIED_LANDING`, `ABANDONED`, `INCIDENT`, `REVERTED`,
-  `RECEIPTED`, `CHECKPOINT`. `FAILED` is not used for a landed-tree mismatch.
+- Events: `PERMIT_ISSUED`, `PERMIT_SUPERSEDED`, `LEASE_ACQUIRED`,
+  `LEASE_RENEWED`, `LEASE_EXPIRED`, `CONSUMED`, `LANDED`, `VERIFIED_LANDING`,
+  `ABANDONED`, `INCIDENT`, `REVERTED`, `RECEIPT_PENDING`, `RECEIPTED`,
+  `CHECKPOINT`. `FAILED` is not used for a landed-tree mismatch.
+- A DecisionReceipt is required before `PERMITTED`/`ACTIVE`; a missing/invalid
+  DecisionReceipt is `INCOMPLETE` and no permit is issued. `RECEIPT_PENDING` and
+  `RECEIPTED` refer only to the post-landing LandingReceipt.
 - Signed checkpoints every N events and at day boundaries, pinned externally
   (Git tag, release asset, transparency log). Merkle inclusion proofs/Rekor can
   be added later; checkpoints are the v0.1 truncation/reorder defense.
