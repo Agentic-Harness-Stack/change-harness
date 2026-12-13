@@ -219,9 +219,9 @@ Rules:
 - `INCOMPLETE` never allows; expired evidence is `INCOMPLETE`.
 - Observe receipts have no DSSE envelope/signature, `mode: observe`,
   `authorizes_merge: false`, and no `permit_id`.
-- Enforce receipts use a DSSE envelope, include `permit_id`,
-  `candidate_tree`, `ledger.seq`, and `expires_at`. They do not embed a
-  signature (ADR 0020).
+- Enforce DecisionReceipt uses a DSSE envelope over the payload above and does
+  not include a permit id/ledger consumption seq; the permit binds
+  `decision_receipt_digest`. Signatures are over PAE, never inside the payload.
 - Receipts never carry a permit; the permit references the receipt/evidence
   digest. A consumer must never treat `verdict: ALLOW` as authority without a
   separately verified permit.

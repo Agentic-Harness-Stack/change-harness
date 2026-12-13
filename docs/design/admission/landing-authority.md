@@ -26,6 +26,7 @@ permit_envelope (authorization/freshness):
   root_checkpoint_seq, root_checkpoint_digest, root_checkpoint_state,
   freeze_seq, freeze_record_digest,
   ledger_checkpoint_seq, ledger_checkpoint_digest,
+  decision_receipt_digest, audience,
   threshold_proof: {role, payload_digest, key_ids, signatures},
   c0_authority_proof: {c0_approval_digest, expires_at,
                        root_threshold_proof, seat_threshold_proof (2 seats)} | null,
@@ -115,9 +116,9 @@ candidate tree without authorizing a merge. Verification/adjudication then
 bind that candidate; `activate` marks the entry merge-eligible only after the
 permit exists. `enqueue` is idempotent by `(landing_object_id, idempotency_key)`;
 a crash after provider acceptance must return the same `entry_ref`, not create a
-second entry. A queue reshuffle that changes the candidate tree without a base
-advance moves the object to `REVERIFY`; a base advance moves it to
-`INVALIDATED`.
+second entry. A queue reshuffle or base advance that changes any subject field
+invalidates the old object (`INVALIDATED`) and creates a new subject/object in
+`REVERIFY`; `REVERIFY` never reuses the old `landing_object_id`.
 
 Models:
 
@@ -145,14 +146,14 @@ must state the weaker coverage; it cannot claim landing authority.
 | `ADJUDICATED` | deterministic policy + quorum → ALLOW/DENY/INCOMPLETE | `(policy_digest, authority_set_hash, evidence_digest)` | DENY/INCOMPLETE → `OBSERVED`/`CLOSED` |
 | `PERMITTED` | issue signed permit with landing_object_id, TTL, threshold proof, and `decision_receipt_digest`; issuance is recorded/CAS-guarded | `(landing_object_id, permit_id, decision_receipt_digest)` | expiry → `EXPIRED` |
 | `ACTIVE` | `LandingPort.activate(entry_ref, landing_object_id, permit_digest)` | `(landing_object_id, entry_ref, permit_digest)` | queue reshuffle → `REVERIFY`; base move → `INVALIDATED`; permit re-issue → `SUPERSEDED` |
-| `REVERIFY` | candidate/policy/evidence changed after reservation; re-run verifier/adjudicator | `(landing_object_id, candidate_tree)` | fail → `INVALIDATED`/`CLOSED` |
+| `REVERIFY` | subject changed after reservation; old object `INVALIDATED`; re-run verifier/adjudicator and compute a new `landing_object_id` | `(old_landing_object_id, new_subject_digest)` | fail → `INVALIDATED`/`CLOSED`; pass → `ADJUDICATED`/`PERMITTED` |
 | `QUEUED` | provider queue entry only; no ledger lease (ledger `LEASE_ACQUIRED` happens at `LANDING`) | `(landing_object_id, entry_ref, permit_digest)` | wait → `LANDING`; provider queue loss → re-enqueue idempotently; permit expiry → `EXPIRED`; dequeue → `ABANDONED` |
 | `LANDING` | `LEASE_ACQUIRED(slot, attempt, lease_owner, lease_deadline, fencing_token)`; `CONSUMED` is written only after forge confirmation of merge (or reconciliation confirms landed) | `(landing_object_id, slot, attempt, fencing_token)` | crash → reconcile; lease expiry before merge → `LEASE_EXPIRED`; not landed + permit expired → `ABANDONED`; landed mismatch → `INCIDENT`; freeze → `FROZEN` |
 | `LANDED` | forge reports landed commit + tree | `(merge_commit, landing_object_id)` | no report → reconcile |
 | `VERIFIED_LANDING` | landed tree == candidate tree; member set matches | `(merge_commit, tree, members)` | mismatch → `INCIDENT`/`REVERT_PENDING` |
 | `REVERTED` | a new admitted revert change or root break-glass | new permit | — |
 | `INVALIDATED` | base/candidate/epoch/checkpoint/expiry mismatch | `(landing_object_id, reason_digest)` | re-verify/re-permit |
-| `SUPERSEDED` | permit envelope expiry/freshness re-issue with unchanged candidate; old permit invalid, new permit_id/generation; if candidate/evidence changes, use `REVERIFY`/new object | `(landing_object_id, old_permit_id)` | activate/update under new permit |
+| `SUPERSEDED` | unexpired permit envelope/queue refresh with unchanged candidate/evidence/policy; old permit invalid, new permit_id/generation; expired freshness → `EXPIRED`/re-verify; subject change → new object | `(landing_object_id, old_permit_id)` | activate/update under new permit |
 | `EXPIRED` | permit TTL/freshness elapsed before consumption | `(landing_object_id, expires_at)` | new permit only after re-verify |
 | `ABANDONED` | reconcile confirms not landed and permit expired; lease expiry alone is `LEASE_EXPIRED` | `(landing_object_id, attempt)` | new permit after re-verify |
 | `INCIDENT` | landed result cannot be verified/matched | `(landing_object_id, landed_tree)` | freeze/revert/incident |
