@@ -2,8 +2,8 @@
 
 Status: **target design fixtures**, 2026-12-10. This page provides illustrative
 JSON vectors and negative cases for ADR 0047 (verifier provenance) and ADR 0048
-(evidence collection). They are design fixtures, not executable tests; P1 turns
-them into conformance tests. No real keys, digests, or secrets.
+(evidence collection). They are design fixtures; the R2 public-profile corpus now has executable design
+fixtures, while P1 still turns the full schema vectors into conformance tests. No real keys, digests, or secrets.
 
 Related: [public profile](public-profile.md),
 [verifier provenance](verifier-provenance.md),
@@ -222,6 +222,25 @@ required for every required type; `claimed`/`raw` never satisfy a required type;
 `INCOMPLETE` never passes. `summary_result: PASS|BLOCKED|INCOMPLETE` maps to
 gate `ALLOW|DENY|INCOMPLETE`. Executable fixtures are required before a
 conformance claim.
+
+## 4. Executable design fixtures
+
+The draft public profile has an executable design corpus under
+`docs/design/verification/fixtures/public-profile/`:
+
+| Fixture | Expected | Covers |
+|---|---|---|
+| `r2-positive.json` | PASS | required types, two seats, functionaries, subject binding |
+| `r2-missing-dependency-scan.json` | INCOMPLETE | missing required type |
+| `r2-wrong-candidate.json` | INCOMPLETE | subject/tree mismatch |
+| `r2-forged-review.json` | INCOMPLETE | signer not in policy functionaries |
+| `r2-one-seat.json` | INCOMPLETE | review quorum below `min_seats` |
+
+They are validated by
+`tests/contract/docs/test_public_profile_fixtures.py`. These are design
+fixtures, not a production verifier; they prove that the written R2 policy and
+vectors are internally consistent. The illustrative vectors below remain the
+source for the future $id-backed schema.
 
 ## 4. EvidencePolicy vector
 

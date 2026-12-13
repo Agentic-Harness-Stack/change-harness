@@ -228,8 +228,12 @@ No error path yields `PASS` or a permit.
 Existing artifacts:
 
 - the ledger-event signature has a cross-language (Node/Python) vector;
-- the R2 collection/summary/policy vector is illustrative and must be made
-  executable;
+- an executable R2 design corpus now exists under
+  `docs/design/verification/fixtures/public-profile/` and is validated by
+  `tests/contract/docs/test_public_profile_fixtures.py` (positive, missing
+  evidence, wrong candidate, forged review, one seat);
+- the R2 collection/summary/policy vector is still illustrative for the future
+  schema;
 - negative vectors cover forged check, self-graded test, wrong tree, expired
   evidence, replay, and incomplete collection (see
   [conformance vectors](conformance-vectors.md)).
