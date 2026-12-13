@@ -1994,6 +1994,7 @@ class StoreBackedPageTests(unittest.TestCase):
             subject={
                 "title": "Expired gate run",
                 "status": "pass",
+                "fresh": True,
                 "href": EVIDENCE_URL,
             },
             provider="github",

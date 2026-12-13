@@ -2725,19 +2725,22 @@ class StoreViewProvider:
             href = subject.get("href") or subject.get("url")
             if isinstance(href, str):
                 item["href"] = href
-            fresh = subject.get("fresh")
+            fresh = None
+            expires_at = row.get("expires_at")
+            if isinstance(expires_at, str):
+                try:
+                    expiry = datetime.fromisoformat(
+                        expires_at.replace("Z", "+00:00")
+                    )
+                    fresh = expiry > datetime.now(UTC)
+                except (TypeError, ValueError):
+                    fresh = False
+            else:
+                claimed = subject.get("fresh")
+                if isinstance(claimed, bool):
+                    fresh = claimed
             if isinstance(fresh, bool):
                 item["fresh"] = fresh
-            else:
-                expires_at = row.get("expires_at")
-                if isinstance(expires_at, str):
-                    try:
-                        expiry = datetime.fromisoformat(
-                            expires_at.replace("Z", "+00:00")
-                        )
-                        item["fresh"] = expiry > datetime.now(UTC)
-                    except ValueError:
-                        item["fresh"] = False
             items.append(item)
         return items
 
