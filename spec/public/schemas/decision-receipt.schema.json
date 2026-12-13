@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://changeharness.dev/spec/public/v1/decision-receipt.schema.json",
+  "title": "Change Harness DecisionReceipt v1 (public draft)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "decision_id", "landing_object_id", "policy_digest", "evidence_collection_digest", "evidence_summary_digest", "root_manifest_digest", "epoch", "root_checkpoint_seq", "root_checkpoint_digest", "root_checkpoint_state", "freeze_seq", "freeze_record_digest", "ledger_checkpoint_seq", "ledger_checkpoint_digest", "seat_registry_digest", "seat_registry_version", "seat_registry_epoch", "independence_class", "verdict", "coverage", "issued_at", "expires_at", "nonce"],
+  "properties": {
+    "schema": {"const": "change-harness/decision-receipt/v1"},
+    "decision_id": {"type": "string", "minLength": 1},
+    "landing_object_id": {"$ref": "#/$defs/digest"},
+    "candidate_tree": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
+    "policy_digest": {"$ref": "#/$defs/digest"},
+    "evidence_collection_digest": {"$ref": "#/$defs/digest"},
+    "evidence_summary_digest": {"$ref": "#/$defs/digest"},
+    "verifier_provenance_digest": {"oneOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]},
+    "root_manifest_digest": {"$ref": "#/$defs/digest"},
+    "epoch": {"type": "integer", "minimum": 0},
+    "root_checkpoint_seq": {"type": "integer", "minimum": 0},
+    "root_checkpoint_digest": {"$ref": "#/$defs/digest"},
+    "root_checkpoint_state": {"enum": ["active", "frozen", "recovering"]},
+    "freeze_seq": {"type": "integer", "minimum": 0},
+    "freeze_record_digest": {"$ref": "#/$defs/digest"},
+    "ledger_checkpoint_seq": {"type": "integer", "minimum": 0},
+    "ledger_checkpoint_digest": {"$ref": "#/$defs/digest"},
+    "seat_registry_digest": {"$ref": "#/$defs/digest"},
+    "seat_registry_version": {"type": "integer", "minimum": 1},
+    "seat_registry_epoch": {"type": "integer", "minimum": 0},
+    "independence_class": {"enum": ["claimed", "verified"]},
+    "verdict": {"enum": ["ALLOW", "DENY", "INCOMPLETE"]},
+    "coverage": {"$ref": "#/$defs/coverage"},
+    "aca_digest": {"oneOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]},
+    "issued_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "nonce": {"type": "string", "minLength": 1}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["activity", "authority", "incomplete_reasons"],
+      "properties": {
+        "activity": {"type": "object", "additionalProperties": true},
+        "authority": {"type": "object", "additionalProperties": true},
+        "incomplete_reasons": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}
