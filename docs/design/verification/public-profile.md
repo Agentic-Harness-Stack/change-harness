@@ -173,11 +173,13 @@ permit and never authorizes.
 Receipts are public DSSE-enveloped proof records, not permits. They split by
 time:
 
-**DecisionReceipt** (pre-landing): permit digest, landing object/candidate tree,
-policy/epoch, evidence collection/summary/provenance digests, root
-manifest/checkpoint, freeze record, ledger checkpoint seq+digest, seat registry
-digest/version/epoch, `independence_class` (`claimed|verified`), verdict/
-coverage, optional `aca_digest`, and a DSSE signature. It does not contain a landed tree or consumption seq; ACA is
+**DecisionReceipt** (pre-landing, after adjudication and before permit): decision
+id, landing object/candidate tree, policy/epoch, evidence collection/summary/
+provenance digests, root manifest/checkpoint, freeze record, ledger checkpoint
+seq+digest, seat registry digest/version/epoch, `independence_class`
+(`claimed|verified`), verdict/coverage, optional `aca_digest`, and a DSSE
+signature. It does not bind a permit digest; the permit envelope binds
+`decision_receipt_digest`. It does not contain a landed tree or consumption seq; ACA is
 observation-only and not an enforce requirement.
 
 **LandingReceipt** (post-landing): decision receipt digest, permit digest,

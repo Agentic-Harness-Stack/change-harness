@@ -393,8 +393,8 @@ The item shape is defined by
 (DSSE envelope identity), `payload_digest`, `signer`, `subject`, `coverage`
 (`executed/observed/unobserved` + `reasons`), `expires_at`, `nonce`, `epoch`.
 `method`/`result` live in the predicate payload; `trust` is computed by
-EvidenceSummary, not self-declared by the item. Dedupe/sort by
-`(signer.key_id, digest)`.
+EvidenceSummary, not self-declared by the item. Sort by
+`(kind, type, signer.key_id, digest)`; dedupe by `(signer.key_id, digest)`.
 
 No subject means no evidence. No producer/coverage means no authoritative use.
 `raw` is not usable for a required type. `claimed` is observation/non-required
@@ -472,11 +472,12 @@ Timeline:
 6. EvidenceCollection contains the items, coverage, conflicts, and digest.
 7. EvidencePolicy checks required types and quorum; a missing/expired item
    returns `INCOMPLETE`.
-8. On pass, a v0.2 permit binds `candidate_tree_sha` and
-   `evidence_collection_digest`.
-9. Merger consumes the permit, rechecks candidate/live tree, and lands.
-10. Ledger records the consumption; DecisionReceipt/LandingReceipt record the
-    proof and coverage. ACA, if used, records the observation predicate only.
+8. On pass, the gate issues a DecisionReceipt (verdict/coverage).
+9. A v0.2 permit binds `candidate_tree_sha`, `evidence_collection_digest`, and
+   `decision_receipt_digest`.
+10. Merger acquires an active lease, rechecks candidate/live tree, and lands.
+    Ledger records consumption after confirmation; LandingReceipt records
+    landed proof/coverage. ACA, if used, records observation only.
 
 User-visible result:
 
@@ -675,8 +676,9 @@ Collect signed envelopes for one landing object, detect conflicts, evaluate
 required types/coverage/trust/freshness.
 
 - Input: evidence envelopes, subject, signed policy.
-- Output: EvidenceCollection, EvidenceSummary, `INCOMPLETE|COMPLETE`
-  (collection readiness, not a gate verdict).
+- Output: EvidenceCollection and a verifier-signed EvidenceSummary with
+  `summary_result: PASS|BLOCKED|INCOMPLETE` (mapped to gate verdict; not a
+  separate `COMPLETE` enum).
 - Invariants: subject binding, no missing/expired/conflicting required items,
   no self-graded independence.
 - Errors: unsigned vendor claim, duplicate conflict, expired policy/evidence,
@@ -713,9 +715,11 @@ Authorization for one landing object.
 - Permit TTL is capped by the earliest of policy expiry, root manifest/checkpoint
   freshness, ledger checkpoint freshness, evidence/provenance expiry,
   seat-registry validity, C0 approval expiry, and the permit TTL. The 600s cap is
-  current behavior; a queue wait longer than the remaining freshness must
-  re-issue atomically: the old permit becomes `SUPERSEDED`/`INVALIDATED`, a new
-  `permit_id`/generation is issued, and `ACTIVE` binds the new permit digest.
+  current behavior. A queue wait may atomically `SUPERSEDED`-reissue only when
+  candidate/evidence/policy are unchanged and the permit is unexpired. Expired
+  evidence/provenance is `INCOMPLETE`/`REVERIFY`; an expired permit is
+  `EXPIRED` and needs re-verification; a candidate/evidence change is a new
+  object. `ACTIVE` binds the new permit digest.
 - Current status: v0.2 is implemented as an opt-in path; v0.1 remains the
   default. That gap must not be described as full default enforcement.
 - Detail: [permit signing](permits/permit-signing.md).
@@ -810,8 +814,9 @@ Public proof of authorization and coverage.
 - Output: DecisionReceipt (pre-landing verdict/coverage) and LandingReceipt
   (post-landing landed tree/members/consumption), plus ACA observation predicate.
 - Invariants: ACA never authorizes; receipts state what is not proven; digest
-  chain; no secret leakage. DecisionReceipt binds permit/evidence/root/checkpoint/freeze/ledger
-  checkpoint/verdict/coverage; LandingReceipt binds decision receipt + landed
+  chain; no secret leakage. DecisionReceipt binds landing object/evidence/root/checkpoint/freeze/ledger
+  checkpoint/verdict/coverage (not a permit); the permit binds
+  `decision_receipt_digest`; LandingReceipt binds decision receipt + landed
   tree/members/consumption/ledger checkpoint. Both use a DSSE envelope in the target profile.
 - Errors: missing coverage, inconsistent digest, unverifiable signature.
 - Current status: v0.1 receipt is detached, has no signature/coverage and merges

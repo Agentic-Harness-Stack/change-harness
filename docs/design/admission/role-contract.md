@@ -28,7 +28,7 @@ Quorum and routing are **reviewer-only**.
 | R1 | 1 registered reviewer + hidden/verification | verifier + adjudicator + merger |
 | R2 | 2 distinct reviewer seats (independence claimed; verified only with supporting evidence) | verifier + adjudicator + merger |
 | R3 | 2 distinct reviewer seats: owner/domain + independent/security; independent/security seat must be verified; claimed ⇒ INCOMPLETE | root authority via root-signed R3 standing grant; otherwise per-change root or block |
-| C0 **target, all scopes** | 2 distinct C0-scoped reviewer seats | per-change root approval + seat threshold proof; **no C0 standing grant** |
+| C0 **target, all scopes** | 2 distinct C0-scoped reviewer seats; at least one verified independent/security | per-change root approval + seat threshold proof; **no C0 standing grant** |
 | C0 **current** | 0 | declared control, not live; the ruleset does not yet require root approval; never auto-merge |
 
 The C0 row is target-only: `src/change_harness/policy/roles.py` still routes C0
@@ -105,7 +105,7 @@ When evidence or review fails, the gate reports reasons on the PR check/comment.
 2. A reviewer may not merge the change it reviewed.
 3. Reviewer independence is machine-checked on the fields the attestation actually carries: distinct seat names within a quorum, plus the vendor, model-family, framework and context fields that `_distinct_conflict` compares. There are no credential or trust-domain fields on `Attestation`, so those dimensions are **not** checked; a deployment that needs them must supply them outside admission.
 4. Self-review prevention is out of scope for the base contract; a deployment that requires it must opt in to the optional ADR 0009 overlay with an auditable author binding (`CHANGE_HARNESS_AUTHOR_OVERLAY=true` in the live workflows) and accept the residual trust of the operator-supplied alias.
-5. A permit binds the landing object (base/head, candidate/result tree, evidence, policy, epoch, expiry) and is authorized by an active lease before merge; `CONSUMED` is written after forge confirmation. Reviewer attestations bind the head tree; the landing tree is bound at permit issuance.
+5. A permit binds `landing_object_id` (subject) plus its authorization/freshness envelope (epoch, checkpoint, freeze, proofs, expiry) and is authorized by an active lease before merge; `CONSUMED` is written after forge confirmation. Reviewer attestations bind the head tree; the landing tree is bound at permit issuance.
 6. Missing, stale, or ambiguous evidence fails closed.
 7. Core role routing must not depend on GitHub-specific identifiers.
 
