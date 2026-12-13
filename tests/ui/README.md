@@ -102,14 +102,16 @@ The specs never call the API directly and never mock it. They assert:
 | --- | --- |
 | Overview | Real `GET /api/v1/workspace`, `/overview`, and `/evidence` results; status, blockers, summary, next action. |
 | Setup | Real four-phase stepper and task text; no credential inputs in the page. |
-| Evidence | Real evidence rows from readiness/trust/admission data; drawer open and Escape close. |
+| Evidence | Real evidence rows from readiness/trust/admission data; drawer open and Escape close; no freshness claim or time filter the local console cannot prove. |
 | Trust | Real reviewer, root, policy, and credential panels; handoff drawer and Escape close. |
 | Instance Operations | Real `GET /api/v1/meta` and R3 checks; bind/network/read-only boundary. |
+| Repositories and Help | Real `/api/v1/workspace` table and `/api/v1/meta` help/terms page, with no checkout path or session token in the rendered view. |
 | Empty repository | A valid git checkout with no `change-harness.yaml`; real `unconfigured` state and empty-page behavior. |
-| Keyboard | Skip link, Enter navigation, Escape dialogs, restored focus. |
-| Layout | No horizontal overflow at 1440 and 1280. |
-| Console health | No browser console errors or uncaught page errors. |
-| axe | Strict serious/critical gate on every page and the evidence drawer. |
+| Keyboard | Skip link, Enter navigation, Escape dialogs, restored focus; sidebar controls keep accessible names when collapsed. |
+| Fatal recovery | A real failed workspace load renders the fatal state and its retry control recovers the view. |
+| Layout | No horizontal overflow at 1440×1024 and true 1280×800. |
+| Console health | The auto console fixture fails any test that emits a browser console error or uncaught page error. |
+| axe | Strict serious/critical gate on every page, the evidence drawer, and a dark-mode pass at 1280×800. |
 
 ### Real Remote UI (`services/control-plane`)
 
@@ -124,16 +126,19 @@ The specs cover:
 
 | Area | What is exercised |
 | --- | --- |
-| Login | Real `/ui/login` landing page and the real `/ui/login/start` redirect to GitHub OAuth. |
+| Login | Real `/ui/login` landing page, the real `/ui/login/start` redirect to GitHub OAuth, and dark-mode layout. |
 | Dashboard | Protection conclusion, status badges, publication summary, evidence summary. |
-| Config | Read-only configuration table with no text inputs or textarea. |
-| Evidence | Evidence records, hrefs, digests, summary cards. |
+| Protection honesty | Good reviewer/grant/verification statuses with an empty evidence set render `待验证`, never `保护已生效`. |
+| Config | Read-only configuration table with no text inputs or textarea; secret-looking keys, token values, private-key markers, and absolute paths are redacted. |
+| Evidence | Evidence records, hrefs, digests, summary cards, and the empty state. |
 | Audit | Tenant-scoped audit events. |
 | Publication | Publication requests, publisher outcome, digests, and recent decisions. |
 | Context | Tenant, repository, operator, read-only badge, and `aria-current` navigation on every page. |
-| Layout | No horizontal overflow at 1440 and 1280. |
-| Console health | No browser console errors or uncaught page errors. |
-| axe | Strict serious/critical gate on every page. |
+| Error pages | Real 401, tenant-denied 403, and store-unavailable 503 pages in dark mode. |
+| Layout | No horizontal overflow at 1440×1024 and true 1280×800. |
+| Console health | The auto console fixture fails any test that emits a browser console error or uncaught page error. |
+| axe | Strict serious/critical gate on every page, the login/error pages, and a dark-mode pass at 1280×800. |
+
 
 ## Live-auth boundary
 
@@ -164,9 +169,24 @@ Against the current prototype all seven prototype specs pass. The prototype fix
 labelled navigation and moved the light `--faint` token to `#667069`, clearing
 the critical `aria-required-children` and serious `color-contrast` findings.
 
-The real local and remote suites are also strict. If a violation returns, fix
-the production UI or its tokens rather than adding a baseline, allowlist, or
-disabled rule.
+The real local and remote suites are also strict. They run the same
+serious/critical gate in light and dark (`prefers-color-scheme: dark`) mode, at
+both 1440×1024 and 1280×800. If a violation returns, fix the production UI or
+its tokens rather than adding a baseline, allowlist, or disabled rule.
+
+Known product blocker (2026-12-13): the Remote UI `.button` keeps
+`color: #ffffff` in dark mode while `--accent` becomes `#5fcf9f`, so dark-mode
+axe fails on `/ui/login`, `/ui/`, and the 503 retry page. The suite keeps the
+strict gate and leaves `ui-browser` non-required until the Remote UI uses a
+dark-mode foreground token for primary buttons.
+
+## Console gate
+
+Both `fixtures/ui.ts` and `fixtures/production.ts` install an **auto** fixture
+that listens for `console` error messages and `pageerror` events on every test.
+The fixture asserts the captured list is empty during teardown, so a test cannot
+opt out by not naming the fixture. A browser regression fails the test even when
+the test's own assertions pass.
 
 ## Prototype evidence filtering
 

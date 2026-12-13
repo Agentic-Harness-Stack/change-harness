@@ -22,19 +22,25 @@ type UiFixtures = {
 };
 
 export const test = base.extend<UiFixtures>({
-  consoleErrors: async ({ page }, use) => {
-    const errors: string[] = [];
-    page.on("console", (message) => {
-      if (message.type() === "error") {
-        errors.push(`console: ${message.text()}`);
-      }
-    });
-    page.on("pageerror", (error) => {
-      errors.push(`pageerror: ${error.message}`);
-    });
-    await use(errors);
-    expect.soft(errors, "the production UI must not emit browser console errors").toEqual([]);
-  }
+  consoleErrors: [
+    async ({ page }, use) => {
+      const errors: string[] = [];
+      await page.route("**/favicon.ico", (route) =>
+        route.fulfill({ status: 204, body: "" })
+      );
+      page.on("console", (message) => {
+        if (message.type() === "error") {
+          errors.push(`console: ${message.text()}`);
+        }
+      });
+      page.on("pageerror", (error) => {
+        errors.push(`pageerror: ${error.message}`);
+      });
+      await use(errors);
+      expect.soft(errors, "the production UI must not emit browser console errors").toEqual([]);
+    },
+    { auto: true }
+  ]
 });
 
 export { expect };
@@ -152,6 +158,31 @@ export async function openLocalArea(page: Page, area: LocalArea): Promise<void> 
   await expect(page.locator("#view .page-title")).toHaveText(target.title);
 }
 
+export const LOCAL_VIEWS = {
+  repos: { button: "全部仓库", title: "全部仓库" },
+  help: { button: "帮助与术语", title: "帮助与术语" }
+} as const;
+
+export type LocalView = keyof typeof LOCAL_VIEWS;
+
+export async function openLocalView(page: Page, view: LocalView): Promise<void> {
+  const target = LOCAL_VIEWS[view];
+  const sidebar = page.locator(".sidebar");
+  await sidebar.getByRole("button", { name: target.button, exact: true }).click();
+  await expect(page.locator("#view .page-title")).toHaveText(target.title);
+}
+
+export async function openLocalOverview(page: Page): Promise<void> {
+  await page.locator(".repo-row[data-repo-id]").first().click();
+  await expect(page.locator("#view .page-title")).toHaveText(LOCAL_AREAS.overview.title);
+}
+
+export function localSessionToken(url: string): string {
+  const fragment = new URL(url).hash.replace(/^#/, "");
+  return new URLSearchParams(fragment).get("token") ?? "";
+}
+
+
 export async function addRemoteSession(
   context: BrowserContext,
   ready: ReadyPayload
@@ -183,8 +214,13 @@ export async function expectNoHorizontalScroll(page: Page, label: string): Promi
   ).toBeLessThanOrEqual(0);
 }
 
-export async function setViewport(page: Page, width: number): Promise<void> {
-  await page.setViewportSize({ width, height: 1024 });
+export async function setViewport(
+  page: Page,
+  width: number,
+  height = 1024
+): Promise<void> {
+  await page.setViewportSize({ width, height });
+  expect(page.viewportSize()).toEqual({ width, height });
 }
 
 export type AxeViolation = {

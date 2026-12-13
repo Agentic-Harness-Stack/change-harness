@@ -8,24 +8,27 @@ type UiFixtures = {
 };
 
 export const test = base.extend<UiFixtures>({
-  consoleErrors: async ({ page }, use) => {
-    const errors: string[] = [];
+  consoleErrors: [
+    async ({ page }, use) => {
+      const errors: string[] = [];
 
-    page.on("console", (message) => {
-      if (message.type() === "error") {
-        errors.push(`console: ${message.text()}`);
-      }
-    });
-    page.on("pageerror", (error) => {
-      errors.push(`pageerror: ${error.message}`);
-    });
+      page.on("console", (message) => {
+        if (message.type() === "error") {
+          errors.push(`console: ${message.text()}`);
+        }
+      });
+      page.on("pageerror", (error) => {
+        errors.push(`pageerror: ${error.message}`);
+      });
 
-    await use(errors);
+      await use(errors);
 
-    expect
-      .soft(errors, "the prototype must not emit browser console errors")
-      .toEqual([]);
-  }
+      expect
+        .soft(errors, "the prototype must not emit browser console errors")
+        .toEqual([]);
+    },
+    { auto: true }
+  ]
 });
 
 export { expect };

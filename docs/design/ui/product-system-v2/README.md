@@ -87,7 +87,9 @@ design round; this section describes the round, not the current tree.
 The approved primary tool is Penpot Cloud. The editable Penpot Cloud file
 exists (created 2026-12-11, `Change Harness UI v2 — Product System`). It is
 private to the signed-in owner; the file URL is recorded in the team workspace,
-not in this public document. This checkout contains the Penpot-ready
-specification and a clickable reference prototype. See [penpot.md](penpot.md)
-for the exact file structure, current contents, and the remaining native
-component library work.
+not in this public document. The file now contains 10 color, 4 font-size, 3
+radius, and 3 spacing native tokens, 8 native components with variants, 6
+individual 1440×1024 page frames, and 2 review comments. This checkout contains
+the Penpot-ready specification and a clickable reference prototype. See
+[penpot.md](penpot.md) for the exact file structure, current contents, and the
+remaining frame/connector/sign-off work.

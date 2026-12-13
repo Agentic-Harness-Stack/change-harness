@@ -10,7 +10,7 @@ in this public document.
 Current file contents:
 
 - `00 Foundations` — Penpot Board containing the foundation/reference board.
-- `01 Components` — a native main component with a Penpot variant.
+- `01 Components` — 8 native components with variants.
 - `02 Shell` — a Penpot Board for the local/remote shell.
 - `03 High fidelity` — a Penpot Board with the high-fidelity reference sheet.
 - `04 Mid fidelity` — a Penpot Board with Repositories/Trust/Operations.
@@ -25,11 +25,16 @@ Native tokens are active in the `light` theme / `core` set:
 - 3 border-radius tokens (`card`, `control`, `pill`).
 - 3 spacing tokens (`page`, `section`, `gap`).
 
-Review comments are present on `02 Shell` and `06 Handoff`. The file still
-needs a dedicated per-component library (button/status/card/stepper/evidence),
-full native 1440×1024 frames for each page, prototype connectors, and product
-owner signoff. The imported/reference boards are retained as visual references;
-they are not a substitute for those native components.
+The file contains 8 native components with variants and 6 individual
+1440×1024 page frames, in addition to the page-level reference boards. Two
+review comments are open on `02 Shell` and `06 Handoff`. The imported/reference
+boards are retained as visual references; they are not a substitute for the
+native components and frames.
+
+What remains is prototype connectors, owner signoff, and the target frames that
+are not yet split out individually (shell variants, the protected Overview,
+remote Setup, and auth/error). The native component library and six primary
+frames themselves now exist.
 
 The clickable HTML prototype remains the higher-fidelity interaction reference.
 
@@ -48,37 +53,41 @@ Pages:
 6. `05 Flows` — five prototype flows with connectors.
 7. `06 Handoff` — token JSON, measurements, component mapping, open questions.
 
-## Planned frames
+## Frames
 
-The table is the target frame inventory. The current file contains page-level reference boards; these individual frames are still to be split out.
+Six individual 1440×1024 page frames now exist:
 
 | Frame | Size | Fidelity |
 |---|---|---|
-| `Shell/Local/Expanded` | 1440×1024 | high |
-| `Shell/Remote/Expanded` | 1440×1024 | mid |
-| `Overview/Local/Needs attention` | 1440×1024 | high |
-| `Overview/Local/Protected` | 1440×1024 | high |
-| `Setup/Local/Step 2` | 1440×1024 | high |
-| `Setup/Remote/Read-only` | 1440×1024 | mid |
+| `Overview/Local` | 1440×1024 | high |
+| `Setup/Local` | 1440×1024 | high |
 | `Evidence/Local` | 1440×1024 | high |
 | `Repositories/Local` | 1440×1024 | mid |
 | `Trust/Local` | 1440×1024 | mid |
-| `Operations/Operator` | 1440×1024 | mid |
-| `Login` / `403` / `Expired` | 720×640 | mid |
+| `Operations/Local` | 1440×1024 | mid |
 
-Use 8px grids and the token values in [product-design-system.md](product-design-system.md).
+The remaining target frames — shell variants, `Overview/Local/Protected`,
+`Setup/Remote/Read-only`, and `Login` / `403` / `Expired` — are described by the
+page specifications but are not yet split into individual frames. Use 8px grids
+and the token values in [product-design-system.md](product-design-system.md).
 Build components on `01 Components`; pages instance them, never detach.
 
-## Planned components
+## Components
 
-- Button variants: primary, secondary, ghost, danger, icon, small.
-- Status pill variants: ok, warn, danger, muted, info.
-- Input/select/search/field-error.
+Eight native components with variants now exist on `01 Components`:
+
+- Button (primary, secondary, ghost, danger, icon, small).
+- Status pill (ok, warn, danger, muted, info).
 - Panel/card with header slot.
-- Stepper step: done, active, locked.
-- Task/blocker row, reviewer seat, add-seat tile, evidence row, table row.
-- Drawer, modal, empty state, loading skeleton, error banner, command block.
-- Sidebar repo row, context bar, tabs, right-rail card.
+- Stepper step (done, active, locked).
+- Task/blocker row.
+- Evidence row.
+- Drawer.
+- Empty/error state.
+
+Still target-only: input/select/search/field error, reviewer seat and add-seat
+tile, table row, modal, loading skeleton, command block, sidebar repo row,
+context bar, tabs, and right-rail card.
 
 ## Build order
 
@@ -115,8 +124,8 @@ Every frame gets:
 
 ## Remaining build
 
-1. Replace imported boards with native components, variants, and instances.
-2. Build all frames in the table above at 1440×1024 and the auth/error frames.
-3. Add annotations and prototype connectors.
-4. Run the [validation](validation.md) walkthrough and collect sign-off.
-5. Link the private file from the internal design workspace, not this public doc.
+1. Split the remaining target frames (shell variants, protected Overview,
+   remote Setup, and auth/error) into individual frames.
+2. Add annotations and prototype connectors.
+3. Run the [validation](validation.md) walkthrough and collect sign-off.
+4. Link the private file from the internal design workspace, not this public doc.

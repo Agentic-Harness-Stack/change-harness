@@ -43,8 +43,21 @@ test.describe("real local console with an empty repository", () => {
       await expectNoSeriousAxeViolations(page, `empty local ${area}`);
     }
 
-    await setViewport(page, 1280);
+    await setViewport(page, 1280, 800);
+    expect(page.viewportSize()).toEqual({ width: 1280, height: 800 });
     await openLocalArea(page, "overview");
-    await expectNoHorizontalScroll(page, "empty local overview at 1280");
+    await expectNoHorizontalScroll(page, "empty local overview at 1280x800");
+  });
+
+  test("keeps the empty state accessible and unclipped in dark mode", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await gotoLocalConsole(page, fixture.ready.url);
+    await setViewport(page, 1280, 800);
+
+    for (const area of Object.keys(LOCAL_AREAS) as Array<keyof typeof LOCAL_AREAS>) {
+      if (area !== "overview") await openLocalArea(page, area);
+      await expectNoSeriousAxeViolations(page, `dark empty local ${area}`);
+      await expectNoHorizontalScroll(page, `dark empty local ${area} at 1280x800`);
+    }
   });
 });
