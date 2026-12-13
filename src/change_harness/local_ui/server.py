@@ -55,8 +55,12 @@ from .api import (
     build_status,
     build_trust,
     build_workspace_summary,
+    SetupActionError,
     issue_preview_token,
+    preview_setup_action,
+    setup_preview_plan,
     verify_preview_token,
+    write_setup_action,
 )
 from .workspace import RepoEntry, Workspace, WorkspaceError
 
@@ -71,7 +75,7 @@ REPO_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption))?$"
 )
 ACTION_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold)$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup)$"
 )
 ADMISSION_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/admissions/([A-Za-z0-9_.-]+)$"
@@ -302,7 +306,10 @@ class UiHandler(BaseHTTPRequestHandler):
             return
         action = ACTION_ROUTE.fullmatch(path)
         if action is not None:
-            self._post_scaffold(action.group(1))
+            if action.group(2) == "setup":
+                self._post_setup(action.group(1))
+            else:
+                self._post_scaffold(action.group(1))
             return
         self._read_only()
 
@@ -515,6 +522,95 @@ class UiHandler(BaseHTTPRequestHandler):
             return
         except Exception as exc:  # noqa: BLE001 - report a safe action failure
             self._scaffold_failed(exc)
+            return
+        self._send_json(HTTPStatus.OK, document)
+
+    def _post_setup(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or not isinstance(body.get("preview"), bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.setup.invalid_preview",
+                    "setup preview must be a JSON boolean",
+                ),
+            )
+            return
+        preview = bool(body["preview"])
+        force = body.get("force", False)
+        if not isinstance(force, bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.setup.invalid_force", "force must be a JSON boolean"),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        context = build_context(Path(entry.path), entry.full_name)
+        try:
+            document, normalized_plan = preview_setup_action(
+                entry, context, body.get("plan"), force=force
+            )
+        except SetupActionError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        if preview:
+            token, expires_at = issue_preview_token(
+                self.ui_server.preview_secret,
+                entry.repo_id,
+                setup_preview_plan(normalized_plan, force=force),
+            )
+            document["preview_token"] = token
+            document["preview_expires_at"] = expires_at
+            self._send_json(HTTPStatus.OK, document)
+            return
+        supplied = body.get("preview_token")
+        if not isinstance(supplied, str) or not supplied:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.action.preview_required",
+                    "confirming a setup write requires a preview token; run preview first",
+                ),
+            )
+            return
+        try:
+            verify_preview_token(
+                self.ui_server.preview_secret,
+                supplied,
+                entry.repo_id,
+                setup_preview_plan(normalized_plan, force=force),
+            )
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        try:
+            document = write_setup_action(
+                entry, context, body.get("plan"), force=force
+            )
+        except SetupActionError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
             return
         self._send_json(HTTPStatus.OK, document)
 

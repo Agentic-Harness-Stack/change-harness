@@ -1,0 +1,217 @@
+"""Preview-before-write tests for the local setup form API.
+
+The setup action is deliberately separate from the scaffold: it calls
+``change_harness.setup.build_setup``, never accepts private material, and binds
+a short-lived token to the canonical plan and repository.
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import subprocess
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from change_harness.local_ui import server as ui_server
+
+TOKEN = "ui-setup-test-token"
+REPO_SLUG = "acme/setup-demo"
+OTHER_SLUG = "acme/setup-other"
+HARNESS_SHA = "a" * 40
+CONFIG = (
+    "schema: change-harness/consumer/v0.1\n"
+    "repo: {repo}\n"
+    "mode: shadow\n"
+    "layout: lightweight\n"
+    "autonomy: R2\n"
+    "profile: profiles/change-harness.json\n"
+)
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def plan(**overrides: object) -> dict:
+    value: dict = {
+        "schema": "change-harness/setup-plan/v0.1",
+        "repo": REPO_SLUG,
+        "root_principal": "human:acme",
+        "harness_sha": HARNESS_SHA,
+        "profile": "acme-r2",
+        "base_ref_check": "base-ref",
+        "required_checks": [
+            "quality (3.12)",
+            "base-ref",
+            "change-harness/verdict",
+            "change-harness/root-approval",
+        ],
+        "test_command": "python -m pytest",
+        "reviewers": [
+            {"seat": "primary_reviewer", "owner": "a", "agent": "primary", "principal": "agent:primary", "vendor": "v-a", "model_family": "m-a", "framework": "f-a", "context": "c-a"},
+            {"seat": "adversarial_reviewer", "owner": "b", "agent": "adversarial", "principal": "agent:adversarial", "vendor": "v-b", "model_family": "m-b", "framework": "f-b", "context": "c-b"},
+            {"seat": "contracts_reviewer", "owner": "c", "agent": "contracts", "principal": "agent:contracts", "vendor": "v-c", "model_family": "m-c", "framework": "f-c", "context": "c-c"},
+        ],
+    }
+    value.update(overrides)
+    return value
+
+
+class UiSetupActionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "repo"
+        write(self.root / "change-harness.yaml", CONFIG.format(repo=REPO_SLUG))
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        self.state = Path(self.tmp.name) / "state"
+        self.state.mkdir()
+        self.server = ui_server.create_server(
+            self.root,
+            REPO_SLUG,
+            port=0,
+            token=TOKEN,
+            workspace_path=self.state / "workspace.json",
+        )
+        self.addCleanup(self.server.server_close)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self._stop)
+        self.port = self.server.server_address[1]
+        self.origin = f"http://127.0.0.1:{self.port}"
+        entry = self.server.workspace.active()
+        assert entry is not None
+        self.repo_id = entry.repo_id
+
+    def _stop(self) -> None:
+        self.server.shutdown()
+        self.thread.join(timeout=3)
+
+    def request(self, payload: dict, *, path: str | None = None) -> tuple[int, dict]:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        connection.request(
+            "POST",
+            path or f"/api/v1/repos/{self.repo_id}/actions/setup",
+            body=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {TOKEN}",
+                "Content-Type": "application/json",
+                "Origin": self.origin,
+            },
+        )
+        response = connection.getresponse()
+        body = response.read()
+        connection.close()
+        return response.status, json.loads(body)
+
+    def snapshot(self) -> dict[str, bytes]:
+        return {
+            path.relative_to(self.root).as_posix(): path.read_bytes()
+            for path in sorted(self.root.rglob("*"))
+            if path.is_file() and ".git" not in path.parts and not path.is_symlink()
+        }
+
+    def preview(self, **overrides: object) -> tuple[int, dict]:
+        return self.request({"preview": True, "plan": plan(**overrides)})
+
+    def test_preview_is_read_only_and_returns_a_token(self) -> None:
+        before = self.snapshot()
+        status, document = self.preview()
+        self.assertEqual(status, 200, document)
+        self.assertTrue(document["preview"])
+        self.assertFalse(document["writes_repository"])
+        self.assertTrue(document["would_write"])
+        self.assertIn("preview_token", document)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_write_requires_token_and_writes_candidates(self) -> None:
+        status, preview = self.preview()
+        self.assertEqual(status, 200, preview)
+        status, error = self.request({"preview": False, "plan": plan()})
+        self.assertEqual(status, 400)
+        self.assertEqual(error["error"]["code"], "ui.action.preview_required")
+        status, document = self.request(
+            {
+                "preview": False,
+                "plan": plan(),
+                "preview_token": preview["preview_token"],
+            }
+        )
+        self.assertEqual(status, 200, document)
+        self.assertTrue(document["writes_repository"])
+        self.assertTrue((self.root / "policies" / "consumer.policy.json").is_file())
+        self.assertTrue((self.root / "SETUP.md").is_file())
+        self.assertNotIn(preview["preview_token"], json.dumps(document))
+
+    def test_secret_material_is_rejected(self) -> None:
+        status, error = self.request(
+            {"preview": True, "plan": plan(private_key="do-not-store-me")}
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(error["error"]["code"], "ui.setup.invalid")
+        self.assertNotIn("do-not-store-me", json.dumps(error))
+
+    def test_changed_plan_is_rejected(self) -> None:
+        status, preview = self.preview()
+        self.assertEqual(status, 200, preview)
+        changed = plan()
+        changed["reviewers"][0]["principal"] = "agent:changed"
+        status, error = self.request(
+            {
+                "preview": False,
+                "plan": changed,
+                "preview_token": preview["preview_token"],
+            }
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(error["error"]["code"], "ui.action.preview_invalid")
+
+    def test_existing_candidates_need_force(self) -> None:
+        status, preview = self.preview()
+        self.assertEqual(status, 200, preview)
+        status, document = self.request(
+            {
+                "preview": False,
+                "plan": plan(),
+                "preview_token": preview["preview_token"],
+            }
+        )
+        self.assertEqual(status, 200, document)
+        status, error = self.preview()
+        self.assertEqual(status, 200)
+        self.assertIn("preview_token", error)
+        status, error = self.request(
+            {
+                "preview": False,
+                "plan": plan(),
+                "preview_token": error["preview_token"],
+            }
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(error["error"]["code"], "ui.setup.failed")
+
+    def test_other_repository_token_is_rejected(self) -> None:
+        other = Path(self.tmp.name) / "other"
+        write(other / "change-harness.yaml", CONFIG.format(repo=OTHER_SLUG))
+        subprocess.run(["git", "init", "-q"], cwd=other, check=True)
+        entry = self.server.workspace.add(other, OTHER_SLUG)
+        status, preview = self.preview()
+        self.assertEqual(status, 200, preview)
+        status, error = self.request(
+            {
+                "preview": False,
+                "plan": plan(repo=OTHER_SLUG),
+                "preview_token": preview["preview_token"],
+            },
+            path=f"/api/v1/repos/{entry.repo_id}/actions/setup",
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(error["error"]["code"], "ui.action.preview_invalid")
+
+
+if __name__ == "__main__":
+    unittest.main()
