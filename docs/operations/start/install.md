@@ -364,7 +364,7 @@ root with an explicit tag:
 make control-plane-image
 # Equivalent direct build:
 docker build -f deploy/control-plane/Dockerfile \
-  -t change-harness-control-plane:0.2.0 .
+  -t change-harness-control-plane:0.3.0 .
 ```
 
 Override the tag with `make control-plane-image CONTROL_PLANE_IMAGE=<tag>`.
@@ -372,12 +372,12 @@ The image starts the standalone `change-harness-control-plane` entrypoint on
 `0.0.0.0:8765` by default; run a CLI command by overriding the command:
 
 ```bash
-docker run --rm change-harness-control-plane:0.2.0 ch --help
+docker run --rm change-harness-control-plane:0.3.0 ch --help
 docker run --rm -p 8765:8765 \
   -e CHANGE_HARNESS_PROVIDERS=github \
   -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
   -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
-  change-harness-control-plane:0.2.0
+  change-harness-control-plane:0.3.0
 ```
 
 The image runs as non-root UID 10001, copies no secret or private key, and keeps
