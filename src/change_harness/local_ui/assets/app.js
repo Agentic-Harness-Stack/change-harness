@@ -52,6 +52,12 @@
     ["framework", "框架"],
     ["context", "上下文"],
   ];
+  const SETUP_INDEPENDENCE_FIELDS = [
+    ["vendor", "供应商"],
+    ["model_family", "模型族"],
+    ["framework", "框架"],
+    ["context", "上下文"],
+  ];
   const SETUP_EXECUTION_OPTIONS = [
     ["command", "命令"],
     ["http-json", "HTTP JSON"],
@@ -129,6 +135,7 @@
     setupDraft: null,
     setupDraftRepoId: null,
     setupPreview: null,
+    setupWriteResults: {},
     evidenceFilters: { type: "all", status: "all", time: "all" },
     overviewEvidence: null,
     previewToken: null,
@@ -659,6 +666,9 @@
       const error = new Error(body?.error?.message || `HTTP ${response.status}`);
       error.status = response.status;
       error.code = body?.error?.code;
+      error.partial_write = body?.partial_write;
+      error.written = body?.written;
+      error.writes_repository = body?.writes_repository;
       throw error;
     }
     return body;
@@ -1657,31 +1667,63 @@
     );
   }
 
+  function setupValidationError(id, message) {
+    return { id, message };
+  }
+
   function setupValidationErrors(draft) {
     const errors = [];
     if (setupHasSecret(draft)) {
       errors.push(
-        "表单包含疑似私钥、App 私钥、令牌或密码；浏览器不会提交这些内容。请删除后重试。"
+        setupValidationError(
+          null,
+          "表单包含疑似私钥、App 私钥、令牌或密码；浏览器不会提交这些内容。请删除后重试。"
+        )
       );
     }
-    if (!draft.root_principal.trim()) errors.push("填写 root principal。");
-    if (!/^[0-9a-f]{40}$/.test(draft.harness_sha.trim())) {
-      errors.push("harness SHA 必须是 40 位小写十六进制提交 SHA。");
+    if (!draft.root_principal.trim()) {
+      errors.push(setupValidationError("setup-root-principal", "填写 root principal。"));
     }
-    if (!draft.profile.trim()) errors.push("填写验证 profile。");
-    if (!draft.base_ref_check.trim()) errors.push("填写 base-ref 检查名。");
-    if (!draft.test_command.trim()) errors.push("填写测试命令。");
+    if (!/^[0-9a-f]{40}$/.test(draft.harness_sha.trim())) {
+      errors.push(
+        setupValidationError(
+          "setup-harness-sha",
+          "harness SHA 必须是 40 位小写十六进制提交 SHA。"
+        )
+      );
+    }
+    if (!draft.profile.trim()) {
+      errors.push(setupValidationError("setup-profile", "填写验证 profile。"));
+    }
+    if (!draft.base_ref_check.trim()) {
+      errors.push(setupValidationError("setup-base-ref", "填写 base-ref 检查名。"));
+    }
+    if (!draft.test_command.trim()) {
+      errors.push(setupValidationError("setup-test-command", "填写测试命令。"));
+    }
     const checks = draft.required_checks.map((item) => item.trim()).filter(Boolean);
-    if (!checks.length) errors.push("至少填写一个必需检查。");
+    if (!checks.length) {
+      errors.push(setupValidationError("setup-required-checks", "至少填写一个必需检查。"));
+    }
     for (const required of ["change-harness/verdict", "change-harness/root-approval"]) {
       if (checks.length && !checks.includes(required)) {
-        errors.push(`必需检查必须包含 ${required}。`);
+        errors.push(
+          setupValidationError(
+            "setup-required-checks",
+            `必需检查必须包含 ${required}。`
+          )
+        );
       }
     }
-    for (const reviewer of draft.reviewers) {
+    draft.reviewers.forEach((reviewer, index) => {
       for (const [key, label] of SETUP_REVIEWER_FIELDS) {
         if (!String(reviewer[key] || "").trim()) {
-          errors.push(`${reviewer.seat} 的 ${label} 不能为空。`);
+          errors.push(
+            setupValidationError(
+              `setup-reviewer-${index}-${key}`,
+              `${reviewer.seat} 的 ${label} 不能为空。`
+            )
+          );
         }
       }
       if (
@@ -1689,14 +1731,139 @@
         !["human", "import-attestation"].includes(reviewer.execution)
       ) {
         errors.push(
-          `${reviewer.seat} 的签名方式为 advisory 时，执行方式必须是人工或导入证明。`
+          setupValidationError(
+            `setup-reviewer-${index}-signing`,
+            `${reviewer.seat} 的签名方式为 advisory 时，执行方式必须是人工或导入证明。`
+          )
         );
       }
-    }
+    });
+    const seenIndependence = new Map(
+      SETUP_INDEPENDENCE_FIELDS.map(([key]) => [key, new Map()])
+    );
+    draft.reviewers.forEach((reviewer, index) => {
+      for (const [key, label] of SETUP_INDEPENDENCE_FIELDS) {
+        const value = String(reviewer[key] || "").trim();
+        if (!value) continue;
+        const seen = seenIndependence.get(key);
+        if (seen.has(value)) {
+          errors.push(
+            setupValidationError(
+              `setup-reviewer-${index}-${key}`,
+              `${reviewer.seat} 的 ${label}“${value}”与其他席位重复；三个评审席的 ${label} 必须互不相同。`
+            )
+          );
+        } else {
+          seen.set(value, reviewer.seat);
+        }
+      }
+    });
     if (!draft.confirmed) {
-      errors.push("请先勾选确认：已核对非敏感配置，并理解预览不会写入。");
+      errors.push(
+        setupValidationError(
+          "setup-confirm",
+          "请先勾选确认：已核对非敏感配置，并理解预览不会写入。"
+        )
+      );
     }
     return errors;
+  }
+
+  function clearSetupValidationErrors() {
+    document.querySelectorAll(".setup-field.is-invalid, .setup-check.is-invalid").forEach((node) => {
+      node.classList.remove("is-invalid");
+    });
+    document.querySelectorAll(".setup-field, .setup-check").forEach((field) => {
+      const control = field.querySelector("input, select");
+      if (!control) return;
+      control.removeAttribute("aria-invalid");
+      if (control.dataset.setupDescribedby !== undefined) {
+        if (control.dataset.setupDescribedby) {
+          control.setAttribute("aria-describedby", control.dataset.setupDescribedby);
+        } else {
+          control.removeAttribute("aria-describedby");
+        }
+      }
+    });
+    document.querySelectorAll(".field-error").forEach((node) => {
+      node.hidden = true;
+      node.textContent = "";
+    });
+  }
+
+  function setupFieldControl(id) {
+    if (!id) return null;
+    return document.getElementById(id);
+  }
+
+  function applySetupValidationErrors(errors) {
+    for (const error of errors) {
+      const control = setupFieldControl(error.id);
+      if (!control) continue;
+      const field = control.closest(".setup-field, .setup-check") || control.parentElement;
+      if (field) field.classList.add("is-invalid");
+      control.setAttribute("aria-invalid", "true");
+      const errorNode = document.getElementById(`${error.id}-error`);
+      if (errorNode) {
+        errorNode.textContent = error.message;
+        errorNode.hidden = false;
+      }
+      const describedBy = [control.dataset.setupDescribedby, `${error.id}-error`]
+        .filter(Boolean)
+        .join(" ");
+      if (describedBy) control.setAttribute("aria-describedby", describedBy);
+    }
+  }
+
+  function focusFirstSetupError(errors) {
+    const first = errors.find((error) => error.id && setupFieldControl(error.id));
+    if (!first) return;
+    const control = setupFieldControl(first.id);
+    try {
+      control.scrollIntoView({ block: "center", behavior: "smooth" });
+    } catch {
+      control.scrollIntoView();
+    }
+    control.focus({ preventScroll: true });
+  }
+
+  function showSetupValidationSummary(errors) {
+    const node = $("setup-form-error");
+    if (!node) return;
+    const list = el(
+      "ul",
+      { class: "setup-error-list" },
+      ...errors.map((error) => {
+        const control = setupFieldControl(error.id);
+        return el(
+          "li",
+          {},
+          control
+            ? el(
+                "button",
+                {
+                  class: "link",
+                  type: "button",
+                  text: error.message,
+                  onclick: () => {
+                    try {
+                      control.scrollIntoView({ block: "center", behavior: "smooth" });
+                    } catch {
+                      control.scrollIntoView();
+                    }
+                    control.focus({ preventScroll: true });
+                  },
+                }
+              )
+            : el("span", { text: error.message })
+        );
+      })
+    );
+    node.replaceChildren(
+      el("strong", { text: `请修正以下 ${errors.length} 个问题：` }),
+      list
+    );
+    node.hidden = false;
   }
 
   function setupErrorText(error, mode) {
@@ -1705,6 +1872,27 @@
     if (code === "ui.setup.invalid") {
       if (/secret material/i.test(raw)) {
         return "接入计划被拒绝：表单包含疑似密钥或凭据。浏览器不会提交私钥、App 私钥、令牌或密码。";
+      }
+      const independence = raw.match(
+        /reviewer plan reuses (vendor|model_family|framework|context) value ['"]?([^'";]+)['"]?; reviewer seats must be independent/
+      );
+      if (independence) {
+        const labels = {
+          vendor: "供应商",
+          model_family: "模型族",
+          framework: "框架",
+          context: "上下文",
+        };
+        return (
+          `接入计划被拒绝：${labels[independence[1]]}“${independence[2]}”在多个评审席重复；` +
+          `三个评审席的 ${labels[independence[1]]} 必须互不相同。`
+        );
+      }
+      const duplicatePrincipal = raw.match(
+        /duplicate principal '?([^';]+)'? is already assigned to/
+      );
+      if (duplicatePrincipal) {
+        return `接入计划被拒绝：Principal“${duplicatePrincipal[1]}”已被其他评审席使用；每个席位必须有独立 Principal。`;
       }
       if (/harness_sha/i.test(raw)) {
         return "接入计划被拒绝：harness SHA 必须是 40 位小写十六进制提交 SHA。";
@@ -1723,6 +1911,16 @@
       }
       return "接入计划被拒绝，未写入任何文件。请检查表单后重试。";
     }
+    if (code === "ui.setup.partial") {
+      const files = Array.isArray(error.written)
+        ? error.written.filter(Boolean).join("、")
+        : "";
+      return (
+        "写入中断：部分候选文件可能已更新" +
+        (files ? `（${files}）` : "") +
+        "。请先检查或回滚这些文件，再重新预览；不要直接重试。"
+      );
+    }
     if (code === "ui.setup.failed") {
       if (/overwrite|--force|already exist/i.test(raw)) {
         return "写入被拒绝：已有候选文件。启用“允许覆盖（force）”后重新预览，或先在终端处理这些文件。";
@@ -1739,10 +1937,12 @@
       return "请求格式无效；请刷新页面后重试。";
     }
     if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(raw)) {
-      return "无法连接本地服务。请确认终端中的 ch ui 仍在运行，然后重试。";
+      return mode === "write"
+        ? "写入结果未知：连接中断，请刷新页面检查候选文件后再决定是否重试。"
+        : "无法连接本地服务。请确认终端中的 ch ui 仍在运行，然后重试。";
     }
     return mode === "write"
-      ? "写入失败，未写入任何文件。请重试。"
+      ? "写入结果未知，请刷新页面检查候选文件后再决定是否重试。"
       : "预览失败，未写入任何文件。请检查表单后重试。";
   }
 
@@ -1799,7 +1999,35 @@
     );
   }
 
+  function setupRequiredMarker(required) {
+    if (!required) return null;
+    return el(
+      "span",
+      { class: "required-indicator", attrs: { "aria-hidden": "true" } },
+      "*",
+      el("span", { class: "sr-only", text: "（必填）" })
+    );
+  }
+
+  function setupFieldErrorNode(errorId) {
+    return el("small", {
+      id: errorId,
+      class: "field-error",
+      attrs: { role: "alert" },
+      hidden: "hidden",
+    });
+  }
+
+  function setupDescribedBy(input, describedBy) {
+    input.dataset.setupDescribedby = describedBy || "";
+    if (describedBy) input.setAttribute("aria-describedby", describedBy);
+    input.dataset.setupErrorId = input.dataset.setupErrorId || `${input.id}-error`;
+  }
+
   function setupTextField(id, label, value, onInput, options = {}) {
+    const required = options.required !== false;
+    const hintId = options.hintId || (options.hint ? `${id}-hint` : "");
+    const errorId = `${id}-error`;
     const input = el("input", {
       id,
       class: "input",
@@ -1807,38 +2035,56 @@
       value: String(value ?? ""),
       autocomplete: "off",
       spellcheck: "false",
-      attrs: options.attrs || {},
+      required: required ? "required" : null,
+      attrs: {
+        ...(options.attrs || {}),
+        "aria-required": required ? "true" : "false",
+      },
       oninput: (event) => onInput(event.target.value),
     });
+    setupDescribedBy(input, hintId);
+    input.dataset.setupField = id;
     return el(
       "label",
-      { class: "field setup-field", attrs: { for: id } },
-      el("span", { text: label }),
+      { class: "field setup-field", attrs: { for: id }, dataset: { setupFieldWrap: id } },
+      el("span", { class: "field-label" }, label, setupRequiredMarker(required)),
       input,
-      options.hint ? el("small", { class: "muted small", text: options.hint }) : null
+      options.hint
+        ? el("small", { id: hintId, class: "muted small setup-hint", text: options.hint })
+        : null,
+      setupFieldErrorNode(errorId)
     );
   }
 
-  function setupSelectField(id, label, value, options, onChange) {
+  function setupSelectField(id, label, value, options, onChange, config = {}) {
+    const required = config.required !== false;
+    const errorId = `${id}-error`;
+    const select = el(
+      "select",
+      {
+        id,
+        class: "select",
+        required: required ? "required" : null,
+        attrs: { "aria-required": required ? "true" : "false" },
+        onchange: (event) => onChange(event.target.value),
+      },
+      ...options.map(([optionValue, optionLabel]) =>
+        el("option", {
+          value: optionValue,
+          selected: optionValue === value ? "selected" : null,
+          text: optionLabel,
+        })
+      )
+    );
+    select.dataset.setupField = id;
+    select.dataset.setupDescribedby = "";
+    select.dataset.setupErrorId = errorId;
     return el(
       "label",
-      { class: "field setup-field", attrs: { for: id } },
-      el("span", { text: label }),
-      el(
-        "select",
-        {
-          id,
-          class: "select",
-          onchange: (event) => onChange(event.target.value),
-        },
-        ...options.map(([optionValue, optionLabel]) =>
-          el("option", {
-            value: optionValue,
-            selected: optionValue === value ? "selected" : null,
-            text: optionLabel,
-          })
-        )
-      )
+      { class: "field setup-field", attrs: { for: id }, dataset: { setupFieldWrap: id } },
+      el("span", { class: "field-label" }, label, setupRequiredMarker(required)),
+      select,
+      setupFieldErrorNode(errorId)
     );
   }
 
@@ -1874,14 +2120,17 @@
       ),
       setupTextField(
         "setup-harness-sha",
-        "Harness SHA",
+        "Change Harness 发行提交 SHA（审计版本）",
         draft.harness_sha,
         (value) => {
           draft.harness_sha = value;
         },
         {
           attrs: { inputmode: "text", maxlength: "40" },
-          hint: "40 位小写十六进制提交 SHA；不能使用分支名或短 SHA。",
+          hint:
+            "填写已审计的 Change Harness 发行提交，不是目标仓库 HEAD。" +
+            "40 位小写十六进制；用于固定 base-ref caller 的 workflow 版本。" +
+            "示例：470e1acde88d98d232dc057356bd5a8f6381e967",
         }
       ),
       setupTextField("setup-profile", "验证 profile", draft.profile, (value) => {
@@ -1889,6 +2138,9 @@
       }),
       setupTextField("setup-base-ref", "base-ref 检查名", draft.base_ref_check, (value) => {
         draft.base_ref_check = value;
+      }, {
+        attrs: { readonly: "readonly", "aria-readonly": "true" },
+        hint: "当前版本固定为 base-ref；修改检查名需要后续 root/规则变更。",
       }),
       setupTextField("setup-test-command", "测试命令", draft.test_command, (value) => {
         draft.test_command = value;
@@ -1904,7 +2156,7 @@
             .filter(Boolean);
         },
         {
-          attrs: { "aria-describedby": "setup-checks-hint" },
+          hintId: "setup-checks-hint",
           hint: "必须包含 change-harness/verdict 和 change-harness/root-approval。",
         }
       )
@@ -1968,19 +2220,24 @@
       id: "setup-force",
       type: "checkbox",
       checked: draft.force ? "checked" : null,
+      attrs: { "aria-required": "false" },
       onchange: (event) => {
         draft.force = event.target.checked;
         forceWarning.hidden = !draft.force;
       },
     });
+    forceBox.dataset.setupDescribedby = "";
     const confirmBox = el("input", {
       id: "setup-confirm",
       type: "checkbox",
+      required: "required",
       checked: draft.confirmed ? "checked" : null,
+      attrs: { "aria-required": "true" },
       onchange: (event) => {
         draft.confirmed = event.target.checked;
       },
     });
+    confirmBox.dataset.setupDescribedby = "";
     const submit = el("button", {
       id: "setup-preview",
       class: "btn btn-primary",
@@ -2007,41 +2264,74 @@
         text:
           "只提交非敏感计划：不要输入私钥、App 私钥、令牌或密码。根 ceremony、App 安装与 ruleset 应用仍由操作员在终端完成。",
       }),
+      el(
+        "p",
+        { class: "muted small setup-required-note" },
+        "带 ",
+        el("span", { class: "required-indicator", attrs: { "aria-hidden": "true" }, text: "*" }),
+        " 的字段为必填；覆盖（force）为可选。",
+      ),
+      error,
       basics,
-      el("h4", { class: "setup-form-subhead", text: "三个评审席" }),
-      el("p", {
-        class: "muted small",
-        text: "每个席位必须独立填写供应商、模型族、框架和上下文；缺少任一字段时预览会失败。",
-      }),
+      el("h3", { class: "setup-form-subhead", text: "三个评审席" }),
+      el(
+        "p",
+        { class: "muted small setup-terms" },
+        "每个席位必须独立填写供应商、模型族、框架和上下文；三个席位的这四项必须互不相同，缺少任一字段时预览会失败。",
+        el("button", {
+          class: "link",
+          type: "button",
+          text: "查看术语",
+          onclick: () => navigate("#/help"),
+        })
+      ),
       reviewerGrid,
       el(
         "div",
         { class: "setup-form-checks" },
         el(
           "label",
-          { class: "setup-check", attrs: { for: "setup-force" } },
+          {
+            class: "setup-check",
+            attrs: { for: "setup-force" },
+            dataset: { setupFieldWrap: "setup-force" },
+          },
           forceBox,
           el(
             "span",
             {},
-            el("strong", { text: "允许覆盖已有候选文件（force）" }),
+            el(
+              "strong",
+              {},
+              "允许覆盖已有候选文件（force）",
+              el("span", { class: "optional-indicator", text: "可选" })
+            ),
             el("small", { text: "覆盖会替换已有候选文件；预览与写入都使用这个选择。" })
           )
         ),
         forceWarning,
         el(
           "label",
-          { class: "setup-check", attrs: { for: "setup-confirm" } },
+          {
+            class: "setup-check",
+            attrs: { for: "setup-confirm" },
+            dataset: { setupFieldWrap: "setup-confirm" },
+          },
           confirmBox,
           el(
             "span",
             {},
-            el("strong", { text: "我已核对以上非敏感配置，并理解预览不会写入。" }),
-            el("small", { text: "确认后才能生成预览令牌；写入还需要在预览中再次确认。" })
+            el(
+              "strong",
+              {},
+              "我已核对以上非敏感配置，并理解预览不会写入。",
+              setupRequiredMarker(true)
+            ),
+            el("small", { text: "确认后才能生成预览令牌；写入还需要在预览中再次确认。" }),
+            setupFieldErrorNode("setup-confirm-error")
           )
         )
       ),
-      error,
       el(
         "div",
         { class: "setup-form-actions" },
@@ -2065,14 +2355,15 @@
         el(
           "div",
           {},
-          el("span", { class: "eyebrow", text: "非敏感配置" }),
-          el("h2", { id: "setup-form-title", text: "接入计划表单" }),
+          el("span", { class: "eyebrow", text: "可选候选生成" }),
+          el("h2", { id: "setup-form-title", text: "可选：生成接入候选文件" }),
           el("p", {
             text:
-              "填写 root principal、验证配置和三个评审席；先预览候选文件与策略，再确认写入。",
+              "这是可选的候选生成器，与上方第 1 步脚手架相互独立，写入策略、评审计划和 SETUP.md 等不同文件；" +
+              "不会替代脚手架，也不会执行 root、App 或 ruleset 动作。",
           })
         ),
-        badge("预览后写入", "warn")
+        badge("可选", "skip")
       ),
       form
     );
@@ -2081,10 +2372,13 @@
   async function previewSetup(repoId, repoFullName, button) {
     const draft = state.setupDraft;
     if (!draft) return;
+    clearSetupValidationErrors();
     showSetupFormError("");
     const errors = setupValidationErrors(draft);
     if (errors.length) {
-      showSetupFormError(errors.join(" "));
+      showSetupValidationSummary(errors);
+      applySetupValidationErrors(errors);
+      focusFirstSetupError(errors);
       return;
     }
     const plan = setupPlanFromDraft(repoFullName, draft);
@@ -2113,6 +2407,10 @@
       };
       openSetupPreviewDrawer(document, repoId, plan, token, force);
     } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法预览接入计划");
+        return;
+      }
       showSetupFormError(setupErrorText(error, "preview"));
     } finally {
       if (button && button.isConnected) {
@@ -2141,7 +2439,7 @@
       button.textContent = "正在写入…";
     }
     try {
-      await apiRequest(`/api/v1/repos/${repoId}/actions/setup`, {
+      const written = await apiRequest(`/api/v1/repos/${repoId}/actions/setup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2152,6 +2450,11 @@
         }),
       });
       state.setupPreview = null;
+      state.setupWriteResults[repoId] = {
+        files: Array.isArray(written?.files) ? written.files : array(written?.written),
+        plan,
+        writtenAt: new Date().toISOString(),
+      };
       if (state.setupDraft) {
         state.setupDraft.confirmed = false;
         state.setupDraft.force = false;
@@ -2160,6 +2463,12 @@
       toast("接入候选文件已写入；未执行 root、App 或 ruleset 动作。");
       await refreshCurrent();
     } catch (error) {
+      if (isAuthError(error)) {
+        state.setupPreview = null;
+        closeDrawer();
+        setFatalFromError(error, "无法写入接入候选文件");
+        return;
+      }
       const message = setupErrorText(error, "write");
       state.setupPreview = null;
       closeDrawer();
@@ -2196,7 +2505,7 @@
           return el(
             "article",
             { class: "setup-preview-seat" },
-            el("h4", { text: `${seatLabel} · ${seat.seat}` }),
+            el("h3", { text: `${seatLabel} · ${seat.seat}` }),
             kv([
               ["负责人", seat.owner],
               ["Agent", seat.agent],
@@ -2261,6 +2570,117 @@
         confirm
       ),
     ]);
+  }
+
+  function setupWriteResultPanel(repoId, document) {
+    const result = state.setupWriteResults[repoId];
+    if (!result) return null;
+    const files = array(result.files);
+    const scaffoldPending = array(document?.would_write).length > 0;
+    return el(
+      "section",
+      {
+        class: "section panel setup-success-panel",
+        attrs: { "aria-labelledby": "setup-success-title" },
+      },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el(
+          "div",
+          {},
+          el("span", { class: "eyebrow", text: "候选已写入" }),
+          el("h2", { id: "setup-success-title", text: "候选文件已写入，保护尚未生效" }),
+          el("p", {
+            text:
+              "写入的是候选文件；root、评审公钥、App 与 ruleset 仍需按 SETUP.md 在终端完成。",
+          })
+        ),
+        badge("待完成外部动作", "warn")
+      ),
+      files.length
+        ? el(
+            "div",
+            { class: "setup-file-list" },
+            ...files.map((file) => el("p", { class: "small" }, el("code", { text: file })))
+          )
+        : null,
+      el("h3", { class: "setup-form-subhead", text: "下一步" }),
+      el(
+        "ol",
+        { class: "steps setup-next-actions" },
+        el(
+          "li",
+          {},
+          el(
+            "div",
+            {},
+            el("strong", { text: "审阅并开 PR（评审交接）" }),
+            el("span", {
+              text: "先审阅候选文件，再提交到分支并开 PR；评审人使用预览中的公钥交接命令登记席位。",
+            }),
+            commandBlock("git status --short")
+          )
+        ),
+        el(
+          "li",
+          {},
+          el(
+            "div",
+            {},
+            el("strong", { text: "阅读 SETUP.md 交接清单" }),
+            el("span", { text: "SETUP.md 列出剩余的外部动作和命令；不要复制任何私钥。" }),
+            commandBlock("sed -n '1,160p' SETUP.md")
+          )
+        ),
+        el(
+          "li",
+          {},
+          el(
+            "div",
+            {},
+            el("strong", { text: scaffoldPending ? "继续写入本地脚手架" : "本地脚手架已写入" }),
+            el("span", {
+              text: scaffoldPending
+                ? "第 1 步仍有脚手架文件待写入；这与上面的候选文件不同。"
+                : "第 1 步脚手架已写入；请按上方重新检查确认状态。",
+            }),
+            scaffoldPending
+              ? el("button", {
+                  class: "btn btn-ghost btn-small mt",
+                  type: "button",
+                  text: "预览并写入脚手架",
+                  onclick: () => previewScaffold(repoId),
+                })
+              : null
+          )
+        ),
+        el(
+          "li",
+          {},
+          el(
+            "div",
+            {},
+            el("strong", { text: "完成外部动作后重新检查" }),
+            el("span", {
+              text: "root ceremony、App 安装和 ruleset 应用完成后，重新读取状态；本页不会执行这些动作。",
+            }),
+            el("button", {
+              class: "btn btn-ghost btn-small mt",
+              type: "button",
+              text: "重新检查状态",
+              onclick: () => refreshCurrent(),
+            }),
+            el("button", {
+              class: "link mt",
+              type: "button",
+              text: "查看帮助与术语",
+              onclick: () => navigate("#/help"),
+            })
+          )
+        )
+      )
+    );
   }
 
   function renderSetup(document, adoption = state.setupAdoption) {
@@ -2385,7 +2805,7 @@
         el(
           "div",
           {},
-          el("h4", { text: "重新检查" }),
+          el("h3", { text: "重新检查" }),
           el("p", { class: "muted small", text: "在终端完成本步操作后，重新读取状态；不会重复写入已存在的文件。" })
         ),
         el("button", {
@@ -2396,6 +2816,9 @@
         }),
         commandBlock(document.refresh_command || "ch protection refresh")
       ),
+      selected.id === "prepare" && array(document.safe_actions).includes("setup")
+        ? setupFormPanel(document)
+        : null,
       selected.id === "verify" && adoption ? adoptionCard(adoption) : null
     );
 
@@ -2419,7 +2842,7 @@
             "warn"
           )
         : null,
-      array(document.safe_actions).includes("setup") ? setupFormPanel(document) : null,
+      setupWriteResultPanel(repo.repo_id, document),
       el(
         "div",
         { class: "setup-grid" },
@@ -3624,6 +4047,27 @@
         { class: "section" },
         el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "术语" }))),
         el("p", { text: "裁决、许可、账本、回执、凭据、根密钥；技术标识符和命令保留英文。" })
+      ),
+      el(
+        "section",
+        { class: "section" },
+        el(
+          "div",
+          { class: "section-head" },
+          el("div", {}, el("h3", { text: "接入表单术语" }))
+        ),
+        kv([
+          ["Agent", "评审代理的可读标识，用于生成交接命令和公钥文件名。"],
+          ["Principal", "评审席的签名主体（例如 agent:primary 或 human:name），必须唯一。"],
+          ["供应商（vendor）", "评审代理或模型的提供方；三个评审席必须互不相同。"],
+          ["模型族（model_family）", "模型家族或版本组；三个评审席必须互不相同。"],
+          ["框架（framework）", "代理运行框架；三个评审席必须互不相同。"],
+          ["上下文（context）", "运行环境、租户或提示上下文；三个评审席必须互不相同。"],
+          [
+            "Harness SHA",
+            "已审计的 Change Harness 发行提交（40 位小写十六进制），用于固定 base-ref caller；不是目标仓库 HEAD。",
+          ],
+        ])
       ),
       el("section", { class: "section" }, el("div", { class: "chip-row" }, ...docs))
     );

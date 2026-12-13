@@ -140,6 +140,13 @@ class SetupFormAssetContractTests(unittest.TestCase):
         self.assertIn("preview_token: token", self.script)
         self.assertIn("preview: false", self.script)
 
+    def test_partial_write_error_never_claims_nothing_was_written(self) -> None:
+        self.assertIn("ui.setup.partial", self.script)
+        self.assertIn("写入中断：部分候选文件可能已更新", self.script)
+        self.assertIn("error.partial_write = body?.partial_write", self.script)
+        self.assertIn("error.written = body?.written", self.script)
+        self.assertIn("Array.isArray(written?.files) ? written.files : array(written?.written)", self.script)
+
     def test_overwrite_and_force_are_explicit(self) -> None:
         self.assertIn("允许覆盖已有候选文件（force）", self.script)
         self.assertIn("setup-force-warning", self.script)
@@ -176,6 +183,88 @@ class SetupFormAssetContractTests(unittest.TestCase):
         self.assertIn(".setup-form-grid", self.styles)
         self.assertIn(".setup-seat-grid", self.styles)
         self.assertRegex(self.styles, r"@media \(max-width: 760px\)[\s\S]*\.setup-seat-grid")
+
+    def test_required_controls_expose_required_semantics(self) -> None:
+        self.assertIn("function setupRequiredMarker", self.script)
+        self.assertIn('required: required ? "required" : null', self.script)
+        self.assertIn('"aria-required": required ? "true" : "false"', self.script)
+        self.assertIn('id: "setup-confirm"', self.script)
+        self.assertIn('required: "required"', self.script)
+        self.assertIn('attrs: { "aria-required": "true" }', self.script)
+        self.assertIn('attrs: { "aria-required": "false" }', self.script)
+        self.assertIn("required-indicator", self.script)
+        self.assertIn("setup-required-note", self.script)
+        self.assertIn('el("span", { class: "optional-indicator", text: "可选" })', self.script)
+
+    def test_dangling_describedby_is_resolved_by_the_hint_id(self) -> None:
+        self.assertIn('hintId: "setup-checks-hint"', self.script)
+        self.assertIn('id: hintId', self.script)
+        self.assertIn('input.setAttribute("aria-describedby", describedBy)', self.script)
+        self.assertNotIn('attrs: { "aria-describedby": "setup-checks-hint" }', self.script)
+
+    def test_field_errors_are_summarized_inline_and_focus_the_first_invalid_field(self) -> None:
+        self.assertIn("function showSetupValidationSummary", self.script)
+        self.assertIn("setup-error-list", self.script)
+        self.assertIn("function applySetupValidationErrors", self.script)
+        self.assertIn('control.setAttribute("aria-invalid", "true")', self.script)
+        self.assertIn("function focusFirstSetupError", self.script)
+        self.assertIn("control.focus({ preventScroll: true })", self.script)
+        self.assertIn("setupFieldControl(error.id)", self.script)
+        self.assertIn('`${error.id}-error`', self.script)
+
+    def test_harness_sha_is_the_audited_harness_release_commit(self) -> None:
+        self.assertIn("Change Harness 发行提交 SHA（审计版本）", self.script)
+        self.assertIn("不是目标仓库 HEAD", self.script)
+        self.assertIn("470e1acde88d98d232dc057356bd5a8f6381e967", self.script)
+        self.assertIn("base-ref caller", self.script)
+
+    def test_form_is_optional_and_scoped_to_step_one(self) -> None:
+        self.assertIn("可选候选生成", self.script)
+        self.assertIn("可选：生成接入候选文件", self.script)
+        self.assertIn("与上方第 1 步脚手架相互独立", self.script)
+        self.assertIn(
+            'selected.id === "prepare" && array(document.safe_actions).includes("setup")',
+            self.script,
+        )
+        self.assertNotIn("? setupFormPanel(document) : null,\n      el(", self.script)
+
+    def test_successful_write_shows_persistent_next_actions(self) -> None:
+        for needle in (
+            "候选文件已写入，保护尚未生效",
+            "setupWriteResults[repoId] = {",
+            "审阅并开 PR（评审交接）",
+            "git status --short",
+            "sed -n '1,160p' SETUP.md",
+            "继续写入本地脚手架",
+            "重新检查状态",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.script)
+
+    def test_preview_and_write_auth_errors_use_the_fatal_recovery_path(self) -> None:
+        self.assertIn('setFatalFromError(error, "无法预览接入计划")', self.script)
+        self.assertIn('setFatalFromError(error, "无法写入接入候选文件")', self.script)
+        self.assertIn("isAuthError(error)", self.script)
+
+    def test_server_independence_conflict_is_surfaced_specifically(self) -> None:
+        self.assertIn("reviewer plan reuses (vendor|model_family|framework|context)", self.script)
+        self.assertIn("三个评审席的 ${labels[independence[1]]} 必须互不相同", self.script)
+        self.assertIn("seenIndependence", self.script)
+        self.assertIn("必须互不相同", self.script)
+
+    def test_help_defines_reviewer_and_harness_terms(self) -> None:
+        self.assertIn("接入表单术语", self.script)
+        for term in (
+            "Agent",
+            "Principal",
+            "供应商（vendor）",
+            "模型族（model_family）",
+            "框架（framework）",
+            "上下文（context）",
+            "Harness SHA",
+        ):
+            with self.subTest(term=term):
+                self.assertIn(term, self.script)
 
 
 class SetupFormApiContractTests(unittest.TestCase):

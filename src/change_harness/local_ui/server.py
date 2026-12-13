@@ -607,10 +607,17 @@ class UiHandler(BaseHTTPRequestHandler):
                 entry, context, body.get("plan"), force=force
             )
         except SetupActionError as exc:
-            self._send_json(
-                HTTPStatus.BAD_REQUEST,
-                self._error(exc.code, exc.message),
-            )
+            if exc.partial_write:
+                error_body = self._error(exc.code, exc.message)
+                error_body["partial_write"] = True
+                error_body["written"] = list(exc.written)
+                error_body["writes_repository"] = True
+                self._send_json(HTTPStatus.CONFLICT, error_body)
+            else:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(exc.code, exc.message),
+                )
             return
         self._send_json(HTTPStatus.OK, document)
 

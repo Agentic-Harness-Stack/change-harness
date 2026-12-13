@@ -13,8 +13,40 @@ import {
   test,
   type StartedFixture
 } from "../fixtures/production";
+import type { Page } from "@playwright/test";
 
 let fixture: StartedFixture;
+
+const SETUP_TEXT_FIELDS = [
+  "setup-root-principal",
+  "setup-harness-sha",
+  "setup-profile",
+  "setup-base-ref",
+  "setup-test-command",
+  "setup-required-checks"
+] as const;
+
+const HARNESS_SHA = "470e1acde88d98d232dc057356bd5a8f6381e967";
+
+async function revealSetupForm(page: Page): Promise<void> {
+  await openLocalArea(page, "setup");
+  await page.locator(".stepper .step").first().click();
+  await expect(page.locator("#setup-plan-form")).toBeVisible();
+}
+
+async function fillSetupForm(page: Page): Promise<void> {
+  await page.locator("#setup-harness-sha").fill(HARNESS_SHA);
+  const seats = ["primary", "adversarial", "contracts"] as const;
+  for (const [index, seat] of seats.entries()) {
+    await page.locator(`#setup-reviewer-${index}-agent`).fill(`agent-${seat}`);
+    await page.locator(`#setup-reviewer-${index}-principal`).fill(`agent:${seat}`);
+    await page.locator(`#setup-reviewer-${index}-vendor`).fill(`vendor-${seat}`);
+    await page.locator(`#setup-reviewer-${index}-model_family`).fill(`model-${seat}`);
+    await page.locator(`#setup-reviewer-${index}-framework`).fill(`framework-${seat}`);
+    await page.locator(`#setup-reviewer-${index}-context`).fill(`context-${seat}`);
+  }
+  await page.locator("#setup-confirm").check();
+}
 
 test.beforeAll(async () => {
   fixture = await startPythonFixture("local_ui_fixture.py", ["--scenario", "configured"]);
@@ -55,6 +87,142 @@ test.describe("real local console", () => {
     await expect(page.locator(".step-panel h2")).toHaveText("验证");
     await expect(page.locator(".step-panel")).toContainText("启用 required check");
     await expect(page.locator('input[type="password"], textarea')).toHaveCount(0);
+  });
+
+  test("setup form exposes required semantics, blocks empty submit, and previews without writing", async ({
+    page
+  }) => {
+    await gotoLocalConsole(page, fixture.ready.url);
+    await revealSetupForm(page);
+
+    for (const id of SETUP_TEXT_FIELDS) {
+      const control = page.locator(`#${id}`);
+      await expect(control).toHaveAttribute("required", "required");
+      await expect(control).toHaveAttribute("aria-required", "true");
+    }
+    for (const index of [0, 1, 2]) {
+      for (const field of ["agent", "principal", "vendor", "model_family", "framework", "context"]) {
+        const control = page.locator(`#setup-reviewer-${index}-${field}`);
+        await expect(control).toHaveAttribute("required", "required");
+        await expect(control).toHaveAttribute("aria-required", "true");
+      }
+      await expect(page.locator(`#setup-reviewer-${index}-execution`)).toHaveAttribute(
+        "aria-required",
+        "true"
+      );
+      await expect(page.locator(`#setup-reviewer-${index}-signing`)).toHaveAttribute(
+        "aria-required",
+        "true"
+      );
+    }
+    await expect(page.locator("#setup-confirm")).toHaveAttribute("required", "required");
+    await expect(page.locator("#setup-confirm")).toHaveAttribute("aria-required", "true");
+    await expect(page.locator("#setup-force")).not.toHaveAttribute("required", "required");
+    await expect(page.locator("#setup-force")).toHaveAttribute("aria-required", "false");
+    expect(await page.locator(".required-indicator").count()).toBeGreaterThan(0);
+
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/actions/setup")) requests.push(request.postData() ?? "");
+    });
+
+    await page.getByRole("button", { name: "预览候选文件", exact: true }).click();
+    await expect(page.locator("#setup-form-error")).toBeVisible();
+    await expect(page.locator("#setup-form-error")).toContainText("请修正以下");
+    await expect(page.locator("#setup-harness-sha")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#setup-harness-sha")).toBeFocused();
+    expect(requests, "an empty setup form must not send a preview request").toEqual([]);
+
+    await fillSetupForm(page);
+    await page.getByRole("button", { name: "预览候选文件", exact: true }).click();
+    await expect(page.locator("#drawer")).toBeVisible();
+    await expect(page.locator("#drawer-title")).toHaveText("预览接入计划");
+    expect(requests).toHaveLength(1);
+    const preview = JSON.parse(requests[0]) as {
+      preview: boolean;
+      plan: { harness_sha: string };
+    };
+    expect(preview.preview).toBe(true);
+    expect(preview.plan.harness_sha).toBe(HARNESS_SHA);
+    expect(
+      requests.some((body) => body.includes('"preview":false')),
+      "preview must not issue a setup write"
+    ).toBe(false);
+
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#drawer")).toBeHidden();
+  });
+
+  test("setup form has no overflow or serious axe violations in light and dark at 1280 and 1440", async ({
+    page
+  }) => {
+    await gotoLocalConsole(page, fixture.ready.url);
+    await revealSetupForm(page);
+
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const viewport of [
+        { width: 1280, height: 800 },
+        { width: 1440, height: 1024 }
+      ] as const) {
+        await setViewport(page, viewport.width, viewport.height);
+        const label = `${colorScheme} setup form at ${viewport.width}x${viewport.height}`;
+        await expectNoHorizontalScroll(page, label);
+        expect(
+          await page
+            .locator("#setup-plan-form")
+            .evaluate((node) => node.scrollWidth - node.clientWidth),
+          `${label} form-level overflow`
+        ).toBeLessThanOrEqual(0);
+        await expectNoSeriousAxeViolations(page, label);
+      }
+    }
+  });
+
+  test("partial setup write reports written files and never claims nothing was written", async ({
+    page,
+    consoleErrors
+  }) => {
+    await gotoLocalConsole(page, fixture.ready.url);
+    await revealSetupForm(page);
+    await fillSetupForm(page);
+
+    let wrote = false;
+    await page.route("**/actions/setup", async (route) => {
+      const body = JSON.parse(route.request().postData() ?? "{}");
+      if (body.preview !== false) {
+        await route.continue();
+        return;
+      }
+      wrote = true;
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: {
+            code: "ui.setup.partial",
+            message: "partial setup write"
+          },
+          partial_write: true,
+          written: ["change-harness.candidate.yaml", "ruleset.candidate.json"],
+          writes_repository: true
+        })
+      });
+    });
+
+    await page.getByRole("button", { name: "预览候选文件", exact: true }).click();
+    await expect(page.locator("#drawer")).toBeVisible();
+    await page.getByRole("button", { name: "确认写入", exact: true }).click();
+
+    expect(wrote).toBe(true);
+    await expect(page.locator("#setup-form-error")).toContainText("写入中断");
+    await expect(page.locator("#setup-form-error")).toContainText(
+      "change-harness.candidate.yaml"
+    );
+    await expect(page.locator("#setup-form-error")).not.toContainText(
+      "未写入任何文件"
+    );
+    consoleErrors.splice(0, consoleErrors.length);
   });
 
   test("lists evidence and closes the drawer with Escape", async ({ page }) => {
