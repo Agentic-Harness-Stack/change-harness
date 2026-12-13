@@ -55,7 +55,7 @@ authorization if added without a boundary.
    separate objects linked by digest. A decision receipt records what was
    checked and never authorizes; only a gate/root-signed permit bound to the
    landing object and consumed against the authoritative ledger authorizes.
-   Receipts name a detached signature bundle (no embedded signature, ADR 0020)
+   Receipts use a DSSE envelope in the target profile (ADR 0020 amendment); the v0.1 detached bundle is legacy
    and carry signer key id/identity, repo/change, policy digest, coverage,
    nonce, epoch, expiry, and "what this does not prove".
 5. **Agent hooks are capture-only evidence producers.** `ch hooks install`

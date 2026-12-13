@@ -87,11 +87,11 @@ coverage: {
 }
 items: [
   {
-    kind: test|review|scan|agent-trace|verifier|policy|sbom|license|other,
+    kind: verifier|test|policy|scan|review|agent-trace|receipt|sbom|aibom|license|other,
     type: <in-toto predicate type or receipt schema>,
     digest: <DSSE envelope digest; identity for sorting/dedupe/binding>,
     payload_digest: <JCS payload digest>,
-    signer: {kind: key|certificate|workload, identity, key_id},
+    signer: {kind: key|certificate|workload|seat, identity, key_id},
     subject: {repo, base, head, head_tree, candidate_tree, diff_digest, policy_digest},
     coverage: {executed, observed, unobserved, reasons[]},
     expires_at, nonce, epoch
@@ -105,7 +105,7 @@ Rules:
 
 - Canonicalization is JCS (RFC 8785) over the header + canonically sorted items
   + `conflicts`, excluding `collection_digest`, `trust`, and summary fields. Items are ordered by
-  `(kind, type, signer.key_id, digest)`; dedupe by digest **before** hashing;
+  `(kind, type, signer.key_id, digest)`; dedupe by `(signer.key_id, digest)` **before** hashing;
   conflicting duplicates are retained in a canonical `conflicts` list **before**
   hashing so the conflict is part of the digest.
 - Every item's own `subject`/materials must bind repo/base/head/head_tree/

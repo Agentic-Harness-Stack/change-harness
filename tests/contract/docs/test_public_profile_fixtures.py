@@ -60,7 +60,7 @@ class PublicProfileFixtureTests(unittest.TestCase):
         header = {
             key: value
             for key, value in collection.items()
-            if key not in ("items", "conflicts", "collection_digest")
+            if key not in ("items", "conflicts", "collection_digest", "trust", "summary")
         }
         items = sorted(
             collection["items"],
@@ -95,21 +95,44 @@ class PublicProfileFixtureTests(unittest.TestCase):
             summary["collection_digest"],
             collection["collection_digest"],
         )
+        self.assertEqual(
+            summary["envelope"]["payloadType"],
+            "application/vnd.change-harness.evidence-summary.v1+json",
+        )
 
         required = []
         for stage in policy["stages"].values():
             required.extend(stage.get("required", []))
+        trust_by_digest = {
+            item["digest"]: item["trust"] for item in summary["items"]
+        }
+        seen_keys = set()
+        for item in items:
+            key = (item["signer"]["key_id"], item["digest"])
+            if key in seen_keys:
+                hard_fail = True
+            seen_keys.add(key)
         for required_type in required:
             kind = REQUIRED_TO_KIND.get(required_type)
-            if kind is None or not any(item.get("kind") == kind for item in items):
+            matching = [item for item in items if item.get("kind") == kind]
+            if not matching:
                 missing.append(required_type)
+            elif not any(
+                trust_by_digest.get(item["digest"]) == "verified"
+                for item in matching
+            ):
+                hard_fail = True
+        if policy["audience"]["repo"] != collection["repo"]:
+            hard_fail = True
+        if policy["expires"] <= "2026-12-13T00:00:00Z":
+            hard_fail = True
 
         header_subject = {
             "repo": collection["repo"],
             "base": collection["base"]["commit"],
             "head": collection["head"]["commit"],
             "head_tree": collection["head"]["tree"],
-            "candidate_tree": collection["candidate_tree"],
+            "candidate_tree": collection["candidate_tree"]["tree"],
             "diff_digest": collection["diff_digest"],
             "policy_digest": collection["policy"]["digest"],
         }

@@ -79,17 +79,16 @@ incompatible field creates a new version; it never edits an existing `$id`.
 A public evidence item must carry:
 
 ```
-kind: verifier|test|policy|scan|review|agent-trace|receipt|sbom|aibom|other
+kind: verifier|test|policy|scan|review|agent-trace|receipt|sbom|aibom|license|other
 type: <in-toto predicate type or versioned Change Harness type URI>
 digest: sha256:<DSSE envelope digest; identity for sorting/dedupe/binding>
 payload_digest: sha256:<JCS payload digest>
-signer: {kind: key|certificate|workload, identity, key_id}
+signer: {kind: key|certificate|workload|seat, identity, key_id}
 subject: {
   repo, base, head, head_tree, candidate_tree,
   diff_digest, policy_digest
 }
 coverage: {executed[], observed[], unobserved[], reasons[]}
-policy_digest: sha256:<policy>
 expires_at, nonce, epoch
 ```
 
@@ -176,8 +175,8 @@ time:
 
 **DecisionReceipt** (pre-landing): permit digest, landing object/candidate tree,
 policy/epoch, evidence collection/summary/provenance digests, root
-manifest/checkpoint, freeze record, verdict/coverage, optional `aca_digest`, and
-a DSSE signature. It does not contain a landed tree or consumption seq; ACA is
+manifest/checkpoint, freeze record, ledger checkpoint seq+digest, verdict/
+coverage, optional `aca_digest`, and a DSSE signature. It does not contain a landed tree or consumption seq; ACA is
 observation-only and not an enforce requirement.
 
 **LandingReceipt** (post-landing): decision receipt digest, permit digest,
@@ -216,8 +215,8 @@ VerificationBundle {
 ```
 
 `decision` bundles require root/checkpoint/freeze/registry/policy/collection/
-summary/landing object; `landing` bundles additionally require ledger
-checkpoint, consumption proof, and LandingReceipt. A digest-only field means the
+summary/landing object/ledger checkpoint; `landing` bundles additionally require
+consumption proof and LandingReceipt. A digest-only field means the
 consumer must fetch the object from a pinned channel; if it cannot, the result is
 `INCOMPLETE`/`FROZEN`, never `PASS`. No private keys, secrets, tokens, or mutable
 control-plane credentials.

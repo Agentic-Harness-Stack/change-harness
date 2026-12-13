@@ -51,7 +51,7 @@ Rules:
   a threshold proof. Replaying the same permit is the same landing object; it is
   refused by the single-use/consumed lease rule, not by making a new object.
 - **One live permit/lease per `landing_object_id`.** A second permit for the same
-  object is refused unless the first is `ABANDONED`, `EXPIRED`, or
+  object is refused unless the first is `SUPERSEDED`, `ABANDONED`, `EXPIRED`, or
   `INVALIDATED`; a landed mismatch is `INCIDENT`, not `FAILED`. The ledger
   records the transition, not just the attempt.
 - `CONSUMED(slot, attempt)` checks the landing_object_id, root manifest digest,
