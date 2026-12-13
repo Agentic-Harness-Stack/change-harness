@@ -77,7 +77,7 @@ ADR 0003/0011). The table below records what is worth reusing and **how**.
 | Chainloop `pkg/attestation` (Apache-2.0) | in-toto v1 statement shape, `git.head` subject, material annotations | **Adopt format, not code** | Already close to in-toto/SLSA | Use in-toto libraries; keep predicate versioned |
 | Chainloop `pkg/policies` (Apache-2.0) | Rego/WASM policy wrapper, `extends`, policy inputs, material kinds | **Adapt design** | Proven policy developer loop | OPA remains the authority; do not copy the Go wrapper |
 | Chainloop `trace run --local` (Apache-2.0) | local-session storage, no login, commit trailer | **Port design** | The zero-credential wedge | Local evidence unsigned; `traceRequired` must fail closed |
-| Skylos `skylos/done/receipt.py` (Apache-2.0) | receipt schema, status `pass/fail/incomplete`, per-check evidence, history | **Adapt schema with attribution** | Best decision UX | Add identity, policy digest, permit id, landed tree, and a detached signature bundle (no embedded signature) |
+| Skylos `skylos/done/receipt.py` (Apache-2.0) | receipt schema, status `pass/fail/incomplete`, per-check evidence, history | **Adapt schema with attribution** | Best decision UX | Add identity, policy digest, permit id, landed tree, and a DSSE envelope (v0.1 detached is legacy) |
 | Skylos `skylos/cicd/approval.py` (Apache-2.0) | veto classes (`tests_weakened`, `ci_weakened`, `secret_added`, ...), base-owned settings | **Adopt taxonomy with attribution** | Strong default risk policy | Map each class to Change Harness risk/quorum; no silent bypass |
 | Skylos `skylos/agents` (Apache-2.0) | Claude/Codex/Cursor hook configs; pre-read/pre-bash/pre-edit/stop; portable no-op fallback; doctor self-test | **Port patterns; optional CLI adapter** | Proven in a live agent session | Capture-only by default; block only C0 paths in enforce mode; do not duplicate secret/package scanners |
 | Skylos test-tampering / fake-import / CI-weakening detectors (Apache-2.0) | AST checks and rule IDs | **Interface adapter first; selective port** | High-value AI-code risks | Keep rule IDs stable; confidence labels; incomplete never passes |
@@ -174,14 +174,14 @@ them by digest:
 | **ReviewAttestation** | reviewer seat key | seat, identity, repo/change, base/head/tree, policy digest, nonce, expiry | No (input to quorum) |
 | **ACA** | collector/agent adapter | observation of agent/session/provenance; never authoritative | No |
 | **Permit** | gate/root-authorized signer | single-use authorization for the landing object | **Yes** |
-| **DecisionReceipt** | gate (detached bundle) | what was checked, coverage, verdict, evidence-set digest, permit digest | No (records the decision) |
-| **LandingReceipt** | merger/observer (names detached permit bundle) | landed commit/tree, permit id, ledger seq/anchor, `permit_bundle_digest` | No (records the landing) |
+| **DecisionReceipt** | gate (DSSE envelope) | what was checked, coverage, verdict, evidence-set digest, permit digest | No (records the decision) |
+| **LandingReceipt** | merger/observer (DSSE envelope) | landed commit/tree/members, decision-receipt/permit digests, ledger checkpoint seq+digest, consumption | No (records the landing) |
 
 `DecisionReceipt` shape:
 
 ```
 schema: change-harness.decision/v1
-mode: observe | enforce            # enforce receipts name a detached bundle; observe are unsigned
+mode: observe | enforce            # enforce receipts use a DSSE envelope; observe are unsigned
 repo, change_ref
 base: {commit, tree}
 head: {commit, tree}
@@ -198,7 +198,8 @@ evidence: [{kind, digest, trust: raw|claimed|verified, source}]
 identity: {agent, reviewer_seats, adjudicator, merger}
 root_manifest_digest, epoch
 root_checkpoint_seq, root_checkpoint_digest, root_checkpoint_state
-ledger_checkpoint_seq
+ledger_checkpoint_seq, ledger_checkpoint_digest
+freeze_seq, freeze_record_digest
 verifier_provenance_digest: ... | null
 evidence_collection_digest, evidence_summary_digest
 seat_registry_digest, seat_registry_version, seat_registry_epoch
@@ -208,25 +209,24 @@ ledger: {seq, anchor} | null
 evidence_expires_at, provenance_expires_at
 issued_at, expires_at, nonce
 policy_decision: allow | deny | escalate
-verdict: PASS | BLOCKED | INCOMPLETE
-signature_bundle: {digest, media_type} | null
-signatures: []            # ADR 0020: no embedded signature
+verdict: ALLOW | DENY | INCOMPLETE
+# DSSE envelope carries payloadType/signatures over PAE; no signature in payload
 authorizes_merge: false   # a receipt is never a permit
 ```
 
 Rules:
 
 - `INCOMPLETE` never allows; expired evidence is `INCOMPLETE`.
-- Observe receipts have `signature_bundle: null`, `mode: observe`,
+- Observe receipts have no DSSE envelope/signature, `mode: observe`,
   `authorizes_merge: false`, and no `permit_id`.
-- Enforce receipts name a detached signature bundle, include `permit_id`,
+- Enforce receipts use a DSSE envelope, include `permit_id`,
   `candidate_tree`, `ledger.seq`, and `expires_at`. They do not embed a
   signature (ADR 0020).
 - Receipts never carry a permit; the permit references the receipt/evidence
-  digest. A consumer must never treat `verdict: PASS` as authority without a
+  digest. A consumer must never treat `verdict: ALLOW` as authority without a
   separately verified permit.
 - Missing `repo`, `change_ref`, signer key id/identity, policy digest, coverage,
-  nonce, epoch, expiry, or detached bundle is a schema failure, not a default.
+  nonce, epoch, expiry, or envelope is a schema failure, not a default.
 
 ### 4.3 `AgentChangeAttestation` (ACA) and `LandingReceipt`
 
@@ -257,9 +257,10 @@ predicate:
   trust: per-field declared|observed|signed|verified
 ```
 
-**LandingReceipt (post-merge):** landed commit/tree, permit id, candidate tree,
-strategy, ledger seq/anchor, merger identity, verification result. It is issued
-after landing and never inside ACA.
+**LandingReceipt (post-merge):** DSSE envelope over landed commit/tree/members,
+decision-receipt/permit digests, candidate/strategy, ledger checkpoint seq+digest,
+consumption, merger identity, verification result. It is issued after landing and
+never inside ACA; v0.1 detached is legacy.
 
 Rules:
 
@@ -337,7 +338,7 @@ experience. Generate schema and validator from one source; the AGT
 ### P1 — authorization and interoperability
 
 7. **Split and sign the objects**: EvidenceEnvelope, ReviewAttestation, Permit,
-   DecisionReceipt, LandingReceipt, ACA; receipts name detached bundles and
+   DecisionReceipt, LandingReceipt, ACA; receipts use DSSE envelopes (v0.1 detached is legacy) and
    never authorize; offline `ch verify`.
 8. **ACA v0.1** + JSON schema + test vectors + AIBOM mapping; Git AI v3 as
    optional attribution material; split pre-merge ACA from post-merge

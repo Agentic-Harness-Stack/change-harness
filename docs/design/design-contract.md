@@ -191,15 +191,18 @@ list.
 This page does not re-list it. Summary:
 
 ```
-(repo, base_tree, base_sha, head_sha, head_tree, candidate_tree,
- diff_digest, changed_paths, policy_digest,
- evidence_collection_digest, evidence_summary_digest,
- verifier_provenance_digest, review_attestation_digests,
- seat_registry_digest/version/epoch,
- root_manifest_digest/epoch, root_checkpoint seq/digest/state,
- freeze_seq/digest, ledger_checkpoint seq/digest, threshold_proof,
- evidence/provenance expiry, landing_group_id/members,
- nonce, issued_at, expires_at)
+subject: (repo, base_tree, base_sha, head_sha, head_tree, candidate_tree,
+          diff_digest, changed_paths, policy_digest,
+          evidence_collection_digest, evidence_summary_digest,
+          verifier_provenance_digest, review_attestation_digests,
+          landing_group_id/members)
+
+permit_envelope: (landing_object_id, seat_registry_digest/version/epoch,
+                  root_manifest_digest/epoch, root_checkpoint seq/digest/state,
+                  freeze_seq/digest, ledger_checkpoint seq/digest,
+                  threshold_proof, c0_authority_proof,
+                  evidence/provenance expiry, nonce, issued_at, expires_at,
+                  consumption_slot, attempt)
 ```
 
 `landing_object_id` is the digest of the subject fields only: repo/base/head/
@@ -385,17 +388,13 @@ registry. A claim that cannot be proven is `claimed`, not `verified`.
 
 An evidence item has:
 
-- `type` (e.g. `slsa-provenance/v1`, `test-report/v1`, `review-attestation/v1`);
-- `digest` (DSSE envelope digest; identity for sorting/dedupe/binding) and
-  `payload_digest` (JCS payload digest);
-- `subject` binding repo/base/head/head_tree/candidate_tree/diff/policy;
-- `producer` identity and key/workload;
-- `method` (command, tool, version, environment, review scope);
-- `coverage` (`executed|observed|unobserved`);
-- `result` (`pass|fail|incomplete`);
-- `expires_at`, `nonce`, `epoch`;
-- `signature`/envelope; `trust` is computed by EvidenceSummary, not
-  self-declared by the item.
+The item shape is defined by
+[public profile §3](verification/public-profile.md): `kind`, `type`, `digest`
+(DSSE envelope identity), `payload_digest`, `signer`, `subject`, `coverage`
+(`executed/observed/unobserved` + `reasons`), `expires_at`, `nonce`, `epoch`.
+`method`/`result` live in the predicate payload; `trust` is computed by
+EvidenceSummary, not self-declared by the item. Dedupe/sort by
+`(signer.key_id, digest)`.
 
 No subject means no evidence. No producer/coverage means no authoritative use.
 `raw` is not usable for a required type. `claimed` is observation/non-required
@@ -852,10 +851,10 @@ Managed operations for the same proof model.
 | Stale base | live base ≠ permit base | DENY/INVALIDATED | re-verify/rebind |
 | Rebase/squash before merge | candidate tree ≠ authorized tree | DENY/INVALIDATED | re-verify |
 | Landed tree ≠ candidate | forge landed result | INCIDENT/REVERT_PENDING | do not write FAILED; revert or new admitted change |
-| Idempotent retry | same owner/attempt/fence | continue | return same result |
+| Idempotent retry | same owner/attempt/fence (even after CONSUMED) | continue | return recorded result; no new consume |
 | Takeover | lease deadline passed, attempt+1/higher fence | continue | one owner; forge rejects stale fence |
 | Stale/foreign replay | old fence or other owner | DENY + incident | investigate; no new permit during incident |
-| Completed permit replay | permit already consumed/landed | DENY + incident | new change only |
+| Completed permit replay | new attempt/second consume on an already consumed/landed permit | DENY + incident | new change only |
 | Crash after LEASE_ACQUIRED | ledger has lease, forge unknown | reconcile | resume/new attempt/ABANDONED/VERIFIED_LANDING/INCIDENT |
 | Crash after CONSUMED | forge confirmed, receipt missing | RECEIPT_PENDING | retry receipt; never ABANDONED |
 | Forged check/evidence | producer/signature/subject mismatch | INCOMPLETE/DENY | re-produce by trusted source |
@@ -929,9 +928,11 @@ Rules:
   be used behind a 10–30 minute queue;
 - permit issuance is at queue activation or uses a bounded renewal; a re-issue
   atomically marks the old permit `SUPERSEDED` and binds the new permit digest
-  at activation when the candidate/evidence are unchanged; a candidate/evidence
-  change is `REVERIFY` and a new landing object, not a reissue. Base/candidate
-  churn is a documented assumption, not hidden from SLOs;
+  at activation only when candidate/evidence/policy are unchanged. A
+  candidate/evidence change is `REVERIFY` and a new landing object; expired
+  evidence/provenance is `INCOMPLETE`, not a reissue; an expired permit is
+  `EXPIRED` and needs re-verification. Base/candidate churn is a documented
+  assumption, not hidden from SLOs;
 - C0 availability is a human/root duty-roster problem; it cannot be solved by
   weakening evidence.
 

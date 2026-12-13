@@ -287,7 +287,7 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 - **C0 approval**: carries a root threshold proof and a two-seat C0-scoped
   threshold proof, C0 paths digest, policy digest, candidate/result tree,
   evidence collection/summary/provenance digests, TTL, nonce. A singleton root
-  approval or root-only approval is rejected; C0-critical requires at least
+  approval or root-only approval is rejected; any C0 requires at least
   Standard profile.
 - **Standing grants**: root-signed, carry epoch/scope; R3 only; never C0;
   invalid after rotation.
