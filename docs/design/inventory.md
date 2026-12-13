@@ -79,6 +79,7 @@ in the ADR index/status JSON.
 | [verification/evidence-collection.md](verification/evidence-collection.md) | target | Target design; enforce-mode only, not live in v0.1. |
 | [verification/public-profile.md](verification/public-profile.md) | target | Draft public wire profile; no published schema/vector yet. |
 | [verification/formal/README.md](verification/formal/README.md) | target | Formal-model index; not a proof certificate. |
+| [verification/schemas/README.md](verification/schemas/README.md) | target | Draft schema index; not published C0 schema. |
 | [verification/formal/landing-model.md](verification/formal/landing-model.md) | target | Executable bounded landing/permit/ledger model; invariants and limits. |
 | [verification/fixtures/README.md](verification/fixtures/README.md) | target | Design-level fixture index; not production code. |
 | [verification/fixtures/public-profile/README.md](verification/fixtures/public-profile/README.md) | target | Executable R2 design corpus; not a published schema. |
