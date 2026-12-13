@@ -6,6 +6,8 @@ import json
 import unittest
 from pathlib import Path
 
+from tests.contract.schemas.test_schemas import validate
+
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMAS = ROOT / "spec" / "public" / "schemas"
 FIXTURES = ROOT / "docs" / "design" / "verification" / "fixtures" / "public-profile"
@@ -47,6 +49,21 @@ class PublicSchemaTests(unittest.TestCase):
                 "decision-receipt", "landing-receipt", "verification-bundle",
             },
         )
+
+    def test_r2_fixtures_validate_against_published_schemas(self) -> None:
+        schemas = {
+            "evidence-collection": json.loads((SCHEMAS / "evidence-collection.schema.json").read_text(encoding="utf-8")),
+            "evidence-policy": json.loads((SCHEMAS / "evidence-policy.schema.json").read_text(encoding="utf-8")),
+            "evidence-summary": json.loads((SCHEMAS / "evidence-summary.schema.json").read_text(encoding="utf-8")),
+        }
+        positive = json.loads((FIXTURES / "r2-positive.json").read_text(encoding="utf-8"))
+        for name, instance in (
+            ("evidence-collection", positive["collection"]),
+            ("evidence-policy", positive["policy"]),
+            ("evidence-summary", positive["summary"]),
+        ):
+            with self.subTest(schema=name):
+                validate(instance, schemas[name])
 
     def test_r2_fixtures_carry_the_published_collection_policy_summary_fields(self) -> None:
         positive = json.loads((FIXTURES / "r2-positive.json").read_text(encoding="utf-8"))
