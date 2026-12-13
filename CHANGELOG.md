@@ -78,6 +78,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- Add a read-only 2-of-3 root trustees validator and contract tests: three
+  distinct public key files/ids/fingerprints, threshold 2, no placeholders, and
+  public-key fingerprint verification. The path B template now uses three
+  distinct public-key files.
 - Guard the legacy C0 standing-grant path: no shipped policy may enable
   `c0_delegation`; authority C0 remains root-only/no-auto-merge; the legacy
   verifier branch is explicitly not a completion claim. This is a one-way
