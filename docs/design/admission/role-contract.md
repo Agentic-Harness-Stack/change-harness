@@ -105,7 +105,7 @@ When evidence or review fails, the gate reports reasons on the PR check/comment.
 2. A reviewer may not merge the change it reviewed.
 3. Reviewer independence is machine-checked on the fields the attestation actually carries: distinct seat names within a quorum, plus the vendor, model-family, framework and context fields that `_distinct_conflict` compares. There are no credential or trust-domain fields on `Attestation`, so those dimensions are **not** checked; a deployment that needs them must supply them outside admission.
 4. Self-review prevention is out of scope for the base contract; a deployment that requires it must opt in to the optional ADR 0009 overlay with an auditable author binding (`CHANGE_HARNESS_AUTHOR_OVERLAY=true` in the live workflows) and accept the residual trust of the operator-supplied alias.
-5. A permit binds the landing object (base/head, candidate/result tree, evidence, policy, epoch, expiry) and is consumed before merge. Reviewer attestations bind the head tree; the landing tree is bound at permit issuance.
+5. A permit binds the landing object (base/head, candidate/result tree, evidence, policy, epoch, expiry) and is authorized by an active lease before merge; `CONSUMED` is written after forge confirmation. Reviewer attestations bind the head tree; the landing tree is bound at permit issuance.
 6. Missing, stale, or ambiguous evidence fails closed.
 7. Core role routing must not depend on GitHub-specific identifiers.
 

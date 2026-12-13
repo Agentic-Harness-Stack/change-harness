@@ -29,7 +29,7 @@ compromise could write every installed repository. The choice must be explicit.
 2. **Adjudicator/merger split.** The adjudicator App has `checks:write` and no
    `contents:write`; the merger App has `contents:write` and no `checks:write`.
    They use separate App IDs and separate keys. The adjudicator publishes the
-   verdict; the merger verifies a consumed gate-signed permit before merge.
+   verdict; the merger verifies an active gate-signed permit/lease before merge and writes CONSUMED after confirmation.
 3. **Vendor trust is explicit.** The project-held Managed App is a deliberate
    vendor trust domain for public GitHub. Its security review must cover HSM/KMS
    custody, key rotation/revocation, incident response, break-glass, audit, and

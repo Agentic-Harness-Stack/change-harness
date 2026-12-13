@@ -9,7 +9,7 @@
       "tree": "dddddddddddddddddddddddddddddddddddddddd"
     },
     "change_ref": "owner/repo#1",
-    "collection_digest": "sha256:e84a5f662acb68c5dbdf00e8333c32620c9565168aa758c8bad7e739ccc88578",
+    "collection_digest": "sha256:f2ec4af6ab46730a8af6e87c0c18f6665e33fae8c99e07f9323d2f09cbd1efb8",
     "conflicts": [],
     "coverage": {
       "executed": [
@@ -20,6 +20,7 @@
         "review"
       ],
       "observed": [],
+      "reasons": [],
       "unobserved": []
     },
     "diff_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
@@ -37,6 +38,7 @@
             "verifier"
           ],
           "observed": [],
+          "reasons": [],
           "unobserved": []
         },
         "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
@@ -67,6 +69,7 @@
             "test"
           ],
           "observed": [],
+          "reasons": [],
           "unobserved": []
         },
         "digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
@@ -97,6 +100,7 @@
             "policy"
           ],
           "observed": [],
+          "reasons": [],
           "unobserved": []
         },
         "digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
@@ -127,6 +131,7 @@
             "scan"
           ],
           "observed": [],
+          "reasons": [],
           "unobserved": []
         },
         "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
@@ -157,6 +162,7 @@
             "review"
           ],
           "observed": [],
+          "reasons": [],
           "unobserved": []
         },
         "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
@@ -307,7 +313,7 @@
   },
   "schema": "change-harness/public-profile-fixture/v1",
   "summary": {
-    "collection_digest": "sha256:e84a5f662acb68c5dbdf00e8333c32620c9565168aa758c8bad7e739ccc88578",
+    "collection_digest": "sha256:f2ec4af6ab46730a8af6e87c0c18f6665e33fae8c99e07f9323d2f09cbd1efb8",
     "coverage": {
       "activity": {
         "executed": [
@@ -331,12 +337,6 @@
       },
       "incomplete_reasons": [
         "review min_seats 2 not met"
-      ]
-    },
-    "envelope": {
-      "payloadType": "application/vnd.change-harness.evidence-summary.v1+json",
-      "signatures": [
-        "DSSE-fixture"
       ]
     },
     "items": [
@@ -369,5 +369,11 @@
     "schema": "change-harness/evidence-summary/v1",
     "summary_result": "INCOMPLETE",
     "verifier_key_id": "verifier-key"
+  },
+  "summary_envelope": {
+    "payloadType": "application/vnd.change-harness.evidence-summary.v1+json",
+    "signatures": [
+      "DSSE-fixture"
+    ]
   }
 }

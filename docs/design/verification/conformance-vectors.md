@@ -110,7 +110,8 @@ unique; signature covers the DSSE PAE; provenance is not expired.
   "coverage": {
     "executed": ["verifier", "test", "policy", "scan", "review"],
     "observed": [],
-    "unobserved": []
+    "unobserved": [],
+    "reasons": []
   },
   "items": [
     {
@@ -200,7 +201,10 @@ logical order; the canonical JCS order is `(kind, type, signer.key_id, digest)`
 before hashing. Repeated header/item fields must match; item `epoch` is outside the subject
 object but is required on the item.
 
-## 3. EvidenceSummary vector
+## 3. EvidenceSummary payload vector
+
+The JSON below is the DSSE payload; `payloadType`/`signatures` live in the
+DSSE envelope, not inside this payload.
 
 ```json
 {
@@ -220,8 +224,7 @@ object but is required on the item.
     {"digest": "<review-envelope-digest-a>", "trust": "verified", "reason": "seat-a key registered"},
     {"digest": "<review-envelope-digest-b>", "trust": "verified", "reason": "seat-b key registered"}
   ],
-  "summary_result": "PASS",
-  "envelope": {"payloadType": "application/vnd.change-harness.evidence-summary.v1+json", "signatures": ["DSSE over the payload above"]}
+  "summary_result": "PASS"
 }
 ```
 

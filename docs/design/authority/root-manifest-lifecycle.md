@@ -151,7 +151,7 @@ Rules:
   Standard uses 2-of-2; Regulated uses 2-of-3 plus an external anchor.
 - The merger must not consume a permit after the checkpoint freshness bound or
   when `state != active`; it checks the bound checkpoint digest/state at
-  `CONSUMED`, not only at issuance.
+  `LEASE_ACQUIRED`, not only at issuance.
 - The permit/DecisionReceipt carry both `root_checkpoint_seq`/`digest`/`state`
   and `ledger_checkpoint_seq`/`digest`; the two sequence spaces are not compared
   directly, but the root checkpoint’s `ledger_anchor` must be at or before the
@@ -215,7 +215,7 @@ GENESIS -> ACTIVE -> ROTATING -> ACTIVE
   new thresholds sign; the ledger records `ROOT_ACTIVATED`; open permits/leases
   are drained and re-verified/re-permitted under the new epoch.
 - **FROZEN**: `ROOT_FROZEN` ledger/checkpoint event; no new permits; existing
-  permits are not consumed; the merger stops.
+  leases are not acquired; the merger stops.
 - **RECOVERING**: threshold loss/compromise or operator change; a recovery
   manifest is established via the ADR 0033 external record and pinned
   fingerprint; old approvals are invalid.
@@ -253,7 +253,7 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
   Unfreeze is a new `FreezeRecord` with a root threshold co-sign; it does not
   change the authority epoch, but permits bound to an older `freeze_seq` remain
   `INVALIDATED` and must be reissued. A partitioned consumer must read the
-  pinned current freeze record at `CONSUMED`, not only the state embedded in
+  pinned current freeze record at `LEASE_ACQUIRED`, not only the state embedded in
   the permit; the root checkpoint binds the freeze record digest/seq. If the
   current freeze record cannot be fetched or is older than the bound seq, the
   result is FROZEN/INCOMPLETE, never PASS.
@@ -300,7 +300,7 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
   expiry.
 - **Ledger**: events carry root manifest digest/version/epoch, root checkpoint
   seq/digest/state, ledger checkpoint seq/digest, and threshold proof;
-  `CONSUMED` checks them atomically.
+  `LEASE_ACQUIRED` checks them atomically; `CONSUMED` records the confirmed landing.
 - **DecisionReceipt/LandingReceipt**: coverage states whether root/epoch/
   checkpoint were verified; `verified` is not claimed for an expired/unknown
   root. ACA is an observation predicate, not a receipt or root proof.

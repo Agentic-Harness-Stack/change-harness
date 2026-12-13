@@ -81,21 +81,21 @@ separate:
 | ReviewAttestation | reviewer seat | No (quorum input) |
 | ACA | collector/agent adapter | No (observation) |
 | Permit | gate signer authorized by root/policy (not a per-PR root signature) | **Yes** |
-| DecisionReceipt | gate (detached bundle) | No (records decision) |
-| LandingReceipt | merger/observer; names detached permit bundle (ADR 0020) | No (records landing) |
+| DecisionReceipt | gate (DSSE envelope) | No (records decision) |
+| LandingReceipt | merger/observer (DSSE envelope; v0.1 detached is legacy) | No (records landing) |
 
 - The permit references the evidence/ACA digest; ACA never references a permit
   (no circularity).
 - The permit carries the canonical landing object: repo/change,
   base/head/candidate tree, policy digest, evidence collection + summary
   digests, verifier provenance digest, review attestations, seat-registry
-  digest/version/epoch, root manifest/epoch, root checkpoint seq/digest/state,
+  digest/version/epoch, root manifest/epoch, root checkpoint seq/digest/state, freeze_seq/digest,
   ledger checkpoint seq/digest, threshold proof, evidence/provenance expiry, landing
   group/members, nonce, expiry, and audience. The canonical schema is
   [landing authority](../admission/landing-authority.md) §1; the permit does not
   re-list fields indefinitely.
-- A decision receipt uses a DSSE envelope in the target profile; it carries no embedded
-  signature (ADR 0020) and is not authority. A consumer must verify the separate
+- A decision receipt uses a DSSE envelope in the target profile; signatures are
+  over the DSSE PAE and never inside the payload. It is not authority. A consumer must verify the separate
   permit and ledger consumption.
 - Current detached signing/consumption remains a preview until the split
   objects, candidate tree, and authoritative ledger exist.

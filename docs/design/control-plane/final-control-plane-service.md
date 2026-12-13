@@ -47,8 +47,8 @@ depend on it until the acceptance gates in §6.3 pass.
 
 > Terminology (ADR 0045): "result tree" in this document means the
 > candidate/landing tree that the permit authorizes, not the PR head. "Receipt"
-> means the gate decision/landing record; receipts name detached bundles and are
-> never authority. The control plane never substitutes for the gate, permit, or
+> means the gate decision/landing record; target receipts are DSSE envelopes
+> (v0.1 detached bundles are legacy) and are never authority. The control plane never substitutes for the gate, permit, or
 > authoritative ledger.
 
 This document is R3 truth material, not policy, a pin, or an ADR. `MUST`/`MUST
