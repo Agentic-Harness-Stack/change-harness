@@ -55,6 +55,13 @@ The `v0.1` directory is deliberate, not legacy layout, and must not be flattened
   `tests/test_schemas.py` instead.
 - Every schema file keeps `$schema`, `title`, and `type`.
 
+## Public profile (separate registry)
+
+`spec/public/` publishes the draft public evidence profile and its
+EvidenceCollection schema. It is intentionally outside the admission schema
+registry above; it has its own [README](public/README.md). It is not a
+conformance claim and D6 neutral namespace remains open.
+
 ## Upstream registry schemas
 
 `spec/upstream/schema.json` (JSON Schema draft 2020-12) defines the two

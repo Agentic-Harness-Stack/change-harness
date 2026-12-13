@@ -1,10 +1,10 @@
 # Public evidence profile
 
-Status: **draft target profile**, 2026-12-12. This page defines the intended
-public wire contract for evidence, receipts, and observation. It is a design
-contract, not a published schema or conformance claim. `spec/public/profile.md`
-and the versioned JSON Schemas remain required implementation artifacts; until
-they exist, this page must not be cited as “the public contract” or “conforms”.
+Status: **design source for published public draft v1**, 2026-12-13. The
+normative publication now lives at
+[`spec/public/profile.md`](../../../spec/public/profile.md); this page remains
+the design rationale and links to it. Publication is not a conformance claim and
+does not imply an external implementation exists.
 
 Related: [design contract](../design-contract.md),
 [EvidenceCollection](evidence-collection.md),
@@ -265,7 +265,7 @@ Existing artifacts:
 
 Before claiming interoperability:
 
-1. publish `spec/public/profile.md` with schema `$id`s and payload types;
+1. keep `spec/public/profile.md` and its published schema `$id`s versioned;
 2. publish versioned JSON Schemas for ACA and EvidenceCollection (then Policy/
    Summary/Receipt);
 3. make the positive R2 vector executable and run it against the schema;
