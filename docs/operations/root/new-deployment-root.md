@@ -50,9 +50,18 @@ keys/passphrases into the repository or agent context.
 ## 3. Assemble the 2-of-3 trustees file
 
 Use [trustees-2of3.example.yaml](trustees-2of3.example.yaml) as the shape. It
-must contain three trustees, `mode: threshold`, `threshold: 2`, and no
-placeholder. Replace `root/trustees.yaml` in one C0 change only after the three
-public keys and fingerprints are independently verified.
+must contain three trustees, `mode: threshold`, `threshold: 2`, three distinct
+`public_key_file` paths, and no placeholder. Validate before committing:
+
+```bash
+python tests/contract/authority/root_trustees_validator.py \
+  --trustees root/trustees.yaml --repo .
+```
+
+The validator checks schema, threshold, distinct ids/keys/fingerprints, public
+key file existence, and fingerprint matches. It reads public keys only. Replace
+`root/trustees.yaml` in one C0 change only after the three public keys and
+fingerprints are independently verified.
 
 ## 4. Build and sign the RootManifest
 
