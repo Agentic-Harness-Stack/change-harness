@@ -281,13 +281,19 @@ class UiSetupActionTests(unittest.TestCase):
         duplicate_private = plan()
         duplicate_private["reviewers"][0]["context"] = "/var/private/x"
         duplicate_private["reviewers"][1]["context"] = "/var/private/x"
+        duplicate_windows = plan()
+        duplicate_windows["reviewers"][0]["context"] = "C:\\Users\\Alice\\secret.txt"
+        duplicate_windows["reviewers"][1]["context"] = "C:\\Users\\Alice\\secret.txt"
+        duplicate_unc = plan()
+        duplicate_unc["reviewers"][0]["context"] = "\\\\server\\share\\secret.txt"
+        duplicate_unc["reviewers"][1]["context"] = "\\\\server\\share\\secret.txt"
         secret_value = plan(test_command="password=hunter2")
         secret_key = plan(**{"password=hunter2": "value"})
         for candidate, leaked in (
             (duplicate_path, "/etc/passwd"),
             (duplicate_private, "/var/private/x"),
-            (duplicate_private, "C:\\Users\\Alice\\secret.txt"),
-            (duplicate_private, "\\\\server\\share\\secret.txt"),
+            (duplicate_windows, "C:\\Users\\Alice\\secret.txt"),
+            (duplicate_unc, "\\\\server\\share\\secret.txt"),
             (secret_value, "hunter2"),
             (secret_value, "password=hunter2"),
             (secret_key, "hunter2"),

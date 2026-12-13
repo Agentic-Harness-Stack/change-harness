@@ -2451,7 +2451,7 @@
       });
       state.setupPreview = null;
       state.setupWriteResults[repoId] = {
-        files: Array.isArray(written?.files) ? written.files : array(written),
+        files: Array.isArray(written?.files) ? written.files : array(written?.written),
         plan,
         writtenAt: new Date().toISOString(),
       };
