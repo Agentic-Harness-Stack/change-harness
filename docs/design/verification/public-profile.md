@@ -70,7 +70,9 @@ Planned payload types (draft; schema `$id` is not yet published):
 | Permit | internal | sole authorization | internal |
 | RootManifest / RootCheckpoint | internal | trust anchor/freshness | internal |
 
-Schema `$id`s must be immutable and versioned by path (for example
+A **design draft** of the EvidenceCollection schema is
+[schemas/evidence-collection.schema.json](schemas/evidence-collection.schema.json);
+it is not a published C0 schema. Schema `$id`s must be immutable and versioned by path (for example
 `https://change-harness.dev/schema/evidence-collection/v1`). Adding an
 incompatible field creates a new version; it never edits an existing `$id`.
 
