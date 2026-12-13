@@ -259,7 +259,6 @@ def _settings_config_from_file(path: Path):
     from ..hosts.github_settings import (
         REQUIRED_CHECK,
         ConfigError,
-        SettingsConfig,
         load_config,
         parse_yaml,
     )
@@ -267,30 +266,33 @@ def _settings_config_from_file(path: Path):
     try:
         return load_config(path)
     except ConfigError as original:
+        # Fail closed: the fallback exists only to bridge a valid settings file
+        # whose ``required_checks`` omit the harness verdict check. Add that
+        # check to the parsed document and run it through the *same strict
+        # loader* from a temporary file. Matching the original error text is
+        # not enough: required_checks is validated before several other fields,
+        # so a config with both a missing verdict and (for example) admin
+        # bypass would otherwise be silently rebuilt with defaults. Re-running
+        # strict validation preserves every legal field and still refuses
+        # unknown keys, bad slugs, bad merge methods, and bypass attempts.
         text = path.read_text(encoding="utf-8-sig")
-        raw = parse_yaml(text)
+        try:
+            raw = parse_yaml(text)
+        except ConfigError:
+            raise original
         if not isinstance(raw, Mapping):
             raise original
-        repository = raw.get("repo", raw.get("repository"))
-        if not isinstance(repository, str) or not _REPOSITORY_RE.fullmatch(
-            repository.strip()
-        ):
-            raise original
         checks = raw.get("required_checks")
-        if (
-            isinstance(checks, list)
-            and checks
-            and all(isinstance(item, str) and item.strip() for item in checks)
-        ):
-            required_checks = tuple(
-                dict.fromkeys([item.strip() for item in checks] + [REQUIRED_CHECK])
+        if not isinstance(checks, (list, tuple)) or REQUIRED_CHECK in checks:
+            raise original
+        corrected = dict(raw)
+        corrected["required_checks"] = [*checks, REQUIRED_CHECK]
+        with tempfile.TemporaryDirectory() as tmp:
+            corrected_path = Path(tmp) / path.name
+            corrected_path.write_text(
+                json.dumps(corrected, ensure_ascii=False), encoding="utf-8"
             )
-        else:
-            required_checks = (REQUIRED_CHECK,)
-        return SettingsConfig(
-            repository=repository.strip(),
-            required_checks=required_checks,
-        )
+            return load_config(corrected_path)
 
 
 def _settings_argv(mode: str, args: argparse.Namespace) -> list[str]:
