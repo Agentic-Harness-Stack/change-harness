@@ -550,9 +550,9 @@
       "file": "0046-root-lifecycle.md",
       "id": "0046",
       "title": "Root lifecycle is versioned, thresholded, and expiring",
-      "status": "Proposed",
+      "status": "Accepted",
       "implementation": "none",
-      "note": "Target: RootManifest with thresholds, version/expiry, two-sided rotation, revocation/freeze/checkpoint, successor/recovery; TUF is a model, not a v0.1 dependency.",
+      "note": "Accepted design target; implementation none. RootManifest thresholds/rotation/revocation/freeze/checkpoint/successor; current root absent, ADR 0037 bootstrap remains; see docs/design/authority/root-continuity.md.",
       "scope": "target"
     },
     {

@@ -4,6 +4,8 @@ Status: **target runbook**, 2026-12-10. P0c is design-only: this page guides the
 P1 implementation of ADR 0046 and
 [the root lifecycle design](../../design/authority/root-manifest-lifecycle.md).
 It does not create an active root, does not enable C0, and does not change code.
+The canonical loss/re-adoption decision layer is
+[../../design/authority/root-continuity.md](../../design/authority/root-continuity.md).
 
 ## 1. Profiles and thresholds
 

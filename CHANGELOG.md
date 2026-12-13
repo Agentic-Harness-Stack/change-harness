@@ -78,6 +78,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- Accept ADR 0046 as the root lifecycle design and add the canonical
+  `root-continuity` design: root loss is not recovery; rotation is two-sided;
+  lost/compromised roots require external establishment and consumer
+  re-adoption; 1-of-1 is pilot-only; no silent new root.
 - Add the target C0-Critical manifest and lock-split design: exact root-signed
   C0-C hashes, verification order, C0-C/C0-S/R2 update flows, dual-lock
   migration, rollback and acceptance criteria.

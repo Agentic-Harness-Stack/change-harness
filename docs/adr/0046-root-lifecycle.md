@@ -1,11 +1,12 @@
 # ADR 0046: Root lifecycle is versioned, thresholded, and expiring
 
-- Status: Proposed, **Target**, 2026-12-10.
+- Status: **Accepted (design)**, 2026-12-13; **Target**; implementation is none. Current root is absent; ADR 0037 bootstrap remains until a root is provisioned.
 - Related: ADR 0002 (agent-native authority), ADR 0007 (root is per
   deployment), ADR 0013 (C0 approval), ADR 0033 (external establishment
   record), ADR 0040 (v0.1 authority), ADR 0045 (local-first evidence).
 - Source: [TUF/Tekton/Witness teardown](../reports/audits/2026-12-10-tuf-tekton-witness-teardown.md),
-  [root lifecycle design](../design/authority/root-manifest-lifecycle.md).
+  [root lifecycle design](../design/authority/root-manifest-lifecycle.md) and
+  [root continuity design](../design/authority/root-continuity.md).
 
 ## Context
 
@@ -109,10 +110,11 @@ and relies on snapshot/timestamp freshness to detect freeze and rollback.
 
 ## Review record
 
-This is a design decision, not an implementation claim. It does not create an
-active root or enable C0. Implementation requires the root ceremony, #672, the
-C0 path, and a rotation/revocation drill. The 2026-12-10 four-role review
+This is an accepted design decision, not an implementation claim. It does not
+create an active root or enable C0. Implementation requires the root ceremony,
+#672, the C0 path, and a rotation/revocation drill. The 2026-12-10 four-role review
 (security, distributed systems, standards, product) returned APPROVE WITH
 CHANGES; this revision incorporates the profile, key-id, per-side rotation,
 checkpoint, activation/drain, threshold-proof, recovery, and scope-limit
-changes. The ADR remains Proposed until root/C0 acceptance.
+changes. The design is accepted; implementation remains none and the reference
+repository remains on the ADR 0037 no-root bootstrap until a root is provisioned.

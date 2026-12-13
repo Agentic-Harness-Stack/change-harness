@@ -1,6 +1,6 @@
 # Root Key Ceremony (T0)
 
-This is a solo 1-of-1 ceremony. The private key never enters the repository, CI, logs, or agent context.
+This is a solo 1-of-1 ceremony. The private key never enters the repository, CI, logs, or agent context. 1-of-1 is pilot-only and cannot process C0-critical; C0 requires Standard 2-of-3. A lost root is a new deployment root, not a silent replacement; see [root continuity](../../design/authority/root-continuity.md).
 
 ## Before you start
 
