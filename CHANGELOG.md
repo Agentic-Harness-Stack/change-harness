@@ -21,6 +21,9 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Added
 
+- Add a test-only C0 approval prototype exercising root threshold + two
+  distinct C0-scoped seats, expiry and nonce replay. It is not production
+  authority and does not claim C0 live.
 - `ch setup --plan` generates a secret-free consumer deployment bundle: the R2
   policy overlay, verification profile, consumer config candidate, reviewer
   plan, base-ref caller, ruleset candidate, and a `SETUP.md` handoff. It never
