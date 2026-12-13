@@ -78,6 +78,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- Add a read-only root state audit and contract tests: public key/fingerprint,
+  trust-policy bundle, profile, authority mode, c0 lock, external anchor and
+  signer availability. It reports the current historical/no-active-signer
+  bootstrap state without reading private keys.
 - Accept ADR 0046 as the root lifecycle design and add the canonical
   `root-continuity` design: root loss is not recovery; rotation is two-sided;
   lost/compromised roots require external establishment and consumer
