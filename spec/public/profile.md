@@ -11,15 +11,15 @@ The neutral namespace/home (D6) is still open. `changeharness.dev` IDs in this
 v1 are versioned publication IDs; a future neutral home adds a new version or
 redirect, never edits these bytes in place.
 
-Related: [design contract](../design-contract.md),
-[EvidenceCollection](evidence-collection.md),
-[verifier provenance](verifier-provenance.md),
-[conformance vectors](conformance-vectors.md),
-[permit and ledger](../permits/ledger.md),
-[root lifecycle](../authority/root-manifest-lifecycle.md),
-[standards claim register](../research/standards-claim-register.md),
-[ADR 0045](../../adr/0045-local-first-evidence-observation.md),
-[ADR 0048](../../adr/0048-evidence-collection.md).
+Related: [design contract](../../docs/design/design-contract.md),
+[EvidenceCollection](../../docs/design/verification/evidence-collection.md),
+[verifier provenance](../../docs/design/verification/verifier-provenance.md),
+[conformance vectors](../../docs/design/verification/conformance-vectors.md),
+[permit and ledger](../../docs/design/permits/ledger.md),
+[root lifecycle](../../docs/design/authority/root-manifest-lifecycle.md),
+[standards claim register](../../docs/design/research/standards-claim-register.md),
+[ADR 0045](../../docs/adr/0045-local-first-evidence-observation.md),
+[ADR 0048](../../docs/adr/0048-evidence-collection.md).
 
 ## 1. Purpose and boundary
 
@@ -267,7 +267,7 @@ Existing artifacts:
   schema;
 - negative vectors cover forged check, self-graded test, wrong tree, expired
   evidence, replay, and incomplete collection (see
-  [conformance vectors](conformance-vectors.md)).
+  [conformance vectors](../../docs/design/verification/conformance-vectors.md)).
 
 Before claiming interoperability:
 
