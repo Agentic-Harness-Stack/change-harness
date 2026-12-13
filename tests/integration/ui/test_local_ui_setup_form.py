@@ -145,7 +145,7 @@ class SetupFormAssetContractTests(unittest.TestCase):
         self.assertIn("写入中断：部分候选文件可能已更新", self.script)
         self.assertIn("error.partial_write = body?.partial_write", self.script)
         self.assertIn("error.written = body?.written", self.script)
-        self.assertIn("Array.isArray(written?.files) ? written.files : array(written)", self.script)
+        self.assertIn("Array.isArray(written?.files) ? written.files : array(written?.written)", self.script)
 
     def test_overwrite_and_force_are_explicit(self) -> None:
         self.assertIn("允许覆盖已有候选文件（force）", self.script)
