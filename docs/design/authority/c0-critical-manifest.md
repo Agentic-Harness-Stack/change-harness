@@ -186,11 +186,18 @@ PYTHONPATH=src python3 tests/contract/authority/c0_manifest_preview.py --json
 
 The preview:
 
-- lists candidate C0-C paths under root/, active workflows, gate/kernel, and
-  selected trusted entrypoints with sha256 values;
-- lists candidate C0-S policy/schema paths;
-- fails the contract test if those scopes overlap;
+- lists exact candidate C0-C files (root authority, merge/verdict actuators,
+  gate kernel, hidden oracle, verifier kernel and trusted entrypoints) with
+  sha256 values;
+- lists candidate C0-S policy/schema data;
+- excludes root READMEs/examples, ordinary tests, CI-only workflows and product
+  paths from C0-C;
+- fails the contract test if scopes overlap or a candidate is missing;
 - explicitly says it is not root-signed and not authority.
+
+At the 2026-12-13 snapshot the preview yields 43 C0-C and 54 C0-S candidates
+with no overlap and no missing candidates. These are candidate counts, not an
+approved manifest.
 
 The preview is a design aid, not a manifest. It must not be copied into
 `root/c0.lock` without the root ceremony and the C0Approval path.

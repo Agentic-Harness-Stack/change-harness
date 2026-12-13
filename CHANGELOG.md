@@ -84,8 +84,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 - Add the target C0-Critical manifest and lock-split design: exact root-signed
   C0-C hashes, verification order, C0-C/C0-S/R2 update flows, dual-lock
   migration, rollback and acceptance criteria.
-- Add a read-only C0-C/C0-S manifest preview and contract tests; it writes no
-  authority and does not create `root/c0.lock`.
+- Add a file-level, read-only C0-C/C0-S manifest preview and contract tests;
+  it excludes root docs/examples, ordinary tests, CI-only workflows and product
+  paths from C0-C, reports missing/overlap, writes no authority and does not
+  create `root/c0.lock`.
 - C0 critical review: align ADR 0002/0005 with the 2026-12-12 canonical model.
   C0 standing grants are rejected; C0-C/C0-S require a per-change root
   threshold + two C0-scoped seats; R3 may use a standing grant. Clarify that
