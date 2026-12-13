@@ -25,6 +25,7 @@ from ..hosts import consumer_config, protection as protection_module
 from ..cli import onboard as onboard_module
 from ..review import r3 as r3_module
 from ..review import reviewer_onboarding
+from ..setup import PLAN_SCHEMA, SetupError, build_setup as build_setup_bundle
 from ..cli.audit import AuditError, observe_repo
 from ..policy import PolicyError
 from . import workspace as workspace_module
@@ -1261,6 +1262,137 @@ def _reviewer_task(row: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
+class SetupActionError(ValueError):
+    """A safe, browser-facing setup action failure."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _setup_plan_defaults(context: UiContext) -> dict[str, Any]:
+    owner = context.repo.split("/", 1)[0] if "/" in context.repo else context.repo
+    config = context.config
+    checks = list(config.required_checks) if config is not None else []
+    for check in ("change-harness/verdict", "change-harness/root-approval"):
+        if check not in checks:
+            checks.append(check)
+    if "base-ref" not in checks:
+        checks.insert(0, "base-ref")
+    seats = [
+        {"seat": "primary_reviewer", "owner": owner},
+        {"seat": "adversarial_reviewer", "owner": owner},
+        {"seat": "contracts_reviewer", "owner": owner},
+    ]
+    if config is not None:
+        by_seat = {item.seat: item for item in config.reviewers if item.seat}
+        for seat in seats:
+            configured = by_seat.get(seat["seat"])
+            if configured is None:
+                continue
+            seat.update(
+                {
+                    "principal": configured.principal or "",
+                    "vendor": configured.vendor or "",
+                    "model_family": configured.model_family or "",
+                    "framework": configured.framework or "",
+                    "context": configured.context or "",
+                }
+            )
+    return {
+        "schema": PLAN_SCHEMA,
+        "repo": context.repo,
+        "root_principal": f"human:{owner}",
+        "harness_sha": "",
+        "profile": config.profile if config is not None else "consumer-r2",
+        "base_ref_check": "base-ref",
+        "required_checks": checks,
+        "test_command": "python -m pytest",
+        "reviewers": seats,
+    }
+
+
+def _setup_plan(context: UiContext, raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise SetupActionError("ui.setup.plan_required", "setup plan must be an object")
+    plan = dict(raw)
+    plan["schema"] = PLAN_SCHEMA
+    plan["repo"] = context.repo
+    return plan
+
+
+def setup_preview_plan(plan: Mapping[str, Any], *, force: bool) -> PreviewPlan:
+    payload = json.dumps(
+        {"plan": plan, "force": bool(force)},
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return PreviewPlan((), _digest_bytes(payload))
+
+
+def preview_setup_action(
+    entry: workspace_module.RepoEntry,
+    context: UiContext,
+    raw_plan: Any,
+    *,
+    force: bool,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    plan = _setup_plan(context, raw_plan)
+    try:
+        result = build_setup_bundle(plan, root=context.root, write=False)
+    except SetupError as exc:
+        raise SetupActionError("ui.setup.invalid", _redact(exc, context.root)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise SetupActionError("ui.setup.invalid", _redact(exc, context.root)) from exc
+    document = _setup_action_document(entry, plan, result, preview=True, force=force)
+    return document, plan
+
+
+def write_setup_action(
+    entry: workspace_module.RepoEntry,
+    context: UiContext,
+    raw_plan: Any,
+    *,
+    force: bool,
+) -> dict[str, Any]:
+    plan = _setup_plan(context, raw_plan)
+    try:
+        result = build_setup_bundle(
+            plan, root=context.root, write=True, force=force
+        )
+    except SetupError as exc:
+        raise SetupActionError("ui.setup.failed", _redact(exc, context.root)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise SetupActionError("ui.setup.failed", _redact(exc, context.root)) from exc
+    return _setup_action_document(entry, plan, result, preview=False, force=force)
+
+
+def _setup_action_document(
+    entry: workspace_module.RepoEntry,
+    plan: Mapping[str, Any],
+    result: Mapping[str, Any],
+    *,
+    preview: bool,
+    force: bool,
+) -> dict[str, Any]:
+    files = list(result.get("files") or [])
+    document = {
+        "schema": "change-harness/ui-setup-action/v0.1",
+        "repo": entry.to_document(redact_path=True),
+        "preview": preview,
+        "writes_repository": not preview,
+        "force": force,
+        "would_write": files if preview else [],
+        "written": [] if preview else files,
+        "plan": _redact_tree(plan, Path(entry.path)),
+        "policy": _redact_tree(result.get("policy", {}), Path(entry.path)),
+        "reviewers": _redact_tree(result.get("reviewers", {}), Path(entry.path)),
+        "external_actions": list(result.get("external_actions") or []),
+    }
+    return document
+
+
 def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
     context, protection = _protection_context(entry)
     checks = protection.get("checks", {})
@@ -1469,7 +1601,8 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
         "reviewers": reviewers,
         "protection": protection,
         "refresh_command": "ch protection refresh",
-        "safe_actions": ["scaffold"],
+        "safe_actions": ["scaffold", "setup"],
+        "plan_defaults": _setup_plan_defaults(context),
         "read_only": True,
         "generated_at": _now(),
     }

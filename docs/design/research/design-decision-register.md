@@ -73,7 +73,7 @@ security thresholds; lowering them needs a C0.
 
 | Area | Default |
 |---|---|
-| Root profiles | Basic 1-of-1 (risk acceptance), Standard 2-of-3, Regulated 3-of-5; C0-critical requires at least Standard |
+| Root profiles | Basic 1-of-1 (risk acceptance), Standard 2-of-3, Regulated 3-of-5; any C0 requires at least Standard |
 | Root checkpoint | signed RootCheckpoint every ≤15 min, max staleness 30 min, anchored as a signed Git tag/release asset; Rekor deferred |
 | Root lifecycle scope | RootManifest lite in v0.1; no TUF runtime/snapshot/targets; successor recovery uses ceremony + external establishment record |
 | Verifier provenance | separate main-controlled observer; deployment URI + OIDC workflow/certificate constraints; SLSA v1; hosted image `observed`, self-hosted/R2+ digest-required |

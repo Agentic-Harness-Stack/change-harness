@@ -5,6 +5,7 @@ design audit into external evidence. It is not a certification, a release claim,
 or an implementation plan. Code/workflow changes stay with their owners.
 
 Related: [design contract](../design-contract.md),
+[external review packet](external-review-packet.md),
 [design audit v2](../../reports/audits/2026-12-10-design-page-audit-v2.md),
 [standards claim register](standards-claim-register.md),
 [design decision register](design-decision-register.md),
@@ -143,7 +144,9 @@ The design docs are the source; this plan does not authorize code changes.
   3 deferred, 1 blocked-on-root.
 - Conformance vectors: ledger-event signature has a cross-language vector; no
   external producer/consumer implementation yet.
-- Independent review/formal model/benchmark: not started.
+- Independent review/formal model/benchmark: a bounded executable
+  landing/permit/ledger model exists; TLA+/independent review and benchmark are
+  not started.
 - Standards claim level: `uses/aligns/partial` only; no `conforms`.
 
 ## 5. Non-goals

@@ -78,6 +78,22 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- Add a read-only 2-of-3 root trustees validator and contract tests: three
+  distinct public key files/ids/fingerprints, threshold 2, no placeholders, and
+  public-key fingerprint verification. The path B template now uses three
+  distinct public-key files.
+- Guard the legacy C0 standing-grant path: no shipped policy may enable
+  `c0_delegation`; authority C0 remains root-only/no-auto-merge; the legacy
+  verifier branch is explicitly not a completion claim. This is a one-way
+  kill-switch test, not a C0 migration.
+- Close the remaining C0 design-contract gaps: mark ADR 0046 as accepted design
+  with implementation none, remove stale "Proposed" root text, and state in the
+  seat registry that C0-C/C0-S use per-change root + two C0-scoped seats with no
+  C0 grant (R3 grants only).
+- Record the owner decision for root path B: retire the old 1-of-1 root and
+  provision a new 2-of-3 deployment root, with no continuity claim and explicit
+  consumer re-adoption. Add the owner runbook and 2-of-3 trustee template; no
+  key is generated or read by an agent.
 - Add a read-only root state audit and contract tests: public key/fingerprint,
   trust-policy bundle, profile, authority mode, c0 lock, external anchor and
   signer availability. It reports the current historical/no-active-signer

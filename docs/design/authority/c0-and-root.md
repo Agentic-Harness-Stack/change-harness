@@ -129,7 +129,8 @@ C0Approval = DSSE({
   evidence_collection_digest, evidence_summary_digest,
   verifier_provenance_digest,
   root_threshold_proof: {role, key_ids[], signatures[], threshold},
-  seat_threshold_proof: {role, seat_ids[2], key_ids[2], signatures[2], threshold: 2},
+  seat_threshold_proof: {role, seat_ids[2], key_ids[2], signatures[2],
+                         threshold: 2, independence: [claimed|verified, ...]},
   nonce, approved_at, expires_at
 })
 ```
@@ -138,7 +139,7 @@ The target gate verifies:
 
 - the root threshold proof reaches the profile threshold and every signature
   covers the same C0Approval payload; a singleton root signature is not enough;
-- the two C0-scoped seat proofs are distinct, registered, unexpired, and cover
+- the two C0-scoped seat proofs are distinct principal/key, registered, unexpired, with at least one independent/security seat verified as a different operator/trust domain, and cover
   the same candidate/policy/epoch/C0-paths/evidence;
 - `c0_paths_digest` matches the base-tree C0 list;
 - `result_tree_sha` matches the candidate tree;
@@ -202,7 +203,8 @@ Freeze is not C0: it is the emergency stop. A separate freeze record
 (monotonic `freeze_seq`, state, authority epoch) is signed by the
 checkpoint/emergency role so freeze does not require the offline root; unfreeze
 requires root threshold co-sign and advances `freeze_seq`, not the authority
-epoch. Consumption must read the pinned current freeze record and its digest,
+epoch. Permits bound to an older `freeze_seq` remain invalid and must be
+reissued. Lease acquisition must read the pinned current freeze record and its digest,
 not only the state embedded in the permit. Re-enabling requires root.
 
 ## 1-of-1 safeguards

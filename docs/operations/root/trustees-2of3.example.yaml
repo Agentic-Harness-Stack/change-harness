@@ -1,0 +1,32 @@
+schema: change-harness/root-trustees/v0.1
+mode: threshold
+threshold: 2
+trustees:
+  - id: REPLACE_TRUSTEE_A
+    kind: human
+    key_id: REPLACE_KEY_A
+    public_key_file: root/trustees.a.pub
+    fingerprint: "REPLACE_FINGERPRINT_A"
+    key_custody: offline-hardware
+    backup: encrypted-offline
+    roles: [root, c0-approver, revoker, freeze]
+  - id: REPLACE_TRUSTEE_B
+    kind: human
+    key_id: REPLACE_KEY_B
+    public_key_file: root/trustees.b.pub
+    fingerprint: "REPLACE_FINGERPRINT_B"
+    key_custody: offline-hardware
+    backup: encrypted-offline
+    roles: [root, c0-approver, revoker, freeze]
+  - id: REPLACE_TRUSTEE_C
+    kind: human
+    key_id: REPLACE_KEY_C
+    public_key_file: root/trustees.c.pub
+    fingerprint: "REPLACE_FINGERPRINT_C"
+    key_custody: offline-hardware
+    backup: encrypted-offline
+    roles: [root, c0-approver, revoker, freeze]
+notes: >
+  Template only. Three distinct trustees, threshold 2, separate custody.
+  Replace every placeholder; three distinct public-key files are required. A single
+  public key cannot satisfy two trustees.

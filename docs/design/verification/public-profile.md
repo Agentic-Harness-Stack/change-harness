@@ -79,17 +79,16 @@ incompatible field creates a new version; it never edits an existing `$id`.
 A public evidence item must carry:
 
 ```
-kind: verifier|test|policy|scan|review|agent-trace|receipt|sbom|aibom|other
+kind: verifier|test|policy|scan|review|agent-trace|receipt|sbom|aibom|license|other
 type: <in-toto predicate type or versioned Change Harness type URI>
 digest: sha256:<DSSE envelope digest; identity for sorting/dedupe/binding>
 payload_digest: sha256:<JCS payload digest>
-signer: {kind: key|certificate|workload, identity, key_id}
+signer: {kind: key|certificate|workload|seat, identity, key_id}
 subject: {
   repo, base, head, head_tree, candidate_tree,
   diff_digest, policy_digest
 }
 coverage: {executed[], observed[], unobserved[], reasons[]}
-policy_digest: sha256:<policy>
 expires_at, nonce, epoch
 ```
 
@@ -130,7 +129,7 @@ root_checkpoint_seq/digest/state,
 freeze_seq/freeze_record_digest,
 ledger_checkpoint_seq/digest,
 seat_registry_digest/version/epoch,
-coverage {executed[], observed[], unobserved[]}
+coverage {executed[], observed[], unobserved[], reasons[]}
 ```
 
 Items and conflicts are outside the header. Digest preimage:
@@ -174,10 +173,13 @@ permit and never authorizes.
 Receipts are public DSSE-enveloped proof records, not permits. They split by
 time:
 
-**DecisionReceipt** (pre-landing): permit digest, landing object/candidate tree,
-policy/epoch, evidence collection/summary/provenance digests, root
-manifest/checkpoint, freeze record, verdict/coverage, optional `aca_digest`, and
-a DSSE signature. It does not contain a landed tree or consumption seq; ACA is
+**DecisionReceipt** (pre-landing, after adjudication and before permit): decision
+id, landing object/candidate tree, policy/epoch, evidence collection/summary/
+provenance digests, root manifest/checkpoint, freeze record, ledger checkpoint
+seq+digest, seat registry digest/version/epoch, `independence_class`
+(`claimed|verified`), verdict/coverage, optional `aca_digest`, and a DSSE
+signature. It does not bind a permit digest; the permit envelope binds
+`decision_receipt_digest`. It does not contain a landed tree or consumption seq; ACA is
 observation-only and not an enforce requirement.
 
 **LandingReceipt** (post-landing): decision receipt digest, permit digest,
@@ -215,12 +217,17 @@ VerificationBundle {
 }
 ```
 
-`decision` bundles require root/checkpoint/freeze/registry/policy/collection/
-summary/landing object; `landing` bundles additionally require ledger
-checkpoint, consumption proof, and LandingReceipt. A digest-only field means the
-consumer must fetch the object from a pinned channel; if it cannot, the result is
-`INCOMPLETE`/`FROZEN`, never `PASS`. No private keys, secrets, tokens, or mutable
-control-plane credentials.
+Required sets:
+
+- `decision`: root_manifest, root_checkpoint, freeze_record, revocations,
+  seat_registry, policy, evidence_collection, evidence_summary, landing_object,
+  ledger_checkpoint, decision_receipt, keys/certificates. `aca` is optional.
+- `landing`: all decision-required objects plus consumption_proof,
+  decision_receipt (if not already carried), and landing_receipt.
+
+A digest-only field means the consumer must fetch the object from a pinned
+channel; if it cannot, the result is `INCOMPLETE`/`FROZEN`, never `PASS`. No
+private keys, secrets, tokens, or mutable control-plane credentials.
 
 ## 8. Error semantics
 

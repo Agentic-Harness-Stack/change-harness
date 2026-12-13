@@ -39,6 +39,7 @@ in the ADR index/status JSON.
 | [authority/c0-critical-manifest.md](authority/c0-critical-manifest.md) | target | P2 target: root-signed C0-C manifest, lock split, verification order and acceptance. |
 | [authority/root-manifest-lifecycle.md](authority/root-manifest-lifecycle.md) | target | Target design; enforce-mode only, not live in v0.1. |
 | [authority/root-continuity.md](authority/root-continuity.md) | target | Accepted design for root loss/rotation/re-adoption; no silent re-root, external establishment, consumer fail-closed re-adoption. |
+| [operations/root/new-deployment-root.md](../operations/root/new-deployment-root.md) | target | Selected path B: old 1-of-1 root retired; new 2-of-3 deployment root runbook; not executed. |
 | [control-plane/README.md](control-plane/README.md) | index | Directory/index navigation. |
 | [control-plane/final-control-plane-service.md](control-plane/final-control-plane-service.md) | target | Target design; not live in v0.1. |
 | [coverage-matrix.md](coverage-matrix.md) | governance | Current coverage/gap map. |
@@ -72,10 +73,13 @@ in the ADR index/status JSON.
 | [research/standards-claim-register.md](research/standards-claim-register.md) | research | Research/reference; single standards claim vocabulary; not a conformance certificate. |
 | [research/design-decision-register.md](research/design-decision-register.md) | research | Research/governance; single open/recommended/deferred decision register; not a contract. |
 | [research/design-assurance-plan.md](research/design-assurance-plan.md) | research | Research/governance; external review/formal/conformance/benchmark plan; not a certification. |
+| [research/external-review-packet.md](research/external-review-packet.md) | research | Reviewer brief, evidence index, conformance/benchmark protocol; not a review result. |
 | [research/upstream-adoption.md](research/upstream-adoption.md) | research | Research/reference; not a live contract. |
 | [verification/README.md](verification/README.md) | index | Directory/index navigation. |
 | [verification/evidence-collection.md](verification/evidence-collection.md) | target | Target design; enforce-mode only, not live in v0.1. |
 | [verification/public-profile.md](verification/public-profile.md) | target | Draft public wire profile; no published schema/vector yet. |
+| [verification/formal/README.md](verification/formal/README.md) | target | Formal-model index; not a proof certificate. |
+| [verification/formal/landing-model.md](verification/formal/landing-model.md) | target | Executable bounded landing/permit/ledger model; invariants and limits. |
 | [verification/fixtures/README.md](verification/fixtures/README.md) | target | Design-level fixture index; not production code. |
 | [verification/fixtures/public-profile/README.md](verification/fixtures/public-profile/README.md) | target | Executable R2 design corpus; not a published schema. |
 | [verification/keyless-signing-mode.md](verification/keyless-signing-mode.md) | current | Current implementation contract; code/tests win over prose. |

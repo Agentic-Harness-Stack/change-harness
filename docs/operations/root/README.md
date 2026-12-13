@@ -7,6 +7,8 @@ active root.
 - [Root policy](root-policy.md)
 - [Root handoff](root-handoff.md)
 - [Root adoption after key loss](root-adoption.md)
+- [New deployment root after key loss](new-deployment-root.md) — selected path B; 2-of-3 runbook, not executed.
+- [Root continuity and re-adoption](../../design/authority/root-continuity.md) — canonical security decision layer.
 - [Root seat registry candidate](root-registry.md)
 - [C0 root-approval runbook](c0-approval-runbook.md)
 - [Root lifecycle runbook (P1)](root-lifecycle-runbook.md) — target: profiles, ceremony, rotation, revocation, freeze, recovery, drills; P0c is design-only.

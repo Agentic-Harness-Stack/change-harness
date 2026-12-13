@@ -191,15 +191,19 @@ list.
 This page does not re-list it. Summary:
 
 ```
-(repo, base_tree, base_sha, head_sha, head_tree, candidate_tree,
- diff_digest, changed_paths, policy_digest,
- evidence_collection_digest, evidence_summary_digest,
- verifier_provenance_digest, review_attestation_digests,
- seat_registry_digest/version/epoch,
- root_manifest_digest/epoch, root_checkpoint seq/digest/state,
- ledger_checkpoint seq/digest, threshold_proof,
- evidence/provenance expiry, landing_group_id/members,
- nonce, issued_at, expires_at)
+subject: (repo, base_tree, base_sha, head_sha, head_tree, candidate_tree,
+          diff_digest, changed_paths, policy_digest,
+          evidence_collection_digest, evidence_summary_digest,
+          verifier_provenance_digest, review_attestation_digests,
+          landing_group_id/members)
+
+permit_envelope: (landing_object_id, seat_registry_digest/version/epoch,
+                  root_manifest_digest/epoch, root_checkpoint seq/digest/state,
+                  freeze_seq/digest, ledger_checkpoint seq/digest,
+                  decision_receipt_digest, audience,
+                  threshold_proof, c0_authority_proof,
+                  evidence/provenance expiry, nonce, issued_at, expires_at,
+                  consumption_slot, attempt)
 ```
 
 `landing_object_id` is the digest of the subject fields only: repo/base/head/
@@ -363,7 +367,8 @@ Quorum rules:
   Do not require the scope grant to bind a candidate it never saw. Without a
   grant, R3 uses per-change root or blocks.
 - C0: `C0Approval = {repo, base_sha, head_sha, candidate_tree,
-  root_threshold_proof, seat_threshold_proof (two C0-scoped seats),
+  root_threshold_proof, seat_threshold_proof (two C0-scoped seats; one
+  independent/security seat carries `independence: verified`),
   policy_digest, epoch, c0_paths_digest,
   evidence_collection_digest, evidence_summary_digest,
   verifier_provenance_digest, nonce, approved_at, expires_at}`. Compute
@@ -384,17 +389,13 @@ registry. A claim that cannot be proven is `claimed`, not `verified`.
 
 An evidence item has:
 
-- `type` (e.g. `slsa-provenance/v1`, `test-report/v1`, `review-attestation/v1`);
-- `digest` (DSSE envelope digest; identity for sorting/dedupe/binding) and
-  `payload_digest` (JCS payload digest);
-- `subject` binding repo/base/head/head_tree/candidate_tree/diff/policy;
-- `producer` identity and key/workload;
-- `method` (command, tool, version, environment, review scope);
-- `coverage` (`executed|observed|unobserved`);
-- `trust` (`raw|claimed|verified`);
-- `result` (`pass|fail|incomplete`);
-- `expires_at`, `nonce`, `epoch`;
-- `digest`, `signatures`.
+The item shape is defined by
+[public profile §3](verification/public-profile.md): `kind`, `type`, `digest`
+(DSSE envelope identity), `payload_digest`, `signer`, `subject`, `coverage`
+(`executed/observed/unobserved` + `reasons`), `expires_at`, `nonce`, `epoch`.
+`method`/`result` live in the predicate payload; `trust` is computed by
+EvidenceSummary, not self-declared by the item. Sort by
+`(kind, type, signer.key_id, digest)`; dedupe by `(signer.key_id, digest)`.
 
 No subject means no evidence. No producer/coverage means no authoritative use.
 `raw` is not usable for a required type. `claimed` is observation/non-required
@@ -472,11 +473,12 @@ Timeline:
 6. EvidenceCollection contains the items, coverage, conflicts, and digest.
 7. EvidencePolicy checks required types and quorum; a missing/expired item
    returns `INCOMPLETE`.
-8. On pass, a v0.2 permit binds `candidate_tree_sha` and
-   `evidence_collection_digest`.
-9. Merger consumes the permit, rechecks candidate/live tree, and lands.
-10. Ledger records the consumption; DecisionReceipt/LandingReceipt record the
-    proof and coverage. ACA, if used, records the observation predicate only.
+8. On pass, the gate issues a DecisionReceipt (verdict/coverage).
+9. A v0.2 permit binds `candidate_tree_sha`, `evidence_collection_digest`, and
+   `decision_receipt_digest`.
+10. Merger acquires an active lease, rechecks candidate/live tree, and lands.
+    Ledger records consumption after confirmation; LandingReceipt records
+    landed proof/coverage. ACA, if used, records observation only.
 
 User-visible result:
 
@@ -535,8 +537,10 @@ evidence, or an author-signed approval.
    `verified|claimed` dimension.
 7. **Root is policy, not per-change approval**: root signs rules/registries/
    C0; it does not approve every R1–R3.
-8. **Epoch/freeze**: rotation, revocation, freeze, or stale checkpoint invalidates
-   old permits/approvals.
+8. **Epoch/freeze**: rotation or revocation invalidates old permits/approvals.
+   Freeze pauses issuance/consumption and invalidates permits bound to an older
+   `freeze_seq`; unfreeze does not bump the authority epoch but requires
+   re-issuance. A stale checkpoint is `INCOMPLETE`/`FROZEN`.
 9. **Append-only order**: ledger events are hash-chained; checkpoints are
    signed; truncation/reorder is detected relative to a pinned fresh checkpoint
    (an independent witness is target). Root and ledger checkpoint sequences are
@@ -617,9 +621,14 @@ Failure paths:
 
 - stale base or changed candidate before merge → `INVALIDATED`/re-verify;
 - missing/expired/conflicting evidence → `INCOMPLETE`; no permit;
-- replay/double consume or stale fencing token → `DENY` + incident;
-- crash after `CONSUMED` → reconcile forge first; `ABANDONED` only if not
-  landed, `VERIFIED_LANDING`/`INCIDENT` if landed;
+- same owner/attempt/fence retry → idempotent; takeover only after lease
+  deadline with `attempt+1`/higher fence; stale/foreign fence or a replay of a
+  completed permit → `DENY` + incident;
+- crash after `LEASE_ACQUIRED` → reconcile forge first; resume same permit if
+  valid, new attempt/takeover after deadline, `ABANDONED` only if permit expired
+  and not landed; landed match → `VERIFIED_LANDING`, mismatch → `INCIDENT`;
+- crash after `CONSUMED` (forge confirmed) → `RECEIPT_PENDING`; retry receipt,
+  never `ABANDONED`;
 - root freeze/revocation/epoch change → `FROZEN`/`INVALIDATED`; re-verify;
 - partial/batch landing → `PARTIAL_LANDING` incident; no silent success;
 - verifier/root compromise → `FREEZE`; do not auto-recover;
@@ -668,8 +677,9 @@ Collect signed envelopes for one landing object, detect conflicts, evaluate
 required types/coverage/trust/freshness.
 
 - Input: evidence envelopes, subject, signed policy.
-- Output: EvidenceCollection, EvidenceSummary, `INCOMPLETE|COMPLETE`
-  (collection readiness, not a gate verdict).
+- Output: EvidenceCollection and a verifier-signed EvidenceSummary with
+  `summary_result: PASS|BLOCKED|INCOMPLETE` (mapped to gate verdict; not a
+  separate `COMPLETE` enum).
 - Invariants: subject binding, no missing/expired/conflicting required items,
   no self-graded independence.
 - Errors: unsigned vendor claim, duplicate conflict, expired policy/evidence,
@@ -706,9 +716,11 @@ Authorization for one landing object.
 - Permit TTL is capped by the earliest of policy expiry, root manifest/checkpoint
   freshness, ledger checkpoint freshness, evidence/provenance expiry,
   seat-registry validity, C0 approval expiry, and the permit TTL. The 600s cap is
-  current behavior; a queue wait longer than the remaining freshness must
-  re-issue atomically: the old permit becomes `SUPERSEDED`/`INVALIDATED`, a new
-  `permit_id`/generation is issued, and `ACTIVE` binds the new permit digest.
+  current behavior. A queue wait may atomically `SUPERSEDED`-reissue only when
+  candidate/evidence/policy are unchanged and the permit is unexpired. Expired
+  evidence/provenance is `INCOMPLETE`/`REVERIFY`; an expired permit is
+  `EXPIRED` and needs re-verification; a candidate/evidence change is a new
+  object. `ACTIVE` binds the new permit digest.
 - Current status: v0.2 is implemented as an opt-in path; v0.1 remains the
   default. That gap must not be described as full default enforcement.
 - Detail: [permit signing](permits/permit-signing.md).
@@ -748,8 +760,9 @@ Policy sovereign and trust anchor lifecycle.
   successor/rotation/revocation explicit; R1/R2 need no per-change root; R3
   needs a valid standing grant, otherwise per-change root or block.
 - Errors: root unavailable, stale checkpoint, revoked epoch, freeze.
-- Current status: single Ed25519 root; rotation/revocation/freeze runtime is a
-  target gap. ADR 0046 is Proposed/Target.
+- Current status: historical single Ed25519 root with no active private key;
+  rotation/revocation/freeze runtime remains a target gap. ADR 0046 is an
+  accepted design, implementation none; ADR 0037 bootstrap is current.
 - Detail: [root lifecycle](authority/root-manifest-lifecycle.md).
 
 ### 10.8 Seat registry
@@ -802,9 +815,10 @@ Public proof of authorization and coverage.
 - Output: DecisionReceipt (pre-landing verdict/coverage) and LandingReceipt
   (post-landing landed tree/members/consumption), plus ACA observation predicate.
 - Invariants: ACA never authorizes; receipts state what is not proven; digest
-  chain; no secret leakage. DecisionReceipt binds permit/evidence/root/checkpoint/
-  freeze; LandingReceipt binds decision receipt + landed tree/members/consumption/
-  ledger checkpoint. Both use a DSSE envelope in the target profile.
+  chain; no secret leakage. DecisionReceipt binds landing object/evidence/root/checkpoint/freeze/ledger
+  checkpoint/verdict/coverage (not a permit); the permit binds
+  `decision_receipt_digest`; LandingReceipt binds decision receipt + landed
+  tree/members/consumption/ledger checkpoint. Both use a DSSE envelope in the target profile.
 - Errors: missing coverage, inconsistent digest, unverifiable signature.
 - Current status: v0.1 receipt is detached, has no signature/coverage and merges
   decision/landing; it is not the target public audit object.
@@ -843,8 +857,12 @@ Managed operations for the same proof model.
 | Stale base | live base ≠ permit base | DENY/INVALIDATED | re-verify/rebind |
 | Rebase/squash before merge | candidate tree ≠ authorized tree | DENY/INVALIDATED | re-verify |
 | Landed tree ≠ candidate | forge landed result | INCIDENT/REVERT_PENDING | do not write FAILED; revert or new admitted change |
-| Replay/double consume | permit/lease/fencing token reused | DENY + incident | new permit only after investigation |
-| Crash after LEASE_ACQUIRED | ledger has lease, forge unknown | reconcile | forge-first: LANDED/ABANDONED/INCIDENT |
+| Idempotent retry | same owner/attempt/fence (even after CONSUMED) | continue | return recorded result; no new consume |
+| Takeover | lease deadline passed, attempt+1/higher fence | continue | one owner; forge rejects stale fence |
+| Stale/foreign replay | old fence or other owner | DENY + incident | investigate; no new permit during incident |
+| Completed permit replay | new attempt/second consume on an already consumed/landed permit | DENY + incident | new change only |
+| Crash after LEASE_ACQUIRED | ledger has lease, forge unknown | reconcile | resume/new attempt/ABANDONED/VERIFIED_LANDING/INCIDENT |
+| Crash after CONSUMED | forge confirmed, receipt missing | RECEIPT_PENDING | retry receipt; never ABANDONED |
 | Forged check/evidence | producer/signature/subject mismatch | INCOMPLETE/DENY | re-produce by trusted source |
 | Self-graded test result | result channel inside candidate code | INCOMPLETE/claimed | isolate result channel or remove required type |
 | Missing evidence | required type absent | INCOMPLETE | produce required evidence |
@@ -893,7 +911,7 @@ adapter; Gerrit remains a documented gap. `LandingPort` is provider-neutral.
 Root profiles: Basic/Standard/Regulated defaults, with the security threshold
 raised, never lowered, by deployment policy. Basic must not claim separation of
 powers if gate/verifier/merger/ledger share one key; R2+ needs at least
-Standard. Enterprise managed keys never become the consumer’s root.
+Standard; any C0 requires Standard or Regulated. Enterprise managed keys never become the consumer’s root.
 
 ## 13. Latency and bottleneck controls
 
@@ -916,8 +934,11 @@ Rules:
   be used behind a 10–30 minute queue;
 - permit issuance is at queue activation or uses a bounded renewal; a re-issue
   atomically marks the old permit `SUPERSEDED` and binds the new permit digest
-  at activation; base/candidate churn is a documented assumption, not hidden
-  from SLOs;
+  at activation only when candidate/evidence/policy are unchanged. A
+  candidate/evidence change is `REVERIFY` and a new landing object; expired
+  evidence/provenance is `INCOMPLETE`, not a reissue; an expired permit is
+  `EXPIRED` and needs re-verification. Base/candidate churn is a documented
+  assumption, not hidden from SLOs;
 - C0 availability is a human/root duty-roster problem; it cannot be solved by
   weakening evidence.
 
@@ -990,7 +1011,10 @@ Assurance gates:
    contract;
 2. versioned schemas + executable conformance vectors, including negative cases;
 3. an external producer and consumer passing the vectors;
-4. a formal model of landing/permit/ledger/root properties;
+4. a formal model of landing/permit/ledger/root properties; a bounded
+   executable model now exists at
+   [formal/landing-model.md](verification/formal/landing-model.md), with TLA+/
+   independent review still target;
 5. an adversarial benchmark against documented baselines;
 6. a neutral-home decision for the ACA profile.
 
@@ -1052,7 +1076,8 @@ Not live (design target):
 - v0.2 candidate-tree default enforcement; v0.1 still uses the head tree.
 - root-pinned merge-ledger key, default merger signing, persistent lease/
   fencing, and post-merge reconcile.
-- root rotation/revocation/freeze runtime; single-key root, ADR 0046 Proposed.
+- root rotation/revocation/freeze runtime; historical single-key root, ADR 0046
+  accepted design (implementation none), ADR 0037 bootstrap current.
 - live root-signed seat registry; R2+ author/operator exclusion; R3 verified
   trust-domain independence; R3 review candidate binding.
 - C0 target path: per-change root + two C0-scoped seats. Current C0 has 0

@@ -65,8 +65,9 @@ production-ready, and cannot become the multi-tenant service in place.
 8. **Persistence/HA/audit.** The service owns tenant/installation state,
    idempotency, audit, retention, backup/restore, HA/SLO, and break-glass
    records. Audit is anchored and exportable; the service cannot rewrite a
-   gate decision/landing records and the authoritative ledger (signatures are
-   detached; a receipt never carries an embedded signature).
+   gate decision/landing records and the authoritative ledger. Target receipts
+   use DSSE envelopes over PAE; the v0.1 detached signature is legacy. A receipt
+   never authorizes a merge.
 9. **Release/CI security.** The service package participates in the one product
    release and CI: unit/contract/integration tests, import-boundary tests,
    tenant-isolation tests, OAuth/CSRF tests, webhook-replay tests, SBOM, image

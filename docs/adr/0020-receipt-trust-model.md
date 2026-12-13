@@ -19,7 +19,12 @@ are not a `change-harness/receipt/v0.1` producer.
 > ADR 0045 terminology note: the "receipt" in this ADR is the landed-result
 > record (now called **LandingReceipt**). ADR 0045 adds a separate
 > **DecisionReceipt** (the gate's record of what was checked and the verdict).
-> It follows the same rule: no embedded signature; it names a detached signature
+> **2026-12-13 amendment:** the target public profile wraps DecisionReceipt/
+> LandingReceipt in a DSSE envelope with signatures over PAE; the detached
+> `permit_bundle_digest` model is the v0.1 legacy. The receipt still never
+> authorizes a merge.
+>
+> v0.1 legacy (superseded by the amendment above): it names a detached signature
 > bundle and is not authority. The permit remains the only merge authorization.
 
 ## The problem

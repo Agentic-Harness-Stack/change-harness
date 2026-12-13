@@ -41,7 +41,7 @@ still has no strict YAML/format refusal; see
 - Code-verified: 69 current/mixed pages at base
 - Design-evaluated: 29 target pages at base
 - Structurally screened: 46 historical/research/index/governance/report/transitional pages
-- Design-judged: 183 design-bearing pages (current-main coverage wave added 38; 25 owner decisions pending)
+- Design-judged: 183 design-bearing pages (current-main coverage wave added 38; 14 new owner-approved, 11 pending)
 - Non-design ledger-only: 325 pages
 - Current-main revalidation: 49 revalidated, 0 pending changed/affected pages
 - Independent verification: **base GO** and **current-main GO**; 49/49 affected pages revalidated (37 at `91e32e7`, 12 at `dd7ea5e3`); all D1-D8 owner decisions approved

@@ -36,9 +36,9 @@ manifest, not a directory convention, is the authoritative range. It contains:
 | Hidden oracle | Hidden/admission test code, runner image/harness digest and isolation boundary | It is the authoritative source of "green" |
 
 C0-C paths cannot be changed by a standing grant or by a C0-scoped seat quorum
-alone. Every C0-C change requires a per-change C0Approval: root threshold + two
-C0-scoped seat proofs, bound to the exact candidate/policy/epoch/C0-path/
-evidence. A root-only or singleton approval is invalid. C0-C is intentionally
+alone. Every C0-C change requires a per-change C0Approval: root threshold + two C0-scoped seat proofs (at least one
+verified independent/security), bound to the exact candidate/policy/epoch/
+C0-path/evidence. A root-only or singleton approval is invalid. C0-C is intentionally
 small; if a change does not affect these capabilities, it does not belong here.
 
 ### C0-Scoped (C0-S): bounded authority, same per-change approval
@@ -177,8 +177,10 @@ This section is deliberately explicit; it is not the normative target.
   `PROTECTED_PATH_PATTERNS` barrier; it does not yet equal the canonical C0-C
   manifest.
 - C0-S is not routed: `policy/roles.py` has `C0` (0 reviewers + per-change
-  root) but no C0-S profile; the `c0_delegation` verifier branch is disabled
-  and does not independently verify signatures/quorum.
+  root) but no C0-S profile; the `c0_delegation` verifier branch is disabled, no
+  shipped policy contains a `c0_delegation` key, and the legacy branch does not
+  independently verify signatures/quorum. A contract guard fails if a shipped
+  policy enables it.
 - The live ruleset requires only `test`, `test-311`, and `ledger-integrity`;
   it does not require the verdict/root-approval check and still has an
   `always` bypass. C0 is therefore a **declared** control, not live

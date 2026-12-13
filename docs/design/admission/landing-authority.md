@@ -9,7 +9,7 @@ is not a current implementation claim.
 A permit authorizes a **landing object**, not a PR head:
 
 ```
-landing_object:
+landing_object (subject):
   repo, base_sha, base_tree, head_sha, head_tree,
   candidate_tree,        # candidate/landing tree at the queue position
   diff_digest, changed_paths,
@@ -17,16 +17,21 @@ landing_object:
   evidence_collection_digest, evidence_summary_digest,
   verifier_provenance_digest,
   review_attestation_digests,
+  landing_group_id, members
+
+permit_envelope (authorization/freshness):
+  landing_object_id,
   seat_registry_digest, seat_registry_version, seat_registry_epoch,
   root_manifest_digest, epoch,
   root_checkpoint_seq, root_checkpoint_digest, root_checkpoint_state,
+  freeze_seq, freeze_record_digest,
   ledger_checkpoint_seq, ledger_checkpoint_digest,
+  decision_receipt_digest, audience,
   threshold_proof: {role, payload_digest, key_ids, signatures},
   c0_authority_proof: {c0_approval_digest, expires_at,
                        root_threshold_proof, seat_threshold_proof (2 seats)} | null,
   evidence_expires_at, provenance_expires_at,
-  landing_group_id, members,
-  nonce, issued_at, expires_at
+  nonce, issued_at, expires_at, consumption_slot, attempt
 ```
 
 `landing_object_id = digest(canonical({repo, base_sha, base_tree, head_sha,
@@ -51,24 +56,30 @@ Rules:
   a threshold proof. Replaying the same permit is the same landing object; it is
   refused by the single-use/consumed lease rule, not by making a new object.
 - **One live permit/lease per `landing_object_id`.** A second permit for the same
-  object is refused unless the first is `ABANDONED`, `EXPIRED`, or
-  `INVALIDATED`; a landed mismatch is `INCIDENT`, not `FAILED`. The ledger
+  object is refused unless the first is `SUPERSEDED`, `ABANDONED`, `EXPIRED`, or
+  `INVALIDATED`; `FROZEN` is an object state, and the permit is `INVALIDATED`
+  before a reissue. A landed mismatch is `INCIDENT`, not `FAILED`. The ledger
   records the transition, not just the attempt.
-- `CONSUMED(slot, attempt)` checks the landing_object_id, root manifest digest,
-  epoch, root checkpoint seq/digest/state, ledger checkpoint seq/digest,
-  threshold proof, evidence collection/summary digest, verifier provenance
-  digest, seat registry digest/version/epoch, current freeze record
-  (`freeze_seq`/digest), candidate tree, and every expiry atomically. It resolves
-  current registry/revocation/freeze from a pinned channel; a permit-embedded
-  stale value is not enough. Any mismatch/freeze is `INVALIDATED`/`INCOMPLETE`,
-  not a merge.
+- `LEASE_ACQUIRED` is the pre-merge authorization gate. It checks the
+  landing_object_id, root manifest digest, epoch, root checkpoint
+  seq/digest/state, ledger checkpoint seq/digest, threshold proof, evidence
+  collection/summary digest, verifier provenance digest, seat registry
+  digest/version/epoch, current freeze record (`freeze_seq`/digest), candidate
+  tree, and every expiry atomically. It resolves current
+  registry/revocation/freeze from a pinned channel; a permit-embedded stale
+  value is not enough. Any mismatch/freeze is `INVALIDATED`/`INCOMPLETE`, and no
+  lease is acquired.
+- `CONSUMED` is written only after forge confirmation (or reconciliation
+  confirms landing) and records the landed tree/member set; a post-merge
+  mismatch is `INCIDENT`/`REVERT_PENDING`, not a pre-merge rejection.
 - Permit TTL is capped by the earliest of: policy expiry, root manifest expiry,
   root checkpoint freshness, ledger checkpoint freshness, evidence/summary
   expiry, verifier-provenance expiry, seat-registry validity, C0 approval
   expiry, and the permit TTL.
-  Consumption re-checks the bound expiry; a pointer that cannot be re-resolved
-  as current is INCOMPLETE.
-- The merger consumes the permit for the landing object and records the result.
+  Lease acquisition re-checks the bound expiry; a pointer that cannot be
+  re-resolved as current is INCOMPLETE.
+- The merger acquires a lease for the permit/landing object; CONSUMED is written
+  after the forge confirms the result.
 - The landed tree is recorded after the forge reports it; a mismatch is an
   incident, not a silent success.
 
@@ -83,10 +94,10 @@ LandingPort:
   observe(change_ref) -> {base_sha, head_sha, head_tree}
   reserve(change_id, idempotency_key) ->
     {entry_ref, candidate_tree, strategy, group_id} | unsupported
-  activate(entry_ref, landing_object_id, permit_digest, attempt, fencing_token) -> entry_ref
+  activate(entry_ref, landing_object_id, permit_digest) -> entry_ref
   candidate(landing_group) -> {candidate_tree, strategy, members} | unsupported
-  enqueue(landing_object_id, entry_ref, attempt, fencing_token, idempotency_key) -> entry_ref
-  dequeue/invalidate(entry_ref, attempt, fencing_token)
+  enqueue(entry_ref, landing_object_id, permit_digest, idempotency_key) -> entry_ref
+  dequeue/invalidate(entry_ref)
   landing(entry_ref, attempt, fencing_token) -> {landed_commit, landed_tree, members}
   revert(landing_ref) -> new_change_ref | unsupported
   capabilities() -> {
@@ -105,9 +116,9 @@ candidate tree without authorizing a merge. Verification/adjudication then
 bind that candidate; `activate` marks the entry merge-eligible only after the
 permit exists. `enqueue` is idempotent by `(landing_object_id, idempotency_key)`;
 a crash after provider acceptance must return the same `entry_ref`, not create a
-second entry. A queue reshuffle that changes the candidate tree without a base
-advance moves the object to `REVERIFY`; a base advance moves it to
-`INVALIDATED`.
+second entry. A queue reshuffle or base advance that changes any subject field
+invalidates the old object (`INVALIDATED`) and creates a new subject/object in
+`REVERIFY`; `REVERIFY` never reuses the old `landing_object_id`.
 
 Models:
 
@@ -133,25 +144,25 @@ must state the weaker coverage; it cannot claim landing authority.
 | `RESERVED` | `LandingPort.reserve` returns entry_ref + candidate tree; no permit yet | `(change_id, reserve_key)` | unsupported → `OBSERVED`/`CLOSED` |
 | `VERIFIED` | candidate-bound evidence/provenance valid, unexpired | `(candidate_tree, collection_digest, provenance_digest)` | fail/incomplete → `OBSERVED`/`CLOSED` |
 | `ADJUDICATED` | deterministic policy + quorum → ALLOW/DENY/INCOMPLETE | `(policy_digest, authority_set_hash, evidence_digest)` | DENY/INCOMPLETE → `OBSERVED`/`CLOSED` |
-| `PERMITTED` | issue signed permit with landing_object_id, TTL, threshold proof; issuance is recorded/CAS-guarded | `(landing_object_id, permit_id)` | expiry → `EXPIRED` |
-| `ACTIVE` | `LandingPort.activate(entry_ref, landing_object_id, permit_digest, attempt, fence)` | `(landing_object_id, entry_ref, permit_digest)` | queue reshuffle → `REVERIFY`; base move → `INVALIDATED`; permit re-issue → `SUPERSEDED` |
-| `REVERIFY` | candidate/policy/evidence changed after reservation; re-run verifier/adjudicator | `(landing_object_id, candidate_tree)` | fail → `INVALIDATED`/`CLOSED` |
-| `QUEUED` | entry is merge-eligible; ledger/queue lease acquired | `(entry_ref, landing_object_id, epoch)` | base move → `INVALIDATED`; candidate change → `REVERIFY` |
+| `PERMITTED` | issue signed permit with landing_object_id, TTL, threshold proof, and `decision_receipt_digest`; issuance is recorded/CAS-guarded | `(landing_object_id, permit_id, decision_receipt_digest)` | expiry → `EXPIRED` |
+| `ACTIVE` | `LandingPort.activate(entry_ref, landing_object_id, permit_digest)` | `(landing_object_id, entry_ref, permit_digest)` | queue reshuffle → `REVERIFY`; base move → `INVALIDATED`; permit re-issue → `SUPERSEDED` |
+| `REVERIFY` | subject changed after reservation; old object `INVALIDATED`; re-run verifier/adjudicator and compute a new `landing_object_id` | `(old_landing_object_id, new_subject_digest)` | fail → `INVALIDATED`/`CLOSED`; pass → `ADJUDICATED`/`PERMITTED` |
+| `QUEUED` | provider queue entry only; no ledger lease (ledger `LEASE_ACQUIRED` happens at `LANDING`) | `(landing_object_id, entry_ref, permit_digest)` | wait → `LANDING`; provider queue loss → re-enqueue idempotently; permit expiry → `EXPIRED`; dequeue → `ABANDONED` |
 | `LANDING` | `LEASE_ACQUIRED(slot, attempt, lease_owner, lease_deadline, fencing_token)`; `CONSUMED` is written only after forge confirmation of merge (or reconciliation confirms landed) | `(landing_object_id, slot, attempt, fencing_token)` | crash → reconcile; lease expiry before merge → `LEASE_EXPIRED`; not landed + permit expired → `ABANDONED`; landed mismatch → `INCIDENT`; freeze → `FROZEN` |
 | `LANDED` | forge reports landed commit + tree | `(merge_commit, landing_object_id)` | no report → reconcile |
 | `VERIFIED_LANDING` | landed tree == candidate tree; member set matches | `(merge_commit, tree, members)` | mismatch → `INCIDENT`/`REVERT_PENDING` |
 | `REVERTED` | a new admitted revert change or root break-glass | new permit | — |
 | `INVALIDATED` | base/candidate/epoch/checkpoint/expiry mismatch | `(landing_object_id, reason_digest)` | re-verify/re-permit |
-| `SUPERSEDED` | old permit invalidated by an atomic re-issue before/at activation; if already ACTIVE, dequeue first; new permit_id/generation | `(landing_object_id, old_permit_id)` | activate under new permit |
+| `SUPERSEDED` | unexpired permit envelope/queue refresh with unchanged candidate/evidence/policy; old permit invalid, new permit_id/generation; expired freshness → `EXPIRED`/re-verify; subject change → new object | `(landing_object_id, old_permit_id)` | activate/update under new permit |
 | `EXPIRED` | permit TTL/freshness elapsed before consumption | `(landing_object_id, expires_at)` | new permit only after re-verify |
 | `ABANDONED` | reconcile confirms not landed and permit expired; lease expiry alone is `LEASE_EXPIRED` | `(landing_object_id, attempt)` | new permit after re-verify |
 | `INCIDENT` | landed result cannot be verified/matched | `(landing_object_id, landed_tree)` | freeze/revert/incident |
 | `REVERT_PENDING` | incident requires a new admitted revert | revert change | new permit |
 | `RECEIPT_PENDING` | `VERIFIED_LANDING` but signed receipt missing; owner/receipt producer retries | `(landing_object_id, merge_commit, receipt_attempt)` | retry; timeout → `INCIDENT`/escalation |
-| `RECEIPTED` | signed DecisionReceipt/LandingReceipt digest recorded | `(landing_object_id, receipt_digest)` | — |
+| `RECEIPTED` | signed **LandingReceipt** digest recorded after landing | `(landing_object_id, receipt_digest)` | — |
 | `PARTIAL_LANDING` | batch provider landed only a prefix | `(landing_group_id, prefix_digest)` | incident; no per-PR success |
 | `CLOSED` | change withdrawn/superseded before landing | `(repo, change_ref, head_sha)` | invariant invalidation |
-| `FROZEN` | root/checkpoint/freeze record says frozen | `(landing_object_id, freeze_seq)` | no merge; drain |
+| `FROZEN` | root/checkpoint/freeze record says frozen | `(landing_object_id, freeze_seq)` | no merge; drain; unfreeze → `REVERIFY`/`INVALIDATED`, old permit invalid |
 
 Crash recovery:
 
@@ -161,8 +172,11 @@ Crash recovery:
   attempt: `LEASE_ACQUIRED` acquires `(landing_object_id, slot, attempt,
   lease_owner, lease_deadline, fencing_token)`, `LEASE_RENEWED` extends it, and
   a crash/takeover increments `attempt` and uses a strictly higher fencing
-  token. A retry with the same attempt/fencing token is idempotent; a stale
-  token or different owner is replay and is refused.
+  token. A retry with the same owner/attempt/fencing token is idempotent and
+  returns the recorded result. Before `lease_deadline`, a different owner is
+  refused (replay/incident); after the deadline, the same permit may be taken
+  over with `attempt+1` and a higher fence. A stale/foreign fence is replay; a
+  new landing attempt on an already consumed permit is completed-permit replay.
 - Takeover is allowed only after `lease_deadline`; before that, a second owner
   must be refused even with a higher fence. Before permit expiry, a takeover may
   reuse the same permit with `attempt+1` and a new fence; after permit expiry,
@@ -170,7 +184,8 @@ Crash recovery:
   re-verification. Lease expiry alone is not `ABANDONED`; it starts a new
   attempt if the permit is still valid. The forge must reject a merge whose
   fence is below the current lease; the ledger and host check use the same
-  fence.
+  fence. `lease_deadline <= permit.expires_at`; a takeover never extends the
+  permit.
   `LEASE_ACQUIRED`/`LEASE_RENEWED`/`LEASE_EXPIRED`/`ABANDONED` are ledger
   events; `CONSUMED` is written only for the attempt that leads to a landing.
 - Reconcile against the forge: landed + tree match → `VERIFIED_LANDING`; landed
@@ -222,9 +237,13 @@ Minimal v0.1:
   authority set, `root_key_id`, actor role, timestamp.
 - **Ed25519 signature** over canonical event bytes; key pinned in the root
   registry; verify on read and in CI.
-- Events: `PERMIT_ISSUED`, `CONSUMED`, `LEASE_ACQUIRED`, `LEASE_EXPIRED`,
-  `LANDED`, `VERIFIED_LANDING`, `ABANDONED`, `INCIDENT`, `REVERTED`,
-  `RECEIPTED`, `CHECKPOINT`. `FAILED` is not used for a landed-tree mismatch.
+- Events: `PERMIT_ISSUED`, `PERMIT_SUPERSEDED`, `LEASE_ACQUIRED`,
+  `LEASE_RENEWED`, `LEASE_EXPIRED`, `CONSUMED`, `LANDED`, `VERIFIED_LANDING`,
+  `ABANDONED`, `INCIDENT`, `REVERTED`, `RECEIPT_PENDING`, `RECEIPTED`,
+  `CHECKPOINT`. `FAILED` is not used for a landed-tree mismatch.
+- A DecisionReceipt is required before `PERMITTED`/`ACTIVE`; a missing/invalid
+  DecisionReceipt is `INCOMPLETE` and no permit is issued. `RECEIPT_PENDING` and
+  `RECEIPTED` refer only to the post-landing LandingReceipt.
 - Signed checkpoints every N events and at day boundaries, pinned externally
   (Git tag, release asset, transparency log). Merkle inclusion proofs/Rekor can
   be added later; checkpoints are the v0.1 truncation/reorder defense.

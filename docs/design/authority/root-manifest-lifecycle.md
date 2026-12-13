@@ -51,9 +51,9 @@ Rules:
 - Root/policy/spec thresholds cannot be lowered from Standard/Regulated without
   a C0 out-of-band change.
 - Thresholds may vary by risk class: R0 can use a single gate key under Basic;
-  C0-critical requires **at least Standard profile** and the profile's root
-  threshold, never a singleton. Basic may not process C0-critical; it must
-  upgrade or defer.
+  C0 (C0-C or C0-S) requires **at least Standard profile** and the profile's root
+  threshold, never a singleton. Basic may not process any C0; it must upgrade
+  or defer.
 - A 1-of-1 offline root is a single point of sovereignty. It is allowed only as
   Basic, with a successor/recovery plan; it cannot be represented as Standard or
   Regulated.
@@ -151,7 +151,7 @@ Rules:
   Standard uses 2-of-2; Regulated uses 2-of-3 plus an external anchor.
 - The merger must not consume a permit after the checkpoint freshness bound or
   when `state != active`; it checks the bound checkpoint digest/state at
-  `CONSUMED`, not only at issuance.
+  `LEASE_ACQUIRED`, not only at issuance.
 - The permit/DecisionReceipt carry both `root_checkpoint_seq`/`digest`/`state`
   and `ledger_checkpoint_seq`/`digest`; the two sequence spaces are not compared
   directly, but the root checkpoint’s `ledger_anchor` must be at or before the
@@ -215,7 +215,7 @@ GENESIS -> ACTIVE -> ROTATING -> ACTIVE
   new thresholds sign; the ledger records `ROOT_ACTIVATED`; open permits/leases
   are drained and re-verified/re-permitted under the new epoch.
 - **FROZEN**: `ROOT_FROZEN` ledger/checkpoint event; no new permits; existing
-  permits are not consumed; the merger stops.
+  leases are not acquired; the merger stops.
 - **RECOVERING**: threshold loss/compromise or operator change; a recovery
   manifest is established via the ADR 0033 external record and pinned
   fingerprint; old approvals are invalid.
@@ -251,11 +251,12 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
   (monotonic `freeze_seq`, state, authority epoch, expiry) so a 03:00 freeze does
   not require the offline root; emit `ROOT_FROZEN` and stop issuance/consumption.
   Unfreeze is a new `FreezeRecord` with a root threshold co-sign; it does not
-  change the authority epoch. A partitioned consumer must read the pinned
-  current freeze record at `CONSUMED`, not only the state embedded in the
-  permit; the root checkpoint binds the freeze record digest/seq. If the current
-  freeze record cannot be fetched or is older than the bound seq, the result is
-  FROZEN/INCOMPLETE, never PASS.
+  change the authority epoch, but permits bound to an older `freeze_seq` remain
+  `INVALIDATED` and must be reissued. A partitioned consumer must read the
+  pinned current freeze record at `LEASE_ACQUIRED`, not only the state embedded in
+  the permit; the root checkpoint binds the freeze record digest/seq. If the
+  current freeze record cannot be fetched or is older than the bound seq, the
+  result is FROZEN/INCOMPLETE, never PASS.
 - **Rollback/freeze detection**: compare version/epoch/previous/expires and the
   checkpoint seq with the last trusted values; older/expired is refused.
 - **Recovery**: a recovery manifest has no valid old-threshold chain; it is
@@ -286,7 +287,7 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 - **C0 approval**: carries a root threshold proof and a two-seat C0-scoped
   threshold proof, C0 paths digest, policy digest, candidate/result tree,
   evidence collection/summary/provenance digests, TTL, nonce. A singleton root
-  approval or root-only approval is rejected; C0-critical requires at least
+  approval or root-only approval is rejected; any C0 requires at least
   Standard profile.
 - **Standing grants**: root-signed, carry epoch/scope; R3 only; never C0;
   invalid after rotation.
@@ -299,7 +300,7 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
   expiry.
 - **Ledger**: events carry root manifest digest/version/epoch, root checkpoint
   seq/digest/state, ledger checkpoint seq/digest, and threshold proof;
-  `CONSUMED` checks them atomically.
+  `LEASE_ACQUIRED` checks them atomically; `CONSUMED` records the confirmed landing.
 - **DecisionReceipt/LandingReceipt**: coverage states whether root/epoch/
   checkpoint were verified; `verified` is not claimed for an expired/unknown
   root. ACA is an observation predicate, not a receipt or root proof.
@@ -322,7 +323,7 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 | Frozen gate / missed freeze | FreezeRecord + freeze_seq; checkpoint state binds it |
 | Checkpoint missing/expired/stale | INCOMPLETE; no pass |
 | Evidence/provenance expiry before consumption | INCOMPLETE; re-collect/re-verify |
-| Basic profile attempts C0-critical | Refused; upgrade/defer |
+| Basic profile attempts C0 | Refused; upgrade/defer |
 | Successor not proven/accepted | Refused; recovery required |
 
 ## 12. Current / target boundary

@@ -70,13 +70,9 @@ The merger is the consumer of a permit, not the authorizer. The reviewed target
 changes the object from "PR head" to a landing object:
 
 The landing object is the canonical schema in
-[landing authority](../admission/landing-authority.md) §1:
-`landing_object_id`, base/head/head_tree, candidate_tree, diff, policy,
-evidence collection + summary digests, verifier provenance digest, review
-attestations, root manifest/epoch, root checkpoint seq/digest/state, ledger
-checkpoint seq, threshold proof, evidence/provenance expiry, landing
-group/members, nonce, and expiry. The merger must not re-list or reinterpret
-these fields.
+[landing authority](../admission/landing-authority.md) §1. The merger references
+that schema and must not re-list or reinterpret its fields; the permit binds the
+permit envelope and proofs to the subject-only `landing_object_id`.
 
 - A provider-neutral `LandingPort` supplies the candidate tree from the merge
   queue/train/submit; a base advance invalidates pending permits and requires

@@ -38,8 +38,8 @@ contract or authorize a merge. A receipt from `ch trace --local` or
 `ch onboard --tier shadow` keeps `authorizes_merge: false`; only the enforce path
 with signed evidence, exact-tree binding, and an active permit/lease can change that; CONSUMED follows forge confirmation.
 
-A decision receipt with a detached signature bundle is also not authority: the
-merger requires a separate permit bound to the landing object and a consumed
+A decision receipt (DSSE envelope in the target profile) is also not authority: the
+merger requires a separate permit bound to the landing object and an active lease (CONSUMED follows confirmation)
 ledger slot. The receipt and ACA state their coverage
 (`executed/observed/unobserved`, `raw/claimed/verified`) and what they do
 not prove.
