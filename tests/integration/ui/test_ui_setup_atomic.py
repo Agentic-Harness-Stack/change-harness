@@ -148,7 +148,7 @@ class SetupAtomicWriteTests(unittest.TestCase):
                 raise OSError("simulated replace failure")
             real_replace(source, destination)
 
-        with mock.patch("change_harness.local_ui.setup._replace", flaky_replace):
+        with mock.patch("change_harness.local_ui.api._replace", flaky_replace):
             status, error = self.request(
                 {
                     "preview": False,
@@ -177,7 +177,7 @@ class SetupAtomicWriteTests(unittest.TestCase):
                 raise OSError("simulated rollback failure")
             real_replace(source, destination)
 
-        with mock.patch("change_harness.local_ui.setup._replace", failing_replace):
+        with mock.patch("change_harness.local_ui.api._replace", failing_replace):
             status, error = self.request(
                 {
                     "preview": False,
