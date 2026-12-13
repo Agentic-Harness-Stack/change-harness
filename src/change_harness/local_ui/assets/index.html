@@ -6,8 +6,8 @@
   <meta name="color-scheme" content="light dark">
   <meta name="description" content="Change Harness 仓库接入与保护状态。">
   <title>Change Harness</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=41">
-  <script src="/assets/app.js?v=41" defer></script>
+  <link rel="stylesheet" href="/assets/styles.css?v=43">
+  <script src="/assets/app.js?v=43" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
@@ -41,15 +41,15 @@
         <p class="repo-list-note" role="status">正在读取本地工作区…</p>
       </nav>
 
-      <button id="add-repo" class="btn btn-primary add-repo" type="button">
+      <button id="add-repo" class="btn btn-primary add-repo" type="button" aria-label="添加仓库">
         <span aria-hidden="true">＋</span><span class="side-text">添加仓库</span>
       </button>
 
       <div class="side-bottom">
-        <button id="all-repos" class="side-link" type="button">
+        <button id="all-repos" class="side-link" type="button" aria-label="全部仓库">
           <span class="side-icon" aria-hidden="true">▤</span><span class="side-text">全部仓库</span>
         </button>
-        <button id="help" class="side-link" type="button">
+        <button id="help" class="side-link" type="button" aria-label="帮助与术语">
           <span class="side-icon" aria-hidden="true">?</span><span class="side-text">帮助与术语</span>
         </button>
         <button id="theme" class="side-link" type="button" aria-label="切换主题" title="切换主题（明暗）">
@@ -117,7 +117,7 @@
 
   <aside id="drawer" class="drawer" aria-modal="true" role="dialog" aria-labelledby="drawer-title" hidden>
     <div class="drawer-head">
-      <strong id="drawer-title">详情</strong>
+      <h2 id="drawer-title">详情</h2>
       <button id="drawer-close" class="btn btn-icon" type="button" aria-label="关闭详情">×</button>
     </div>
     <div id="drawer-body" class="drawer-body"></div>

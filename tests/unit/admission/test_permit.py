@@ -308,7 +308,7 @@ class PermitTests(unittest.TestCase):
         self.assertEqual(permit["ledger_seq"], 1)
         self.assertEqual(
             permit["gate_digest"],
-            digest({"gate": "change-harness", "version": "0.3.0"}),
+            digest({"gate": "change-harness", "version": "0.3.1"}),
         )
         self.assertEqual(permit["verification_digest"], "")
         self.assertEqual(permit["artifact_digest"], "")

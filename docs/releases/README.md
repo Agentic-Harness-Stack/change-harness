@@ -4,7 +4,11 @@ Status: index. Release notes are historical; current authority is ADR
 0040/0037/0038 and ADR 0041-0044 are the final-state target. Current status is
 [program status](../program-status.md).
 
-- [Change Harness v0.3.0 — Consumer Setup Preview](v0.3.md) — published as a
+- [Change Harness v0.3.1 — Consumer Setup Preview](v0.3.md) — includes the
+  complete Local Console setup form; published as a GitHub pre-release. Not a
+  true release; gated on a live PPTForge deployment.
+- [Change Harness v0.3.0 — Consumer Setup Preview](v0.3.md) — superseded by
+  v0.3.1; published as a
   GitHub pre-release. Not a true release; gated on a live PPTForge deployment.
   Machine-readable status: `status.json` (`true_release: false`).
 - [Change Harness v0.1 — Trusted Verifier Preview](v0.1.md) — preview.1/preview.2

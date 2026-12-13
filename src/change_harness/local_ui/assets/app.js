@@ -18,6 +18,7 @@
     "self-hosted": "实例只读",
   };
   const PLACEHOLDER_PATTERN = /REPLACE_WITH/i;
+  const EVIDENCE_FRESH_MS = 24 * 60 * 60 * 1000;
   const AREA_LABELS = {
     overview: "概览",
     setup: "接入",
@@ -36,6 +37,45 @@
     identity: "安装 GitHub App，创建 admission 环境与密钥，并确认绑定。",
     root: "完成 root 签名、评审席位与评审策略。",
     verify: "启用必需检查，运行正/反验证，并生成保护快照。",
+  };
+  const SETUP_REVIEWER_SEATS = [
+    { seat: "primary_reviewer", label: "主评审" },
+    { seat: "adversarial_reviewer", label: "对抗评审" },
+    { seat: "contracts_reviewer", label: "契约评审" },
+  ];
+  const SETUP_REVIEWER_FIELDS = [
+    ["owner", "负责人"],
+    ["agent", "Agent"],
+    ["principal", "Principal"],
+    ["vendor", "供应商"],
+    ["model_family", "模型族"],
+    ["framework", "框架"],
+    ["context", "上下文"],
+  ];
+  const SETUP_EXECUTION_OPTIONS = [
+    ["command", "命令"],
+    ["http-json", "HTTP JSON"],
+    ["human", "人工"],
+    ["import-attestation", "导入证明"],
+  ];
+  const SETUP_SIGNING_OPTIONS = [
+    ["runtime", "运行时签名"],
+    ["external-signer", "外部签名器"],
+    ["tool-held", "工具托管"],
+    ["advisory", "建议（仅人工/导入证明）"],
+  ];
+  const SETUP_SECRET_PATTERNS = [
+    /PRIVATE KEY/i,
+    /-----BEGIN /i,
+    /\bGHP_[A-Z0-9]+/i,
+    /\b(?:github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b/,
+    /\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b/,
+    /\b(?:password|passwd|token|secret|api[_-]?key)\s*[:=]\s*\S+/i,
+  ];
+  const SETUP_RELEASE_GATE = {
+    stage: "preview",
+    trueRelease: false,
+    gate: "pptforge-live-deployment",
   };
   const CHECK_LABELS = {
     config: "基础配置",
@@ -86,6 +126,9 @@
     setupR3: null,
     setupAdoption: null,
     setupStep: null,
+    setupDraft: null,
+    setupDraftRepoId: null,
+    setupPreview: null,
     evidenceFilters: { type: "all", status: "all", time: "all" },
     overviewEvidence: null,
     previewToken: null,
@@ -359,6 +402,55 @@
     return date.toLocaleString("zh-CN");
   }
 
+  function observedTimestamp(value) {
+    if (!value) return null;
+    const time = new Date(value).getTime();
+    return Number.isNaN(time) ? null : time;
+  }
+
+  function evidenceResult(status, observedAt) {
+    if (status !== "pass") return { status, label: null, note: "" };
+    const time = observedTimestamp(observedAt);
+    if (time === null) {
+      return {
+        status: "attention",
+        label: "未检查",
+        note: "尚未检查：没有观测时间，不能显示为通过。",
+      };
+    }
+    if (Date.now() - time > EVIDENCE_FRESH_MS) {
+      return {
+        status: "attention",
+        label: "已过期",
+        note: "证据已过期：最近一次观测超过 24 小时。",
+      };
+    }
+    return { status: "pass", label: null, note: "" };
+  }
+
+  function normalizeEvidenceItem(item) {
+    const result = evidenceResult(item.status, item.observed_at);
+    let status = result.status;
+    let statusLabel = result.label;
+    let detail = result.label ? result.note : item.detail;
+    const noObservation = observedTimestamp(item.observed_at) === null;
+    if (
+      noObservation &&
+      status !== "pass" &&
+      /本地\s*[:：]?\s*通过/.test(String(detail || ""))
+    ) {
+      status = "attention";
+      statusLabel = "未检查";
+      detail = "未检查：本地检查没有观测时间，不能显示为通过。";
+    }
+    return { ...item, status, statusLabel, detail };
+  }
+
+  function evidenceBadge(item) {
+    if (item.status === "attention" && item.statusLabel) return badge(item.statusLabel, "warn");
+    return summaryBadge(item.status);
+  }
+
   function notice(title, body, tone = "info") {
     return el(
       "div",
@@ -416,10 +508,33 @@
     toastTimer = setTimeout(() => node.classList.remove("show"), 1800);
   }
 
-  function setFatal(title, body) {
+  function setFatal(title, body, { retry = true } = {}) {
     const node = $("fatal");
     node.hidden = false;
-    node.replaceChildren(el("h2", { text: title }), el("p", { text: body }));
+    const children = [el("h2", { text: title }), el("p", { text: body })];
+    if (retry) {
+      children.push(
+        el("button", {
+          id: "fatal-retry",
+          class: "btn btn-ghost btn-small mt",
+          type: "button",
+          text: "重试",
+          onclick: retryCurrent,
+        })
+      );
+    }
+    node.replaceChildren(...children);
+    const view = $("view");
+    if (view) clear(view);
+    clearContextRail();
+    clearLoadingIndicators();
+    setContextBar({
+      kicker: "服务",
+      title: "本地控制台",
+      status: "不可用",
+      tone: "fail",
+      meta: "无法读取本地服务；可重试或重新运行 ch ui",
+    });
   }
 
   function clearFatal() {
@@ -436,8 +551,30 @@
     return Boolean(error && error.status === 401);
   }
 
+  function friendlyError(error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return "本地服务没有及时响应。请确认终端中的 ch ui 仍在运行，然后重试。";
+    }
+    const raw = error instanceof Error ? error.message : String(error ?? "");
+    if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(raw)) {
+      return "无法连接本地服务。请确认终端中的 ch ui 仍在运行，然后重试。";
+    }
+    if (/本地服务没有及时响应/.test(raw)) return raw;
+    return diagnosticText(raw, "本地服务暂时不可用，请重试。") || "本地服务暂时不可用，请重试。";
+  }
+
+  async function retryCurrent() {
+    const button = $("fatal-retry");
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "正在重试…";
+    }
+    await refreshCurrent();
+  }
+
   function showAuthFatal(title, body, statusLabel) {
-    setFatal(title, body);
+    setFatal(title, body, { retry: false });
     setContextBar({
       kicker: "会话",
       title: "本地控制台",
@@ -475,7 +612,7 @@
       );
       return;
     }
-    setFatal(fallbackTitle, error instanceof Error ? error.message : String(error));
+    setFatal(fallbackTitle, friendlyError(error));
   }
 
   async function apiRequest(path, options = {}) {
@@ -519,7 +656,10 @@
       throw error;
     }
     if (!response.ok) {
-      throw new Error(body?.error?.message || `HTTP ${response.status}`);
+      const error = new Error(body?.error?.message || `HTTP ${response.status}`);
+      error.status = response.status;
+      error.code = body?.error?.code;
+      throw error;
     }
     return body;
   }
@@ -589,21 +729,27 @@
       const value = summary.protection_display || summary.protection_state || "in_progress";
       const tone = stateTone(value);
       const dot = tone === "ok" ? "ok" : tone === "fail" || tone === "warn" ? "warn" : "muted";
+      const lastChecked = summary.last_checked ? formatTime(summary.last_checked) : "尚未检查";
+      const statusText = `${stateLabel(value)} · ${lastChecked}`;
+      const isActive = repo.repo_id === state.activeId;
       const button = el(
         "button",
         {
-          class: `repo-row${repo.repo_id === state.activeId ? " active" : ""}`,
+          class: `repo-row${isActive ? " active" : ""}`,
           type: "button",
           dataset: { repoId: repo.repo_id },
+          title: `${repo.full_name} · ${statusText}`,
+          attrs: {
+            "aria-label": `${repo.full_name}，${statusText}`,
+            "aria-current": isActive ? "page" : null,
+          },
         },
         el("span", { class: `repo-dot ${dot}`, attrs: { "aria-hidden": "true" } }),
         el(
           "span",
           {},
           el("strong", { text: repo.full_name }),
-          el("small", {
-            text: `${stateLabel(value)} · ${summary.last_checked ? formatTime(summary.last_checked) : "尚未检查"}`,
-          })
+          el("small", { text: statusText })
         )
       );
       button.addEventListener("click", () => navigate(`#/r/${repo.repo_id}`));
@@ -742,6 +888,7 @@
     state.lastFocus = null;
     state.previewToken = null;
     state.previewRepoId = null;
+    state.setupPreview = null;
   }
 
   function drawerSection(title, ...children) {
@@ -872,7 +1019,7 @@
     const blockers = array(document.basis)
       .filter((item) => item.status !== "pass")
       .slice(0, 3);
-    const summaryItems = overviewEvidenceItems(document, evidenceDoc);
+    const summaryItems = overviewEvidenceItems(document, evidenceDoc).map(normalizeEvidenceItem);
 
     const hero = el(
       "section",
@@ -989,7 +1136,7 @@
               el(
                 "article",
                 { class: "summary-card" },
-                summaryBadge(item.status),
+                evidenceBadge(item),
                 el("h3", { text: item.label }),
                 el("p", { text: apiText(item.detail) })
               )
@@ -1400,6 +1547,722 @@
     return "完成当前步骤要求的本地动作。";
   }
 
+  function setupDraftDefaults(document) {
+    const defaults = document.plan_defaults || {};
+    const configuredReviewers = array(defaults.reviewers);
+    const checks = array(defaults.required_checks)
+      .map((item) => String(item || "").trim())
+      .filter(Boolean);
+    return {
+      root_principal: String(defaults.root_principal || ""),
+      harness_sha: String(defaults.harness_sha || ""),
+      profile: String(defaults.profile || "consumer-r2"),
+      base_ref_check: String(defaults.base_ref_check || "base-ref"),
+      test_command: String(defaults.test_command || "python -m pytest"),
+      required_checks: checks.length
+        ? checks
+        : ["base-ref", "change-harness/verdict", "change-harness/root-approval"],
+      reviewers: SETUP_REVIEWER_SEATS.map((seat) => {
+        const found =
+          configuredReviewers.find((item) => item && item.seat === seat.seat) || {};
+        return {
+          seat: seat.seat,
+          owner: String(found.owner || ""),
+          agent: String(found.agent || ""),
+          principal: String(found.principal || ""),
+          vendor: String(found.vendor || ""),
+          model_family: String(found.model_family || ""),
+          framework: String(found.framework || ""),
+          context: String(found.context || ""),
+          execution: String(found.execution || "command"),
+          signing: String(found.signing || "runtime"),
+        };
+      }),
+      force: false,
+      confirmed: false,
+    };
+  }
+
+  function setupDraftFor(document) {
+    const repoId = document.repo?.repo_id || "";
+    if (!state.setupDraft || state.setupDraftRepoId !== repoId) {
+      state.setupDraft = setupDraftDefaults(document);
+      state.setupDraftRepoId = repoId;
+      state.setupPreview = null;
+    }
+    return state.setupDraft;
+  }
+
+  function showSetupFormError(message) {
+    const node = $("setup-form-error");
+    if (!node) return;
+    node.hidden = !message;
+    node.textContent = message || "";
+    if (message) node.focus({ preventScroll: false });
+  }
+
+  function setupPlanFromDraft(repoFullName, draft) {
+    return {
+      schema: "change-harness/setup-plan/v0.1",
+      repo: repoFullName,
+      root_principal: draft.root_principal.trim(),
+      harness_sha: draft.harness_sha.trim(),
+      profile: draft.profile.trim(),
+      base_ref_check: draft.base_ref_check.trim(),
+      required_checks: draft.required_checks.map((item) => item.trim()).filter(Boolean),
+      test_command: draft.test_command.trim(),
+      reviewers: draft.reviewers.map((reviewer) => ({
+        seat: reviewer.seat,
+        owner: reviewer.owner.trim(),
+        agent: reviewer.agent.trim(),
+        principal: reviewer.principal.trim(),
+        vendor: reviewer.vendor.trim(),
+        model_family: reviewer.model_family.trim(),
+        framework: reviewer.framework.trim(),
+        context: reviewer.context.trim(),
+        execution: reviewer.execution,
+        signing: reviewer.signing,
+      })),
+    };
+  }
+
+  function setupDraftStrings(draft) {
+    const values = [
+      draft.root_principal,
+      draft.harness_sha,
+      draft.profile,
+      draft.base_ref_check,
+      draft.test_command,
+      ...draft.required_checks,
+    ];
+    for (const reviewer of draft.reviewers) {
+      values.push(
+        reviewer.owner,
+        reviewer.agent,
+        reviewer.principal,
+        reviewer.vendor,
+        reviewer.model_family,
+        reviewer.framework,
+        reviewer.context,
+        reviewer.execution,
+        reviewer.signing
+      );
+    }
+    return values.map((value) => String(value || ""));
+  }
+
+  function setupHasSecret(draft) {
+    return setupDraftStrings(draft).some((value) =>
+      SETUP_SECRET_PATTERNS.some((pattern) => pattern.test(value))
+    );
+  }
+
+  function setupValidationErrors(draft) {
+    const errors = [];
+    if (setupHasSecret(draft)) {
+      errors.push(
+        "表单包含疑似私钥、App 私钥、令牌或密码；浏览器不会提交这些内容。请删除后重试。"
+      );
+    }
+    if (!draft.root_principal.trim()) errors.push("填写 root principal。");
+    if (!/^[0-9a-f]{40}$/.test(draft.harness_sha.trim())) {
+      errors.push("harness SHA 必须是 40 位小写十六进制提交 SHA。");
+    }
+    if (!draft.profile.trim()) errors.push("填写验证 profile。");
+    if (!draft.base_ref_check.trim()) errors.push("填写 base-ref 检查名。");
+    if (!draft.test_command.trim()) errors.push("填写测试命令。");
+    const checks = draft.required_checks.map((item) => item.trim()).filter(Boolean);
+    if (!checks.length) errors.push("至少填写一个必需检查。");
+    for (const required of ["change-harness/verdict", "change-harness/root-approval"]) {
+      if (checks.length && !checks.includes(required)) {
+        errors.push(`必需检查必须包含 ${required}。`);
+      }
+    }
+    for (const reviewer of draft.reviewers) {
+      for (const [key, label] of SETUP_REVIEWER_FIELDS) {
+        if (!String(reviewer[key] || "").trim()) {
+          errors.push(`${reviewer.seat} 的 ${label} 不能为空。`);
+        }
+      }
+      if (
+        reviewer.signing === "advisory" &&
+        !["human", "import-attestation"].includes(reviewer.execution)
+      ) {
+        errors.push(
+          `${reviewer.seat} 的签名方式为 advisory 时，执行方式必须是人工或导入证明。`
+        );
+      }
+    }
+    if (!draft.confirmed) {
+      errors.push("请先勾选确认：已核对非敏感配置，并理解预览不会写入。");
+    }
+    return errors;
+  }
+
+  function setupErrorText(error, mode) {
+    const code = error && error.code ? String(error.code) : "";
+    const raw = error instanceof Error ? error.message : String(error || "");
+    if (code === "ui.setup.invalid") {
+      if (/secret material/i.test(raw)) {
+        return "接入计划被拒绝：表单包含疑似密钥或凭据。浏览器不会提交私钥、App 私钥、令牌或密码。";
+      }
+      if (/harness_sha/i.test(raw)) {
+        return "接入计划被拒绝：harness SHA 必须是 40 位小写十六进制提交 SHA。";
+      }
+      if (/reviewers|reviewer plan|seat/i.test(raw)) {
+        return "接入计划被拒绝：三个评审席的字段或独立性配置无效。请检查后重新预览。";
+      }
+      if (/required_checks/i.test(raw)) {
+        return "接入计划被拒绝：必需检查必须包含 change-harness/verdict 与 change-harness/root-approval。";
+      }
+      if (/root_principal/i.test(raw)) {
+        return "接入计划被拒绝：root principal 不能为空。";
+      }
+      if (/unsupported keys|schema/i.test(raw)) {
+        return "接入计划被拒绝：提交字段与当前版本不兼容，请刷新页面后重试。";
+      }
+      return "接入计划被拒绝，未写入任何文件。请检查表单后重试。";
+    }
+    if (code === "ui.setup.failed") {
+      if (/overwrite|--force|already exist/i.test(raw)) {
+        return "写入被拒绝：已有候选文件。启用“允许覆盖（force）”后重新预览，或先在终端处理这些文件。";
+      }
+      return "写入失败，未写入任何文件。请检查表单或终端诊断后重试。";
+    }
+    if (code === "ui.action.preview_required" || code === "ui.action.preview_invalid") {
+      return "预览已失效：确认令牌缺失或与当前计划不匹配，未写入任何文件。请重新预览。";
+    }
+    if (code === "ui.setup.plan_required") {
+      return "没有可提交的接入计划；请填写表单后重新预览。";
+    }
+    if (code === "ui.setup.invalid_preview" || code === "ui.setup.invalid_force") {
+      return "请求格式无效；请刷新页面后重试。";
+    }
+    if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(raw)) {
+      return "无法连接本地服务。请确认终端中的 ch ui 仍在运行，然后重试。";
+    }
+    return mode === "write"
+      ? "写入失败，未写入任何文件。请重试。"
+      : "预览失败，未写入任何文件。请检查表单后重试。";
+  }
+
+  function setupOptionLabel(options, value) {
+    const found = options.find((option) => option[0] === value);
+    return found ? found[1] : String(value || "");
+  }
+
+  function setupHandoffCommands(seat) {
+    const common =
+      `--agent ${seat.agent} --seat ${seat.seat} --principal ${seat.principal} ` +
+      `--vendor ${seat.vendor} --model-family ${seat.model_family} ` +
+      `--framework ${seat.framework} --context ${seat.context}`;
+    const commands = [
+      `ch reviewer add --root . ${common} --public-key ./handoff/${seat.agent}.pub`,
+    ];
+    if (["human", "import-attestation"].includes(seat.execution)) {
+      commands.push(
+        `ch reviewer test --root . --seat ${seat.seat} ` +
+          `--attestation ./reviewer-output/${seat.seat}.attestation.json ` +
+          `--findings ./reviewer-output/${seat.seat}.findings.json`
+      );
+    } else {
+      commands.push(
+        `ch reviewer test --root . --seat ${seat.seat} --command ./scripts/review-${seat.agent}.sh`
+      );
+    }
+    return commands;
+  }
+
+  function setupExternalActionLabel(value) {
+    const labels = {
+      "root key custody/public key": "Root 密钥托管与公钥交接（仅离线/终端）",
+      "three reviewer public keys and runner owners": "三位评审人的公钥与 runner 负责人",
+      "adjudicator/merger App installation": "安装 adjudicator/merger App（仅操作员）",
+      "root signature on registry and grant": "Root 对 seat registry 与 standing grant 的离线签名",
+      "ruleset apply with root C0 approval": "在 root C0 批准后应用 ruleset",
+    };
+    return labels[value] || String(value || "");
+  }
+
+  function releaseGateNotice() {
+    return el(
+      "div",
+      { class: "notice notice-warn setup-release-gate", attrs: { role: "note" } },
+      el("strong", {
+        text: `发行状态：${SETUP_RELEASE_GATE.stage}（true_release=${SETUP_RELEASE_GATE.trueRelease}）`,
+      }),
+      el("div", {
+        text:
+          `真实发布闸门：${SETUP_RELEASE_GATE.gate}。PPTForge 尚未完成 live root/reviewer/App/ruleset 部署；` +
+          "本页只生成候选文件，不会触发 live 操作，也不能声称已受保护。来源：docs/releases/status.json 预览。",
+      })
+    );
+  }
+
+  function setupTextField(id, label, value, onInput, options = {}) {
+    const input = el("input", {
+      id,
+      class: "input",
+      type: "text",
+      value: String(value ?? ""),
+      autocomplete: "off",
+      spellcheck: "false",
+      attrs: options.attrs || {},
+      oninput: (event) => onInput(event.target.value),
+    });
+    return el(
+      "label",
+      { class: "field setup-field", attrs: { for: id } },
+      el("span", { text: label }),
+      input,
+      options.hint ? el("small", { class: "muted small", text: options.hint }) : null
+    );
+  }
+
+  function setupSelectField(id, label, value, options, onChange) {
+    return el(
+      "label",
+      { class: "field setup-field", attrs: { for: id } },
+      el("span", { text: label }),
+      el(
+        "select",
+        {
+          id,
+          class: "select",
+          onchange: (event) => onChange(event.target.value),
+        },
+        ...options.map(([optionValue, optionLabel]) =>
+          el("option", {
+            value: optionValue,
+            selected: optionValue === value ? "selected" : null,
+            text: optionLabel,
+          })
+        )
+      )
+    );
+  }
+
+  function setupFormPanel(document) {
+    const draft = setupDraftFor(document);
+    const repoId = document.repo.repo_id;
+    const repoFullName = document.repo.full_name;
+    const error = el("div", {
+      id: "setup-form-error",
+      class: "notice notice-danger setup-form-error",
+      attrs: { role: "alert", tabindex: "-1" },
+      hidden: "hidden",
+    });
+    const forceWarning = el("p", {
+      id: "setup-force-warning",
+      class: "setup-force-warning",
+      attrs: { role: "note" },
+      text: "覆盖模式会替换已有候选文件；只有确认这些文件可以覆盖时才继续。",
+    });
+    forceWarning.hidden = !draft.force;
+
+    const basics = el(
+      "div",
+      { class: "setup-form-grid" },
+      setupTextField(
+        "setup-root-principal",
+        "Root principal",
+        draft.root_principal,
+        (value) => {
+          draft.root_principal = value;
+        },
+        { hint: "例如 human:acme；root 私钥只在离线 ceremony 中使用。" }
+      ),
+      setupTextField(
+        "setup-harness-sha",
+        "Harness SHA",
+        draft.harness_sha,
+        (value) => {
+          draft.harness_sha = value;
+        },
+        {
+          attrs: { inputmode: "text", maxlength: "40" },
+          hint: "40 位小写十六进制提交 SHA；不能使用分支名或短 SHA。",
+        }
+      ),
+      setupTextField("setup-profile", "验证 profile", draft.profile, (value) => {
+        draft.profile = value;
+      }),
+      setupTextField("setup-base-ref", "base-ref 检查名", draft.base_ref_check, (value) => {
+        draft.base_ref_check = value;
+      }),
+      setupTextField("setup-test-command", "测试命令", draft.test_command, (value) => {
+        draft.test_command = value;
+      }),
+      setupTextField(
+        "setup-required-checks",
+        "必需检查（用逗号分隔）",
+        draft.required_checks.join(", "),
+        (value) => {
+          draft.required_checks = value
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean);
+        },
+        {
+          attrs: { "aria-describedby": "setup-checks-hint" },
+          hint: "必须包含 change-harness/verdict 和 change-harness/root-approval。",
+        }
+      )
+    );
+
+    const reviewerGrid = el(
+      "div",
+      { class: "setup-seat-grid" },
+      ...SETUP_REVIEWER_SEATS.map((seat, index) => {
+        const reviewer = draft.reviewers[index];
+        return el(
+          "fieldset",
+          { class: "setup-seat" },
+          el("legend", { text: `${seat.label} · ${seat.seat}` }),
+          el(
+            "label",
+            { class: "field setup-field", attrs: { for: `setup-reviewer-${index}-seat` } },
+            el("span", { text: "席位" }),
+            el("input", {
+              id: `setup-reviewer-${index}-seat`,
+              class: "input",
+              type: "text",
+              value: seat.seat,
+              readonly: "readonly",
+              attrs: { "aria-readonly": "true" },
+            })
+          ),
+          ...SETUP_REVIEWER_FIELDS.map(([key, label]) =>
+            setupTextField(
+              `setup-reviewer-${index}-${key}`,
+              label,
+              reviewer[key],
+              (value) => {
+                reviewer[key] = value;
+              }
+            )
+          ),
+          setupSelectField(
+            `setup-reviewer-${index}-execution`,
+            "执行方式",
+            reviewer.execution,
+            SETUP_EXECUTION_OPTIONS,
+            (value) => {
+              reviewer.execution = value;
+            }
+          ),
+          setupSelectField(
+            `setup-reviewer-${index}-signing`,
+            "签名方式",
+            reviewer.signing,
+            SETUP_SIGNING_OPTIONS,
+            (value) => {
+              reviewer.signing = value;
+            }
+          )
+        );
+      })
+    );
+
+    const forceBox = el("input", {
+      id: "setup-force",
+      type: "checkbox",
+      checked: draft.force ? "checked" : null,
+      onchange: (event) => {
+        draft.force = event.target.checked;
+        forceWarning.hidden = !draft.force;
+      },
+    });
+    const confirmBox = el("input", {
+      id: "setup-confirm",
+      type: "checkbox",
+      checked: draft.confirmed ? "checked" : null,
+      onchange: (event) => {
+        draft.confirmed = event.target.checked;
+      },
+    });
+    const submit = el("button", {
+      id: "setup-preview",
+      class: "btn btn-primary",
+      type: "submit",
+      text: "预览候选文件",
+    });
+
+    const form = el(
+      "form",
+      {
+        class: "setup-form",
+        id: "setup-plan-form",
+        novalidate: "novalidate",
+        attrs: { "aria-describedby": "setup-form-security" },
+        onsubmit: (event) => {
+          event.preventDefault();
+          previewSetup(repoId, repoFullName, submit);
+        },
+      },
+      releaseGateNotice(),
+      el("p", {
+        id: "setup-form-security",
+        class: "muted small setup-form-security",
+        text:
+          "只提交非敏感计划：不要输入私钥、App 私钥、令牌或密码。根 ceremony、App 安装与 ruleset 应用仍由操作员在终端完成。",
+      }),
+      basics,
+      el("h4", { class: "setup-form-subhead", text: "三个评审席" }),
+      el("p", {
+        class: "muted small",
+        text: "每个席位必须独立填写供应商、模型族、框架和上下文；缺少任一字段时预览会失败。",
+      }),
+      reviewerGrid,
+      el(
+        "div",
+        { class: "setup-form-checks" },
+        el(
+          "label",
+          { class: "setup-check", attrs: { for: "setup-force" } },
+          forceBox,
+          el(
+            "span",
+            {},
+            el("strong", { text: "允许覆盖已有候选文件（force）" }),
+            el("small", { text: "覆盖会替换已有候选文件；预览与写入都使用这个选择。" })
+          )
+        ),
+        forceWarning,
+        el(
+          "label",
+          { class: "setup-check", attrs: { for: "setup-confirm" } },
+          confirmBox,
+          el(
+            "span",
+            {},
+            el("strong", { text: "我已核对以上非敏感配置，并理解预览不会写入。" }),
+            el("small", { text: "确认后才能生成预览令牌；写入还需要在预览中再次确认。" })
+          )
+        )
+      ),
+      error,
+      el(
+        "div",
+        { class: "setup-form-actions" },
+        submit,
+        el("span", {
+          class: "muted small",
+          text: "预览只调用后端 build_setup 校验，不写入任何文件。",
+        })
+      )
+    );
+
+    return el(
+      "section",
+      {
+        class: "section panel setup-form-panel",
+        attrs: { "aria-labelledby": "setup-form-title" },
+      },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el(
+          "div",
+          {},
+          el("span", { class: "eyebrow", text: "非敏感配置" }),
+          el("h2", { id: "setup-form-title", text: "接入计划表单" }),
+          el("p", {
+            text:
+              "填写 root principal、验证配置和三个评审席；先预览候选文件与策略，再确认写入。",
+          })
+        ),
+        badge("预览后写入", "warn")
+      ),
+      form
+    );
+  }
+
+  async function previewSetup(repoId, repoFullName, button) {
+    const draft = state.setupDraft;
+    if (!draft) return;
+    showSetupFormError("");
+    const errors = setupValidationErrors(draft);
+    if (errors.length) {
+      showSetupFormError(errors.join(" "));
+      return;
+    }
+    const plan = setupPlanFromDraft(repoFullName, draft);
+    const force = Boolean(draft.force);
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在预览…";
+    }
+    try {
+      const document = await apiRequest(`/api/v1/repos/${repoId}/actions/setup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preview: true, force, plan }),
+      });
+      const token = document && typeof document.preview_token === "string" ? document.preview_token : "";
+      if (!token) {
+        showSetupFormError("预览失败：没有收到确认令牌，未写入任何文件。请重新预览。");
+        return;
+      }
+      state.setupPreview = {
+        repoId,
+        token,
+        plan,
+        force,
+        expiresAt: document.preview_expires_at,
+      };
+      openSetupPreviewDrawer(document, repoId, plan, token, force);
+    } catch (error) {
+      showSetupFormError(setupErrorText(error, "preview"));
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = "预览候选文件";
+      }
+    }
+  }
+
+  async function applySetupWrite(repoId, token, plan, force, button) {
+    const preview = state.setupPreview;
+    if (
+      !preview ||
+      preview.repoId !== repoId ||
+      preview.token !== token ||
+      preview.force !== force ||
+      JSON.stringify(preview.plan) !== JSON.stringify(plan)
+    ) {
+      state.setupPreview = null;
+      closeDrawer();
+      toast("预览已失效：确认令牌与当前计划不匹配，未写入任何文件。请重新预览。");
+      return;
+    }
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在写入…";
+    }
+    try {
+      await apiRequest(`/api/v1/repos/${repoId}/actions/setup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preview: false,
+          force,
+          plan,
+          preview_token: token,
+        }),
+      });
+      state.setupPreview = null;
+      if (state.setupDraft) {
+        state.setupDraft.confirmed = false;
+        state.setupDraft.force = false;
+      }
+      closeDrawer();
+      toast("接入候选文件已写入；未执行 root、App 或 ruleset 动作。");
+      await refreshCurrent();
+    } catch (error) {
+      const message = setupErrorText(error, "write");
+      state.setupPreview = null;
+      closeDrawer();
+      showSetupFormError(message);
+      toast(message);
+    }
+  }
+
+  function openSetupPreviewDrawer(document, repoId, plan, token, force) {
+    const files = array(document.would_write);
+    const policy = document.policy || {};
+    const reviewers = document.reviewers || {};
+    const seats = array(reviewers.seats);
+    const external = array(document.external_actions);
+    const warnings = array(policy.warnings);
+    const policyRows = [
+      ["验证 profile", policy.profile],
+      ["风险上限", policy.risk_ceiling],
+      ["未知路径默认风险", policy.default_risk || "C0"],
+      ["C0 路径", array(policy.c0).length ? `${array(policy.c0).length} 条` : null],
+      ["策略提示", warnings.length ? `${warnings.length} 条；候选写入后在 SETUP.md 查看` : "无"],
+    ];
+    const fileSection = files.length
+      ? el(
+          "div",
+          { class: "setup-file-list" },
+          ...files.map((file) => el("p", { class: "small" }, el("code", { text: file })))
+        )
+      : el("p", { text: "没有需要写入的候选文件。" });
+    const reviewerSections = seats.length
+      ? seats.map((seat) => {
+          const seatLabel =
+            SETUP_REVIEWER_SEATS.find((item) => item.seat === seat.seat)?.label || seat.seat;
+          return el(
+            "article",
+            { class: "setup-preview-seat" },
+            el("h4", { text: `${seatLabel} · ${seat.seat}` }),
+            kv([
+              ["负责人", seat.owner],
+              ["Agent", seat.agent],
+              ["Principal", seat.principal],
+              ["供应商", seat.vendor],
+              ["模型族", seat.model_family],
+              ["框架", seat.framework],
+              ["上下文", seat.context],
+              ["执行方式", setupOptionLabel(SETUP_EXECUTION_OPTIONS, seat.execution)],
+              ["签名方式", setupOptionLabel(SETUP_SIGNING_OPTIONS, seat.signing)],
+            ]),
+            el("p", { class: "muted small", text: "公钥交接命令（在终端执行；只需回传 .pub 公钥）：" }),
+            ...setupHandoffCommands(seat).map((command) => commandBlock(command))
+          );
+        })
+      : [el("p", { text: "没有读取到评审席摘要。" })];
+    const externalSection = external.length
+      ? el(
+          "ul",
+          { class: "steps" },
+          ...external.map((action) =>
+            el(
+              "li",
+              {},
+              el(
+                "div",
+                {},
+                el("strong", { text: "操作员" }),
+                el("span", { text: setupExternalActionLabel(action) })
+              )
+            )
+          )
+        )
+      : el("p", { text: "没有外部动作。" });
+    const confirm = el("button", {
+      class: "btn btn-primary",
+      type: "button",
+      text: force ? "确认覆盖并写入" : "确认写入",
+      onclick: () => applySetupWrite(repoId, token, plan, force, confirm),
+    });
+
+    openDrawer("预览接入计划", [
+      force
+        ? notice(
+            "启用覆盖（force）",
+            "此写入会替换已有候选文件。只有确认这些文件可以覆盖时才继续。",
+            "danger"
+          )
+        : null,
+      drawerSection("将写入的候选文件", fileSection),
+      drawerSection("策略摘要", kv(policyRows)),
+      drawerSection("三个评审席", ...reviewerSections),
+      drawerSection("外部动作（不会在本页执行）", externalSection),
+      drawerSection(
+        "确认写入",
+        el("div", {
+          class: "small",
+          text:
+            `确认令牌只对本次预览的计划、仓库和 force 选择有效，截止 ${formatTime(document.preview_expires_at)}。` +
+            "本页不会接收或提交私钥、App 私钥、令牌或密码；root ceremony、App 安装和 ruleset 应用仍需操作员完成。",
+        }),
+        confirm
+      ),
+    ]);
+  }
+
   function renderSetup(document, adoption = state.setupAdoption) {
     const view = $("view");
     clear(view);
@@ -1556,6 +2419,7 @@
             "warn"
           )
         : null,
+      array(document.safe_actions).includes("setup") ? setupFormPanel(document) : null,
       el(
         "div",
         { class: "setup-grid" },
@@ -1688,47 +2552,57 @@
     const rows = [];
     const admissions = document.admissions || {};
     for (const event of array(admissions.events)) {
+      const baseDetail = `${eventLabel(event.type)}${event.pr ? ` · PR #${event.pr}` : ""}`;
+      const result = evidenceResult(admissions.verified ? "pass" : "skip", event.at);
       rows.push({
         id: `admission-${event.seq}`,
         type: "adjudication",
         typeLabel: "裁决",
         title: `裁决事件 #${text(event.seq)}`,
-        detail: `${eventLabel(event.type)}${event.pr ? ` · PR #${event.pr}` : ""}`,
+        detail: [baseDetail, result.note].filter(Boolean).join(" "),
         source: "本地账本",
         observedAt: event.at,
-        status: admissions.verified ? "pass" : "skip",
+        status: result.status,
+        statusLabel: result.label,
         limitation: "控制台只展示账本事件，不在界面内验证哈希链或签名。",
         open: () => showAdmission(event.seq),
       });
     }
     const readiness = document.readiness || {};
     for (const check of array(readiness.checks)) {
+      const baseDetail = readinessReason(check);
+      const rawStatus = check.status === "PASS" ? "pass" : check.status === "FAIL" ? "fail" : "skip";
+      const result = evidenceResult(rawStatus, readiness.generated_at);
       rows.push({
         id: `readiness-${check.name}`,
         type: "readiness",
         typeLabel: "就绪",
         title: checkLabel(check.name),
-        detail: readinessReason(check),
+        detail: [baseDetail, result.note].filter(Boolean).join(" "),
         source: "就绪检查",
         observedAt: readiness.generated_at,
-        status: check.status === "PASS" ? "pass" : check.status === "FAIL" ? "fail" : "skip",
+        status: result.status,
+        statusLabel: result.label,
         limitation: "远程检查在本地控制台中为未运行（SKIP），不代表通过。",
-        open: () => openReadinessDetail(check, readiness),
+        open: () => openReadinessDetail(check, readiness, result),
       });
     }
     const trust = document.trust || {};
     for (const item of array(trust.items)) {
-      const status =
+      const rawStatus =
         item.status === "verified" ? "pass" : item.status === "invalid" ? "fail" : item.status === "present" ? "attention" : "skip";
+      const baseDetail = trustNote(item);
+      const result = evidenceResult(rawStatus, trust.generated_at);
       rows.push({
         id: `trust-${item.id}`,
         type: "trust",
         typeLabel: "信任",
         title: item.kind === "environment" ? "admission 环境密钥" : item.name,
-        detail: trustNote(item),
+        detail: [baseDetail, result.note].filter(Boolean).join(" "),
         source: item.source || "信任元数据",
         observedAt: trust.generated_at,
-        status,
+        status: result.status,
+        statusLabel: result.label,
         limitation: "只展示元数据；不显示 secret、私钥或 token。",
         open: () => openTrustItemDetail(item, trust),
       });
@@ -1736,17 +2610,22 @@
     return rows;
   }
 
-  function openReadinessDetail(check, readiness) {
+  function openReadinessDetail(check, readiness, result) {
     openDrawer(checkLabel(check.name), [
       drawerSection(
         "状态",
         kv([
-          ["结果", checkBadge(check.status === "PASS" ? "pass" : check.status === "FAIL" ? "fail" : "skip")],
+          ["结果", evidenceBadge({ status: result.status, statusLabel: result.label })],
           ["来源", "就绪检查"],
           ["时间", formatTime(readiness.generated_at)],
         ])
       ),
-      drawerSection("说明", el("p", { text: readinessReason(check) })),
+      drawerSection(
+        "说明",
+        el("p", {
+          text: [readinessReason(check), result.note].filter(Boolean).join(" "),
+        })
+      ),
       drawerSection("限制", el("p", { text: "远程检查在本地控制台中为未运行（SKIP），不代表通过。界面不替代账本和 root 验证。" })),
     ]);
   }
@@ -1843,8 +2722,13 @@
     const countNode = el("span", { class: "muted small", text: `共 ${rows.length} 条` });
     const emptyNode = el(
       "div",
-      { class: "evidence-row evidence-empty" },
-      el("span", {}, el("strong", { text: "没有匹配的证据" }), el("small", { text: "调整筛选条件后重试。" }))
+      { class: "evidence-row evidence-empty", attrs: { role: "row" } },
+      el(
+        "span",
+        { attrs: { role: "cell" } },
+        el("strong", { text: "没有匹配的证据" }),
+        el("small", { text: "调整筛选条件后重试。" })
+      )
     );
     emptyNode.hidden = true;
 
@@ -1859,14 +2743,13 @@
         el("span", { attrs: { role: "columnheader" }, text: "来源" }),
         el("span", { attrs: { role: "columnheader" }, text: "时间" }),
         el("span", { attrs: { role: "columnheader" }, text: "状态" }),
-        el("span", { attrs: { role: "columnheader" }, text: "" })
+        el("span", { attrs: { role: "columnheader" }, text: "操作" })
       ),
       ...rows.map((row) => {
         const node = el(
-          "button",
+          "div",
           {
             class: "evidence-row",
-            type: "button",
             attrs: { role: "row" },
             onclick: row.open,
           },
@@ -1879,8 +2762,17 @@
           el("span", { attrs: { role: "cell" }, text: row.typeLabel }),
           el("span", { attrs: { role: "cell" }, text: row.source }),
           el("span", { attrs: { role: "cell" }, text: formatTime(row.observedAt) }),
-          el("span", { attrs: { role: "cell" } }, summaryBadge(row.status)),
-          el("span", { attrs: { role: "cell" }, text: "查看" })
+          el("span", { attrs: { role: "cell" } }, evidenceBadge(row)),
+          el(
+            "span",
+            { attrs: { role: "cell" } },
+            el("button", {
+              class: "link",
+              type: "button",
+              text: "查看",
+              attrs: { "aria-label": `查看 ${row.title}` },
+            })
+          )
         );
         rowNodes.push({ row, node });
         return node;
@@ -1907,11 +2799,11 @@
     }
     applyFilters();
 
-    const summaryCards = array(document.summary).map((item) =>
+    const summaryCards = array(document.summary).map(normalizeEvidenceItem).map((item) =>
       el(
         "article",
         { class: "summary-card" },
-        summaryBadge(item.status),
+        evidenceBadge(item),
         el("h3", { text: item.label }),
         el("p", { text: apiText(item.detail) }),
         el("button", {
@@ -2149,8 +3041,13 @@
     const countNode = el("span", { class: "muted small", text: `共 ${repos.length} 个仓库` });
     const emptyNode = el(
       "div",
-      { class: "repo-table-row repo-empty" },
-      el("span", {}, el("strong", { text: "没有匹配的仓库" }), el("small", { text: "调整搜索或状态筛选后重试。" }))
+      { class: "repo-table-row repo-empty", attrs: { role: "row" } },
+      el(
+        "span",
+        { attrs: { role: "cell" } },
+        el("strong", { text: "没有匹配的仓库" }),
+        el("small", { text: "调整搜索或状态筛选后重试。" })
+      )
     );
     emptyNode.hidden = true;
     const rowNodes = [];

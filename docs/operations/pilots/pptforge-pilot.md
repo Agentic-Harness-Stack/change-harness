@@ -1,6 +1,6 @@
 # PPTForge pilot activation
 
-Status: **not live; this is the true-release gate.** `v0.3.0` is a consumer
+Status: **not live; this is the true-release gate.** `v0.3.1` is a consumer
 setup preview, not a true release. Change Harness is not considered released
 until the PPTForge deployment below is complete and the protection evidence is
 recorded in [the v0.3 release gate](../../releases/v0.3.md). The product target

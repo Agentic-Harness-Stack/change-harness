@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "change-harness-merger"
-version = "0.3.0"
+version = "0.3.1"
 description = "Consumed-permit merger identity for the Change Harness hosted service"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -20,7 +20,7 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Typing :: Typed",
 ]
-dependencies = ["change-harness==0.3.0"]
+dependencies = ["change-harness==0.3.1"]
 
 [project.scripts]
 change-harness-merger = "merger.__main__:main"

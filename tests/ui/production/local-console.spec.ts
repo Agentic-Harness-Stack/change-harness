@@ -4,7 +4,10 @@ import {
   expectNoHorizontalScroll,
   expectNoSeriousAxeViolations,
   gotoLocalConsole,
+  localSessionToken,
   openLocalArea,
+  openLocalOverview,
+  openLocalView,
   setViewport,
   startPythonFixture,
   test,
@@ -127,14 +130,181 @@ test.describe("real local console", () => {
     await expect(page.locator("#add-repo")).toBeFocused();
   });
 
-  test("has no horizontal overflow at 1440 and 1280", async ({ page }) => {
+  test("renders the repositories and help views without leaking checkout paths or the session token", async ({
+    page
+  }) => {
+    await gotoLocalConsole(page, fixture.ready.url);
+    const token = localSessionToken(fixture.ready.url);
+    const root = String(fixture.ready.root ?? "");
+    expect(token).not.toBe("");
+
+    await openLocalView(page, "repos");
+    const repoTable = page.getByRole("table", { name: "仓库列表" });
+    await expect(repoTable).toBeVisible();
+    await expect(repoTable).toContainText("acme/demo");
+
+    await openLocalView(page, "help");
+    const helpView = page.locator("#view");
+    await expect(helpView).toContainText("帮助与术语");
+    await expect(helpView).toContainText("令牌");
+    await expect(helpView).toContainText("安全边界");
+
+    for (const area of Object.keys(LOCAL_AREAS) as Array<keyof typeof LOCAL_AREAS>) {
+      if (area !== "overview") await openLocalArea(page, area);
+      else await openLocalOverview(page);
+      const html = await page.locator("#view").innerHTML();
+      const text = await page.locator("#view").innerText();
+      if (root) {
+        expect(html, `local ${area} must not render the checkout path`).not.toContain(root);
+        expect(text, `local ${area} must not render the checkout path`).not.toContain(root);
+      }
+      expect(html, `local ${area} must not render the session token`).not.toContain(token);
+      expect(text, `local ${area} must not render the session token`).not.toContain(token);
+    }
+  });
+
+  test("requires a fresh observation before local evidence renders as passing", async ({
+    page
+  }) => {
+    const stale = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    await page.route("**/api/v1/repos/*/evidence", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (body.readiness) body.readiness.generated_at = stale;
+      if (body.trust) body.trust.generated_at = stale;
+      if (Array.isArray(body.summary)) {
+        body.summary = body.summary.map((item: Record<string, unknown>) => ({
+          ...item,
+          observed_at: stale
+        }));
+      }
+      await route.fulfill({ response, json: body });
+    });
+
+    await gotoLocalConsole(page, fixture.ready.url);
+    await openLocalArea(page, "evidence");
+
+    await expect(page.locator("#view")).toContainText("已过期");
+    await expect(page.locator("#view")).toContainText("最近一次观测超过 24 小时");
+  });
+
+  test("does not render a passing evidence result without an observation time", async ({
+    page
+  }) => {
+    await page.route("**/api/v1/repos/*/evidence", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (body.readiness) body.readiness.generated_at = null;
+      if (body.trust) body.trust.generated_at = null;
+      if (Array.isArray(body.summary)) {
+        body.summary = body.summary.map((item: Record<string, unknown>) => ({
+          ...item,
+          observed_at: null
+        }));
+      }
+      await route.fulfill({ response, json: body });
+    });
+
+    await gotoLocalConsole(page, fixture.ready.url);
+    await openLocalArea(page, "evidence");
+
+    await expect(page.locator("#view")).toContainText("未检查");
+    await expect(page.locator("#view")).toContainText("不能显示为通过");
+    await expect(page.locator(".summary-grid")).not.toContainText(
+      /本地\s*[:：]\s*通过/
+    );
+
+    const readinessRow = page
+      .locator(".evidence-row")
+      .filter({ hasText: "验证配置" })
+      .first();
+    await readinessRow.getByRole("button", { name: /查看/ }).click();
+    await expect(page.locator("#drawer")).toContainText("未检查");
+    await expect(page.locator("#drawer .status-pill.ok")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    const tracks = await page
+      .locator(".evidence-row")
+      .first()
+      .evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").length);
+    expect(tracks).toBe(6);
+  });
+
+  test("keeps sidebar controls named when the sidebar is collapsed", async ({ page }) => {
     await gotoLocalConsole(page, fixture.ready.url);
 
-    for (const width of [1440, 1280] as const) {
-      await setViewport(page, width);
+    await page.locator(".sidebar-collapse").click();
+    await expect(page.locator("#sidebar-toggle")).toBeChecked();
+
+    for (const [selector, name] of [
+      ["#add-repo", "添加仓库"],
+      ["#all-repos", "全部仓库"],
+      ["#help", "帮助与术语"],
+      ["#theme", "切换主题"]
+    ] as const) {
+      const control = page.locator(selector);
+      await expect(control).toBeVisible();
+      await expect(control).toHaveAccessibleName(new RegExp(name));
+    }
+
+    await expect(page.locator(".repo-row[data-repo-id]").first()).toHaveAccessibleName(
+      /acme\/demo/
+    );
+  });
+
+  test("retries a fatal load failure from the fatal state", async ({ page }) => {
+    let fail = true;
+    await page.route("**/api/v1/workspace", async (route) => {
+      if (!fail) {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: "{not-json"
+      });
+    });
+
+    await page.goto(fixture.ready.url);
+    const fatal = page.locator("#fatal");
+    await expect(fatal).toBeVisible();
+    await expect(fatal).toContainText("无法读取仓库");
+
+    const retry = fatal.getByRole("button", { name: "重试" });
+    await expect(retry).toBeVisible();
+    fail = false;
+    await retry.click();
+
+    await expect(fatal).toBeHidden();
+    await expect(page.locator("#view .hero")).toBeVisible();
+  });
+
+  test("has no horizontal overflow at 1440x1024 and true 1280x800", async ({ page }) => {
+    await gotoLocalConsole(page, fixture.ready.url);
+
+    for (const viewport of [
+      { width: 1440, height: 1024 },
+      { width: 1280, height: 800 }
+    ] as const) {
+      await setViewport(page, viewport.width, viewport.height);
+      expect(page.viewportSize()).toEqual(viewport);
+      await openLocalOverview(page);
+
       for (const area of Object.keys(LOCAL_AREAS) as Array<keyof typeof LOCAL_AREAS>) {
         await openLocalArea(page, area);
-        await expectNoHorizontalScroll(page, `local ${area} at ${width}`);
+        await expectNoHorizontalScroll(
+          page,
+          `local ${area} at ${viewport.width}x${viewport.height}`
+        );
+      }
+
+      for (const view of ["repos", "help"] as const) {
+        await openLocalView(page, view);
+        await expectNoHorizontalScroll(
+          page,
+          `local ${view} at ${viewport.width}x${viewport.height}`
+        );
       }
     }
   });
@@ -148,9 +318,45 @@ test.describe("real local console", () => {
       await expectNoSeriousAxeViolations(page, `local ${area}`);
     }
 
+    for (const view of ["repos", "help"] as const) {
+      await openLocalView(page, view);
+      await expectNoSeriousAxeViolations(page, `local ${view}`);
+    }
+
+    await openLocalOverview(page);
     await openLocalArea(page, "evidence");
     await page.locator(".evidence-row:not(.head)").first().click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expectNoSeriousAxeViolations(page, "local evidence drawer");
+  });
+
+  test("has dark-mode overflow and axe coverage across local views", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await gotoLocalConsole(page, fixture.ready.url);
+    expect(
+      await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches)
+    ).toBe(true);
+
+    await setViewport(page, 1280, 800);
+    await expectNoSeriousAxeViolations(page, "dark local overview");
+    await expectNoHorizontalScroll(page, "dark local overview at 1280x800");
+
+    for (const area of ["setup", "evidence", "trust", "operations"] as const) {
+      await openLocalArea(page, area);
+      await expectNoSeriousAxeViolations(page, `dark local ${area}`);
+      await expectNoHorizontalScroll(page, `dark local ${area} at 1280x800`);
+    }
+
+    for (const view of ["repos", "help"] as const) {
+      await openLocalView(page, view);
+      await expectNoSeriousAxeViolations(page, `dark local ${view}`);
+      await expectNoHorizontalScroll(page, `dark local ${view} at 1280x800`);
+    }
+
+    await openLocalOverview(page);
+    await openLocalArea(page, "evidence");
+    await page.locator(".evidence-row:not(.head)").first().click();
+    await expect(page.locator("#drawer")).toBeVisible();
+    await expectNoSeriousAxeViolations(page, "dark local evidence drawer");
   });
 });
