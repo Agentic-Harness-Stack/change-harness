@@ -1,0 +1,9 @@
+docs/design/admission/seat-registry.md
+docs/design/research/design-assurance-plan.md
+docs/design/ui/accessibility.md
+docs/design/ui/design-system.md
+docs/design/ui/product-system-v2/flows.md
+docs/design/ui/product-system-v2/product-brief.md
+docs/design/ui/product-system-v2/validation.md
+docs/design/verification/public-profile.md
+docs/operations/root/root-lifecycle-runbook.md

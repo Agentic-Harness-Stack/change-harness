@@ -1,6 +1,7 @@
 # Change Harness UI Accessibility
 
-> 状态：WCAG 2.2 AA 目标规范与差距清单（target + audit），2026-12-10。
+> 状态：WCAG 2.2 AA 目标规范与差距清单（target + audit），2026-12-10；
+> 2026-12-13 按 `74b3f62` 的 UI v2 与浏览器测试基座刷新现状部分。
 > 覆盖：本机控制台 `src/change_harness/local_ui/assets/` 与实验性 Remote UI
 > `services/control-plane/src/control_plane/remote_ui/`。
 > 本文不宣称已通过 WCAG 2.2 AA，也不宣称 Remote UI 已生产可用。
@@ -9,28 +10,33 @@
 
 本机控制台已经具备一批正确的无障碍基础：`lang="zh-CN"`、skip link、全局
 `:focus-visible`、`main tabindex="-1"`、图标按钮 `aria-label`、抽屉/对话框
-`aria-modal` 与 Esc 关闭、表单错误 `role="alert"`、toast live region、
+`aria-modal`、focus trap、背景 `inert`、Esc 关闭与关闭后焦点返回、手风琴
+`aria-expanded`/`aria-controls`、区域导航 `aria-current`、主题切换
+`aria-pressed`、表单错误 `role="alert"`、toast live region、
 `prefers-reduced-motion` 归零、表格 `th scope`。这些是“已有实现”，不是
 “已经验收”。
 
-主要差距：
+UI v2（#809/#810/#851/#870）已修复旧差距清单中的以下项，并由
+`tests/integration/ui/test_ui_a11y_static.py` 回归覆盖：
 
-1. 抽屉和“添加仓库”对话框没有焦点约束（focus trap），背景也没有 `inert`；
-   Tab 可以跑到模态之外，关闭前的焦点恢复只在“添加仓库”实现。
-2. 四阶段手风琴使用 `<button>` 但没有 `aria-expanded`/`aria-controls`，
-   屏幕阅读器无法获知展开状态。
-3. 区域导航只用 `.active` class，没有 `aria-current`。
-4. 路由切换与异步加载没有 live region 或标题焦点管理，页面内容变化可能
+- 抽屉/“添加仓库”对话框的 focus trap、背景 `inert` 与焦点返回；
+- 四阶段手风琴的 `aria-expanded`/`aria-controls`；
+- 区域导航的 `aria-current="page"`；
+- Light 主题 `--faint` 的 AA 对比度（`#6b746e`）；
+- 主题切换的 `aria-pressed` 与状态相关标签；
+- Remote UI 的 skip link、`:focus-visible`、`aria-current` 与 `lang="zh-CN"`。
+
+截至 `74b3f62` 仍存在的差距：
+
+1. 路由切换与异步加载没有 live region 或标题焦点管理，页面内容变化可能
    不被播报。
-5. Light 主题的 `--faint: #717a74` 在 `#fafaf8` 上约 4.24:1，低于普通
-   文本 4.5:1；它被用于 12px 文本。
-6. 主题切换按钮没有 `aria-pressed`，标签不随状态变化。
-7. 表格横向滚动容器 `.table-wrap` 不可键盘聚焦，也没有可访问名称。
-8. Fatal 错误容器是 `role="alert"`，但焦点不会移到错误处。
-9. Remote UI 没有 skip link、没有显式 `:focus-visible`、没有
-   `aria-current`；错误页不移动焦点。
-10. 仓库/CI 没有 Playwright 或 axe-core，因此上述项没有浏览器级回归门禁；
-    详见 [testing.md](testing.md)。
+2. 表格横向滚动容器 `.table-wrap` 不可键盘聚焦，也没有可访问名称。
+3. Fatal 错误容器是 `role="alert"`，但焦点不会移到错误处。
+4. Drawer 标题仍是 `<strong>`，不是 heading。
+5. “添加仓库”的错误没有通过 `aria-describedby`/`aria-invalid` 关联输入。
+6. Remote UI 错误页仍不移动焦点。
+7. 浏览器级回归门禁存在（`tests/ui` 的 Playwright + axe-core），但
+   `ui-browser` 不是 required check；详见 [testing.md](testing.md)。
 
 ## 2. 范围与假设
 
@@ -41,8 +47,9 @@
 - 支持边界：本机控制台是当前产品界面；Remote UI 是 experimental，
   本文只规定其可达性目标，不声称生产支持。
 - 未观测：没有运行中的 Remote UI 实例；本次未用真实屏幕阅读器做人工
-  会话；Playwright/axe 未安装。因此“现状”以 DOM/CSS 静态审计为准，
-  所有浏览器行为项标记为待验证。
+  会话。浏览器测试基座已存在（`tests/ui`，Playwright + axe-core），本次
+  未在本机运行完整套件。因此“现状”以 DOM/CSS 静态审计与静态回归测试为准，
+  依赖真实浏览器/人工会话的行为项标记为待验证。
 
 ## 3. WCAG 2.2 AA 逐项要求
 
@@ -51,28 +58,28 @@
 
 | SC | 要求 | 本机现状 | Remote 现状 | 行动 |
 |---|---|---|---|---|
-| 1.3.1 Info and Relationships | 结构、列表、表格、标签可由程序确定 | 部分：`ol/ul/dl/table`、`th scope` 已有；手风琴缺 `aria-expanded`；导航缺 `aria-current` | 部分：`facts/badges` 用 `dl`、`config` 用 `th scope="row"`；导航缺 `aria-current` | 补 ARIA 状态；见 §5.1 |
+| 1.3.1 Info and Relationships | 结构、列表、表格、标签可由程序确定 | 部分：`ol/ul/dl/table`、`th scope`、手风琴 `aria-expanded`/`controls`、导航 `aria-current` 已有；`.table-wrap` 无名称，drawer 标题仍为 `<strong>` | 部分：`facts/badges` 用 `dl`、`config` 用 `th scope="row"`、导航有 `aria-current` | 补表格滚动区名称与 drawer heading；见 §5.1 |
 | 1.3.2 Meaningful Sequence | DOM 顺序有意义 | 已具备：header → main → drawer/dialog；CSS 不改变阅读顺序 | 已具备 | 保持 |
-| 1.4.3 Contrast (Minimum) | 普通文本 ≥4.5:1，大文本 ≥3:1 | 部分：Light `--faint` 4.24:1 | 部分：Remote 未逐对验证；迁移 token 后需重测 | 改为 `#6b746e`；自动化 |
+| 1.4.3 Contrast (Minimum) | 普通文本 ≥4.5:1，大文本 ≥3:1 | 已具备：Light `--faint` `#6b746e` 通过 token 测试 | 部分：Remote 未逐对验证；迁移 token 后需重测 | 保持 token 测试 |
 | 1.4.4 Resize Text | 200% 可读 | 待验证 | 待验证 | Playwright 200% |
-| 1.4.10 Reflow | 320px 宽无需双向滚动 | 部分：表格在 `.table-wrap` 内滚动，但容器不可聚焦 | 待验证：`table.config` 无滚动包装 | 给滚动区 `tabindex/role/aria-label`；移动端验证 |
+| 1.4.10 Reflow | 320px 宽无需双向滚动 | 部分：表格在 `.table-wrap` 内滚动，但容器不可聚焦/无名称 | 待验证：`table.config` 无滚动包装 | 给滚动区 `tabindex/role/aria-label`；移动端验证 |
 | 1.4.11 Non-text Contrast | UI 组件/图形 ≥3:1 | 部分：focus ring 与边框需逐项验证 | 部分：链接 focus 仅下划线 | 统一 focus ring |
 | 1.4.12 Text Spacing | 行高/字距调整不裁切 | 待验证 | 待验证 | 注入间距样式测试 |
 | 1.4.13 Content on Hover or Focus | 悬浮/聚焦内容可关闭、可 hover、持久 | 不适用：无自定义 tooltip | 不适用 | 不新增不可关闭 tooltip |
-| 2.1.1 Keyboard | 所有功能可键盘完成 | 部分：原生控件可键盘；滚动表格不可聚焦 | 部分：链接/按钮可键盘；无 skip link | 补滚动区与焦点环 |
-| 2.1.2 No Keyboard Trap | 焦点不被困住 | 部分：无 trap，因此不困住，但模态不完整 | 部分：无 trap | 实现可退出的模态 trap |
+| 2.1.1 Keyboard | 所有功能可键盘完成 | 部分：原生控件可键盘；`.table-wrap` 不可聚焦 | 部分：链接/按钮可键盘；skip link 已有 | 补滚动区与焦点环 |
+| 2.1.2 No Keyboard Trap | 焦点不被困住 | 已具备：focus trap、背景 `inert`、Esc 与关闭后焦点返回 | 部分：无模态 trap | 保持本地 trap；Remote 如新增模态需同样可退出 |
 | 2.2.2 Pause, Stop, Hide | 自动更新可暂停/停止/隐藏 | 部分：toast 1.8s 自动消失；无暂停 | 部分：无自动移动内容 | toast 不承载唯一信息；提供持久错误 |
-| 2.4.1 Bypass Blocks | 跳过重复内容 | 已具备：skip link → `#main` | 目标：无 skip link | 远程加 skip link |
-| 2.4.3 Focus Order | 焦点顺序合理 | 部分：无模态 trap；路由后焦点不移动 | 部分 | 见 §5.2 |
+| 2.4.1 Bypass Blocks | 跳过重复内容 | 已具备：skip link → `#main` | 已具备：skip link → `#main` | 保持 |
+| 2.4.3 Focus Order | 焦点顺序合理 | 部分：模态 trap 已有；路由后焦点不移动 | 部分 | 补路由焦点；见 §5.2 |
 | 2.4.6 Headings and Labels | 标题/标签描述主题 | 已具备：h1 sr-only，页面 h2，区块 h3 | 已具备：每页 h1 | 保持层级连续 |
-| 2.4.7 Focus Visible | 键盘焦点可见 | 已具备：`:focus-visible` 2px accent；`main` 例外 | 部分：仅链接/退出按钮 hover/focus 下划线 | 远程补统一 focus ring |
+| 2.4.7 Focus Visible | 键盘焦点可见 | 已具备：`:focus-visible` 2px accent；`main` 例外 | 已具备：统一 `:focus-visible` | 保持 |
 | 2.4.11 Focus Not Obscured (Minimum) | 焦点不被 sticky/overlay 完全遮挡 | 部分：sticky topbar；无 scroll-padding | 待验证 | `scroll-padding-top` |
 | 2.5.7 Dragging Movements | 无必须拖拽的操作 | 已具备：无拖拽 | 已具备 | 保持 |
-| 2.5.8 Target Size (Minimum) | 目标 ≥24×24 CSS px | 已具备（图标 34px；链接接近 24px）；44px 仅推荐 | 部分：文本链接未测 | 移动端主操作 ≥44px |
-| 3.2.6 Consistent Help | 帮助机制位置一致 | 已具备：header “帮助” | 目标：无帮助入口 | 统一位置或明确不提供 |
+| 2.5.8 Target Size (Minimum) | 目标 ≥24×24 CSS px | 已具备（图标 34px；链接接近 24px）；44px 仅推荐 | 部分：文本链接未测 | 44px 仅作为移动/触控建议，不是 AA 缺口 |
+| 3.2.6 Consistent Help | 帮助机制位置一致 | 已具备：侧栏“帮助与术语” | 目标：无帮助入口 | 统一位置或明确不提供 |
 | 3.3.7 Redundant Entry | 不重复要求已输入信息 | 已具备：单表单流程 | 已具备：OAuth 不重复 | 保持 |
 | 3.3.8 Accessible Authentication | 不要求认知测试/记忆密码 | 已具备：token 从 URL fragment 注入；无密码 | 已具备：GitHub OAuth；无 CAPTCHA | 保持，不添加认知挑战 |
-| 4.1.2 Name, Role, Value | 控件名称/角色/状态可编程 | 部分：手风琴/主题切换缺状态 | 部分：导航缺当前项 | 补 ARIA |
+| 4.1.2 Name, Role, Value | 控件名称/角色/状态可编程 | 部分：手风琴/主题切换状态已有；`.table-wrap` 仍缺名称 | 部分：导航已有当前项 | 补表格名称 |
 | 4.1.3 Status Messages | 状态消息无需聚焦即可播报 | 部分：toast 有；路由/加载/错误不完整 | 部分：无 live region | 见 §5.3 |
 
 补充：Remote UI 的 OAuth 登录满足 3.3.8 的“无密码/无认知测试”方向；
@@ -84,9 +91,10 @@
 
 - 状态必须同时有文本、形状/圆点和颜色；现有 `.state-badge` 与
   `.badge` 都输出文本，符合“不只靠颜色”。
-- 禁止用绿色表示“已配置”或“未验证”；绿色只用于 `ok`（已受保护/
+- 禁止用绿色表示“配置中”或“未验证”；绿色只用于 `ok`（保护已生效/
   通过/已验证）。
-- Light `--faint` 改为 `#6b746e`（4.62:1）；若保留 `#717a74`，只能用于
+- Light `--faint` 当前为 `#6b746e`，已通过 token 对比度测试；`#717a74`
+  是旧值，不应再作为当前缺口引用。若回退到 `#717a74`，只能用于
   ≥24px 或 ≥18.66px bold 的大文本，不得用于 `.task-detail` 12px。
 - 边框、focus ring、选中态属于非文本对比要求（1.4.11）：focus ring
   与相邻背景至少 3:1；当前 accent 在深色背景约 9.72:1，满足。
@@ -94,10 +102,10 @@
 ### 4.2 主题
 
 - 深色为默认品牌主题；Light 跟随 `prefers-color-scheme`，显式切换持久化
-  到 `localStorage("ch_ui_theme")`（`app.js:1479`）。
+  到 `localStorage("ch_ui_theme")`（`app.js:3052,3069`）。
 - 主题切换必须保持当前路由、滚动位置与焦点；不得触发整页重载。
-- `color-scheme: dark light` 已声明（`index.html:6`）；Remote UI 使用
-  `color-scheme: light dark`（`assets.py:22`），目标统一。
+- 本机 `color-scheme` 已声明（`index.html:6`）；Remote UI 使用
+  `color-scheme: light dark`（`remote_ui/assets.py:27,58-60`），目标统一。
 - 在 forced-colors/high contrast 模式下，不能依赖背景图或 `box-shadow`
   表达边界；保留 1px 实线边框与文本。
 
@@ -153,7 +161,7 @@ div#add-repo-dialog[role="dialog"][aria-modal="true"][aria-labelledby][aria-desc
   `aria-hidden="true"` 与 `focusable="false"`（现有品牌 SVG 已如此）。
 - 表格：`th scope="col"`（本机 `table()`），`th scope="row"`（Remote
   config table）；表格前提供 caption 或可访问名称。
-- 状态徽章：文本必须自解释，如“未验证”“已受保护”，不能只有“OK”。
+- 状态徽章：文本必须自解释，如“未验证”“保护已生效”，不能只有“OK”。
 
 ### 5.2 焦点顺序与模态
 
@@ -161,24 +169,24 @@ div#add-repo-dialog[role="dialog"][aria-modal="true"][aria-labelledby][aria-desc
 → 帮助 → 主题 → 刷新 → 区域导航 → 主内容控件。抽屉打开后：抽屉关闭 →
 抽屉内容；对话框打开后：路径输入 → owner/name → 取消 → 添加（或标题关闭）。
 
-必须实现：
+必须实现（除标注“已实现”外仍为目标）：
 
-1. **Skip link**：第一个 Tab 可见；激活后焦点落到 `#main`，并让 `#main`
-   的焦点可见（例如聚焦其中 h1 或显示 outline）。
-2. **抽屉/对话框 focus trap**：打开时保存 `document.activeElement`；
-   将背景设为 `inert`（或 `aria-hidden` + 禁止交互）；Tab/Shift+Tab 在
-   模态内循环；Esc 关闭；关闭后焦点返回触发元素。当前 `openDrawer` 只
-   聚焦关闭按钮（`app.js:419`），没有 trap；`openAddRepo` 保存并恢复焦点
-   （`app.js:1429`、`1438`），但同样没有 trap。
+1. **Skip link（已实现）**：第一个 Tab 可见；激活后焦点落到 `#main`。
+2. **抽屉/对话框 focus trap（已实现）**：打开时保存
+   `document.activeElement`，背景设为 `inert`，Tab/Shift+Tab 在模态内循环，
+   Esc 关闭，关闭后焦点返回触发元素；见 `setShellInert`、`trapFocus` 与
+   `state.lastFocus`（`app.js:700-745,2997-3011`），静态测试断言 trap/inert/restore。
 3. **抽屉/对话框滚动锁定**：打开时阻止背景滚动，关闭时恢复；不能通过
    遮罩点击之外的路径让焦点落到背景。
 4. **路由切换**：`hashchange` 后把焦点移到新页面主标题或 `#main`，并通过
-   live region 播报页面名称；不要只在 `document.title` 更新。
+   live region 播报页面名称；不要只在 `document.title` 更新。当前仍未实现
+   （`app.js:2924-2995`）。
 5. **Fatal 错误**：`role="alert"` 保持，但把焦点移到错误标题或将错误放在
    `main` 开头并聚焦；错误恢复动作（重新运行 `ch ui`）必须可键盘到达。
+   当前 `setFatal` 只替换内容，不移动焦点（`app.js:419-423`）。
 6. **Sticky 顶栏**：`scroll-padding-top` ≥ 顶栏高度；锚点/焦点滚动后不被
    遮挡（2.4.11）。
-7. **无键盘陷阱**：模态 trap 必须允许 Esc 退出；非模态区域不得拦截 Tab。
+7. **无键盘陷阱（已实现）**：模态 trap 允许 Esc 退出；非模态区域不拦截 Tab。
 
 ### 5.3 状态播报
 
@@ -201,7 +209,8 @@ toast 1.8s 消失不应承载唯一错误信息；错误必须同时留在页面
 - Landmarks：`header`（顶部栏）、`nav[aria-label="仓库区域"]`、`main`、
   `aside[role="dialog"]`。隐藏的抽屉/对话框因 `hidden` 不进入可访问树。
 - 标题层级：全局 `h1`（sr-only）→ 页面 `h2` → 区块 `h3` → 子块 `h4`；
-  对话框 `h2`；不要把视觉大小当作层级。
+  对话框 `h2`；不要把视觉大小当作层级。当前 drawer 标题仍是 `<strong>`
+  （`index.html:120`），是待修复项。
 - 列表：下一步是 `ol`，保护依据/证据摘要是 `ul/ol`，键值对是 `dl`；
   不要用一串 `div` 模拟列表。
 - 命令块：`<code>` 内容可读；复制按钮名称为“复制”，复制后按钮文本变
@@ -235,20 +244,19 @@ toast 1.8s 消失不应承载唯一错误信息；错误必须同时留在页面
 - 文本间距覆盖（line-height 1.5、paragraph 2、letter-spacing .12em、
   word-spacing .16em）后仍可读。
 - 动效：`#view` 160ms、toast 150ms；`prefers-reduced-motion: reduce`
-  下全部 `animation/transition: none`（`styles.css:1150`）。不得新增
+  下全部 `animation/transition: none`（`styles.css:2215`）。不得新增
   自动播放、闪烁或无限循环动画。
 - Toast 自动消失不构成“必须暂停”的内容，但错误/成功结果必须在页面
   持久可见或可再次获取。
 
 ## 8. Remote UI 专项
 
-- 当前 `<html lang="en">` 与全英文文案一致；若迁移为中文优先，必须把
-  `lang` 改为 `zh-CN`，并对保留的英文技术词使用 `lang="en"` 包裹或确保
-  上下文可读。不得出现中文页面仍声明 `lang="en"`。
-- 加 skip link → `main`；给 `nav.links` 当前页加 `aria-current="page"`。
-- 统一 focus-visible：链接、退出按钮、OAuth 按钮、返回登录链接。
-- 错误页焦点移到 `h1` 或错误面板；`role="alert"` 只用于动态错误，不要
-  让整页静态错误重复播报。
+- 当前 Remote 页面声明 `lang="zh-CN"`，文案已中文化；保留的英文技术词
+  按上下文可读处理。不得出现中文页面仍声明 `lang="en"`。
+- skip link → `main` 与 `nav.links` 当前页 `aria-current="page"` 已实现。
+- 统一 `:focus-visible` 已覆盖链接、退出按钮、OAuth 按钮与返回登录链接。
+- 错误页焦点仍未移动；目标是把焦点移到 `h1` 或错误面板，`role="alert"`
+  只用于动态错误，不要让整页静态错误重复播报。
 - 配置表/审计表在窄屏使用可聚焦滚动容器或改为定义列表；不得让整页
   横向滚动。
 - `.badge.good/.bad/.neutral` 的值文本必须自解释（如 `verified` 与
@@ -260,15 +268,20 @@ toast 1.8s 消失不应承载唯一错误信息；错误必须同时留在页面
 
 ## 9. 人工与自动化验证
 
-### 9.1 自动化（目标，当前缺失）
+### 9.1 自动化（已有基座，门禁未 required）
 
-- axe-core：每页/每状态跑 `wcag2a`、`wcag2aa`、`wcag21aa`、`wcag22aa`；
-  阻断 serious/critical；颜色对比在 Light/Dark 各跑一次。
-- Playwright：键盘路径、焦点 trap、跳转链接、200%/400% 缩放、reduced
-  motion、320px 重排、表格滚动、live region 文本。
-- 对比度 token 脚本：对 §4.3 组合计算并阻断低于阈值。
+- axe-core：`tests/ui` 已使用 `@axe-core/playwright` 4.14.1，对原型与真实
+  local/Remote 页面按 serious/critical 阻断。
+- Playwright：`tests/ui` 覆盖原型与真实 local/Remote surface，包括 skip
+  link、键盘导航、Escape 关闭模态与页面级 axe 检查。
+- 对比度 token 脚本：`tests/integration/ui/test_ui_a11y_static.py` 已覆盖
+  Light `--faint`；§4.3 的全组合矩阵仍是目标。
+- 200%/400% 缩放、reduced motion、320px 重排与 live region 文本的浏览器
+  断言仍是目标。
 - HTML 契约测试：现有 `tests/integration/ui/test_ui_server.py` 已覆盖
   HTML/JS、路由、四状态、无 secret/绝对路径；继续保留。
+- CI：`.github/workflows/ci.yml` 的 `ui-browser` 运行上述浏览器套件，但
+  按设计不是 required check；浏览器回归会可见失败而不扩大 required 集合。
 
 ### 9.2 人工
 
@@ -284,19 +297,12 @@ toast 1.8s 消失不应承载唯一错误信息；错误必须同时留在页面
 
 | 优先级 | 差距 | 影响 SC | 修复方向 | 证据 |
 |---|---|---|---|---|
-| P0 | 抽屉/对话框无 focus trap、背景非 inert | 2.1.2、2.4.3 | trap + inert + 返回焦点 | `app.js:419`、`1429` |
-| P0 | Light `--faint` 对比度 4.24:1 | 1.4.3 | 改 `#6b746e` | `styles.css:10`、`44` |
-| P1 | 手风琴无 `aria-expanded/controls` | 1.3.1、4.1.2 | 补 ARIA 与 `hidden` | `app.js:845` |
-| P1 | 区域导航无 `aria-current` | 1.3.1、4.1.2 | 当前项标记 | `app.js:338` |
-| P1 | 路由/加载无播报、焦点不移动 | 2.4.3、4.1.3 | live region + 标题焦点 | `app.js:1376` |
-| P1 | 表格滚动容器不可聚焦/无名称 | 2.1.1、4.1.3 | `tabindex=0 role=region aria-label` | `styles.css:795` |
-| P1 | 主题切换无状态 | 4.1.2 | `aria-pressed`/动态标签 | `index.html:34` |
-| P2 | Fatal 错误不移动焦点 | 2.4.3 | 聚焦错误标题 | `app.js:249` |
-| P2 | Drawer 标题是 `strong` 非 heading | 1.3.1 | 改 `h2` | `index.html:52` |
-| P2 | 表单错误未关联输入 | 3.3.1、1.3.1 | `aria-describedby`/`aria-invalid` | `index.html:67` |
-| P2 | Remote 无 skip link/focus-visible/aria-current | 2.4.1、2.4.7、1.3.1 | 统一 shell | `assets.py:334` |
-| P2 | Remote 语言/i18n 分叉 | 3.1.1、3.1.2 | 统一 key + `lang` | `assets.py:359` |
-| P3 | 目标尺寸 44px 未覆盖移动主操作 | 2.5.8（24px 已满足） | 移动端增大 | `styles.css:363` |
+| P1 | 路由/加载无播报、焦点不移动 | 2.4.3、4.1.3 | live region + 标题焦点 | `app.js:2924-2995` |
+| P1 | 表格滚动容器不可聚焦/无名称 | 2.1.1、4.1.3 | `tabindex=0 role=region aria-label` | `app.js:389` |
+| P2 | Fatal 错误不移动焦点 | 2.4.3 | 聚焦错误标题 | `app.js:419-423` |
+| P2 | Drawer 标题是 `strong` 非 heading | 1.3.1 | 改 `h2` | `index.html:120` |
+| P2 | 表单错误未关联输入 | 3.3.1、1.3.1 | `aria-describedby`/`aria-invalid` | `index.html:127-146` |
+| P2 | Remote 错误页不移动焦点 | 2.4.3 | 聚焦 `h1` 或错误面板 | `remote_ui/assets.py:1417` |
 
 ## 11. 验收清单
 
@@ -313,7 +319,9 @@ toast 1.8s 消失不应承载唯一错误信息；错误必须同时留在页面
 ## 12. 非声明
 
 - 本文不是 WCAG 2.2 AA 合规证书，也不是生产支持声明。
-- 未运行 Playwright/axe-core 与真实屏幕阅读器会话；浏览器行为项待验证。
+- 浏览器测试基座存在，但本页未记录一次完整的本地套件运行结果；未进行
+  真实屏幕阅读器会话。依赖浏览器/人工会话的行为项仍待验证。
+- `ui-browser` 不是 required check；门禁存在不等于合并被强制阻断。
 - Remote UI 仍为 experimental；不得据此宣称 hosted、生产或多租户支持。
 - 不改变裁决、证据、permit、ledger 的权威来源；无障碍修复不得引入
   UI-only 业务逻辑。

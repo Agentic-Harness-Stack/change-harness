@@ -1,0 +1,10 @@
+docs/adr/0049-upgrade-bootstrap-independent-of-the-gate.md
+docs/design/design-contract.md
+docs/design/ui/README.md
+docs/design/ui/content.md
+docs/design/ui/product-system-v2/README.md
+docs/design/ui/product-system-v2/penpot.md
+docs/design/ui/product-system-v2/prototype/screenshots/README.md
+docs/design/verification/conformance-vectors.md
+docs/operations/release-setup.md
+docs/user-guide.md

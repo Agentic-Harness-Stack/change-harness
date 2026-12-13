@@ -120,13 +120,15 @@ ch bootstrap
 
 不带参数时使用默认值：模式为 shadow（只报告、不拦截），自主等级为 R0，布局为 lightweight。生成的调用文件通过 `--ref` 指定的固定版本引用 Change Harness，建议在进入强制模式前固定到一个经过核验的版本，而不是直接引用会移动的分支。
 
-确认生成内容无误后，再按需提升模式：
+确认生成内容无误后，再按需提升模式。已有文件与目标内容不同时，`ch bootstrap`
+默认跳过；要让 `--mode`/`--ref` 的升级生效，必须在同一命令加 `--force`：
 
 ```bash
-ch bootstrap --mode enforce --ref <经过核验的版本>
+ch bootstrap --mode enforce --ref <经过核验的版本> --force
 ```
 
-已有的自定义文件和配置会被保留；需要覆盖时才使用 `--force`。各参数的完整含义可通过 `ch bootstrap --help` 查看。
+只预览而不写入时使用 `--dry-run`。不加 `--force` 的第二次运行只会报告跳过并保留
+旧配置。各参数的完整含义可通过 `ch bootstrap --help` 查看。
 
 ## 5. 配置 root 与信任策略
 
@@ -232,9 +234,10 @@ ch doctor
 
 ### 8.3 当前能自动处理哪些变更
 
-跑通后，门禁当前可自动合并 R0 级变更，主要包括文档类修改、测试代码，以及带来源证明的依赖更新。
-
-触及工作流、策略、门禁代码或 root 目录等更高风险路径的变更会被默认拒绝，需要对应的评审席位或 root 批准。这些能力的启用条件见[第 11 章](#11-提升自主等级)。
+跑通后，门禁当前可自动合并的 R0 级变更主要是文档类修改。测试代码按策略至少为
+R1；依赖更新按策略为 R2（默认消费者策略把 `dependency_risk` 设为 C0），它们
+不属于当前 R0 预览的自动通道，需要相应的评审席位或 root 批准。这些能力的启用
+条件见[第 11 章](#11-提升自主等级)。
 
 ## 9. 日常使用
 
@@ -242,10 +245,12 @@ ch doctor
 
 ```bash
 ch observe --repo .
-ch why <变更路径> --policy policies/consumer.policy.json
+ch why <变更ID> --path <变更路径> --policy policies/consumer.policy.json
 ```
 
-`observe` 基于实际差异重新计算风险，只做本地反馈，不能授权合并。`why` 解释一次裁决的依据，同样只读、不授权。
+`observe` 基于实际差异重新计算风险，只做本地反馈，不能授权合并。`why` 的第一个
+参数是变更 ID，不是文件路径；路径通过 `--path`（或 `--repo/--base/--head` 差异）
+提供。`why` 同样只读、不授权。
 
 ### 9.2 本地控制台与保护状态
 
@@ -298,7 +303,7 @@ R1 及以上当前不会自动放行，需要先具备对应的前置条件：
 评审席位通过 `ch reviewer` 管理，可查看三个席位、密钥编号和独立性：
 
 ```bash
-ch reviewer setup
+ch reviewer setup --plan <reviewer-plan.json>
 ch reviewer status
 ```
 
@@ -307,7 +312,10 @@ ch reviewer status
 ## 12. 运维
 
 - **升级与回退**：控制平面使用 SQLite 备份接口，支持按镜像摘要回退，升级前应在干净环境演练，见 [升级说明](operations/control-plane-upgrade.md)。
-- **版本固定**：通过 `ch pin apply` 应用经过评审的固定记录，记录之外的任何内容都会被拒绝。
+- **版本固定**：通过
+  `ch pin apply --root . --record establishments/<slug>.pin.json --actor <github-login>`
+  应用经过评审的固定记录（可先加 `--dry-run`），记录之外的任何内容都会被拒绝。
+  说明见 [root adoption](operations/root/root-adoption.md)。
 - **已知缺口**：当前能力与后续规划之间的差异集中记录在 [known-gaps](operations/known-gaps.md)，属于待处理项，运维时需要纳入跟踪。
 - **紧急停止**：冻结属于人工操作，包括以 root 身份绕过规则、停用应用和轮换密钥；自动冻结机制仍在设计中。
 

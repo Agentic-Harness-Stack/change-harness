@@ -1,0 +1,9 @@
+docs/design/adoption/first-value.md
+docs/design/research/design-decision-register.md
+docs/design/ui/content-local.md
+docs/design/ui/local-console.md
+docs/design/ui/product-system-v2/information-architecture.md
+docs/design/ui/product-system-v2/product-design-system.md
+docs/design/ui/remote-ui.md
+docs/operations/control-plane-publication-wire.md
+docs/operations/v0.2-release-acceptance.md

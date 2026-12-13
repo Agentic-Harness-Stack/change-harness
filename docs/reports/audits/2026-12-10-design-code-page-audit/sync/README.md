@@ -23,3 +23,4 @@
 - [2026-12-11T07:04Z post-merge sync](2026-12-11T0704.md)
 - [2026-12-11T07:32Z post-#858 sync](2026-12-11T0732.md)
 - [2026-12-11T08:45Z D6 source closure](2026-12-11T0845.md)
+- [2026-12-13T02:40Z current-main coverage](2026-12-13T0240.md)

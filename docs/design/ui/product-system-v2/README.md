@@ -71,17 +71,23 @@ prototype with:
 It is intentionally not wired to any API. Do not treat mock values as product
 truth.
 
-## What this round does not do
+## What the 2026-12-11 design round did not do
 
-- No production UI implementation or CSS changes.
+- No production UI implementation or CSS changes in that round.
 - No mobile design.
 - No release/tag/PyPI changes; release freeze stays.
 - No backend/API, auth, tenant, HA, or Managed HSM changes.
 - No production claims for Remote UI or target service.
 
+The v2 local shell (#851) and the Remote UI alignment (#870) landed after this
+design round; this section describes the round, not the current tree.
+
 ## Penpot status
 
-The approved primary tool is Penpot Cloud. A Penpot file cannot be created
-without a signed-in workspace, so this checkout contains the Penpot-ready
-specification and a clickable reference prototype. See
-[penpot.md](penpot.md) for the exact file structure and build steps.
+The approved primary tool is Penpot Cloud. The editable Penpot Cloud file
+exists (created 2026-12-11, `Change Harness UI v2 — Product System`). It is
+private to the signed-in owner; the file URL is recorded in the team workspace,
+not in this public document. This checkout contains the Penpot-ready
+specification and a clickable reference prototype. See [penpot.md](penpot.md)
+for the exact file structure, current contents, and the remaining native
+component library work.

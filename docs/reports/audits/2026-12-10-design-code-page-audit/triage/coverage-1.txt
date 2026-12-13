@@ -1,0 +1,10 @@
+docs/adr/0026-verdict-phase-supply-is-explicit.md
+docs/design/authority/c0-definition.md
+docs/design/research/standards-claim-register.md
+docs/design/ui/content-remote.md
+docs/design/ui/page-inventory.md
+docs/design/ui/product-system-v2/page-specs.md
+docs/design/ui/product-system-v2/prototype/README.md
+docs/design/ui/testing.md
+docs/operations/release-artifact-freeze.md
+docs/releases/v0.2.md
