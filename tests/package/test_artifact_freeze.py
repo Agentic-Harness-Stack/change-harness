@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 if __package__ and __package__.split(".")[0] == "tests":
@@ -265,6 +266,46 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(manifest["source"]["commit"], COMMIT)
         self.assertTrue(manifest["source"]["commit_verified"])
         self.assertFalse(manifest["source"]["dirty"])
+
+
+class WorktreeCleanlinessTests(unittest.TestCase):
+    """A freeze must not claim a clean source when cleanliness is unproven."""
+
+    def test_missing_git_is_reported_dirty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(freeze.shutil, "which", return_value=None):
+                self.assertTrue(freeze.worktree_dirty(Path(tmp)))
+
+    def test_unusable_git_result_is_reported_dirty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(freeze, "_git", return_value=None):
+                self.assertTrue(freeze.worktree_dirty(Path(tmp)))
+
+    def test_nonzero_git_status_is_reported_dirty(self) -> None:
+        failed = subprocess.CompletedProcess(
+            args=["git", "status"], returncode=128, stdout="", stderr="fatal"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(freeze, "_git", return_value=failed):
+                self.assertTrue(freeze.worktree_dirty(Path(tmp)))
+
+    def test_require_clean_refuses_an_unverifiable_checkout(self) -> None:
+        failed = subprocess.CompletedProcess(
+            args=["git", "status"], returncode=128, stdout="", stderr="fatal"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(freeze, "_git", return_value=failed):
+                with self.assertRaises(freeze.FreezeError):
+                    freeze.require_clean(Path(tmp), allow_dirty=False)
+                self.assertTrue(freeze.require_clean(Path(tmp), allow_dirty=True))
+
+    def test_clean_git_status_still_reports_clean(self) -> None:
+        clean = subprocess.CompletedProcess(
+            args=["git", "status"], returncode=0, stdout="", stderr=""
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(freeze, "_git", return_value=clean):
+                self.assertFalse(freeze.worktree_dirty(Path(tmp)))
 
 
 class RefusalTests(unittest.TestCase):

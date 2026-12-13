@@ -150,9 +150,19 @@ def resolve_commit(root: Path, requested: str | None) -> tuple[str | None, bool]
 
 
 def worktree_dirty(root: Path) -> bool:
+    """Whether the checkout has tracked changes, or cleanliness is unproven.
+
+    A release manifest claims ``source.dirty: false`` as evidence that the
+    artifacts were frozen from an exact, reproducible commit. If ``git status``
+    cannot run (no git, timeout, non-zero exit) that claim cannot be made, so
+    the checkout must be treated as dirty: the safe answer is "cannot prove
+    clean", never "clean". This matches ``_source_is_dirty`` in
+    ``scripts/ops/build_action_bundle.py`` and lets ``require_clean`` refuse an
+    unverifiable source instead of publishing a false-clean manifest.
+    """
     result = _git(root, "status", "--porcelain", "--untracked-files=no")
     if result is None or result.returncode != 0:
-        return False
+        return True
     return bool(result.stdout.strip())
 
 
