@@ -18,7 +18,7 @@ tokens; it is not a separate visual language.
 | `--border-strong` | `#c9d4cc` | Inputs, emphasized borders |
 | `--text` | `#15201a` | Primary text |
 | `--muted` | `#65716a` | Secondary text |
-| `--faint` | `#7b877f` | Metadata |
+| `--faint` | `#667069` | Metadata |
 | `--accent` | `#0b7a52` | Primary action, active nav |
 | `--accent-strong` | `#075f40` | Primary hover |
 | `--accent-soft` | `#e6f3ec` | Selected/soft accent |
@@ -28,7 +28,18 @@ tokens; it is not a separate visual language.
 | `--info` | `#1e4f9c` | Read-only/informational |
 
 Status must be expressed by **icon/text + color**, never color alone. The
-current `faint` on `bg`/`surface` stays >=4.5:1 for small text.
+documented `--faint` `#667069` stays >=4.5:1 on the prototype/Remote background
+`#f5f7f4` (4.77:1) and surface `#ffffff` (5.14:1) for small text.
+
+### Implementation token divergence
+
+The prototype and Remote UI define `--faint: #667069`. The Local console defines
+`--faint: #6b746e` on its own `--bg: #f7f8f5` background (4.53:1), with
+`--faint-ink: #636d66` for text on muted surfaces. These are the actual shipped
+implementation values; the three surfaces currently ship separate stylesheets,
+so there is no single shared runtime token source to update. Any future shared
+token source must preserve AA contrast for both values rather than copying one
+surface's hex into another.
 
 Dark counterparts preserve the same semantic roles; use lighter text and
 slightly lifted surfaces, not pure black/white.
@@ -93,7 +104,10 @@ render green.
 
 ## Penpot components
 
-Build variants for button, status pill, input, select, card, stepper step,
-task row, evidence row, table row, drawer, modal, empty/error/loading. Name
+The Penpot file now has 8 native components with variants: button, status pill,
+panel/card, stepper step, task/blocker row, evidence row, drawer, and
+empty/error state. Remaining target components are input/select/search/field
+error, reviewer seat and add-seat tile, table row, modal, loading skeleton,
+command block, sidebar repo row, context bar, tabs, and right-rail card. Name
 components by role (`Status/Pill`, `Evidence/Row`), not by page, so pages reuse
 the same library.

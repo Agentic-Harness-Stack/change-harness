@@ -29,8 +29,8 @@
   因此 UI 不显示“高可用”“多副本”“生产可用”等状态。
 - **不能从 UI 推断保护**：`reviewer_status`、`grant_status`、`verification_status` 是
   provider/store 提供的字段。绿色 badge 只表示该字段取到了 good vocabulary，不等于
-  “已受保护”。当前 data contract 没有 protection snapshot 的新鲜度字段，所以本规范
-  **禁止**仅凭这些 badge 显示“已受保护”。
+  “已受保护”。必须有一条 `fresh=true` 的证据才能显示“已受保护”；没有 freshness
+  时保持待验证，不得仅凭这些 badge 显示 protected。
 - **不虚构远程截图**：没有 live instance 时，所有视觉观察标记 `unverified`，并在
   acceptance 中列为阻塞项，而不是用代码或草图冒充截图。
 
@@ -80,7 +80,7 @@ main（max-width: 60rem，单列）
 |---|---|---|---|
 | configured | 有配置/数据，但没有验证证据 | “已配置”或 neutral badge | 绿色“已受保护” |
 | verified | `verification_status` 为 verified 且有对应 evidence | “已验证”，并链接到 Evidence | 把 verified 写成 protected |
-| protected | 需要新鲜 protection snapshot + evidence + required checks | 当前 contract 不足以表达；不得显示 | 用 reviewer/grant/verification badge 拼出 protected |
+| protected | 状态为正且至少一条 fresh=true 证据 | “保护已生效” + 证据入口 | 用 reviewer/grant/verification badge 拼出 protected |
 | blocked | 字段为 blocked/denied/failed/expired 等 bad vocabulary | bad badge + 解释 + 查看证据 | 只靠红色不写文字 |
 | expired | OAuth state、session 或 evidence 过期 | 明确写“已过期/重新登录” | 把 expired 伪装成网络错误 |
 | permission denied | tenant/operator/repo 不匹配 | “未授权” + 返回登录 | 提供 tenant 切换或“申请跨租户权限” |
@@ -552,12 +552,14 @@ main（max-width: 60rem，单列）
 - `snapshot.tenant_id`、`snapshot.repo`：来自 `TenantBinding`；用于 facts。
 - `session.operator_id`：当前登录 operator。
 - `snapshot.reviewer_status/grant_status/verification_status`：string；`unknown` 默认。
-- `view.evidence`：`UIEvidence(title, href, status, digest)`，最多 50 条。
+- `view.evidence`：`UIEvidence(title, href, status, digest, fresh)`，最多 50 条；
+  `fresh=true` 才支持 protected。
 - `view.config`：本页不渲染；由 Configuration 页使用。
 - `view.publication.latest.state` / `view.publication.outcome.status`：Publication/
   Publisher 摘要 badge；缺失时显示 `unknown`，不推断为 protected。
 - `csrf_token`：从 session 派生，仅用于 logout form，不显示为文本。
-- Dashboard 不显示 freshness/timestamp/protection snapshot；当前 contract 没有这些字段。
+- Dashboard 使用 `evidence.fresh` 判定 protected；store provider 由 `expires_at`
+  推导 freshness，缺失时保持待验证。
 
 ### Security constraints
 
@@ -1057,7 +1059,7 @@ Audit 是 tenant-scoped 的只读证据页，不是管理后台或导出工具�
 | UI disabled | 404 | — | 无 | — | 部署者启用 | 伪造“未启用”页 |
 | 非 GitHub forge | — | — | 无 UI login | — | 使用 CLI/webhook/status | 声称多 forge UI |
 | network error | — | — | 浏览器级 | — | 重试 | 伪造 app 内错误页 |
-| evidence stale | 无字段 | — | 当前不可表达 | target | 需 freshness 字段 | 显示 protected |
+| evidence stale | `fresh=false` | `需要处理` | 当前可表达 | target | 需要 freshness 字段 | 显示 protected |
 
 补充：
 
@@ -1066,9 +1068,10 @@ Audit 是 tenant-scoped 的只读证据页，不是管理后台或导出工具�
 - **empty**：Dashboard/Evidence 共用 “No evidence is recorded yet.”；Audit 使用
   “No audit events are recorded yet.”；Config 使用 “No configuration values are available.”。
 - **configured-not-verified**：只能通过 neutral/unknown badge + 解释表达；不能用绿色。
-- **verified**：仍需 evidence；当前 contract 没有 freshness，因此不能升级为 protected。
-- **protected**：当前 Remote UI contract **不可表达**；需要 protection snapshot、
-  required checks、evidence freshness 和明确的数据字段。未实现前禁止显示。
+- **verified**：仍需 evidence；只有 `fresh=true` 的证据才能升级为 protected。
+- **protected**：仅当评审/授权/验证状态为正且至少一条证据 `fresh=true` 时可表达；
+  没有 freshness、证据为空或失败/过期时显示待验证/需要处理。Store provider 必须提供
+  `expires_at`（或等价 freshness），否则该部署保持安全的待验证状态。
 - **target/unsupported**：多租户、HA、PostgreSQL、GitLab/Gerrit UI、GitHub App install
   绑定、`/v1` API 都不在当前 Remote UI 页面中；不要用空状态暗示“即将支持”。
 - **visual**：以上所有状态均未在 live instance 上截图或测量；`unverified`。
@@ -1116,9 +1119,8 @@ Audit 是 tenant-scoped 的只读证据页，不是管理后台或导出工具�
 
 1. **Live instance**：是否有可访问的 HTTPS Remote UI 实例？没有则所有视觉/响应式/a11y
    验收保持 `unverified`。
-2. **Freshness/protected contract**：`UISnapshot` 没有 protection snapshot、timestamp、
-   required-check 或 evidence freshness 字段。要满足“never green without fresh evidence”，
-   需要新增什么字段？在字段落地前不得显示“已受保护”。
+2. **Freshness/protected contract**：实现使用 `UIEvidence.fresh`；store provider 从
+   `expires_at` 推导。没有 freshness 时保持待验证，不显示“已受保护”。
 3. **中文与 i18n**：当前 `lang="en"`、英文硬编码。目标中文文案是否进入实现？若进入，
    必须统一字符串来源，避免 Remote UI 与 local console 静默分叉。
 4. **主 action**：Dashboard/Config/Evidence/Audit 当前没有统一的主按钮。目标主 action

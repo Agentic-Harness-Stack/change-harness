@@ -31,6 +31,7 @@ for candidate in (REPO_ROOT / "services/control-plane/src", REPO_ROOT / "src"):
 
 from control_plane import app as app_module  # noqa: E402
 from control_plane import auth, settings, tenancy, web  # noqa: E402
+from control_plane.persistence import StoreError  # noqa: E402
 
 TENANT = "tenant-ui-browser"
 OPERATOR = "operator-ui-browser"
@@ -42,36 +43,57 @@ EVIDENCE_URL = "https://evidence.example.test/run/ui-browser"
 BASE_SHA = "1" * 40
 HEAD_SHA = "2" * 40
 TREE_SHA = "3" * 40
+SECRET_TOKEN = "ghp_" + "d" * 40
+SECRET_PATH = "/Users/example/private/checkout"
+SECRET_PRIVATE_KEY = "-----BEGIN PRIVATE KEY-----"
+SCENARIOS = ("default", "empty-evidence", "store-error")
 
 
-def data_provider(_session: object) -> dict[str, object]:
-    return {
-        "tenant_id": TENANT,
-        "repo": REPO,
-        "reviewer_status": "approved",
-        "grant_status": "granted",
-        "verification_status": "verified",
-        "evidence": [
+def data_provider(scenario: str):
+    def provider(_session: object) -> dict[str, object]:
+        if scenario == "store-error":
+            raise StoreError("fixture store unavailable")
+        evidence = [
             {
                 "title": "Gate run",
                 "href": EVIDENCE_URL,
                 "status": "pass",
+                "fresh": True,
                 "digest": EVIDENCE_DIGEST,
             },
             {
                 "title": "Root pin",
                 "href": "/ui/evidence",
                 "status": "pass",
+                "fresh": True,
                 "digest": AUDIT_DIGEST,
             },
-        ],
-        "config": {
-            "check_name": "change-harness/verdict",
-            "mode": "shadow",
-            "publish_enabled": True,
-            "profile": "profiles/change-harness.json",
-        },
-    }
+        ]
+        if scenario == "empty-evidence":
+            evidence = []
+        return {
+            "tenant_id": TENANT,
+            "repo": REPO,
+            "reviewer_status": "approved",
+            "grant_status": "granted",
+            "verification_status": "verified",
+            "evidence": evidence,
+            "config": {
+                "check_name": "change-harness/verdict",
+                "mode": "shadow",
+                "publish_enabled": True,
+                "profile": "profiles/change-harness.json",
+                "token": SECRET_TOKEN,
+                "workspace_path": SECRET_PATH,
+                "private_key": SECRET_PRIVATE_KEY,
+                "default_branch": SECRET_PATH,
+                "trust_policy": SECRET_TOKEN,
+                "trust_root": SECRET_PRIVATE_KEY,
+            },
+        }
+
+    return provider
+
 
 
 def audit_reader(_session: object) -> list[dict[str, object]]:
@@ -151,7 +173,7 @@ def exchange_code(_code: str) -> object:
     )
 
 
-def build_ui() -> tuple[object, str]:
+def build_ui(scenario: str = "default") -> tuple[object, str]:
     oauth = auth.GitHubOAuth(
         auth.GitHubOAuthConfig(
             client_id="ui-browser-client-id",
@@ -169,7 +191,7 @@ def build_ui() -> tuple[object, str]:
         oauth,
         binding,
         exchange_code=exchange_code,
-        data_provider=data_provider,
+        data_provider=data_provider(scenario),
         audit_reader=audit_reader,
         publication_provider=publication_provider,
     )
@@ -185,11 +207,12 @@ def free_port() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args(argv)
+    parser.add_argument("--scenario", choices=SCENARIOS, default="default")
+    args = parser.parse_args(argv)
 
     import uvicorn
 
-    ui, session_token = build_ui()
+    ui, session_token = build_ui(args.scenario)
     config = settings.Settings(
         github_webhook_secret=secrets.token_urlsafe(24),
         expected_repo=REPO,
@@ -232,6 +255,12 @@ def main(argv: list[str] | None = None) -> int:
                 "tenant": TENANT,
                 "repo": REPO,
                 "operator": OPERATOR,
+                "scenario": args.scenario,
+                "redaction": {
+                    "token": SECRET_TOKEN,
+                    "path": SECRET_PATH,
+                    "private_key_marker": SECRET_PRIVATE_KEY,
+                },
             },
             sort_keys=True,
         ),

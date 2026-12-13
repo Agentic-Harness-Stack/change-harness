@@ -79,7 +79,7 @@
 - “已受保护” / “Protected” / “Production ready” / “High availability” / “Multi-tenant”
   在没有对应数据与证据时不得出现。
 - 不得把 `reviewer=approved` + `grant=granted` + `verification=verified` 三个 badge
-  自动拼成“受保护”；当前 `UISnapshot` 没有 protection snapshot/freshness 字段。
+  自动拼成“受保护”；必须同时有一条 `fresh=true` 的证据。没有 freshness 时保持待验证。
 - 不得把 `unknown` 写成“安全”或“正常”。
 
 ## 4. 页面文案矩阵
@@ -255,7 +255,7 @@ Published/Status/Verdict/State 值使用 §3 的 tone 规则；`pending`、`acti
 | empty config | reader 返回空 | Configuration | 没有可用的配置值。 | 查看证据 | 显示空白表格 |
 | configured-not-verified | 有配置、无 verified evidence | Dashboard/Config | 已配置，尚未验证（目标） | 查看证据 | 写成已受保护 |
 | verified | verification=verified 且有 evidence | Dashboard/Evidence | 已验证；仍不等于已受保护 | 查看证据 | 写成 protected |
-| protected | 需要新鲜 protection snapshot + required checks + evidence | 当前不可表达 | 当前不得显示 | — | 仅凭三个 badge 显示 |
+| protected | 状态为正且至少一条 fresh=true 证据 | “保护已生效” + 证据入口 | 查看证据 | 没有 freshness/证据时显示 | — |
 | blocked | bad vocabulary | Dashboard/Evidence | 存在阻止项（目标） | 查看证据 | 只显示红色 |
 | expired (OAuth state) | state TTL 超时 | Callback error | 登录已过期 | 返回登录 | 自动重放 |
 | expired (session) | session idle/absolute TTL 超时 | Error | 需要登录（当前不区分） | 重新登录 | 静默刷新 |
@@ -268,8 +268,8 @@ Published/Status/Verdict/State 值使用 §3 的 tone 规则；`pending`、`acti
 
 1. `configured` 只能写“已配置”或 neutral；不得用绿色。
 2. `verified` 只能写“已验证”，并链接 Evidence；不得写“已受保护”。
-3. `protected` 当前没有 data contract；在新增 `protection_snapshot`、`required_checks`、
-   `evidence_freshness` 等字段并通过验收前，禁止渲染该词。
+3. `protected` 只在评审/授权/验证状态为正且至少一条证据 `fresh=true` 时渲染；
+   没有 freshness、证据为空或失败/过期时显示待验证/需要处理。
 4. 任何“绿色”都必须同时有文字状态与 evidence 入口；没有 evidence 时不得显示绿色。
 
 ## 7. Handoff 矩阵

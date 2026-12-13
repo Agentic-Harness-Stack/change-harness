@@ -536,9 +536,21 @@ b {
 #sidebar-toggle:checked ~ .shell .brand-pill,
 #sidebar-toggle:checked ~ .shell .repo-switcher,
 #sidebar-toggle:checked ~ .shell .side-section-head,
-#sidebar-toggle:checked ~ .shell .side-text,
 #sidebar-toggle:checked ~ .shell .repo-list-note {
   display: none;
+}
+
+#sidebar-toggle:checked ~ .shell .side-text,
+#sidebar-toggle:checked ~ .shell .repo-row > * {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 #sidebar-toggle:checked ~ .shell .add-repo {
@@ -551,10 +563,6 @@ b {
   gap: 0;
   padding: 11px 0;
   font-size: 0;
-}
-
-#sidebar-toggle:checked ~ .shell .repo-row > * {
-  display: none;
 }
 
 #sidebar-toggle:checked ~ .shell .repo-row::before {
@@ -1461,6 +1469,39 @@ td code {
   border-top: 0;
 }
 
+.input,
+.select {
+  height: 36px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.input::placeholder,
+.field input::placeholder {
+  color: var(--faint-ink);
+  opacity: 1;
+}
+
+.input:focus-visible,
+.select:focus-visible {
+  border-color: var(--accent);
+}
+
+.select {
+  padding-right: 30px;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 15px, calc(100% - 10px) 15px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
 .chip-row,
 .filters {
   display: flex;
@@ -1645,6 +1686,10 @@ td code {
   text-align: left;
 }
 
+.evidence-row {
+  grid-template-columns: minmax(0, 2fr) 0.7fr 0.7fr 0.8fr auto auto;
+}
+
 .evidence-row.head,
 .repo-table-row.head {
   border-top: 0;
@@ -1654,7 +1699,11 @@ td code {
   font-weight: 650;
 }
 
-button.evidence-row:hover {
+.evidence-table .evidence-row:not(.head) {
+  cursor: pointer;
+}
+
+.evidence-table .evidence-row:not(.head):hover {
   background: var(--surface-2);
 }
 
@@ -2008,7 +2057,8 @@ button.evidence-row:hover {
   border-bottom: 1px solid var(--border);
 }
 
-.drawer-head strong {
+.drawer-head strong,
+.drawer-head h2 {
   font-size: 15px;
   font-weight: 680;
 }

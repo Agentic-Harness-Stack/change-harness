@@ -18,6 +18,7 @@
     "self-hosted": "实例只读",
   };
   const PLACEHOLDER_PATTERN = /REPLACE_WITH/i;
+  const EVIDENCE_FRESH_MS = 24 * 60 * 60 * 1000;
   const AREA_LABELS = {
     overview: "概览",
     setup: "接入",
@@ -359,6 +360,55 @@
     return date.toLocaleString("zh-CN");
   }
 
+  function observedTimestamp(value) {
+    if (!value) return null;
+    const time = new Date(value).getTime();
+    return Number.isNaN(time) ? null : time;
+  }
+
+  function evidenceResult(status, observedAt) {
+    if (status !== "pass") return { status, label: null, note: "" };
+    const time = observedTimestamp(observedAt);
+    if (time === null) {
+      return {
+        status: "attention",
+        label: "未检查",
+        note: "尚未检查：没有观测时间，不能显示为通过。",
+      };
+    }
+    if (Date.now() - time > EVIDENCE_FRESH_MS) {
+      return {
+        status: "attention",
+        label: "已过期",
+        note: "证据已过期：最近一次观测超过 24 小时。",
+      };
+    }
+    return { status: "pass", label: null, note: "" };
+  }
+
+  function normalizeEvidenceItem(item) {
+    const result = evidenceResult(item.status, item.observed_at);
+    let status = result.status;
+    let statusLabel = result.label;
+    let detail = result.label ? result.note : item.detail;
+    const noObservation = observedTimestamp(item.observed_at) === null;
+    if (
+      noObservation &&
+      status !== "pass" &&
+      /本地\s*[:：]?\s*通过/.test(String(detail || ""))
+    ) {
+      status = "attention";
+      statusLabel = "未检查";
+      detail = "未检查：本地检查没有观测时间，不能显示为通过。";
+    }
+    return { ...item, status, statusLabel, detail };
+  }
+
+  function evidenceBadge(item) {
+    if (item.status === "attention" && item.statusLabel) return badge(item.statusLabel, "warn");
+    return summaryBadge(item.status);
+  }
+
   function notice(title, body, tone = "info") {
     return el(
       "div",
@@ -416,10 +466,33 @@
     toastTimer = setTimeout(() => node.classList.remove("show"), 1800);
   }
 
-  function setFatal(title, body) {
+  function setFatal(title, body, { retry = true } = {}) {
     const node = $("fatal");
     node.hidden = false;
-    node.replaceChildren(el("h2", { text: title }), el("p", { text: body }));
+    const children = [el("h2", { text: title }), el("p", { text: body })];
+    if (retry) {
+      children.push(
+        el("button", {
+          id: "fatal-retry",
+          class: "btn btn-ghost btn-small mt",
+          type: "button",
+          text: "重试",
+          onclick: retryCurrent,
+        })
+      );
+    }
+    node.replaceChildren(...children);
+    const view = $("view");
+    if (view) clear(view);
+    clearContextRail();
+    clearLoadingIndicators();
+    setContextBar({
+      kicker: "服务",
+      title: "本地控制台",
+      status: "不可用",
+      tone: "fail",
+      meta: "无法读取本地服务；可重试或重新运行 ch ui",
+    });
   }
 
   function clearFatal() {
@@ -436,8 +509,30 @@
     return Boolean(error && error.status === 401);
   }
 
+  function friendlyError(error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return "本地服务没有及时响应。请确认终端中的 ch ui 仍在运行，然后重试。";
+    }
+    const raw = error instanceof Error ? error.message : String(error ?? "");
+    if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(raw)) {
+      return "无法连接本地服务。请确认终端中的 ch ui 仍在运行，然后重试。";
+    }
+    if (/本地服务没有及时响应/.test(raw)) return raw;
+    return diagnosticText(raw, "本地服务暂时不可用，请重试。") || "本地服务暂时不可用，请重试。";
+  }
+
+  async function retryCurrent() {
+    const button = $("fatal-retry");
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "正在重试…";
+    }
+    await refreshCurrent();
+  }
+
   function showAuthFatal(title, body, statusLabel) {
-    setFatal(title, body);
+    setFatal(title, body, { retry: false });
     setContextBar({
       kicker: "会话",
       title: "本地控制台",
@@ -475,7 +570,7 @@
       );
       return;
     }
-    setFatal(fallbackTitle, error instanceof Error ? error.message : String(error));
+    setFatal(fallbackTitle, friendlyError(error));
   }
 
   async function apiRequest(path, options = {}) {
@@ -589,21 +684,27 @@
       const value = summary.protection_display || summary.protection_state || "in_progress";
       const tone = stateTone(value);
       const dot = tone === "ok" ? "ok" : tone === "fail" || tone === "warn" ? "warn" : "muted";
+      const lastChecked = summary.last_checked ? formatTime(summary.last_checked) : "尚未检查";
+      const statusText = `${stateLabel(value)} · ${lastChecked}`;
+      const isActive = repo.repo_id === state.activeId;
       const button = el(
         "button",
         {
-          class: `repo-row${repo.repo_id === state.activeId ? " active" : ""}`,
+          class: `repo-row${isActive ? " active" : ""}`,
           type: "button",
           dataset: { repoId: repo.repo_id },
+          title: `${repo.full_name} · ${statusText}`,
+          attrs: {
+            "aria-label": `${repo.full_name}，${statusText}`,
+            "aria-current": isActive ? "page" : null,
+          },
         },
         el("span", { class: `repo-dot ${dot}`, attrs: { "aria-hidden": "true" } }),
         el(
           "span",
           {},
           el("strong", { text: repo.full_name }),
-          el("small", {
-            text: `${stateLabel(value)} · ${summary.last_checked ? formatTime(summary.last_checked) : "尚未检查"}`,
-          })
+          el("small", { text: statusText })
         )
       );
       button.addEventListener("click", () => navigate(`#/r/${repo.repo_id}`));
@@ -872,7 +973,7 @@
     const blockers = array(document.basis)
       .filter((item) => item.status !== "pass")
       .slice(0, 3);
-    const summaryItems = overviewEvidenceItems(document, evidenceDoc);
+    const summaryItems = overviewEvidenceItems(document, evidenceDoc).map(normalizeEvidenceItem);
 
     const hero = el(
       "section",
@@ -989,7 +1090,7 @@
               el(
                 "article",
                 { class: "summary-card" },
-                summaryBadge(item.status),
+                evidenceBadge(item),
                 el("h3", { text: item.label }),
                 el("p", { text: apiText(item.detail) })
               )
@@ -1688,47 +1789,57 @@
     const rows = [];
     const admissions = document.admissions || {};
     for (const event of array(admissions.events)) {
+      const baseDetail = `${eventLabel(event.type)}${event.pr ? ` · PR #${event.pr}` : ""}`;
+      const result = evidenceResult(admissions.verified ? "pass" : "skip", event.at);
       rows.push({
         id: `admission-${event.seq}`,
         type: "adjudication",
         typeLabel: "裁决",
         title: `裁决事件 #${text(event.seq)}`,
-        detail: `${eventLabel(event.type)}${event.pr ? ` · PR #${event.pr}` : ""}`,
+        detail: [baseDetail, result.note].filter(Boolean).join(" "),
         source: "本地账本",
         observedAt: event.at,
-        status: admissions.verified ? "pass" : "skip",
+        status: result.status,
+        statusLabel: result.label,
         limitation: "控制台只展示账本事件，不在界面内验证哈希链或签名。",
         open: () => showAdmission(event.seq),
       });
     }
     const readiness = document.readiness || {};
     for (const check of array(readiness.checks)) {
+      const baseDetail = readinessReason(check);
+      const rawStatus = check.status === "PASS" ? "pass" : check.status === "FAIL" ? "fail" : "skip";
+      const result = evidenceResult(rawStatus, readiness.generated_at);
       rows.push({
         id: `readiness-${check.name}`,
         type: "readiness",
         typeLabel: "就绪",
         title: checkLabel(check.name),
-        detail: readinessReason(check),
+        detail: [baseDetail, result.note].filter(Boolean).join(" "),
         source: "就绪检查",
         observedAt: readiness.generated_at,
-        status: check.status === "PASS" ? "pass" : check.status === "FAIL" ? "fail" : "skip",
+        status: result.status,
+        statusLabel: result.label,
         limitation: "远程检查在本地控制台中为未运行（SKIP），不代表通过。",
-        open: () => openReadinessDetail(check, readiness),
+        open: () => openReadinessDetail(check, readiness, result),
       });
     }
     const trust = document.trust || {};
     for (const item of array(trust.items)) {
-      const status =
+      const rawStatus =
         item.status === "verified" ? "pass" : item.status === "invalid" ? "fail" : item.status === "present" ? "attention" : "skip";
+      const baseDetail = trustNote(item);
+      const result = evidenceResult(rawStatus, trust.generated_at);
       rows.push({
         id: `trust-${item.id}`,
         type: "trust",
         typeLabel: "信任",
         title: item.kind === "environment" ? "admission 环境密钥" : item.name,
-        detail: trustNote(item),
+        detail: [baseDetail, result.note].filter(Boolean).join(" "),
         source: item.source || "信任元数据",
         observedAt: trust.generated_at,
-        status,
+        status: result.status,
+        statusLabel: result.label,
         limitation: "只展示元数据；不显示 secret、私钥或 token。",
         open: () => openTrustItemDetail(item, trust),
       });
@@ -1736,17 +1847,22 @@
     return rows;
   }
 
-  function openReadinessDetail(check, readiness) {
+  function openReadinessDetail(check, readiness, result) {
     openDrawer(checkLabel(check.name), [
       drawerSection(
         "状态",
         kv([
-          ["结果", checkBadge(check.status === "PASS" ? "pass" : check.status === "FAIL" ? "fail" : "skip")],
+          ["结果", evidenceBadge({ status: result.status, statusLabel: result.label })],
           ["来源", "就绪检查"],
           ["时间", formatTime(readiness.generated_at)],
         ])
       ),
-      drawerSection("说明", el("p", { text: readinessReason(check) })),
+      drawerSection(
+        "说明",
+        el("p", {
+          text: [readinessReason(check), result.note].filter(Boolean).join(" "),
+        })
+      ),
       drawerSection("限制", el("p", { text: "远程检查在本地控制台中为未运行（SKIP），不代表通过。界面不替代账本和 root 验证。" })),
     ]);
   }
@@ -1843,8 +1959,13 @@
     const countNode = el("span", { class: "muted small", text: `共 ${rows.length} 条` });
     const emptyNode = el(
       "div",
-      { class: "evidence-row evidence-empty" },
-      el("span", {}, el("strong", { text: "没有匹配的证据" }), el("small", { text: "调整筛选条件后重试。" }))
+      { class: "evidence-row evidence-empty", attrs: { role: "row" } },
+      el(
+        "span",
+        { attrs: { role: "cell" } },
+        el("strong", { text: "没有匹配的证据" }),
+        el("small", { text: "调整筛选条件后重试。" })
+      )
     );
     emptyNode.hidden = true;
 
@@ -1859,14 +1980,13 @@
         el("span", { attrs: { role: "columnheader" }, text: "来源" }),
         el("span", { attrs: { role: "columnheader" }, text: "时间" }),
         el("span", { attrs: { role: "columnheader" }, text: "状态" }),
-        el("span", { attrs: { role: "columnheader" }, text: "" })
+        el("span", { attrs: { role: "columnheader" }, text: "操作" })
       ),
       ...rows.map((row) => {
         const node = el(
-          "button",
+          "div",
           {
             class: "evidence-row",
-            type: "button",
             attrs: { role: "row" },
             onclick: row.open,
           },
@@ -1879,8 +1999,17 @@
           el("span", { attrs: { role: "cell" }, text: row.typeLabel }),
           el("span", { attrs: { role: "cell" }, text: row.source }),
           el("span", { attrs: { role: "cell" }, text: formatTime(row.observedAt) }),
-          el("span", { attrs: { role: "cell" } }, summaryBadge(row.status)),
-          el("span", { attrs: { role: "cell" }, text: "查看" })
+          el("span", { attrs: { role: "cell" } }, evidenceBadge(row)),
+          el(
+            "span",
+            { attrs: { role: "cell" } },
+            el("button", {
+              class: "link",
+              type: "button",
+              text: "查看",
+              attrs: { "aria-label": `查看 ${row.title}` },
+            })
+          )
         );
         rowNodes.push({ row, node });
         return node;
@@ -1907,11 +2036,11 @@
     }
     applyFilters();
 
-    const summaryCards = array(document.summary).map((item) =>
+    const summaryCards = array(document.summary).map(normalizeEvidenceItem).map((item) =>
       el(
         "article",
         { class: "summary-card" },
-        summaryBadge(item.status),
+        evidenceBadge(item),
         el("h3", { text: item.label }),
         el("p", { text: apiText(item.detail) }),
         el("button", {
@@ -2149,8 +2278,13 @@
     const countNode = el("span", { class: "muted small", text: `共 ${repos.length} 个仓库` });
     const emptyNode = el(
       "div",
-      { class: "repo-table-row repo-empty" },
-      el("span", {}, el("strong", { text: "没有匹配的仓库" }), el("small", { text: "调整搜索或状态筛选后重试。" }))
+      { class: "repo-table-row repo-empty", attrs: { role: "row" } },
+      el(
+        "span",
+        { attrs: { role: "cell" } },
+        el("strong", { text: "没有匹配的仓库" }),
+        el("small", { text: "调整搜索或状态筛选后重试。" })
+      )
     );
     emptyNode.hidden = true;
     const rowNodes = [];

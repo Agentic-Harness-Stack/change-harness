@@ -52,7 +52,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import assets as web_assets
 from .publication import (
@@ -132,14 +132,52 @@ _VERIFICATION_KEYS = (
 )
 _CONFIG_KEYS = ("config", "configuration")
 _EVIDENCE_KEYS = ("evidence", "items", "evidence_items")
-_SECRET_KEY_MARKERS = (
-    "secret",
-    "token",
-    "password",
-    "credential",
-    "private_key",
-    "authorization",
-    "cookie",
+_RENDERABLE_CONFIG_KEYS = frozenset(
+    {
+        "tenant_id",
+        "tenant",
+        "provider",
+        "target",
+        "repo",
+        "repository",
+        "project",
+        "operator_id",
+        "operator",
+        "check_name",
+        "reviewer_status",
+        "reviewer",
+        "grant_status",
+        "grant",
+        "verification_status",
+        "verification",
+        "default_branch",
+        "policy_digest",
+        "evidence_digest",
+        "permit_digest",
+        "trust_mode",
+        "trust_root",
+        "trust_policy",
+        "trust_status",
+        "review_policy",
+        "review_status",
+        "root_status",
+        "root_policy",
+        "app_id",
+        "app_slug",
+        "app_installation_id",
+        "app_status",
+        "credential_status",
+        "credential_type",
+        "environment",
+        "environment_name",
+        "mode",
+        "read_only",
+        "enabled",
+        "version",
+        "schema_version",
+        "status",
+        "state",
+    }
 )
 _NO_STORE = "no-store"
 _CSP = (
@@ -159,6 +197,73 @@ _PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 _TOKEN_VALUE_RE = re.compile(
     r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
     r"|glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})"
+)
+_URL_USERINFO_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)([^/\s?#]*@)")
+_QUOTED_PATH_RE = re.compile(
+    r"(?P<quote>[\"'])(?P<path>(?:[A-Za-z]:[\\/]|/(?!/))[^\"']*)"
+    r"(?P=quote)"
+)
+_DELIMITED_PATH_RE = re.compile(
+    r"(?P<prefix>(?:^|[\s=:,;(\"']))"
+    r"(?P<path>(?:[A-Za-z]:[\\/]|/(?!/))[^\s\"'<>;,)]*)"
+)
+_SHELL_CREDENTIAL_RE = re.compile(
+    r"(?i)(?P<name>\b(?:password|passwd|secret|token|access[_-]?token"
+    r"|api[_-]?key|private[_-]?key|credential|authorization)\s*=\s*)"
+    r"(?P<value>[^\s,;]+)"
+)
+_SENSITIVE_HREF_KEYS = frozenset(
+    {
+        "access_token",
+        "auth",
+        "authorization",
+        "api_key",
+        "apikey",
+        "client_secret",
+        "credential",
+        "credentials",
+        "id_token",
+        "key",
+        "password",
+        "passwd",
+        "private_key",
+        "privatekey",
+        "refresh_token",
+        "sas",
+        "secret",
+        "sig",
+        "signature",
+        "token",
+        "x-amz-credential",
+        "x-amz-security-token",
+        "x-amz-signature",
+        "x-goog-signature",
+    }
+)
+_HREF_SECRET_MARKERS = (
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "private_key",
+    "privatekey",
+    "signature",
+    "credential",
+    "api_key",
+    "apikey",
+    "access_key",
+)
+_RETRY_PAGE_PATHS = frozenset(
+    {
+        "/ui/",
+        "/ui/config",
+        "/ui/setup",
+        "/ui/trust",
+        "/ui/evidence",
+        "/ui/audit",
+        "/ui/publication",
+        "/ui/help",
+    }
 )
 _PUBLICATION_METHOD_GROUPS = (
     (
@@ -232,6 +337,7 @@ class UIEvidence:
     href: str | None = None
     status: str = _UNKNOWN
     digest: str = ""
+    fresh: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -418,6 +524,61 @@ def _looks_like_path(value: str) -> bool:
     return "\\" in value
 
 
+def _redacted_path(match: re.Match[str]) -> str:
+    return match.group("prefix") + "[redacted]"
+
+
+def _redacted_quoted_path(match: re.Match[str]) -> str:
+    quote = match.group("quote")
+    return quote + "[redacted]" + quote
+
+
+def _redact_sensitive_value(value: str) -> str:
+    """Redact credentials and absolute paths that are embedded in a value."""
+
+    if _href_has_secret(value):
+        return "[redacted]"
+    value = _PRIVATE_KEY_RE.sub("[redacted]", value)
+    value = _TOKEN_VALUE_RE.sub("[redacted]", value)
+    value = _FILE_URI_RE.sub("[redacted]", value)
+    value = _URL_USERINFO_RE.sub(r"\1[redacted]@", value)
+    value = _QUOTED_PATH_RE.sub(_redacted_quoted_path, value)
+    value = _DELIMITED_PATH_RE.sub(_redacted_path, value)
+    value = _SHELL_CREDENTIAL_RE.sub(r"\g<name>[redacted]", value)
+    return value
+
+
+def _href_has_secret(candidate: str) -> bool:
+    """Return true for known token material or a sensitive query/fragment."""
+
+    if _PRIVATE_KEY_RE.search(candidate) or _TOKEN_VALUE_RE.search(candidate):
+        return True
+    decoded = unquote(candidate)
+    if _PRIVATE_KEY_RE.search(decoded) or _TOKEN_VALUE_RE.search(decoded):
+        return True
+    try:
+        parts = urlsplit(candidate)
+    except ValueError:
+        return True
+    for raw in (parts.query, parts.fragment):
+        if not raw:
+            continue
+        for chunk in re.split(r"[&;]", unquote(raw)):
+            name, _, raw_value = chunk.partition("=")
+            key = name.strip().casefold().replace("-", "_")
+            if key in _SENSITIVE_HREF_KEYS or any(
+                marker in key for marker in _HREF_SECRET_MARKERS
+            ):
+                return True
+            value = unquote(raw_value)
+            if value and (
+                _PRIVATE_KEY_RE.search(value)
+                or _TOKEN_VALUE_RE.search(value)
+            ):
+                return True
+    return False
+
+
 def _safe_text(value: object, *, max_length: int = 200) -> str:
     """Normalize one value into bounded, path-free HTML text."""
 
@@ -436,7 +597,7 @@ def _safe_text(value: object, *, max_length: int = 200) -> str:
         for character in text
     )
     text = " ".join(text.split())
-    text = _FILE_URI_RE.sub("[redacted]", text)
+    text = _redact_sensitive_value(text)
     text = _EMBEDDED_PATH_RE.sub("[redacted]", text)
     if len(text) > max_length:
         text = text[: max_length - 1].rstrip() + "\u2026"
@@ -487,6 +648,8 @@ def _safe_href(value: object) -> str | None:
         return None
     if parts.username is not None or parts.password is not None:
         return None
+    if _href_has_secret(candidate):
+        return None
     return candidate
 
 
@@ -502,7 +665,7 @@ def _config_rows(
         if not key or key == "[redacted]":
             continue
         lowered = key.casefold()
-        if any(marker in lowered for marker in _SECRET_KEY_MARKERS):
+        if lowered not in _RENDERABLE_CONFIG_KEYS:
             continue
         item = value[raw_key]
         if isinstance(item, Mapping) or isinstance(
@@ -516,13 +679,41 @@ def _config_rows(
         elif isinstance(item, (int, float)):
             rendered = str(item)
         elif isinstance(item, str):
-            rendered = text(item, max_length=500)
+            rendered = _redact_sensitive_value(
+                text(item, max_length=500)
+            )
         else:
             continue
         rows.append((key, rendered or "none"))
         if len(rows) >= _MAX_CONFIG_ROWS:
             break
     return tuple(rows)
+
+
+def _fresh_flag(
+    candidate: Mapping[object, object],
+    status: str,
+) -> bool | None:
+    fresh = candidate.get("fresh")
+    if isinstance(fresh, bool):
+        return fresh
+    if isinstance(fresh, str):
+        lowered = fresh.strip().casefold()
+        if lowered in {"true", "yes", "fresh", "valid"}:
+            return True
+        if lowered in {"false", "no", "stale", "expired", "invalid"}:
+            return False
+    for key in ("stale", "expired"):
+        flag = candidate.get(key)
+        if flag is not None and str(flag).strip().casefold() in {
+            "true",
+            "yes",
+            "1",
+        }:
+            return False
+    if status.strip().casefold() in {"expired", "stale"}:
+        return False
+    return None
 
 
 def _evidence_items(
@@ -571,13 +762,16 @@ def _evidence_items(
             or candidate.get("sha256")
             or candidate.get("evidence_digest")
         )
+        status = (
+            text(_status_text(status_raw), max_length=120) or _UNKNOWN
+        )
         items.append(
             UIEvidence(
                 title=text(title_raw, max_length=300) or "证据",
                 href=_safe_href(href_raw),
-                status=text(_status_text(status_raw), max_length=120)
-                or _UNKNOWN,
+                status=status,
                 digest=text(digest_raw, max_length=200),
+                fresh=_fresh_flag(candidate, status),
             )
         )
     return tuple(items)
@@ -701,6 +895,7 @@ def _build_snapshot(
                     "href": item.href,
                     "status": item.status,
                     "digest": item.digest,
+                    "fresh": item.fresh,
                 }
                 for item in raw.evidence
             ],
@@ -1740,6 +1935,7 @@ class RemoteUI:
                     "服务暂不可用",
                     "控制面存储暂不可用。",
                     code="store_unavailable",
+                    retry_path=request.url.path,
                 )
             except Exception:
                 return _html_error(
@@ -1796,6 +1992,7 @@ class RemoteUI:
                     "服务暂不可用",
                     "控制面存储暂不可用。",
                     code="store_unavailable",
+                    retry_path=request.url.path,
                 )
             except Exception:
                 return _html_error(
@@ -1852,6 +2049,7 @@ class RemoteUI:
                     "服务暂不可用",
                     "控制面存储暂不可用。",
                     code="store_unavailable",
+                    retry_path=request.url.path,
                 )
             except Exception:
                 return _html_error(
@@ -1907,6 +2105,7 @@ class RemoteUI:
                     "服务暂不可用",
                     "控制面存储暂不可用。",
                     code="store_unavailable",
+                    retry_path=request.url.path,
                 )
             except Exception:
                 return _html_error(
@@ -2001,6 +2200,7 @@ class RemoteUI:
                     "服务暂不可用",
                     "控制面存储暂不可用。",
                     code="store_unavailable",
+                    retry_path=request.url.path,
                 )
             except Exception:
                 return _html_error(
@@ -2057,6 +2257,7 @@ class RemoteUI:
                     "服务暂不可用",
                     "控制面存储暂不可用。",
                     code="store_unavailable",
+                    retry_path=request.url.path,
                 )
             except Exception:
                 return _html_error(
@@ -2112,6 +2313,7 @@ class RemoteUI:
                     "服务暂不可用",
                     "控制面存储暂不可用。",
                     code="store_unavailable",
+                    retry_path=request.url.path,
                 )
             except Exception:
                 return _html_error(
@@ -2193,6 +2395,7 @@ class RemoteUI:
                     "服务暂不可用",
                     "控制面存储暂不可用。",
                     code="store_unavailable",
+                    retry_path=request.url.path,
                 )
             except Exception:
                 return _html_error(
@@ -2239,6 +2442,7 @@ class RemoteUI:
                     "服务暂不可用",
                     "控制面存储暂不可用。",
                     code="store_unavailable",
+                    retry_path=request.url.path,
                 )
             except Exception:
                 return _html_error(
@@ -2370,7 +2574,7 @@ def _publication_requests_html(
                 ("策略摘要", item.policy_digest),
                 ("证据摘要", item.evidence_digest),
                 ("许可摘要", item.permit_digest),
-                ("记录时间", item.created_at),
+                ("记录时间", web_assets.display_timestamp(item.created_at)),
             )
             if value
         ]
@@ -2436,9 +2640,9 @@ def _decisions_html(decisions: Sequence[UIDecision]) -> str:
             (label, value)
             for label, value in (
                 ("序号", item.seq),
-                ("时间", item.timestamp),
+                ("时间", web_assets.display_timestamp(item.timestamp)),
                 ("操作员", item.actor),
-                ("操作", item.action),
+                ("操作", web_assets.action_label(item.action)),
                 ("风险", item.risk),
                 ("检查", item.check_name),
                 ("对象", item.target),
@@ -2478,11 +2682,23 @@ def _publication_summary_html(view: UIPublicationView) -> str:
 _UNSET_STATUSES = frozenset({"", "none", "n/a", "unknown"})
 
 
-def _protection_state(snapshot: UISnapshot) -> tuple[str, str, str]:
-    """Derive the product protection state from the three status values.
+def _evidence_supports(item: UIEvidence) -> bool:
+    return web_assets.tone(item.status) == "good" and item.fresh is True
 
-    Green is only rendered when every required status is positive; a missing or
-    unknown status is never treated as protected.
+
+def _evidence_blocks(item: UIEvidence) -> bool:
+    return web_assets.tone(item.status) == "bad" or item.fresh is False
+
+
+def _protection_state(
+    snapshot: UISnapshot,
+    evidence: tuple[UIEvidence, ...] | None = None,
+) -> tuple[str, str, str]:
+    """Derive the product protection state from the status values and evidence.
+
+    Green is only rendered when every required status is positive and at least
+    one piece of evidence still supports the conclusion.  Missing evidence, a
+    failed or expired record, or an unknown status never counts as protected.
     """
 
     statuses = (
@@ -2491,11 +2707,12 @@ def _protection_state(snapshot: UISnapshot) -> tuple[str, str, str]:
         snapshot.verification_status,
     )
     normalized = [value.strip().casefold() for value in statuses]
-    if all(value in _UNSET_STATUSES for value in normalized):
+    evidence = snapshot.evidence if evidence is None else evidence
+    if all(value in _UNSET_STATUSES for value in normalized) and not evidence:
         return (
             "未配置",
             "muted",
-            "尚未接入 Change Harness；请从配置与证据页面确认当前状态。",
+            "尚未接入 Change Harness，且没有证据记录；请从配置页面确认当前状态。",
         )
     tones = [web_assets.tone(value) for value in statuses]
     if "bad" in tones:
@@ -2504,16 +2721,36 @@ def _protection_state(snapshot: UISnapshot) -> tuple[str, str, str]:
             "danger",
             "存在失败、过期或被拒绝的保护条件，请查看阻塞原因与证据。",
         )
-    if all(value == "good" for value in tones):
+    if not evidence:
+        return (
+            "待验证",
+            "warn",
+            "尚无证据记录，无法确认保护已生效；请补充并核对证据。",
+        )
+    if any(_evidence_blocks(item) for item in evidence):
+        return (
+            "需要处理",
+            "danger",
+            "证据存在失败或过期记录，保护尚未生效；请查看证据页面。",
+        )
+    if all(value == "good" for value in tones) and any(
+        _evidence_supports(item) for item in evidence
+    ):
         return (
             "保护已生效",
             "ok",
-            "评审、授权与验证均通过，且存在可查看的证据。",
+            "评审、授权与验证均通过，且存在可查看的新鲜证据。",
+        )
+    if not any(_evidence_supports(item) for item in evidence):
+        return (
+            "待验证",
+            "warn",
+            "证据缺少新鲜度证明，无法确认保护已生效；请重新采集并核对证据。",
         )
     return (
         "待验证",
         "warn",
-        "配置已存在，但保护快照尚未完整；请核对评审、授权与验证状态。",
+        "配置已存在，但保护快照尚未完整；请核对评审、授权、验证状态与证据。",
     )
 
 
@@ -2548,7 +2785,7 @@ def _boundary_card() -> str:
 
 def _dashboard_body(view: UIView) -> str:
     snapshot = view.snapshot
-    label, tone_value, reason = _protection_state(snapshot)
+    label, tone_value, reason = _protection_state(snapshot, view.evidence)
     actions = (
         '<a class="button" href="/ui/evidence">查看证据</a>'
         '<a class="button secondary" href="/ui/config">查看配置</a>'
@@ -2649,6 +2886,7 @@ def _setup_body(view: UIView) -> str:
                 "<p>本页不安装 App、不导入公钥、不生成 root，也不执行"
                 "复用或写入。</p>"
                 '<p><a href="/ui/config">查看完整配置</a></p>'
+                '<p><a href="/ui/help">查看帮助与本地接入说明</a></p>'
             ),
         )
         + _boundary_card()
@@ -2693,6 +2931,7 @@ def _trust_body(view: UIView) -> str:
                 "<p>评审席位、Root 与策略的写入仍通过本地控制台或"
                 "终端交接完成。</p>"
                 '<p><a href="/ui/evidence">查看全部证据</a></p>'
+                '<p><a href="/ui/help">查看帮助与本地接入说明</a></p>'
             ),
         )
         + _boundary_card()
@@ -2912,11 +3151,11 @@ def _audit_html(events: Sequence[UIAuditEvent]) -> str:
             (label, value)
             for label, value in (
                 ("序号", event.seq),
-                ("时间", event.timestamp),
+                ("时间", web_assets.display_timestamp(event.timestamp)),
                 ("操作员", event.actor),
-                ("操作", event.action),
+                ("操作", web_assets.action_label(event.action)),
                 ("对象", event.target),
-                ("结果", event.result),
+                ("结果", web_assets.status_label(event.result)),
                 ("摘要", event.digest),
             )
             if value
@@ -2985,6 +3224,30 @@ def _html_page(
     return response
 
 
+def _safe_retry_path(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    candidate = value.strip()
+    if not candidate.startswith("/ui/") or candidate.startswith("//"):
+        return ""
+    if any(
+        character in candidate
+        for character in ("?", "#", "\n", "\r", "\x00", "\\")
+    ):
+        return ""
+    try:
+        parts = urlsplit(candidate)
+    except ValueError:
+        return ""
+    if parts.scheme or parts.netloc or parts.query or parts.fragment:
+        return ""
+    if any(segment in {".", ".."} for segment in parts.path.split("/")):
+        return ""
+    if candidate not in _RETRY_PAGE_PATHS:
+        return ""
+    return candidate
+
+
 def _html_error(
     status_code: int,
     title: str,
@@ -2993,13 +3256,19 @@ def _html_error(
     code: str = "",
     clear_state: bool = False,
     login_link: bool = True,
+    help_link: bool | None = None,
+    retry_path: object = None,
 ) -> Any:
+    if help_link is None:
+        help_link = code in {"tenant_denied", "store_unavailable"}
     response = _html_page(
         title=title,
         body=web_assets.error_body(
             message=message,
             code=code,
             login_link=login_link,
+            help_link=help_link,
+            retry_href=_safe_retry_path(retry_path),
         ),
         status_code=status_code,
     )
