@@ -2323,6 +2323,80 @@ td code {
   margin-top: 12px;
 }
 
+.setup-error-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.setup-error-list .link {
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.field-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+}
+
+.required-indicator {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.optional-indicator {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.setup-field.is-invalid .input,
+.setup-field.is-invalid .select {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
+
+.setup-check.is-invalid {
+  border-color: var(--danger);
+}
+
+.setup-required-note {
+  margin: 0 0 8px;
+}
+
+.setup-terms .link {
+  margin-left: 4px;
+}
+
+.setup-success-panel {
+  margin-bottom: 20px;
+}
+
+.setup-next-actions {
+  margin-top: 8px;
+}
+
+.setup-next-actions li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.setup-next-actions .link {
+  align-self: flex-start;
+}
+
 .setup-form-actions {
   display: flex;
   flex-wrap: wrap;
