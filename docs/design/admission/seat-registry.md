@@ -124,6 +124,10 @@ Independence:
 
 - **Role contract**: reviewer attestations bind seat id/key; quorum is computed
   from the registry.
+- **C0**: C0-C and C0-S are per-change root + two distinct C0-scoped seats; they
+  are not standing-grant scopes. R3 may use a root-signed standing grant; a C0
+  grant route is rejected. The current C0 route has 0 reviewers and remains
+  target-only.
 - **EvidencePolicy**: functionaries reference registry seat ids/keys; an
   unlisted signer is `claimed`/`raw`, never a required type.
 - **Verifier provenance**: builder id/key may be a verifier seat in the registry.

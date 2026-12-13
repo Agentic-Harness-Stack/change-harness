@@ -78,6 +78,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- Close the remaining C0 design-contract gaps: mark ADR 0046 as accepted design
+  with implementation none, remove stale "Proposed" root text, and state in the
+  seat registry that C0-C/C0-S use per-change root + two C0-scoped seats with no
+  C0 grant (R3 grants only).
 - Record the owner decision for root path B: retire the old 1-of-1 root and
   provision a new 2-of-3 deployment root, with no continuity claim and explicit
   consumer re-adoption. Add the owner runbook and 2-of-3 trustee template; no
