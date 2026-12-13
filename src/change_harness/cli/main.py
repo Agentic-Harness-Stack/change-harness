@@ -2620,6 +2620,26 @@ def _add_r3_parser(sub: argparse._SubParsersAction) -> None:
     evidence.add_argument("--json", action="store_true")
 
 
+def _add_setup_parser(sub: argparse._SubParsersAction) -> None:
+    setup = sub.add_parser(
+        "setup",
+        help="generate secret-free consumer setup candidates from a setup plan",
+    )
+    setup.add_argument("--plan", required=True, type=Path)
+    setup.add_argument("--root", type=Path, default=None)
+    setup.add_argument(
+        "--write",
+        action="store_true",
+        help="write non-secret candidate files into the target repository",
+    )
+    setup.add_argument(
+        "--force",
+        action="store_true",
+        help="replace existing candidate files",
+    )
+    setup.add_argument("--json", action="store_true")
+
+
 def _add_demo_parser(sub: argparse._SubParsersAction) -> None:
     demo = sub.add_parser(
         "demo",
@@ -3099,6 +3119,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ui_parser(sub)
     _add_server_parser(sub)
     _add_protection_parser(sub)
+    _add_setup_parser(sub)
     _add_demo_parser(sub)
     _add_policy_parser(sub)
     _add_adopt_parser(sub)
@@ -4319,6 +4340,31 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "reviewer":
         return _run_reviewer(args)
+
+    if args.command == "setup":
+        from ..policy.calibration import CalibrationError
+        from ..review import reviewer_onboarding
+        from ..setup import SetupError, build_setup
+
+        try:
+            plan = json.loads(args.plan.read_text(encoding="utf-8-sig"))
+            document = build_setup(
+                plan, root=args.root, write=args.write, force=args.force
+            )
+        except (
+            OSError,
+            ValueError,
+            CalibrationError,
+            reviewer_onboarding.ReviewerOnboardingError,
+            SetupError,
+        ) as exc:
+            print(
+                json.dumps({"ok": False, "error": str(exc)}, indent=2, sort_keys=True),
+                file=sys.stderr,
+            )
+            return 2
+        print(json.dumps(document, indent=2, sort_keys=True))
+        return 0
 
     if args.command == "demo":
         from ..demo import run_demo

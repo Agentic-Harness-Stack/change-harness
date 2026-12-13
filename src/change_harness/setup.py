@@ -1,0 +1,348 @@
+"""Secret-free consumer setup plan and candidate generator.
+
+``ch setup`` turns a small deployment plan into the non-secret files a consumer
+repo needs for R0/R1/R2 admission. It deliberately does not create root or
+reviewer keys, install GitHub Apps, sign a registry, or apply a ruleset.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, NoReturn
+
+from .policy.calibration import calibrate
+from .review import reviewer_onboarding
+
+SETUP_SCHEMA = "change-harness/setup/v0.1"
+PLAN_SCHEMA = "change-harness/setup-plan/v0.1"
+_REQUIRED_PLAN_KEYS = frozenset(
+    {"schema", "repo", "root_principal", "reviewers", "harness_sha"}
+)
+_OPTIONAL_PLAN_KEYS = frozenset(
+    {"profile", "apps", "base_ref_check", "required_checks", "test_command", "target_risk"}
+)
+_SECRET_KEYS = ("private", "secret", "token", "password", "credential")
+class SetupError(ValueError):
+    """The setup plan is invalid or cannot be written."""
+
+
+def _fail(message: str) -> NoReturn:
+    raise SetupError(message)
+
+
+def _text(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        _fail(f"{name} must be a non-empty string")
+    text = value.strip()
+    if any(char in text for char in "\r\n\0"):
+        _fail(f"{name} must not contain newlines or NUL")
+    return text
+
+
+def _check_no_secrets(value: Any, path: str = "plan") -> None:
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if isinstance(key, str) and any(part in key.lower() for part in _SECRET_KEYS):
+                _fail(f"{path}.{key} must not contain secret material")
+            _check_no_secrets(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            _check_no_secrets(item, f"{path}[{index}]")
+    elif isinstance(value, str):
+        upper = value.upper()
+        if "PRIVATE KEY" in upper or "BEGIN " in upper or "GHP_" in upper:
+            _fail(f"{path} must not contain secret material")
+
+
+def _reviewer_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
+    raw = plan.get("reviewers")
+    if not isinstance(raw, list) or len(raw) != 3:
+        _fail("setup plan must contain exactly three reviewers")
+    seats: list[dict[str, Any]] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, Mapping):
+            _fail(f"reviewers[{index}] must be an object")
+        seat = item.get("seat")
+        if not isinstance(seat, str) or seat not in reviewer_onboarding.SEATS:
+            _fail(f"reviewers[{index}].seat is not a reviewer seat")
+        seats.append(
+            {
+                "seat": seat,
+                "owner": _text(item.get("owner", "reviewer-owner"), f"reviewers[{index}].owner"),
+                "agent": _text(item.get("agent", f"reviewer-{index}"), f"reviewers[{index}].agent"),
+                "principal": _text(item.get("principal"), f"reviewers[{index}].principal"),
+                "vendor": _text(item.get("vendor"), f"reviewers[{index}].vendor"),
+                "model_family": _text(item.get("model_family"), f"reviewers[{index}].model_family"),
+                "framework": _text(item.get("framework"), f"reviewers[{index}].framework"),
+                "context": _text(item.get("context"), f"reviewers[{index}].context"),
+                "execution": _text(item.get("execution", "command"), f"reviewers[{index}].execution"),
+                "signing": _text(item.get("signing", "runtime"), f"reviewers[{index}].signing"),
+            }
+        )
+    return reviewer_onboarding.build_reviewer_plan(
+        {"schema": "change-harness/reviewer-plan/v0.1", "target_risk": "R2", "seats": seats}
+    )
+
+
+def _policy_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
+    _text(plan.get("repo"), "repo")
+    return {
+        "profile": _text(plan.get("profile", "consumer-r2"), "profile"),
+        "risk_overrides": {
+            "README.md": "R0",
+            "docs/**": "R0",
+            "src/pptforge/**": "R2",
+            "tests/**": "R1",
+        },
+        "demotions": [
+            "risk_overrides[README.md]",
+            "risk_overrides[docs/**]",
+        ],
+        "risk_ceiling": "R2",
+        "default_risk": "C0",
+        "c0": [".github/workflows/**", "root/**", "policies/**"],
+    }
+
+
+def _profile() -> dict[str, Any]:
+    return {
+        "schema": "change-harness/verification-profile/v0.1",
+        "project": "consumer",
+        "phases": {
+            "static": {"command": "python -m ruff check src tests", "timeout": 600},
+            "format": {"command": "python -m ruff format --check src tests", "timeout": 300},
+            "build": {"command": "python -m build", "timeout": 900},
+            "tests": {"command": "python -m pytest", "timeout": 1800},
+        },
+        "cadences": {
+            "verify": ["static", "format", "build", "tests"],
+            "merge": ["static", "format", "build", "tests"],
+            "daily": ["static", "format", "build", "tests"],
+            "weekly": ["merge"],
+        },
+        "risks": {
+            "R0": ["static", "format"],
+            "R1": ["tests"],
+            "R2": ["static", "format", "build", "tests"],
+        },
+        "capability": {"build": True, "tests": True, "docs": False, "e2e": False, "nonfunctional": False},
+        "autonomy_ceiling": "R2",
+    }
+
+
+def _required_checks(plan: Mapping[str, Any]) -> list[str]:
+    raw = plan.get("required_checks")
+    if raw is None:
+        return [_text(plan.get("base_ref_check", "base-ref"), "base_ref_check"),
+                "change-harness/verdict", "change-harness/root-approval"]
+    if not isinstance(raw, list) or not raw:
+        _fail("required_checks must be a non-empty list")
+    checks = [_text(item, "required_checks[]") for item in raw]
+    if "change-harness/verdict" not in checks or "change-harness/root-approval" not in checks:
+        _fail("required_checks must include change-harness/verdict and change-harness/root-approval")
+    return list(dict.fromkeys(checks))
+
+
+def _config(plan: Mapping[str, Any], reviewer_plan: Mapping[str, Any]) -> str:
+    repo = _text(plan.get("repo"), "repo")
+    test_command = _text(plan.get("test_command", "python -m pytest"), "test_command")
+    checks = _required_checks(plan)
+    lines = [
+        "schema: change-harness/consumer/v0.1",
+        f"repo: {repo}",
+        "mode: enforce",
+        "autonomy: R2",
+        "profile: profiles/r2.json",
+        "reviewers:",
+    ]
+    for seat in reviewer_plan["seats"]:
+        lines.append(f"  {seat['seat']}:")
+        lines.append(f"    principal: {seat['principal']}")
+    lines.extend(
+        [
+            "required_checks:",
+            *[f"  - {check}" for check in checks],
+            "merge_queue:",
+            "  enabled: true",
+            "  merge_method: SQUASH",
+            "protections:",
+            "  block_force_push: true",
+            "  block_deletion: true",
+            "  require_linear_history: true",
+            "environment:",
+            "  name: admission",
+            "  deployment_branch: main",
+            "  can_admins_bypass: false",
+            f"test_command: {json.dumps(test_command)}",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _ruleset(plan: Mapping[str, Any]) -> dict[str, Any]:
+    checks = _required_checks(plan)
+    return {
+        "name": "main protection",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
+        "rules": [
+            {"type": "required_checks", "parameters": {"required_status_checks": [
+                *[{"context": check} for check in checks],
+            ], "strict_required_status_checks_policy": True, "do_not_enforce_on_create": False}},
+            {"type": "pull_request", "parameters": {"required_approving_review_count": 0, "dismiss_stale_reviews_on_push": True, "require_last_push_approval": True, "required_review_thread_resolution": True}},
+            {"type": "merge_queue", "parameters": {"check_response_timeout_minutes": 60, "grouping_strategy": "ALLGREEN", "max_entries_to_build": 5, "max_entries_to_merge": 5, "merge_method": "SQUASH", "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 0}},
+            {"type": "required_linear_history"},
+            {"type": "non_fast_forward"},
+            {"type": "deletion"},
+        ],
+    }
+
+
+def _caller(plan: Mapping[str, Any]) -> str:
+    sha = _text(plan.get("harness_sha"), "harness_sha")
+    if len(sha) != 40 or any(char not in "0123456789abcdef" for char in sha):
+        _fail("harness_sha must be a full 40-character lowercase commit SHA")
+    return f"""name: base-ref
+on:
+  pull_request_target:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  base-ref:
+    uses: Agentic-Harness-Stack/change-harness/.github/workflows/base-ref.yml@{sha}
+    with:
+      test-command: {json.dumps(_text(plan.get("test_command", "python -m pytest"), "test_command"))}
+      timeout-seconds: 1800
+"""
+
+
+def _setup_markdown(plan: Mapping[str, Any]) -> str:
+    repo = _text(plan.get("repo"), "repo")
+    root_principal = _text(plan.get("root_principal"), "root_principal")
+    return f"""# Change Harness setup handoff
+
+Repository: `{repo}`
+Root principal: `{root_principal}`
+
+Generated by `ch setup`. This is a **candidate** handoff, not live enforcement.
+
+## Already generated
+
+- `policies/consumer.policy.json` (R2, no effective R3)
+- `profiles/r2.json`
+- `change-harness.candidate.yaml`
+- `.change-harness/reviewer-plan.json`
+- `base-ref-caller.candidate.yml`
+- `ruleset.candidate.json`
+
+## External actions (only these should be manual)
+
+1. Root owner: create/retain an offline root key and record the public key.
+2. Reviewer owners: each returns only a public key and runner command.
+3. Install the adjudicator and merger Apps.
+4. Root owner: sign the seat registry and standing grant offline.
+5. Apply the ruleset with root/C0 approval.
+
+## Remaining commands
+
+```bash
+ch reviewer add --root . --seat primary_reviewer ...
+ch reviewer add --root . --seat adversarial_reviewer ...
+ch reviewer add --root . --seat contracts_reviewer ...
+ch reviewer test --root . --seat adversarial_reviewer --command ./review.sh
+ch reviewer status --root . --write-registry
+ch root sign-registry --registry root/seat-registry.json --out root/seat-registry.signed.json
+ch root sign-bundle --document root/standing-grants.json
+```
+
+Do not copy a private key into this repository or the local console.
+"""
+
+
+def build_setup(
+    plan: Mapping[str, Any],
+    *,
+    root: Path | str | None = None,
+    write: bool = False,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Validate a setup plan and optionally write its non-secret candidates."""
+
+    if not isinstance(plan, Mapping):
+        _fail("setup plan must be a JSON object")
+    if plan.get("schema") != PLAN_SCHEMA:
+        _fail(f"setup plan schema must be {PLAN_SCHEMA}")
+    _check_no_secrets(plan)
+    _text(plan.get("root_principal"), "root_principal")
+    unknown = sorted(set(plan) - _REQUIRED_PLAN_KEYS - _OPTIONAL_PLAN_KEYS)
+    if unknown:
+        _fail("setup plan has unsupported keys: " + ", ".join(unknown))
+    reviewers = _reviewer_plan(plan)
+    base = Path(root).expanduser().resolve() if root is not None else Path.cwd()
+    policy = calibrate(_policy_plan(plan), write=False)
+    profile = _profile()
+    config = _config(plan, reviewers)
+    ruleset = _ruleset(plan)
+    caller = _caller(plan)
+    targets = [
+        base / "policies" / "consumer.policy.json",
+        base / "profiles" / "r2.json",
+        base / "change-harness.candidate.yaml",
+        base / "base-ref-caller.candidate.yml",
+        base / "ruleset.candidate.json",
+        base / ".change-harness" / "reviewer-plan.json",
+        base / "SETUP.md",
+    ]
+    if write and not force:
+        existing = [str(path) for path in targets if path.exists()]
+        if existing:
+            _fail("refusing to overwrite existing files: " + ", ".join(existing) + "; pass --force")
+    if write:
+        (base / "policies").mkdir(parents=True, exist_ok=True)
+        (base / "policies" / "consumer.policy.json").write_text(
+            json.dumps(policy["overlay"], indent=2) + "\n", encoding="utf-8"
+        )
+        (base / "profiles").mkdir(parents=True, exist_ok=True)
+        (base / "profiles" / "r2.json").write_text(
+            json.dumps(profile, indent=2) + "\n", encoding="utf-8"
+        )
+        (base / "change-harness.candidate.yaml").write_text(config, encoding="utf-8")
+        (base / "base-ref-caller.candidate.yml").write_text(caller, encoding="utf-8")
+        (base / "ruleset.candidate.json").write_text(
+            json.dumps(ruleset, indent=2) + "\n", encoding="utf-8"
+        )
+        reviewer_onboarding.reviewer_setup(base, plan=reviewers | {"schema": "change-harness/reviewer-plan/v0.1"}, write_plan=True)
+        (base / "SETUP.md").write_text(_setup_markdown(plan), encoding="utf-8")
+    return {
+        "schema": SETUP_SCHEMA,
+        "ok": True,
+        "repo": plan["repo"],
+        "root": str(base),
+        "written": write,
+        "files": [
+            "policies/consumer.policy.json",
+            "profiles/r2.json",
+            "change-harness.candidate.yaml",
+            "base-ref-caller.candidate.yml",
+            "ruleset.candidate.json",
+            ".change-harness/reviewer-plan.json",
+            "SETUP.md",
+        ],
+        "reviewers": reviewers,
+        "policy": policy,
+        "external_actions": [
+            "root key custody/public key",
+            "three reviewer public keys and runner owners",
+            "adjudicator/merger App installation",
+            "root signature on registry and grant",
+            "ruleset apply with root C0 approval",
+        ],
+    }
+
+
+__all__ = ["PLAN_SCHEMA", "SETUP_SCHEMA", "SetupError", "build_setup"]

@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from change_harness.cli.main import main
+from change_harness.setup import PLAN_SCHEMA, SetupError, build_setup
+
+
+def plan(**overrides: object) -> dict:
+    value: dict = {
+        "schema": PLAN_SCHEMA,
+        "repo": "ralf003/PPTForge",
+        "root_principal": "human:ralf003",
+        "harness_sha": "470e1acde88d98d232dc057356bd5a8f6381e967",
+        "profile": "pptforge-r2",
+        "base_ref_check": "base-ref",
+        "test_command": "python -m pytest",
+        "reviewers": [
+            {"seat": "primary_reviewer", "owner": "a", "agent": "primary", "principal": "agent:primary", "vendor": "v-a", "model_family": "m-a", "framework": "f-a", "context": "c-a"},
+            {"seat": "adversarial_reviewer", "owner": "b", "agent": "adversarial", "principal": "agent:adversarial", "vendor": "v-b", "model_family": "m-b", "framework": "f-b", "context": "c-b"},
+            {"seat": "contracts_reviewer", "owner": "c", "agent": "contracts", "principal": "agent:contracts", "vendor": "v-c", "model_family": "m-c", "framework": "f-c", "context": "c-c"},
+        ],
+    }
+    value.update(overrides)
+    return value
+
+
+class SetupTests(unittest.TestCase):
+    def test_dry_run_writes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_setup(plan(), root=tmp)
+            self.assertTrue(result["ok"])
+            self.assertFalse(result["written"])
+            self.assertFalse((Path(tmp) / "policies").exists())
+
+    def test_write_generates_candidates_without_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_setup(plan(), root=tmp, write=True)
+            self.assertTrue(result["ok"])
+            for name in result["files"]:
+                self.assertTrue((Path(tmp) / name).is_file(), name)
+            policy = json.loads((Path(tmp) / "policies" / "consumer.policy.json").read_text())
+            self.assertEqual(policy["risk_ceiling"], "R2")
+            config = (Path(tmp) / "change-harness.candidate.yaml").read_text()
+            self.assertIn("repo: ralf003/PPTForge", config)
+            self.assertIn("change-harness/verdict", config)
+            setup = (Path(tmp) / "SETUP.md").read_text()
+            self.assertNotIn("PRIVATE KEY", setup)
+            self.assertNotIn("BEGIN ", setup)
+
+    def test_cli_dry_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            plan_path = Path(tmp) / "plan.json"
+            plan_path.write_text(json.dumps(plan()), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = main(["setup", "--plan", str(plan_path), "--root", tmp, "--json"])
+            self.assertEqual(rc, 0)
+            self.assertTrue(json.loads(out.getvalue())["ok"])
+            self.assertFalse((Path(tmp) / "policies").exists())
+
+    def test_existing_files_are_not_overwritten_without_force(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            build_setup(plan(), root=tmp, write=True)
+            with self.assertRaises(SetupError):
+                build_setup(plan(), root=tmp, write=True)
+            build_setup(plan(), root=tmp, write=True, force=True)
+
+    def test_secret_and_invalid_sha_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(SetupError):
+                build_setup(plan(private_key="nope"), root=tmp)
+            with self.assertRaises(SetupError):
+                build_setup(plan(harness_sha="short"), root=tmp)
+
+    def test_required_checks_are_preserved_in_config_and_ruleset(self) -> None:
+        checks = ["quality (3.11)", "base-ref", "change-harness/verdict", "change-harness/root-approval"]
+        with tempfile.TemporaryDirectory() as tmp:
+            build_setup(plan(required_checks=checks), root=tmp, write=True)
+            config = (Path(tmp) / "change-harness.candidate.yaml").read_text()
+            ruleset = json.loads((Path(tmp) / "ruleset.candidate.json").read_text())
+            self.assertIn("quality (3.11)", config)
+            contexts = [item["context"] for item in ruleset["rules"][0]["parameters"]["required_status_checks"]]
+            self.assertEqual(contexts, checks)
+
+    def test_required_checks_must_keep_the_gate_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(SetupError):
+                build_setup(plan(required_checks=["quality (3.11)"]), root=tmp)
+
+    def test_duplicate_seat_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = plan()
+            bad["reviewers"][1]["seat"] = bad["reviewers"][0]["seat"]
+            with self.assertRaises(Exception):
+                build_setup(bad, root=tmp)
+
+
+if __name__ == "__main__":
+    unittest.main()
