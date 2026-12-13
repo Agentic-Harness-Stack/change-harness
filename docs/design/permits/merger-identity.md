@@ -34,7 +34,8 @@ The private key is stored only in Actions secrets and the offline key directory;
 `gate/github/merge_pr.mjs` requires:
 
 1. a verify report with `verdict: ALLOW` (legacy `PASS` maps to ALLOW);
-2. `consumption.consumed: true`;
+2. an active, unexpired `LEASE_ACQUIRED` for this landing object and attempt
+   (not `consumption.consumed`; `CONSUMED` is written after forge confirmation);
 3. report head equal to the current PR head;
 4. a successful `change-harness/verdict` check produced by the configured
    adjudicator App (`CHANGE_HARNESS_ADJUDICATOR_APP_ID`); when the permit carries
@@ -42,7 +43,7 @@ The private key is stored only in Actions secrets and the offline key directory;
 5. for non-R0 permits, a pre-merge predicted-tree check whose base is the
    current main, whose head is the authorized head, and whose predicted and
    authorized trees equal `result_tree_sha`; a missing, malformed, stale, or
-   mismatched check refuses before `CONSUMED`;
+   mismatched check refuses before the lease/merge;
 6. the current `(attempt, fencing_token)` from the ledger/queue equals the
    attempt/fence the merger holds, and the host refuses a stale fence; if the
    host cannot enforce a fence, the receipt records weaker coverage and must

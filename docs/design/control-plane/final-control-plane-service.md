@@ -165,7 +165,7 @@ separate permissions:
   `pull_requests:write`; no `checks:write`.
 
 A compromised adjudicator cannot write code; a compromised merger cannot forge
-the verdict. The merger MUST require a consumed permit bound to the exact
+the verdict. The merger MUST require an active permit/lease bound to the exact
 result tree before merging. #672 remains required even with both Apps.
 
 Current-state correction (2026-12-10): `credentials.py` is a refusal shim and
@@ -624,7 +624,7 @@ that returns an App private key or mints a check-run from an internal
 | T1 | Service becomes a gate dependency or decision engine | Forged admission, outage blocks gate | Hermetic import boundary; publisher verifies signed artifacts only | Import-closure test; no service in gate wheel |
 | T2 | Forged green check from injected `Decision`/webhook replay | Unauthorized merge | Signed permit/evidence binding; current head re-read; delivery idempotency/replay store | Forged Decision, stale/replayed event, wrong tree tests |
 | T3 | App private-key compromise | Global check/merge compromise | HSM/KMS, separate adjudicator/merger keys, least privilege, rotation/revocation | Key-custody review; rotation drill |
-| T4 | Merger merges without a permit | Bypass of admission | Merger verifies consumed permit/ledger; #672 required check; no admin bypass | Negative merge test; ruleset inspection |
+| T4 | Merger merges without a permit | Bypass of admission | Merger verifies active permit/lease and post-merge consumed state; #672 required check; no admin bypass | Negative merge test; ruleset inspection |
 | T5 | Cross-tenant IDOR or shared operator session | Data leak, wrong-tenant publish | Tenant-scoped queries/RLS, session tenant claim, explicit switch, 404 on cross-tenant | IDOR matrix; session-mismatch tests |
 | T6 | OAuth login CSRF/account takeover | Tenant compromise | Single-use state, PKCE/issuer/audience checks, exact redirect, session rotation | OAuth/CSRF tests |
 | T7 | Session theft/XSS | Operator impersonation | HttpOnly/Secure/SameSite cookie, CSP, short TTL, revocation | Browser/header tests; pen test |

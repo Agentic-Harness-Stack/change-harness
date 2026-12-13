@@ -13,7 +13,7 @@ Change Harness governs **which roles process a change and what evidence they mus
 | Fixer / any pusher | update the change branch | be treated as a trust role or independence input |
 | Verifier | run trusted tests and recompute evidence | approve or merge |
 | Adjudicator | publish the verdict check | merge |
-| Merger | merge only a consumed permit + PASS report | create a verdict |
+| Merger | merge only an active permit/lease + ALLOW report; write CONSUMED after confirmation | create a verdict |
 | Root | policy, keys, revocation, freeze, C0 approval | become a per-PR reviewer |
 
 Author and fixer are listed only to make their absence from the trust model explicit. They are not seats, and no reviewer must differ from them.
