@@ -250,6 +250,10 @@ No error path yields `PASS` or a permit.
 
 ## 9. Conformance and external adoption
 
+Receipt/bundle payload examples are under
+`docs/design/verification/fixtures/public-profile-bundles/` and are validated by
+`tests/contract/schemas/test_public_bundle_fixtures.py`.
+
 Existing artifacts:
 
 - the ledger-event signature has a cross-language (Node/Python) vector;
