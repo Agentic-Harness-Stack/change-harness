@@ -182,7 +182,7 @@ commit, `consumed_seq`, `merge_style`, and the checkpoint
 DSSE signature; the current v0.1 receipt does not, so it is not the
 target public audit object. `receipt.binding_errors()` re-checks a loaded receipt
 against the permit, event, and checkpoint. These fields are optional on read for
-older receipts. The receipt still carries no embedded signature and does not
-authorize a merge.
+older receipts. The target receipt uses a DSSE envelope; the v0.1 detached
+form is legacy. It does not authorize a merge.
 
 See [landing authority](../admission/landing-authority.md), [root lifecycle](../authority/root-manifest-lifecycle.md), [verifier provenance](../verification/verifier-provenance.md), and [evidence collection](../verification/evidence-collection.md).

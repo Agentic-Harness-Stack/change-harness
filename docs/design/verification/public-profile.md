@@ -129,7 +129,7 @@ root_checkpoint_seq/digest/state,
 freeze_seq/freeze_record_digest,
 ledger_checkpoint_seq/digest,
 seat_registry_digest/version/epoch,
-coverage {executed[], observed[], unobserved[]}
+coverage {executed[], observed[], unobserved[], reasons[]}
 ```
 
 Items and conflicts are outside the header. Digest preimage:
@@ -175,7 +175,8 @@ time:
 
 **DecisionReceipt** (pre-landing): permit digest, landing object/candidate tree,
 policy/epoch, evidence collection/summary/provenance digests, root
-manifest/checkpoint, freeze record, ledger checkpoint seq+digest, verdict/
+manifest/checkpoint, freeze record, ledger checkpoint seq+digest, seat registry
+digest/version/epoch, `independence_class` (`claimed|verified`), verdict/
 coverage, optional `aca_digest`, and a DSSE signature. It does not contain a landed tree or consumption seq; ACA is
 observation-only and not an enforce requirement.
 
@@ -214,12 +215,17 @@ VerificationBundle {
 }
 ```
 
-`decision` bundles require root/checkpoint/freeze/registry/policy/collection/
-summary/landing object/ledger checkpoint; `landing` bundles additionally require
-consumption proof and LandingReceipt. A digest-only field means the
-consumer must fetch the object from a pinned channel; if it cannot, the result is
-`INCOMPLETE`/`FROZEN`, never `PASS`. No private keys, secrets, tokens, or mutable
-control-plane credentials.
+Required sets:
+
+- `decision`: root_manifest, root_checkpoint, freeze_record, revocations,
+  seat_registry, policy, evidence_collection, evidence_summary, landing_object,
+  ledger_checkpoint, decision_receipt, keys/certificates. `aca` is optional.
+- `landing`: all decision-required objects plus consumption_proof,
+  decision_receipt (if not already carried), and landing_receipt.
+
+A digest-only field means the consumer must fetch the object from a pinned
+channel; if it cannot, the result is `INCOMPLETE`/`FROZEN`, never `PASS`. No
+private keys, secrets, tokens, or mutable control-plane credentials.
 
 ## 8. Error semantics
 

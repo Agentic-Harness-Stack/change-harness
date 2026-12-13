@@ -108,7 +108,7 @@ gate work tracked separately.
 - Models may produce review attestations or risk suggestions; they are signed
   inputs. Deterministic code counts quorum, evaluates policy, builds the
   permit, and derives the receipt.
-- A decision receipt with a detached signature bundle is not merge authority;
+- A decision receipt (DSSE envelope in the target profile; v0.1 detached is legacy) is not merge authority;
   the merger verifies a separate permit and ledger consumption.
 
 The current limits above remain: `merge_group` re-gating is not required, the
