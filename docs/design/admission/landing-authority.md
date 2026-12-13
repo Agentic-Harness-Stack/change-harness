@@ -30,10 +30,9 @@ landing_object:
 ```
 
 `landing_object_id = digest(canonical(landing_object without permit_id,
-nonce, issued_at, expires_at, consumption_slot, attempt, and
-threshold_proof.signatures, c0_authority_proof.root_threshold_proof.signatures,
-and c0_authority_proof.seat_threshold_proof.signatures))`. The canonical schema
-is normative here; the
+nonce, issued_at, expires_at, consumption_slot, attempt, threshold_proof,
+c0_authority_proof, and all proof signatures))`. Proof payloads never enter the
+object identity. The canonical schema is normative here; the
 permit, merger, ledger, and DecisionReceipt reference it instead of re-listing
 fields. A permit/attempt envelope must not change the object identity.
 

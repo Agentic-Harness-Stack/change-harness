@@ -348,9 +348,11 @@ Quorum rules:
   evidence. Without it, R3 is `INCOMPLETE`, not silently downgraded.
 - R3 root authority may be a root-signed standing grant scoped to R3; if no
   grant, per-change root approval or block.
-- C0 is always per-change root approval plus two C0-scoped seats. A C0-scoped
-  standing grant or C0 grant route is rejected; “C0-scoped seat” means a seat
-  role, not a delegated C0 scope. Break-glass is explicit root action with
+- C0 is always per-change root approval plus two C0-scoped seats. The two seats
+  must be distinct principal/key, and at least one independent/security seat must
+  be `verified` as a different operator/trust domain from the author, root, and
+  the other seat. A C0-scoped standing grant or C0 grant route is rejected;
+  “C0-scoped seat” means a seat role, not a delegated C0 scope. Break-glass is explicit root action with
   incident/freeze record.
 - The current live C0 path has 0 reviewers; the target is root + two scoped
   seats. Until that closes, C0 is target-only in this contract.
@@ -363,9 +365,12 @@ Quorum rules:
   root_threshold_proof, seat_threshold_proof (two C0-scoped seats),
   policy_digest, epoch, c0_paths_digest,
   evidence_collection_digest, evidence_summary_digest,
-  verifier_provenance_digest, nonce, approved_at, expires_at}`. Both proofs
-  carry the same `payload_digest` over this canonical object and all digests are
-  verified atomically. A singleton root approval, root-only approval, one-seat approval,
+  verifier_provenance_digest, nonce, approved_at, expires_at}`. Compute
+  `c0_payload_digest = sha256(JCS(C0 object excluding both proof blocks,
+  `c0_approval_digest`, `payload_digest`, and signatures))`. Both proofs carry
+  that same digest; each proof signature covers
+  `JCS({payload_digest, role, key_ids, threshold})`. All digests are verified
+  atomically. A singleton root approval, root-only approval, one-seat approval,
   or substituted evidence is rejected; there is no C0 standing grant.
 
 Independence is not “a different model” or “a different prompt”. It is a
@@ -379,6 +384,8 @@ registry. A claim that cannot be proven is `claimed`, not `verified`.
 An evidence item has:
 
 - `type` (e.g. `slsa-provenance/v1`, `test-report/v1`, `review-attestation/v1`);
+- `digest` (DSSE envelope digest; identity for sorting/dedupe/binding) and
+  `payload_digest` (JCS payload digest);
 - `subject` binding repo/base/head/head_tree/candidate_tree/diff/policy;
 - `producer` identity and key/workload;
 - `method` (command, tool, version, environment, review scope);
@@ -397,9 +404,10 @@ not lower a required type to `claimed`.
 A test report is `verified` only when **both** its result channel and its test
 inputs/config are outside candidate control: a separate process/container, clean
 import path, pinned launcher/config, a result/exit code the candidate cannot
-rewrite, and a base-controlled/hidden or digest-pinned test corpus. Candidate
-changes to tests, `conftest.py`, `sitecustomize.py`, `.pth`, pytest config, or
-the startup hooks invalidate a required test or escalate the change to C0. An
+rewrite, and a base-controlled/hidden or digest-pinned test corpus. Ordinary
+test/fixture edits remain R2 and invalidate a required test; startup hooks or
+config that can alter the result (`conftest.py`, `sitecustomize.py`, `.pth`,
+pytest config) are C0-C or invalidate the required test. An
 isolated result channel alone is not enough: if the candidate can change the
 tests to trivially pass, the report remains `claimed` and cannot satisfy a
 required `test` type for R2+.
@@ -517,8 +525,10 @@ evidence, or an author-signed approval.
 5. **No self-graded evidence**: evidence from the change under review cannot
    satisfy an independence requirement by itself. A test result is `verified`
    only when its result channel **and** its test inputs/config are outside
-   candidate-controlled code; otherwise it is `claimed`. Candidate test/config
-   changes are C0 or invalidate the required test.
+   candidate-controlled code; otherwise it is `claimed`. Ordinary test/fixture
+   edits stay R2 and invalidate the required test; startup hooks/config that can
+   alter the result (`conftest.py`, `sitecustomize.py`, `.pth`, pytest config)
+   are C0-C or invalidate the required test.
 6. **Coverage honesty**: executed/observed/unobserved and raw/claimed/verified
    are first-class; incomplete never passes. Independence is a separate
    `verified|claimed` dimension.
@@ -786,14 +796,15 @@ Consumes permit and lands; no authority to create evidence/review.
 Public proof of authorization and coverage.
 
 - Input: permit, policy, evidence collection, quorum, root/epoch, landing.
-- Output: DecisionReceipt/LandingReceipt, ACA observation predicate, coverage
-  statement.
+- Output: DecisionReceipt (pre-landing verdict/coverage) and LandingReceipt
+  (post-landing landed tree/members/consumption), plus ACA observation predicate.
 - Invariants: ACA never authorizes; receipts state what is not proven; digest
-  chain; no secret leakage. Receipt v1 must carry coverage/trust, evidence
-  digests, root/checkpoint bindings, and a signature bundle.
+  chain; no secret leakage. DecisionReceipt binds permit/evidence/root/checkpoint/
+  freeze; LandingReceipt binds decision receipt + landed tree/members/consumption/
+  ledger checkpoint. Both use a DSSE envelope in the target profile.
 - Errors: missing coverage, inconsistent digest, unverifiable signature.
-- Current status: v0.1 receipt has no signature/coverage and depends on the
-  permit bundle; it is not the target public audit object.
+- Current status: v0.1 receipt is detached, has no signature/coverage and merges
+  decision/landing; it is not the target public audit object.
 - Detail: [receipt trust model](../adr/0020-receipt-trust-model.md),
   [evidence collection](verification/evidence-collection.md).
 
@@ -1020,6 +1031,15 @@ Deferred:
 Blocked:
 
 - D5 public “constitutional” claim until root ceremony, C0 drill, and approval.
+
+Implementation blockers for C0 (code owner, not design):
+
+- the current verifier still has a policy-driven `c0_delegation` path and the
+  published `root-approval` schema is root-only; both must be removed/replaced
+  by `C0Approval` v2 (root threshold + two seats) before C0 is live;
+- the standing-grant schema lacks epoch/root-manifest binding and verified
+  independence; R3 grants must not be usable for C0 or after rotation;
+- these are code/schema blockers. This document does not claim they are fixed.
 
 Not live (design target):
 

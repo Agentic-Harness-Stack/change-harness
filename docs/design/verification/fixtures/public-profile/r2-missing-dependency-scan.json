@@ -6,7 +6,7 @@
     },
     "candidate_tree": "dddddddddddddddddddddddddddddddddddddddd",
     "change_ref": "owner/repo#1",
-    "collection_digest": "sha256:f01a7b807be3071d00176ee29b02ed6a06e6d960424531d2edd3c86a2f63b68d",
+    "collection_digest": "sha256:b9baacc7428bc1dd848cf2ed3b312e9ae5f3e302180528a2bf7e90f6d11452fa",
     "conflicts": [],
     "coverage": {
       "executed": [
@@ -41,6 +41,7 @@
         "expires_at": "2027-01-01T00:00:00Z",
         "kind": "verifier",
         "nonce": "nonce-verifier",
+        "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000a",
         "signer": {
           "identity": "verifier",
           "key_id": "verifier-key",
@@ -70,6 +71,7 @@
         "expires_at": "2027-01-01T00:00:00Z",
         "kind": "test",
         "nonce": "nonce-test",
+        "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000b",
         "signer": {
           "identity": "verifier",
           "key_id": "verifier-key",
@@ -99,6 +101,7 @@
         "expires_at": "2027-01-01T00:00:00Z",
         "kind": "policy",
         "nonce": "nonce-policy",
+        "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000c",
         "signer": {
           "identity": "verifier",
           "key_id": "verifier-key",
@@ -128,6 +131,7 @@
         "expires_at": "2027-01-01T00:00:00Z",
         "kind": "review",
         "nonce": "nonce-review",
+        "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000d",
         "signer": {
           "identity": "seat-a",
           "key_id": "seat-a",
@@ -157,6 +161,7 @@
         "expires_at": "2027-01-01T00:00:00Z",
         "kind": "review",
         "nonce": "nonce-review",
+        "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000e",
         "signer": {
           "identity": "seat-b",
           "key_id": "seat-b",
@@ -176,7 +181,13 @@
     ],
     "ledger_checkpoint_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
     "ledger_checkpoint_seq": 17,
-    "policy_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "policy": {
+      "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "engine": "fixture",
+      "epoch": 7,
+      "id": "fixture-r2",
+      "version": 1
+    },
     "repo": "owner/repo",
     "root_checkpoint_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "root_checkpoint_seq": 42,
@@ -295,7 +306,7 @@
   },
   "schema": "change-harness/public-profile-fixture/v1",
   "summary": {
-    "collection_digest": "sha256:f01a7b807be3071d00176ee29b02ed6a06e6d960424531d2edd3c86a2f63b68d",
+    "collection_digest": "sha256:b9baacc7428bc1dd848cf2ed3b312e9ae5f3e302180528a2bf7e90f6d11452fa",
     "coverage": {
       "activity": {
         "executed": [

@@ -79,8 +79,9 @@ repo, change_ref
 base: {commit, tree}
 head: {commit, tree}
 candidate_tree: {tree, strategy} | null
+diff_digest
 policy: {id, version, digest, engine, epoch}
-root_manifest_digest, epoch, root_checkpoint_seq, root_checkpoint_digest, root_checkpoint_state, ledger_checkpoint_seq, ledger_checkpoint_digest, seat_registry_digest, seat_registry_version, seat_registry_epoch
+root_manifest_digest, epoch, root_checkpoint_seq, root_checkpoint_digest, root_checkpoint_state, freeze_seq, freeze_record_digest, ledger_checkpoint_seq, ledger_checkpoint_digest, seat_registry_digest, seat_registry_version, seat_registry_epoch
 coverage: {
   executed: [...], observed: [...], unobserved: [...], reasons: [...]
 }
@@ -88,7 +89,8 @@ items: [
   {
     kind: test|review|scan|agent-trace|verifier|policy|sbom|license|other,
     type: <in-toto predicate type or receipt schema>,
-    digest: <envelope digest>,
+    digest: <DSSE envelope digest; identity for sorting/dedupe/binding>,
+    payload_digest: <JCS payload digest>,
     signer: {kind: key|certificate|workload, identity, key_id},
     subject: {repo, base, head, head_tree, candidate_tree, diff_digest, policy_digest},
     coverage: {executed, observed, unobserved, reasons[]},

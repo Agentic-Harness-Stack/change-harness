@@ -69,7 +69,7 @@ authorization if added without a boundary.
 6. **Agent Change Attestation (ACA) is pre-merge observation; LandingReceipt is
    post-merge.** ACA subjects are the result tree and a canonical diff manifest;
    base/head are materials. ACA never contains a permit or a landed tree; the
-   permit references the ACA/evidence digest, avoiding circularity. ACA carries
+   permit may carry an optional ACA digest for observation; enforce does not require ACA. ACA carries
    agent/model/provider provenance with a trust ladder, session/tool/redaction
    digests, test/review references, policy reference, coverage, and per-field
    trust. v1 interoperability uses a DSSE **`dsseEnvelope`** with a unique
