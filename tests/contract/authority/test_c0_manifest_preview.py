@@ -32,12 +32,13 @@ class C0ManifestPreviewTests(unittest.TestCase):
         )
         self.assertIn("not root-signed", " ".join(self.preview["notes"]))
         self.assertEqual(self.preview["overlap"], [])
+        self.assertEqual(self.preview["missing"], [])
 
     def test_core_authority_paths_are_c0_c_candidates(self) -> None:
         paths = {item["path"] for item in self.preview["c0_c"]}
         for path in (
             "root/trust-policy.json",
-            ".github/workflows/ci.yml",
+            ".github/workflows/verdict.yml",
             "gate/github/check_run.mjs",
             "src/change_harness/verification/verify.py",
         ):
@@ -56,6 +57,10 @@ class C0ManifestPreviewTests(unittest.TestCase):
     def test_product_and_service_paths_are_not_c0_c(self) -> None:
         c0_c = {item["path"] for item in self.preview["c0_c"]}
         for path in (
+            "root/README.md",
+            "root/trust-policy.example.json",
+            ".github/workflows/ci.yml",
+            "gate/github/tests/check_run_direction.test.mjs",
             "services/control-plane/README.md",
             "deploy/control-plane/Dockerfile",
             "examples/community/workbuddy/workbuddy_bridge.py",
