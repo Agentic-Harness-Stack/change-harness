@@ -23,12 +23,17 @@ from .verification.signature import CosignVerifier
 from .verification.verify import (
     load_live_bindings,
     load_live_bindings_lightweight,
+    strict_json_loads,
     verify_documents,
 )
 
 def _read(path: Path) -> tuple[bytes, dict]:
     data = path.read_bytes()
-    return data, json.loads(data.decode("utf-8-sig"))
+    # Fail closed on ambiguous JSON: duplicate keys and non-finite constants
+    # make the signed bytes and the parsed object mean different things to
+    # different readers. A ValueError here must be caught by the caller and
+    # surfaced as a structured refusal, never as a last-wins decision.
+    return data, strict_json_loads(data.decode("utf-8-sig"))
 
 def _live_trust_bindings(args: argparse.Namespace) -> tuple[dict | None, list[str]]:
     """Load the live anchors, failing closed as a verification error.
@@ -690,8 +695,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _run_verify(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
-    bundle_bytes, bundle = _read(args.bundle)
-    permit_bytes, permit = _read(args.permit)
+    try:
+        bundle_bytes, bundle = _read(args.bundle)
+        permit_bytes, permit = _read(args.permit)
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"ok": False, "errors": [f"malformed input: {exc}"]}, indent=2))
+        return 1
     bindings, binding_errors = _live_trust_bindings(args)
     try:
         _key, ledger_trusted = _ledger_key_material(
@@ -775,8 +784,12 @@ def _run_verify(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
 
 
 def _run_consume(args: argparse.Namespace) -> int:
-    bundle_bytes, bundle = _read(args.bundle)
-    permit_bytes, permit = _read(args.permit)
+    try:
+        bundle_bytes, bundle = _read(args.bundle)
+        permit_bytes, permit = _read(args.permit)
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"ok": False, "state": "REFUSED", "errors": [f"malformed input: {exc}"]}, indent=2, sort_keys=True))
+        return 1
     bindings, binding_errors = _live_trust_bindings(args)
     try:
         ledger, ledger_trusted = _open_ledger(

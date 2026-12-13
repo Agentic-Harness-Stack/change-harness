@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -17,6 +18,91 @@ from ..evidence.canonical import digest
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _TREE_RE = re.compile(r"^[0-9a-f]{40}$")
 _QUORUM_RISKS = frozenset({"R1", "R2", "R3"})
+
+
+def strict_json_loads(text: str) -> Any:
+    """Parse a trust-chain JSON document, failing closed on ambiguity.
+
+    ``json.loads`` silently accepts duplicate object keys (last value wins) and
+    the non-standard ``NaN``/``Infinity`` constants. Evidence bundles, permits
+    and observation inputs are read by more than one boundary: the signature
+    check covers the raw bytes while structural verification and consumption
+    judge the parsed object. If those boundaries resolve a key differently,
+    the signed bytes and the object that authorizes a merge diverge. Refuse
+    the ambiguous spellings here instead of picking one value silently, so a
+    document that does not have one unambiguous meaning cannot be trusted.
+    Overflowing numbers (``1e999``) are refused too: they decode to inf without
+    going through ``parse_constant``.
+    """
+
+    def reject_duplicate(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate JSON key: {key}")
+            result[key] = value
+        return result
+
+    def reject_constant(value: str) -> Any:
+        raise ValueError(f"non-finite JSON constant: {value}")
+
+    def finite_float(value: str) -> float:
+        # ``json.loads`` maps overflowing exponents such as ``1e999`` to inf
+        # without calling ``parse_constant``. A float that is not finite has
+        # no exact JSON spelling, so refuse it as well as NaN/Infinity.
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError(f"non-finite JSON number: {value}")
+        return number
+
+    return json.loads(
+        text,
+        object_pairs_hook=reject_duplicate,
+        parse_constant=reject_constant,
+        parse_float=finite_float,
+    )
+
+#: Paths a standing grant may never delegate, restated in the verifier itself.
+#: This is intentionally a separate copy of the rules in ``grants``: the two
+#: barriers must be able to fail independently, so deleting one does not
+#: silently remove the other.
+_NON_DELEGABLE_PREFIXES = (
+    "root/",
+    ".github/",
+    "spec/",
+    "policies/",
+    "gate/",
+    "src/change_harness/verify.py",
+    "src/change_harness/verification/verify.py",
+    "src/change_harness/grants.py",
+    "src/change_harness/root/grants.py",
+    "src/change_harness/r3_seats.py",
+    "src/change_harness/review/r3_seats.py",
+    "src/change_harness/hidden_tests.py",
+    "src/change_harness/verification/hidden_tests.py",
+    "src/change_harness/review_policy.py",
+    "src/change_harness/review/review_policy.py",
+    "scripts/ops/build_action_bundle.py",
+)
+
+
+def _resolve_for_barriers(path: str) -> str:
+    """The resolved form of ``path``, for prefix barriers only.
+
+    A barrier that compares names must compare the destination: "a/../root/x"
+    and "root/x" are the same file, and only one of the two spellings starts
+    with "root/". This is a private copy of the grant module's helper on
+    purpose - see the comment at its call site.
+    """
+
+    cleaned = path.replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    cleaned = cleaned.lstrip("/")
+    if not cleaned:
+        return cleaned
+    return posixpath.normpath(cleaned)
+
 
 _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
