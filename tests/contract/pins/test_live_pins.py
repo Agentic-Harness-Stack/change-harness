@@ -103,6 +103,18 @@ def write_pins(
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+class RepositoryGatesLockTests(unittest.TestCase):
+    def test_lock_has_no_conflict_markers_and_contains_pins(self) -> None:
+        text = GATES.read_text(encoding="utf-8")
+
+        for marker in ("<<<<<<<", "=======", ">>>>>>>"):
+            self.assertNotIn(marker, text)
+        for key in DIRECTORY_KEYS:
+            matches = re.findall(rf"^\s*{key}:\s*(\S+)$", text, re.MULTILINE)
+            self.assertEqual(len(matches), 1, f"{key} must appear once")
+            self.assertRegex(matches[0], _SHA256)
+
+
 class LivePinsTests(unittest.TestCase):
     def test_current_repository_has_no_drift(self) -> None:
         result = report(REPO)
