@@ -177,8 +177,10 @@ This section is deliberately explicit; it is not the normative target.
   `PROTECTED_PATH_PATTERNS` barrier; it does not yet equal the canonical C0-C
   manifest.
 - C0-S is not routed: `policy/roles.py` has `C0` (0 reviewers + per-change
-  root) but no C0-S profile; the `c0_delegation` verifier branch is disabled
-  and does not independently verify signatures/quorum.
+  root) but no C0-S profile; the `c0_delegation` verifier branch is disabled, no
+  shipped policy contains a `c0_delegation` key, and the legacy branch does not
+  independently verify signatures/quorum. A contract guard fails if a shipped
+  policy enables it.
 - The live ruleset requires only `test`, `test-311`, and `ledger-integrity`;
   it does not require the verdict/root-approval check and still has an
   `always` bypass. C0 is therefore a **declared** control, not live

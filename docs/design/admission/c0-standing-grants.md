@@ -1,7 +1,8 @@
 # R3 Standing Grants and Reviewer Quorum
 
 > Target design, not current enforcement. v0.1 is ADR 0040; standing grants are
-> not live. **C0 standing grants are rejected.** A grant may cover R3 scope only;
+> not live. **C0 standing grants are rejected.** A grant may cover R3 scope only; a
+contract guard fails if a shipped policy enables `c0_delegation`;
 > every C0 change requires per-change root approval plus two C0-scoped seats.
 
 Goal: minimize human involvement for R3. Root signs the constitution and
