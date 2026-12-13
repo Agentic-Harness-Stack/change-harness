@@ -54,11 +54,14 @@ participants are available, run a moderated 15-minute walkthrough.
 The design is ready for UI implementation when:
 
 1. The three high-fidelity pages pass the task walkthrough.
-2. The six-page IA and capability matrix are approved.
-3. Design tokens and the native component inventory are documented, with the
-   remaining target components and frames listed in [penpot.md](penpot.md).
+2. The seven-page IA and capability matrix are approved.
+3. Design tokens, eight native components with variants, nine primary frames,
+   and the remaining target frames are documented in [penpot.md](penpot.md).
 4. Remote read-only behavior and error states are specified.
-5. Penpot or the clickable reference is signed off by the owner.
+5. Penpot and the clickable reference were signed off by the owner after the
+   Product, Accessibility, Engineering, and Security reviews (2026-12-13).
+6. The setup-form delta has real production browser/axe coverage and a
+   multi-role PASS.
 
 ## Known limitations
 
