@@ -3,9 +3,8 @@
 Status: **published public draft v1**, 2026-12-13. C0 publication is authorized
 by the root principal; this is not a conformance certificate, a stable
 interoperability guarantee, or a claim that an external implementation exists.
-The EvidenceCollection schema is published at
-[`schemas/evidence-collection.schema.json`](schemas/evidence-collection.schema.json);
-the other object schemas remain planned and are marked below.
+The six public object schemas are published under [`schemas/`](schemas/);
+they remain v1 drafts, not conformance certificates.
 
 The neutral namespace/home (D6) is still open. `changeharness.dev` IDs in this
 v1 are versioned publication IDs; a future neutral home adds a new version or
@@ -62,7 +61,7 @@ Every public object is a DSSE v1 envelope:
   material; a bare `messageSignature` is not the v1 interoperability profile;
 - no private envelope is introduced where in-toto/DSSE/Sigstore already exists.
 
-Payload types (v1 draft; only EvidenceCollection has a published schema):
+Payload types (v1 draft; public schemas published under `schemas/`):
 
 | Object | `payloadType` | Role | Public |
 |---|---|---|---|

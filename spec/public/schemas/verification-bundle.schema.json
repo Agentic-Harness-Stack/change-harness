@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://changeharness.dev/spec/public/v1/verification-bundle.schema.json",
+  "title": "Change Harness VerificationBundle v1 (public draft)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "bundle_type", "root_manifest", "root_checkpoint", "freeze_record", "revocations", "seat_registry", "policy", "evidence_collection", "evidence_summary", "landing_object", "ledger_checkpoint", "consumption_proof", "permit", "decision_receipt", "landing_receipt", "aca", "keys"],
+  "properties": {
+    "schema": {"const": "change-harness/verification-bundle/v1"},
+    "bundle_type": {"enum": ["decision", "landing"]},
+    "root_manifest": {"$ref": "#/$defs/dsseOrDigest"},
+    "root_checkpoint": {"$ref": "#/$defs/dsseOrDigest"},
+    "freeze_record": {"oneOf": [{"$ref": "#/$defs/dsseOrDigest"}, {"type": "null"}]},
+    "revocations": {"$ref": "#/$defs/dsseOrDigest"},
+    "seat_registry": {"$ref": "#/$defs/dsseOrDigest"},
+    "policy": {"$ref": "#/$defs/dsseOrDigest"},
+    "evidence_collection": {"$ref": "#/$defs/dsseOrDigest"},
+    "evidence_summary": {"$ref": "#/$defs/dsseOrDigest"},
+    "landing_object": {"$ref": "#/$defs/dsseOrDigest"},
+    "ledger_checkpoint": {"$ref": "#/$defs/dsseOrDigest"},
+    "consumption_proof": {"oneOf": [{"$ref": "#/$defs/dsseOrDigest"}, {"type": "null"}]},
+    "permit": {"oneOf": [{"$ref": "#/$defs/dsseOrDigest"}, {"type": "null"}]},
+    "decision_receipt": {"oneOf": [{"$ref": "#/$defs/dsseOrDigest"}, {"type": "null"}]},
+    "landing_receipt": {"oneOf": [{"$ref": "#/$defs/dsseOrDigest"}, {"type": "null"}]},
+    "aca": {"oneOf": [{"$ref": "#/$defs/dsseOrDigest"}, {"type": "null"}]},
+    "keys": {"type": "array", "items": {"type": "object"}, "description": "public key/certificate material only; no secrets"}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "dsseOrDigest": {
+      "oneOf": [
+        {"$ref": "#/$defs/digest"},
+        {
+          "type": "object",
+          "required": ["payloadType", "payload", "signatures"],
+          "properties": {
+            "payloadType": {"type": "string", "minLength": 1},
+            "payload": {"type": "string", "minLength": 1},
+            "signatures": {"type": "array", "minItems": 1, "items": {"type": "object"}}
+          }
+        }
+      ]
+    }
+  }
+}
