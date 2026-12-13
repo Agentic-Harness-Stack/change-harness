@@ -105,6 +105,62 @@ class FrozenLayoutTests(unittest.TestCase):
             self.assertEqual(found, schema)
 
 
+class InstalledPrefixDerivationTests(unittest.TestCase):
+    """The share prefix comes from the module, not the interpreter's scheme.
+
+    A ``pip install --user`` writes data under ``~/.local/share`` while a system
+    interpreter's ``sysconfig.get_path("data")`` still reports ``/usr/local``.
+    These tests pin the module-witness rule so that regression cannot reappear.
+    """
+
+    def test_posix_site_packages_resolves_to_the_owning_prefix(self) -> None:
+        # Ancillary callers pass a flat anchor (``change_harness/cli.py``) at the
+        # historical module depth, which is what ``_resource_anchor`` returns.
+        module = Path("/opt/ch/lib/python3.12/site-packages/change_harness/cli.py")
+        roots = resources.installed_share_roots(module)
+        self.assertEqual(roots[0], Path("/opt/ch/share/change-harness"))
+
+    def test_user_site_resolves_under_dot_local_not_sysconfig(self) -> None:
+        module = Path("/home/u/.local/lib/python3.12/site-packages/change_harness/cli.py")
+        roots = resources.installed_share_roots(module)
+        self.assertEqual(
+            roots[0], Path("/home/u/.local/share/change-harness"), roots
+        )
+
+    def test_site_packages_without_interpreter_segment_uses_its_parent(self) -> None:
+        # Some layouts (and the Windows ``<prefix>/Lib/site-packages`` shape) hold
+        # site-packages directly under the prefix's lib dir, so the prefix is the
+        # parent of that dir rather than two levels up.
+        module = Path("/opt/ch/lib/site-packages/change_harness/cli.py")
+        roots = resources.installed_share_roots(module)
+        self.assertEqual(roots[0], Path("/opt/ch/share/change-harness"))
+
+    def test_target_install_falls_back_beside_the_package(self) -> None:
+        # ``pip install --target <dir>`` has no site-packages; pip still drops the
+        # ``*.data/data`` payload at the target root, one level above the package
+        # directory, so the flat anchor's grandparent is that root.
+        module = Path("/tmp/deps/change_harness/cli.py")
+        roots = resources.installed_share_roots(module)
+        self.assertEqual(roots[0], Path("/tmp/deps/share/change-harness"))
+
+    def test_data_roots_include_the_user_share_dir(self) -> None:
+        module = Path("/home/u/.local/lib/python3.12/site-packages/change_harness/cli/main.py")
+        with mock.patch.object(resources, "is_frozen", return_value=False):
+            roots = resources.data_roots(module, environ={})
+        self.assertIn(Path("/home/u/.local/share/change-harness"), roots)
+
+    def test_existing_share_root_is_preferred_over_a_phantom_one(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp)
+            real = prefix / "share" / "change-harness"
+            real.mkdir(parents=True)
+            module = prefix / "lib" / "python3.12" / "site-packages" / "change_harness" / "cli" / "main.py"
+            module.parent.mkdir(parents=True)
+            module.write_text("", encoding="utf-8")
+            with mock.patch.object(resources, "is_frozen", return_value=False):
+                self.assertEqual(resources.installed_share_root(module), real)
+
+
 class PlatformDirectoryTests(unittest.TestCase):
     def test_windows_state_and_config_live_under_localappdata(self) -> None:
         local = r"C:\Users\operator\AppData\Local"
