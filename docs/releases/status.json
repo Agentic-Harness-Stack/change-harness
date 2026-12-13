@@ -1,0 +1,9 @@
+{
+  "schema": "change-harness/release-status/v0.1",
+  "version": "0.3.0",
+  "stage": "preview",
+  "true_release": false,
+  "true_release_gate": "pptforge-live-deployment",
+  "reason": "PPTForge has not completed a live root/reviewer/App/ruleset deployment with protection evidence.",
+  "updated_at": "2026-12-13"
+}

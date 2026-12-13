@@ -1,5 +1,10 @@
 # Program Status
 
+> 2026-12-13: `v0.3.0` is published as a **consumer setup preview**, not a true
+> release. The release gate is a live PPTForge deployment with root, three
+> reviewer keys/runners, both Apps, an applied ruleset, and protection evidence;
+> see [the v0.3 release gate](releases/v0.3.md) and `releases/status.json`.
+>
 > Final-state target: ADR 0041-0044. Current implementation remains the v0.1
 > R0-only preview; percentages are not a live-enforcement claim.
 >
