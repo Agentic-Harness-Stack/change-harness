@@ -24,7 +24,7 @@ are not a `change-harness/receipt/v0.1` producer.
 > `permit_bundle_digest` model is the v0.1 legacy. The receipt still never
 > authorizes a merge.
 >
-> It follows the same rule: no embedded signature; it names a detached signature
+> v0.1 legacy (superseded by the amendment above): it names a detached signature
 > bundle and is not authority. The permit remains the only merge authorization.
 
 ## The problem

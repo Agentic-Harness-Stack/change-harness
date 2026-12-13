@@ -928,8 +928,9 @@ Rules:
   be used behind a 10–30 minute queue;
 - permit issuance is at queue activation or uses a bounded renewal; a re-issue
   atomically marks the old permit `SUPERSEDED` and binds the new permit digest
-  at activation; base/candidate churn is a documented assumption, not hidden
-  from SLOs;
+  at activation when the candidate/evidence are unchanged; a candidate/evidence
+  change is `REVERIFY` and a new landing object, not a reissue. Base/candidate
+  churn is a documented assumption, not hidden from SLOs;
 - C0 availability is a human/root duty-roster problem; it cannot be solved by
   weakening evidence.
 

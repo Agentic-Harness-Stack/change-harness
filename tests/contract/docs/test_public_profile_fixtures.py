@@ -62,15 +62,21 @@ class PublicProfileFixtureTests(unittest.TestCase):
             for key, value in collection.items()
             if key not in ("items", "conflicts", "collection_digest", "trust", "summary")
         }
-        items = sorted(
+        seen = set()
+        items = []
+        for item in sorted(
             collection["items"],
-            key=lambda item: (
-                item["kind"],
-                item["type"],
-                item["signer"]["key_id"],
-                item["digest"],
+            key=lambda value: (
+                value["kind"],
+                value["type"],
+                value["signer"]["key_id"],
+                value["digest"],
             ),
-        )
+        ):
+            key = (item["signer"]["key_id"], item["digest"])
+            if key not in seen:
+                seen.add(key)
+                items.append(item)
         payload = {
             "header": header,
             "items": items,
@@ -96,7 +102,7 @@ class PublicProfileFixtureTests(unittest.TestCase):
             collection["collection_digest"],
         )
         self.assertEqual(
-            summary["envelope"]["payloadType"],
+            fixture["summary_envelope"]["payloadType"],
             "application/vnd.change-harness.evidence-summary.v1+json",
         )
 

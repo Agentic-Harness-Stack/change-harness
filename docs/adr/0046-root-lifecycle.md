@@ -46,13 +46,13 @@ and relies on snapshot/timestamp freshness to detect freeze and rollback.
    merger/ledger/checkpoint key/role change increments the epoch. Permits,
    approvals, grants, and leases carry `root_manifest_digest`, `epoch`,
    `root_checkpoint_seq/digest/state`, `ledger_checkpoint_seq/digest`, and a
-   threshold proof; `CONSUMED` checks them atomically. A routine policy content
+   threshold proof; `LEASE_ACQUIRED` checks them atomically; `CONSUMED` follows confirmation. A routine policy content
    edit is a policy-digest change, not an epoch bump.
 6. **Revocation, freeze, rollback, and expiry fail closed.** Revoked keys are
    removed and recorded. Freeze/unfreeze is a separate `FreezeRecord` generation
    (`freeze_seq`, state, authority epoch) and does not bump the authority epoch;
    unfreeze requires a root threshold co-sign. A partitioned merger is caught by
-   the pinned current freeze record and checkpoint state at `CONSUMED`.
+   the pinned current freeze record and checkpoint state at `LEASE_ACQUIRED`.
 7. **RootCheckpoint freshness is a separate object.** A signed
    RootCheckpoint `(seq, issued_at, expires, state, manifest_digest,
    freeze_seq, freeze_record_digest, ledger_anchor)` is published at a fixed
