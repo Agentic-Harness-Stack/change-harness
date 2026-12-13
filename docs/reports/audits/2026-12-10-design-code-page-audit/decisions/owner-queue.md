@@ -7,8 +7,9 @@
 > (#874/#879). D2 evidence/grant
 > binding remains deferred; D6 remains a gated backlog.
 
-Status: 66/66 owner-approved (D1-D8) as of 2026-12-11. No C0/root/ruleset/live
-change was made; implementation and target backlog follow-ups remain separate.
+Status: 80/94 owner-approved (D1-D14) as of 2026-12-13; 11 current-main
+coverage items remain pending (C0 design, design system, first-value, ADR/public
+profile/root runbook). No C0/root/ruleset/live change was made.
 
 | Page | Drift | Proposed disposition | Recommendation | Summary |
 |---|---|---|---|---|
