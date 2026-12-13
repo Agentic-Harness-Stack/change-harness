@@ -29,12 +29,16 @@ landing_object:
   nonce, issued_at, expires_at
 ```
 
-`landing_object_id = digest(canonical(landing_object without permit_id,
-nonce, issued_at, expires_at, consumption_slot, attempt, threshold_proof,
-c0_authority_proof, and all proof signatures))`. Proof payloads never enter the
-object identity. The canonical schema is normative here; the
-permit, merger, ledger, and DecisionReceipt reference it instead of re-listing
-fields. A permit/attempt envelope must not change the object identity.
+`landing_object_id = digest(canonical({repo, base_sha, base_tree, head_sha,
+head_tree, candidate_tree, diff_digest, changed_paths, policy_digest,
+evidence_collection_digest, evidence_summary_digest,
+verifier_provenance_digest, review_attestation_digests, landing_group_id,
+members}))`. Authorization/freshness envelope fields (`permit_id`, nonce,
+timestamps, expiry, root/ledger checkpoint, seat/root epoch, threshold/C0
+proofs, slot/attempt) are excluded; the permit carries them. A freshness
+refresh or proof re-sign must not change the object identity. A permit/attempt
+envelope must not change it either. The canonical schema is normative; the
+permit, merger, ledger, and DecisionReceipt reference it.
 
 Rules:
 

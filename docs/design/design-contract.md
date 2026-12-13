@@ -202,12 +202,13 @@ This page does not re-list it. Summary:
  nonce, issued_at, expires_at)
 ```
 
-`landing_object_id` excludes permit envelope fields (`permit_id`, `nonce`,
-`issued_at`, `expires_at`, signatures) and `consumption_slot`/`attempt`; those
-identify an attempt, not the object. A permit and every ledger event carry the
-`landing_object_id`. C0 objects additionally carry `c0_authority_proof` with the
-root threshold proof, two C0-scoped seat proofs, and the candidate/policy/epoch/
-C0-path/evidence digests; a root-only approval is invalid.
+`landing_object_id` is the digest of the subject fields only: repo/base/head/
+candidate/diff/policy/evidence/provenance/review/landing group. It excludes the
+permit envelope, expiry, root/ledger checkpoint, seat/root epoch, proofs, slot,
+and attempt; those are authorization/freshness bindings, not object identity.
+A permit and every ledger event carry the `landing_object_id`. C0 objects
+additionally carry `c0_authority_proof` with the root threshold proof and two
+C0-scoped seat proofs; a root-only approval is invalid.
 
 **Evidence**: a structured, subject-bound claim about a fact. It is not a log, a
 green check, or a prose statement. A test report is evidence only when it binds
@@ -716,7 +717,7 @@ Authorization for one landing object.
 
 Append-only consumption/landing order with signed checkpoints/events.
 
-- Input: permit consumption, landing result, evidence digests.
+- Input: lease acquisition, forge-confirmed landing result, evidence digests.
 - Output: events, checkpoint, ledger receipt.
 - Invariants: hash chain, monotonic seq, prev binding, truncation/reorder
   detection relative to a pinned fresh checkpoint (independent witness target);
@@ -784,8 +785,10 @@ A seat’s decision over the exact subject.
 
 Consumes permit and lands; no authority to create evidence/review.
 
-- Input: consumed permit, candidate tree, host state.
-- Output: landing, landed-tree receipt, ledger event.
+- Input: active permit/lease (not a post-merge `CONSUMED`), candidate tree, host
+  state.
+- Output: landing, landed-tree receipt, ledger event; `CONSUMED` is written
+  after forge confirmation.
 - Invariants: permit single-use; candidate/live tree match; no self-approval;
   fail closed.
 - Errors: permit missing/expired/replayed, candidate mismatch, host conflict.
