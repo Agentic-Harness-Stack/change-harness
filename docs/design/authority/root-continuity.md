@@ -112,6 +112,11 @@ Consumers must:
 
 ## 7. Current state (2026-12-13)
 
+**Owner decision:** path B — the old 1-of-1 root is retired; a new deployment
+root (Standard 2-of-3) will replace it. No continuity of the old fingerprint is
+claimed; consumers must re-adopt. The new root has not been provisioned.
+
+
 The read-only audit reports the current facts without reading private keys:
 
 ```bash

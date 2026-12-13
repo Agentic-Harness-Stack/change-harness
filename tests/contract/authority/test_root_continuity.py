@@ -38,6 +38,23 @@ class RootContinuityDesignTests(unittest.TestCase):
         self.assertEqual(by_id["0037"]["status"], "Accepted")
         self.assertIn("no active root", _text("docs/operations/root/root-limitations.md"))
 
+    def test_path_b_new_root_runbook_is_present_and_not_executed(self) -> None:
+        text = _text("docs/operations/root/new-deployment-root.md")
+        for phrase in (
+            "2-of-3",
+            "new deployment root",
+            "no private key is generated or read by an agent",
+            "not executed",
+            "consumer",
+            "re-adopt",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+        self.assertIn(
+            "new-deployment-root.md",
+            (REPO / "docs/operations/root/README.md").read_text(),
+        )
+
     def test_authority_index_links_root_continuity(self) -> None:
         self.assertIn(
             "root-continuity.md",

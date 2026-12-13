@@ -78,6 +78,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- Record the owner decision for root path B: retire the old 1-of-1 root and
+  provision a new 2-of-3 deployment root, with no continuity claim and explicit
+  consumer re-adoption. Add the owner runbook and 2-of-3 trustee template; no
+  key is generated or read by an agent.
 - Add a read-only root state audit and contract tests: public key/fingerprint,
   trust-policy bundle, profile, authority mode, c0 lock, external anchor and
   signer availability. It reports the current historical/no-active-signer
