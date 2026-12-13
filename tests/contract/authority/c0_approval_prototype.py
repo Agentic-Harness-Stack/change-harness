@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Read-only prototype of the per-change C0 approval threshold rules.
+
+This is a design/test aid, not production authority. It verifies:
+- a root threshold over the exact C0 approval payload;
+- two distinct C0-scoped seat proofs with distinct principals/keys;
+- expiry and one-shot nonce;
+- rejection of root-only, one-seat, duplicate, wrong-payload and replayed approvals.
+
+It uses the local openssl CLI only for ECDSA verification in tests.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def canonical_payload(payload: dict[str, Any]) -> bytes:
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+
+
+def _verify_signature(payload: bytes, signature_b64: str, public_key: Path) -> bool:
+    with tempfile.TemporaryDirectory() as raw:
+        data = Path(raw) / "payload"
+        sig = Path(raw) / "sig"
+        data.write_bytes(payload)
+        sig.write_bytes(base64.b64decode(signature_b64))
+        result = subprocess.run(
+            [
+                "openssl",
+                "dgst",
+                "-sha256",
+                "-verify",
+                str(public_key),
+                "-signature",
+                str(sig),
+                str(data),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return result.returncode == 0
+
+
+@dataclass(frozen=True)
+class Proof:
+    role: str
+    key_id: str
+    public_key: Path
+    signature: str
+    seat: str | None = None
+    principal: str | None = None
+
+
+class NonceStore:
+    def __init__(self) -> None:
+        self._used: set[str] = set()
+
+    def consume(self, nonce: str) -> bool:
+        if not nonce or nonce in self._used:
+            return False
+        self._used.add(nonce)
+        return True
+
+
+def verify_c0_approval(
+    payload: dict[str, Any],
+    proofs: list[Proof],
+    *,
+    root_threshold: int = 2,
+    seat_threshold: int = 2,
+    now: datetime | None = None,
+    nonce_store: NonceStore | None = None,
+) -> list[str]:
+    errors: list[str] = []
+    now = now or datetime.now(timezone.utc)
+    for field in (
+        "repo",
+        "base_sha",
+        "head_sha",
+        "candidate_tree",
+        "policy_digest",
+        "epoch",
+        "c0_paths_digest",
+        "evidence_collection_digest",
+        "evidence_summary_digest",
+        "nonce",
+        "issued_at",
+        "expires_at",
+    ):
+        if not payload.get(field):
+            errors.append(f"missing payload field: {field}")
+    if errors:
+        return errors
+    try:
+        expires = datetime.fromisoformat(payload["expires_at"].replace("Z", "+00:00"))
+        issued = datetime.fromisoformat(payload["issued_at"].replace("Z", "+00:00"))
+    except ValueError:
+        return ["issued_at/expires_at are not ISO-8601"]
+    if expires <= now:
+        errors.append("C0 approval is expired")
+    if issued > now:
+        errors.append("C0 approval is not yet valid")
+    if expires <= issued:
+        errors.append("expires_at must be after issued_at")
+
+    canonical = canonical_payload(payload)
+    root_proofs = [proof for proof in proofs if proof.role == "root"]
+    seat_proofs = [proof for proof in proofs if proof.role == "c0-seat"]
+    if any(proof.role not in ("root", "c0-seat") for proof in proofs):
+        errors.append("unknown proof role")
+    if len(root_proofs) < root_threshold:
+        errors.append("root threshold not met")
+    if len(seat_proofs) < seat_threshold:
+        errors.append("C0 seat threshold not met")
+    if len({proof.key_id for proof in root_proofs}) != len(root_proofs):
+        errors.append("root key ids are not distinct")
+    if len({str(proof.public_key) for proof in root_proofs}) != len(root_proofs):
+        errors.append("root public keys are not distinct")
+    if len({proof.key_id for proof in seat_proofs}) != len(seat_proofs):
+        errors.append("C0 seat key ids are not distinct")
+    if len({str(proof.public_key) for proof in seat_proofs}) != len(seat_proofs):
+        errors.append("C0 seat public keys are not distinct")
+    if len({proof.seat for proof in seat_proofs}) != len(seat_proofs):
+        errors.append("C0 seat ids are not distinct")
+    if len({proof.principal for proof in seat_proofs}) != len(seat_proofs):
+        errors.append("C0 seat principals are not distinct")
+    if any(not proof.seat or not proof.principal for proof in seat_proofs):
+        errors.append("C0 seat proof lacks seat/principal")
+    for proof in proofs:
+        if not _verify_signature(canonical, proof.signature, proof.public_key):
+            errors.append(f"invalid signature for {proof.role}:{proof.key_id}")
+    if nonce_store is not None and not nonce_store.consume(str(payload["nonce"])):
+        errors.append("C0 approval nonce was already consumed")
+    return errors
