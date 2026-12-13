@@ -9,3 +9,4 @@ are target.
 - [First value: demo/observe/shadow](first-value.md) — target.
 - [Provisioning and onboarding](provisioning-and-onboarding.md) — target.
 - [Reviewer onboarding](../admission/reviewer-onboarding.md) — target guided BYO reviewer integration.
+- [Live enablement decision](live-enablement-decision.md) — decision brief; not an authorization.
