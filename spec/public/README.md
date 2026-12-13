@@ -14,6 +14,9 @@ certificate or an external-validation claim.
 | [`schemas/landing-receipt.schema.json`](schemas/landing-receipt.schema.json) | v1 draft | post-landing proof |
 | [`schemas/verification-bundle.schema.json`](schemas/verification-bundle.schema.json) | v1 draft | decision/landing offline bundle |
 
+Design examples for DecisionReceipt/LandingReceipt/VerificationBundle live in
+`docs/design/verification/fixtures/public-profile-bundles/`.
+
 Rules:
 
 - versioned `$id`; never edit published bytes in place;
