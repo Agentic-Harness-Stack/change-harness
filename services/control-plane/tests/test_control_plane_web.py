@@ -853,7 +853,14 @@ class SessionRouteTests(unittest.TestCase):
         ui = make_ui(clock=lambda: now[0])
         client = make_client(ui)
 
-        for path in ("/ui/", "/ui/config", "/ui/evidence"):
+        for path in (
+            "/ui/",
+            "/ui/config",
+            "/ui/setup",
+            "/ui/trust",
+            "/ui/help",
+            "/ui/evidence",
+        ):
             response = client.get(path)
             self.assertEqual(response.status_code, 401)
             self.assertTrue(is_html(response))
@@ -914,6 +921,36 @@ class SessionRouteTests(unittest.TestCase):
         self.assertTrue(ui.verify_csrf(token, csrf))
         self.assertNotIn(token, response.text)
         self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_read_only_setup_trust_and_help_pages(self) -> None:
+        ui = make_ui(data_provider=sample_provider)
+        client = make_client(ui)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+        headers = cookie_header(web.SESSION_COOKIE_NAME, token)
+
+        cases = (
+            ("/ui/setup", "接入状态", "接入"),
+            ("/ui/trust", "仓库信任", "信任"),
+            ("/ui/help", "帮助与术语", "帮助"),
+        )
+        for path, title, nav_label in cases:
+            response = client.get(path, headers=headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(is_html(response))
+            self.assertIn(f"<h1>{title}</h1>", response.text)
+            self.assertIn(
+                f'aria-current="page">{nav_label}</a>',
+                response.text,
+            )
+            self.assertIn(TENANT, response.text)
+            self.assertIn(REPO, response.text)
+            self.assertIn(OPERATOR, response.text)
+            self.assertIn("只读", response.text)
+            self.assertNotIn("<textarea", response.text)
+            for write_path in ("setup", "trust", "help"):
+                self.assertNotIn(
+                    f'action="/ui/{write_path}"', response.text
+                )
 
     def test_dashboard_empty_evidence_state(self) -> None:
         ui = make_ui()
