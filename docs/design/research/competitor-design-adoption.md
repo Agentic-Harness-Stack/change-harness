@@ -174,7 +174,7 @@ them by digest:
 | **ReviewAttestation** | reviewer seat key | seat, identity, repo/change, base/head/tree, policy digest, nonce, expiry | No (input to quorum) |
 | **ACA** | collector/agent adapter | observation of agent/session/provenance; never authoritative | No |
 | **Permit** | gate/root-authorized signer | single-use authorization for the landing object | **Yes** |
-| **DecisionReceipt** | gate (DSSE envelope) | what was checked, coverage, verdict, evidence-set digest, permit digest | No (records the decision) |
+| **DecisionReceipt** | gate (DSSE envelope) | what was checked, coverage, verdict, evidence-set digest, decision id | No (records the decision) |
 | **LandingReceipt** | merger/observer (DSSE envelope) | landed commit/tree/members, decision-receipt/permit digests, ledger checkpoint seq+digest, consumption | No (records the landing) |
 
 `DecisionReceipt` shape:
