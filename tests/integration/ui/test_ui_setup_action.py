@@ -23,9 +23,9 @@ OTHER_SLUG = "acme/setup-other"
 HARNESS_SHA = "a" * 40
 SECRET_LIKE_VALUES = (
     "password=hunter2",
-    "github_pat_11ABCDEFG01234567890",
-    "sk-ABCDEFGHIJKLMNOPQRSTUVWX",
-    "glpat-ABCDEFGHIJKLMNOPQRSTUV",
+    "github_pat_" + "11ABCDEFG01234567890",
+    "sk-" + "ABCDEFGHIJKLMNOPQRSTUVWX",
+    "glpat-" + "ABCDEFGHIJKLMNOPQRSTUV",
 )
 CONFIG = (
     "schema: change-harness/consumer/v0.1\n"
