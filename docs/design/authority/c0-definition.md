@@ -54,7 +54,9 @@ Every C0-S change requires the same per-change approval as C0-C:
 
 1. a root threshold proof over the exact candidate/policy/epoch/C0-path/
    evidence;
-2. two C0-scoped seat proofs in distinct seats, bound to the same object;
+2. two C0-scoped seat proofs in distinct principal/key seats, bound to the same
+   object; at least one independent/security seat must be `verified` against an
+   operator/trust domain different from the author, root, and the other seat;
 3. a kernel invariant check proving the change does not alter C0-C, expand C0,
    or lower `default_risk`;
 4. a transparency/audit record and revocation path. **No C0 standing grant is
@@ -90,7 +92,7 @@ Markdown.
 
 R2 may be pinned for integrity and reproducibility. A pin is an integrity
 control, not an authority label: changing an R2 pin is not C0-C unless it
-changes a C0-C manifest entry or a C0-S grant scope.
+changes a C0-C manifest entry or a C0-S scope.
 
 ## Decision procedure
 
@@ -215,7 +217,7 @@ the per-change root threshold plus two distinct C0-scoped seats fails closed.
 1. Freeze the C0-C kernel boundary and generate a root-signed C0-C manifest ([manifest design](c0-critical-manifest.md)).
 2. Split the monolithic gate lock into the C0-C manifest and an R2 integrity
    manifest; stop treating ordinary R2 pin moves as root changes.
-3. Move policy/schema/verifier configuration into the C0-S grant path and wire
+3. Move policy/schema/verifier configuration into the C0-S per-change path and wire
    signature/quorum/invariant verification.
 4. Move ordinary gate adapters, tests, scripts and product paths to R2 with
    explicit evidence and sandboxing.

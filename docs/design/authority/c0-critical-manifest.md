@@ -22,7 +22,8 @@ authority.
 ## 2. Manifest shape
 
 The target is a canonical JSON document (a YAML rendering may be accepted but
-must serialize to the same canonical JSON):
+must serialize to the same canonical JSON). C0 is never a 1-of-1 profile; the
+example uses Standard 2-of-3 and Basic cannot process C0:
 
 ```json
 {
@@ -32,7 +33,7 @@ must serialize to the same canonical JSON):
   "created_at": "2026-12-13T00:00:00Z",
   "root_fingerprint": "sha256:<root-key-fingerprint>",
   "policy_digest": "sha256:<canonical-policy-envelope>",
-  "root_threshold": {"threshold": 1, "key_ids": ["root-2026-01"]},
+  "root_threshold": {"threshold": 2, "key_ids": ["root-2026-01", "root-2026-02", "root-2026-03"]},
   "kernel": {
     "id": "change-harness-verifier",
     "entrypoint": "gate/github/check_run.mjs",

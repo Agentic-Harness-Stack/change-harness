@@ -111,17 +111,23 @@ class PublicProfileFixtureTests(unittest.TestCase):
             "head_tree": collection["head"]["tree"],
             "candidate_tree": collection["candidate_tree"],
             "diff_digest": collection["diff_digest"],
-            "policy_digest": collection["policy_digest"],
+            "policy_digest": collection["policy"]["digest"],
         }
+        invalid_digests = set()
         for item in items:
             subject = item.get("subject", {})
             for field in SUBJECT_FIELDS:
                 if subject.get(field) != header_subject[field]:
                     hard_fail = True
+                    invalid_digests.add(item["digest"])
             stage_name = KIND_TO_STAGE.get(item.get("kind"))
             stage = policy["stages"].get(stage_name, {})
             allowed = {entry["id"] for entry in stage.get("functionaries", [])}
             if item.get("signer", {}).get("key_id") not in allowed:
+                hard_fail = True
+                invalid_digests.add(item["digest"])
+        for item in summary["items"]:
+            if item["digest"] in invalid_digests and item["trust"] == "verified":
                 hard_fail = True
 
         review_stage = policy["stages"].get("review", {})

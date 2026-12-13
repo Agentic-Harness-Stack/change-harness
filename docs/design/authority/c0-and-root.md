@@ -152,8 +152,10 @@ The target gate verifies:
   in `verification/root_approval.py` (only the schema requires a nonce); C0 is
   target-only until it exists.
 
-Both threshold proofs must carry the same `payload_digest`, equal to the
-canonical digest of `C0Approval` without proof signatures. A singleton root
+Both threshold proofs must carry the same `payload_digest`, equal to
+`sha256(JCS(C0Approval without both proof blocks, c0_approval_digest,
+payload_digest, and signatures))`; each proof signature covers
+`JCS({payload_digest, role, key_ids, threshold})`. A singleton root
 approval, a root-only approval, a one-seat approval, or an approval whose
 evidence digest differs from the permit is denied.
 

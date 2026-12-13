@@ -204,7 +204,7 @@ Rules:
   `builder_id`, `root_manifest_digest`, `epoch`, `root_checkpoint_seq`,
   `root_checkpoint_digest`, `root_checkpoint_state`, `ledger_checkpoint_seq`, `ledger_checkpoint_digest`,
   `provenance_expires_at`, and authority coverage
-  `verified|claimed|unverified`; the hosted-runner image is recorded as activity
+  `raw|claimed|verified` for evidence, `claimed|verified` for independence; the hosted-runner image is recorded as activity
   `observed`, not authority.
 - **Permit**: references the evidence/collection digest and the verifier
   provenance digest; a permit without verified provenance is not issued in

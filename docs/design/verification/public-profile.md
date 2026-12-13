@@ -50,7 +50,9 @@ Every public object is a DSSE v1 envelope:
 - signatures are over DSSE PAE (`PAE(type, payload)`) and the `signatures` field
   is excluded from the signed payload;
 - the payload is UTF-8 JSON canonicalized with JCS (RFC 8785), unless the
-  underlying predicate (e.g. in-toto Statement) defines its own canonical form;
+  underlying predicate (e.g. in-toto Statement) defines its own canonical form.
+  The current design fixtures use an ASCII/integer subset; full RFC 8785
+  boundary vectors are a conformance gate before publishing the schema;
 - a detached Sigstore/DSSE bundle may carry the signatures/transparency
   material; a bare `messageSignature` is not the v1 interoperability profile;
 - no private envelope is introduced where in-toto/DSSE/Sigstore already exists.
@@ -77,9 +79,10 @@ incompatible field creates a new version; it never edits an existing `$id`.
 A public evidence item must carry:
 
 ```
-kind: verifier|test|policy|scan|review|agent-trace|receipt|other
+kind: verifier|test|policy|scan|review|agent-trace|receipt|sbom|aibom|other
 type: <in-toto predicate type or versioned Change Harness type URI>
-digest: sha256:<JCS canonical payload digest>
+digest: sha256:<DSSE envelope digest; identity for sorting/dedupe/binding>
+payload_digest: sha256:<JCS payload digest>
 signer: {kind: key|certificate|workload, identity, key_id}
 subject: {
   repo, base, head, head_tree, candidate_tree,
@@ -118,23 +121,24 @@ The collection payload contains:
 
 ```
 schema, repo, change_ref,
-base {commit, tree}, head {commit, tree}, candidate_tree, diff_digest,
-policy_digest, evidence_policy_digest,
+base {commit, tree}, head {commit, tree},
+candidate_tree {tree, strategy} | null,
+diff_digest,
+policy {id, version, digest, engine, epoch},
 root_manifest_digest, epoch,
 root_checkpoint_seq/digest/state,
 freeze_seq/freeze_record_digest,
 ledger_checkpoint_seq/digest,
 seat_registry_digest/version/epoch,
-items[], conflicts[],
 coverage {executed[], observed[], unobserved[]}
 ```
 
-Digest preimage:
+Items and conflicts are outside the header. Digest preimage:
 
 ```
 JCS({
   header: <all collection header fields above, excluding collection_digest>,
-  items: <items sorted by (kind, type, signer.key_id, digest), deduped by digest>,
+  items: <items sorted by (kind, type, signer.key_id, digest), deduped by (signer.key_id, digest)>,
   conflicts: <canonical conflict list>
 })
 ```
@@ -167,44 +171,56 @@ permit and never authorizes.
 
 ## 6. Receipts
 
-DecisionReceipt/LandingReceipt are public proof records, not permits:
+Receipts are public DSSE-enveloped proof records, not permits. They split by
+time:
 
-- bind permit digest, landing object/candidate tree, policy/epoch, evidence
-  collection/summary/provenance digests;
-- bind root manifest/checkpoint, freeze record, ledger checkpoint seq+digest,
-  consumption seq, landed tree/member set;
-- carry coverage and a detached signature bundle;
-- no embedded signature; the envelope/signature bundle is separate;
-- `RECEIPT_PENDING` is an operational state; a missing receipt is not a
-  successful landing.
+**DecisionReceipt** (pre-landing): permit digest, landing object/candidate tree,
+policy/epoch, evidence collection/summary/provenance digests, root
+manifest/checkpoint, freeze record, verdict/coverage, optional `aca_digest`, and
+a DSSE signature. It does not contain a landed tree or consumption seq; ACA is
+observation-only and not an enforce requirement.
 
-Receipt v1 must state what is not proven (coverage/unobserved) rather than imply
-global completeness. The current v0.1 receipt is not the target public object.
+**LandingReceipt** (post-landing): decision receipt digest, permit digest,
+landed tree, landed member set, consumption seq, ledger checkpoint seq+digest,
+and a DSSE signature. It states what is not proven via coverage/unobserved; it
+does not imply global completeness.
+
+`RECEIPT_PENDING` is an operational state; a missing receipt is not a successful
+landing. The current v0.1 detached receipt is not the target public object.
 
 ## 7. VerificationBundle
 
-A consumer needs a self-contained, non-secret bundle:
+A consumer needs a non-secret bundle. `bundle_type` selects the proof stage:
 
 ```
 VerificationBundle {
   schema: change-harness/verification-bundle/v1,
+  bundle_type: decision | landing,
   root_manifest: DSSE | digest,
   root_checkpoint: DSSE | digest,
   freeze_record: DSSE | digest | null,
-  revocations: signed/digest,
+  revocations: DSSE | digest,
   seat_registry: DSSE | digest,
   policy: DSSE | digest,
   evidence_collection: DSSE | digest,
   evidence_summary: DSSE | digest,
+  landing_object: DSSE | digest,
+  ledger_checkpoint: DSSE | digest,
+  consumption_proof: DSSE | digest | null,
   permit: internal DSSE | digest | null,
-  receipt: DSSE | digest | null,
+  decision_receipt: DSSE | digest | null,
+  landing_receipt: DSSE | digest | null,
+  aca: DSSE | digest | null,
   keys/certificates: only public material
 }
 ```
 
-No private keys, secrets, tokens, or mutable control-plane credentials. The
-bundle must be replayable offline; a consumer that cannot obtain a current
-root/ledger/freeze anchor returns `INCOMPLETE` or `FROZEN`, not `PASS`.
+`decision` bundles require root/checkpoint/freeze/registry/policy/collection/
+summary/landing object; `landing` bundles additionally require ledger
+checkpoint, consumption proof, and LandingReceipt. A digest-only field means the
+consumer must fetch the object from a pinned channel; if it cannot, the result is
+`INCOMPLETE`/`FROZEN`, never `PASS`. No private keys, secrets, tokens, or mutable
+control-plane credentials.
 
 ## 8. Error semantics
 
