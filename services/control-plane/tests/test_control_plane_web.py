@@ -473,6 +473,58 @@ class PureHelperTests(unittest.TestCase):
         self.assertEqual(web._safe_text("file:///etc/passwd"), "[redacted]")
         self.assertEqual(web._safe_text(REPO), REPO)
 
+    def test_protection_state_requires_supporting_evidence(self) -> None:
+        positive = {
+            "tenant_id": TENANT,
+            "repo": REPO,
+            "reviewer_status": "approved",
+            "grant_status": "granted",
+            "verification_status": "verified",
+        }
+        empty = web._protection_state(web.UISnapshot(**positive))
+        self.assertEqual(empty[0], "待验证")
+        self.assertNotEqual(empty[0], "保护已生效")
+
+        failed = web._protection_state(
+            web.UISnapshot(
+                **positive,
+                evidence=(web.UIEvidence(title="run", status="failed"),),
+            )
+        )
+        self.assertEqual(failed[0], "待验证")
+
+        expired = web._protection_state(
+            web.UISnapshot(
+                **positive,
+                evidence=(
+                    web.UIEvidence(
+                        title="run", status="pass", fresh=False
+                    ),
+                ),
+            )
+        )
+        self.assertEqual(expired[0], "待验证")
+
+        recorded = web._protection_state(
+            web.UISnapshot(
+                **positive,
+                evidence=(web.UIEvidence(title="run", status="recorded"),),
+            )
+        )
+        self.assertEqual(recorded[0], "待验证")
+
+        passing = web._protection_state(
+            web.UISnapshot(
+                **positive,
+                evidence=(
+                    web.UIEvidence(
+                        title="run", status="pass", fresh=True
+                    ),
+                ),
+            )
+        )
+        self.assertEqual(passing[0], "保护已生效")
+
     def test_async_data_provider_is_supported(self) -> None:
         async def provider(session: object) -> dict[str, object]:
             return sample_provider(session)
@@ -909,9 +961,10 @@ class SessionRouteTests(unittest.TestCase):
             TENANT,
             REPO,
             OPERATOR,
-            "approved",
-            "granted",
-            "verified",
+            "已批准",
+            "已授权",
+            "已验证",
+            "保护已生效",
             "Gate run",
             EVIDENCE_URL,
             DIGEST,
@@ -963,7 +1016,8 @@ class SessionRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("暂无证据记录。", response.text)
-        self.assertIn("unknown", response.text)
+        self.assertIn("未知", response.text)
+        self.assertNotIn("保护已生效", response.text)
 
     def test_config_page_is_read_only(self) -> None:
         ui = make_ui(data_provider=sample_provider)
@@ -1031,7 +1085,7 @@ class SessionRouteTests(unittest.TestCase):
         self.assertIn("Gate run", response.text)
         self.assertIn(EVIDENCE_URL, response.text)
         self.assertIn(DIGEST, response.text)
-        self.assertIn("pass", response.text)
+        self.assertIn("通过", response.text)
 
         empty_client = make_client(make_ui())
         empty = empty_client.get(
@@ -1240,7 +1294,7 @@ class SessionRouteTests(unittest.TestCase):
                 self.assertNotIn(marker, rendered)
         self.assertIn("Gate run", responses[4].text)
         self.assertIn(EVIDENCE_URL, responses[4].text)
-        self.assertIn("check_name", responses[3].text)
+        self.assertIn("检查名称", responses[3].text)
         self.assertNotIn("client_secret", responses[3].text)
         self.assertIn("[redacted]", responses[4].text)
 
@@ -1310,12 +1364,13 @@ class PublicationViewTests(unittest.TestCase):
         for marker in (
             "发布请求",
             "delivery-1",
-            "pending",
-            "success",
+            "待处理",
+            "成功",
             "change-harness/verdict",
             EVIDENCE_DIGEST,
             PERMIT_DIGEST,
-            "publish_status",
+            "发布状态",
+            "通过",
             "gate evidence verified",
             OPERATOR,
             "只读发布与证据视图",
@@ -1400,7 +1455,7 @@ class PublicationViewTests(unittest.TestCase):
         self.assertEqual(readers_response.status_code, 200)
         self.assertIn("delivery-1", readers_response.text)
         self.assertIn(PERMIT_DIGEST, readers_response.text)
-        self.assertIn("publish_status", readers_response.text)
+        self.assertIn("发布状态", readers_response.text)
 
     def test_publication_api_returns_allowlisted_json_and_aliases(
         self,
@@ -1879,16 +1934,17 @@ class StoreBackedPageTests(unittest.TestCase):
             self.assertNotIn(token, response.text)
             for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
                 self.assertNotIn(secret, response.text)
-        for marker in (TENANT, REPO, OPERATOR, "approved", "granted",
-                       "verified", "Gate run", EVIDENCE_URL, DIGEST):
+        for marker in (TENANT, REPO, OPERATOR, "已批准", "已授权",
+                       "已验证", "保护已生效", "Gate run", EVIDENCE_URL,
+                       DIGEST):
             self.assertIn(marker, dashboard.text)
         self.assertIn("custom/check", config.text)
         self.assertIn("Gate run", evidence.text)
-        self.assertIn("pass", evidence.text)
+        self.assertIn("通过", evidence.text)
         self.assertIn(DIGEST, evidence.text)
-        self.assertIn("login", audit.text)
+        self.assertIn("登录", audit.text)
         self.assertIn(OPERATOR, audit.text)
-        self.assertIn("success", audit.text)
+        self.assertIn("成功", audit.text)
         self.assertIn(event.digest, audit.text)
         self.assertIn('href="/ui/audit"', dashboard.text)
         self.assertEqual(dashboard.headers["cache-control"], "no-store")

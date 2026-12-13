@@ -18,6 +18,7 @@ responsible for passing only sanitized values.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime, timezone
 from html import escape
 
 STYLESHEET_PATH = "/ui/assets/app.css"
@@ -948,6 +949,157 @@ def esc(value: object) -> str:
     return escape(str(value), quote=True)
 
 
+_STATUS_LABELS = {
+    "approved": "已批准",
+    "granted": "已授权",
+    "verified": "已验证",
+    "pass": "通过",
+    "passed": "通过",
+    "success": "成功",
+    "ready": "就绪",
+    "ok": "正常",
+    "true": "是",
+    "yes": "是",
+    "valid": "有效",
+    "pending": "待处理",
+    "queued": "已排队",
+    "processing": "处理中",
+    "unknown": "未知",
+    "not_configured": "未配置",
+    "unconfigured": "未配置",
+    "blocked": "已阻止",
+    "denied": "已拒绝",
+    "error": "错误",
+    "expired": "已过期",
+    "stale": "已过期",
+    "fail": "失败",
+    "failed": "失败",
+    "false": "否",
+    "no": "否",
+    "invalid": "无效",
+    "missing": "缺失",
+    "revoked": "已撤销",
+    "recorded": "已记录",
+    "blocking": "受阻",
+}
+
+_ACTION_LABELS = {
+    "login": "登录",
+    "logout": "登出",
+    "view": "查看",
+    "verify": "验证",
+    "verification": "验证",
+    "publish": "发布",
+    "publish_status": "发布状态",
+    "approve": "批准",
+    "approved": "批准",
+    "grant": "授权",
+    "granted": "授权",
+    "revoke": "撤销",
+    "revoked": "撤销",
+    "deny": "拒绝",
+    "denied": "拒绝",
+    "create": "创建",
+    "update": "更新",
+    "delete": "删除",
+    "config": "配置",
+    "evidence": "证据",
+    "audit": "审计",
+    "check": "检查",
+    "promote": "提升",
+    "merge": "合并",
+}
+
+_CONFIG_LABELS = {
+    "tenant_id": "租户",
+    "tenant": "租户",
+    "provider": "提供方",
+    "target": "仓库",
+    "repo": "仓库",
+    "repository": "仓库",
+    "project": "项目",
+    "operator_id": "操作员",
+    "operator": "操作员",
+    "check_name": "检查名称",
+    "reviewer_status": "评审状态",
+    "reviewer": "评审状态",
+    "grant_status": "授权状态",
+    "grant": "授权状态",
+    "verification_status": "验证状态",
+    "verification": "验证状态",
+    "default_branch": "默认分支",
+    "policy_digest": "策略摘要",
+    "evidence_digest": "证据摘要",
+    "permit_digest": "许可摘要",
+    "trust_mode": "信任模式",
+    "trust_root": "信任根",
+    "trust_policy": "信任策略",
+    "trust_status": "信任状态",
+    "review_policy": "评审策略",
+    "review_status": "评审状态",
+    "root_status": "根状态",
+    "root_policy": "根策略",
+    "app_id": "应用 ID",
+    "app_slug": "应用标识",
+    "app_installation_id": "安装 ID",
+    "app_status": "应用状态",
+    "credential_status": "凭证状态",
+    "credential_type": "凭证类型",
+    "environment": "环境",
+    "environment_name": "环境",
+    "mode": "模式",
+    "read_only": "只读",
+    "enabled": "已启用",
+    "version": "版本",
+    "schema_version": "架构版本",
+    "status": "状态",
+    "state": "状态",
+}
+
+
+def status_label(value: object) -> str:
+    """Map a raw status identifier to its product-facing label."""
+
+    text = str(value).strip()
+    if not text:
+        return text
+    return _STATUS_LABELS.get(text.casefold(), text)
+
+
+def action_label(value: object) -> str:
+    """Map a raw audit action to its product-facing label."""
+
+    text = str(value).strip()
+    if not text:
+        return text
+    return _ACTION_LABELS.get(text.casefold(), text)
+
+
+def config_label(value: object) -> str:
+    """Map an allowlisted configuration key to its product-facing label."""
+
+    text = str(value).strip()
+    if not text:
+        return text
+    return _CONFIG_LABELS.get(text.casefold(), text)
+
+
+def display_timestamp(value: object) -> str:
+    """Render an ISO timestamp as a stable UTC product string."""
+
+    text = str(value).strip()
+    if not text:
+        return text
+    candidate = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        parsed = datetime.fromisoformat(candidate)
+    except ValueError:
+        return text
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
 def _tone(status: str) -> str:
     normalized = status.strip().casefold()
     if normalized in {
@@ -1017,7 +1169,7 @@ def status_pill(label: str, value: str = "") -> str:
     """Render one icon-and-text status pill (never color alone)."""
 
     css = _css_tone(value) if value else _css_tone(_tone(label))
-    return f'<span class="status-pill {css}">{esc(label)}</span>'
+    return f'<span class="status-pill {css}">{esc(status_label(label))}</span>'
 
 
 def _nav_link(href: str, label: str, key: str, active: str) -> str:
@@ -1216,7 +1368,7 @@ def badges(rows: Sequence[tuple[str, str]]) -> str:
     items = "".join(
         f'<div class="badge-row"><dt>{esc(label)}</dt>'
         f'<dd><span class="status-pill {_css_tone(_tone(value))}">'
-        f"{esc(value)}</span></dd></div>"
+        f"{esc(status_label(value))}</span></dd></div>"
         for label, value in rows
     )
     return f'<dl class="badges">{items}</dl>'
@@ -1374,7 +1526,7 @@ def config_table(
     if not rows:
         return f'<p class="empty">{esc(empty_text)}</p>'
     body = "".join(
-        f'<tr><th scope="row">{esc(key)}</th>'
+        f'<tr><th scope="row">{esc(config_label(key))}</th>'
         f"<td>{esc(value)}</td></tr>"
         for key, value in rows
     )
@@ -1422,24 +1574,33 @@ def error_body(
     message: str,
     code: str = "",
     login_link: bool = True,
+    help_link: bool = False,
+    retry_href: str = "",
 ) -> str:
     code_html = (
         f'<p class="error-code">Reference: {esc(code)}</p>' if code else ""
     )
-    link_html = (
-        '<p><a href="/ui/login">返回登录</a></p>'
-        if login_link
-        else ""
-    )
-    return f"<p>{esc(message)}</p>{code_html}{link_html}"
+    links: list[str] = []
+    if retry_href:
+        links.append(
+            f'<p><a class="button" href="{esc(retry_href)}">重试</a></p>'
+        )
+    if help_link:
+        links.append('<p><a href="/ui/help">查看帮助</a></p>')
+    if login_link:
+        links.append('<p><a href="/ui/login">返回登录</a></p>')
+    return f"<p>{esc(message)}</p>{code_html}{''.join(links)}"
 
 
 __all__ = [
     "STYLESHEET",
     "STYLESHEET_PATH",
+    "action_label",
     "badges",
+    "config_label",
     "config_table",
     "content_grid",
+    "display_timestamp",
     "error_body",
     "esc",
     "evidence_list",
@@ -1453,6 +1614,7 @@ __all__ = [
     "rail_card",
     "readonly_note",
     "reasons_list",
+    "status_label",
     "status_pill",
     "summary_card",
     "summary_grid",
