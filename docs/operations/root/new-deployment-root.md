@@ -31,8 +31,23 @@ Record for each trustee:
 
 ## 2. Generate three offline keys
 
-Run on three separate trusted/offline machines; write the private key outside
-the repository and use a distinct public path for each trustee:
+The interactive helper does the mechanical key generation and candidate
+assembly. It never reads a private key after creation and writes only public
+files/candidate YAML into the repository:
+
+```bash
+python tests/contract/authority/root_2of3_setup.py \
+  --key-dir D:/offline/change-harness-root-2026 \
+  --trustee alice --trustee bob --trustee carol
+```
+
+It prompts for three passphrases, writes `root/trustees.a/b/c.pub` and
+`root/trustees.2of3.yaml`, then runs the trustees validator. It refuses to
+overwrite an existing candidate or public key and does not replace
+`root/trustees.yaml`.
+
+If you prefer fully manual custody, run on three separate trusted/offline
+machines with a distinct public path for each trustee:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/ceremony/root_ceremony.ps1 `
