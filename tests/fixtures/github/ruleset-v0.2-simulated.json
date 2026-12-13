@@ -1,0 +1,30 @@
+{
+  "name": "v0.2 simulated required checks",
+  "target": "branch",
+  "enforcement": "active",
+  "merge_queue": true,
+  "bypass_actors": [],
+  "required_status_checks": [
+    {
+      "context": "test"
+    },
+    {
+      "context": "test-311"
+    },
+    {
+      "context": "ledger-integrity"
+    },
+    {
+      "context": "quality"
+    },
+    {
+      "context": "node-gate"
+    },
+    {
+      "context": "service-authority"
+    },
+    {
+      "context": "promotion-check"
+    }
+  ]
+}
