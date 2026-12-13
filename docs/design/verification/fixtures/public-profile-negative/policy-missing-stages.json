@@ -1,0 +1,57 @@
+{
+  "artifacts": {
+    "bind": [
+      "base",
+      "head",
+      "candidate_tree",
+      "diff_digest"
+    ]
+  },
+  "audience": {
+    "repo": "owner/repo",
+    "risk_class": "R2"
+  },
+  "epoch": 7,
+  "expires": "2027-01-01T00:00:00Z",
+  "id": "fixture-r2",
+  "requirements": {
+    "dependency_scan": {
+      "max_age_seconds": 3600,
+      "min_trust": "verified",
+      "required_coverage": [
+        "executed"
+      ]
+    },
+    "policy_decision": {
+      "max_age_seconds": 600,
+      "min_trust": "verified",
+      "required_coverage": [
+        "executed"
+      ]
+    },
+    "review_attestation": {
+      "max_age_seconds": 1800,
+      "min_trust": "verified",
+      "required_coverage": [
+        "executed"
+      ]
+    },
+    "test": {
+      "max_age_seconds": 600,
+      "min_trust": "verified",
+      "required_coverage": [
+        "executed"
+      ]
+    },
+    "verifier_provenance": {
+      "max_age_seconds": 600,
+      "min_trust": "verified",
+      "required_coverage": [
+        "executed"
+      ]
+    }
+  },
+  "root_manifest_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+  "schema": "change-harness/evidence-policy/v1",
+  "version": 1
+}
