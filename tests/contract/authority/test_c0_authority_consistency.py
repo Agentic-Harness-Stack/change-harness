@@ -37,6 +37,11 @@ class C0AuthorityConsistencyTests(unittest.TestCase):
         self.assertIn("c0 standing grants are rejected", grants)
         self.assertIn("there is no c0 standing grant", contract)
 
+    def test_seat_registry_states_no_c0_grant(self) -> None:
+        text = _text("docs/design/admission/seat-registry.md")
+        self.assertIn("c0 grant route is rejected", text)
+        self.assertIn("two distinct c0-scoped seats", text)
+
     def test_old_c0_delegation_phrases_are_gone(self) -> None:
         old_phrases = (
             "c0-scoped changes require a root-signed standing grant",
@@ -60,6 +65,8 @@ class C0AuthorityConsistencyTests(unittest.TestCase):
             "docs/status.md",
             "docs/reviews/README.md",
             "docs/design/research/upstream-adoption.md",
+            "docs/design/design-contract.md",
+            "docs/design/admission/seat-registry.md",
         ):
             with self.subTest(relative=relative):
                 text = _text(relative)

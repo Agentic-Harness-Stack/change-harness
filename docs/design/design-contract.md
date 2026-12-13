@@ -756,8 +756,9 @@ Policy sovereign and trust anchor lifecycle.
   successor/rotation/revocation explicit; R1/R2 need no per-change root; R3
   needs a valid standing grant, otherwise per-change root or block.
 - Errors: root unavailable, stale checkpoint, revoked epoch, freeze.
-- Current status: single Ed25519 root; rotation/revocation/freeze runtime is a
-  target gap. ADR 0046 is Proposed/Target.
+- Current status: historical single Ed25519 root with no active private key;
+  rotation/revocation/freeze runtime remains a target gap. ADR 0046 is an
+  accepted design, implementation none; ADR 0037 bootstrap is current.
 - Detail: [root lifecycle](authority/root-manifest-lifecycle.md).
 
 ### 10.8 Seat registry
@@ -1064,7 +1065,8 @@ Not live (design target):
 - v0.2 candidate-tree default enforcement; v0.1 still uses the head tree.
 - root-pinned merge-ledger key, default merger signing, persistent lease/
   fencing, and post-merge reconcile.
-- root rotation/revocation/freeze runtime; single-key root, ADR 0046 Proposed.
+- root rotation/revocation/freeze runtime; historical single-key root, ADR 0046
+  accepted design (implementation none), ADR 0037 bootstrap current.
 - live root-signed seat registry; R2+ author/operator exclusion; R3 verified
   trust-domain independence; R3 review candidate binding.
 - C0 target path: per-change root + two C0-scoped seats. Current C0 has 0
