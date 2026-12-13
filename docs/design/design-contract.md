@@ -200,6 +200,7 @@ subject: (repo, base_tree, base_sha, head_sha, head_tree, candidate_tree,
 permit_envelope: (landing_object_id, seat_registry_digest/version/epoch,
                   root_manifest_digest/epoch, root_checkpoint seq/digest/state,
                   freeze_seq/digest, ledger_checkpoint seq/digest,
+                  decision_receipt_digest, audience,
                   threshold_proof, c0_authority_proof,
                   evidence/provenance expiry, nonce, issued_at, expires_at,
                   consumption_slot, attempt)
