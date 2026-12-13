@@ -32,19 +32,5 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
-<<<<<<< HEAD
-<<<<<<< HEAD
   gate_scripts_digest: sha256:cf3b97f16f97c8db472b95c55400b008920751135ae181e373557a2b829e834f
   gate_workflows_digest: sha256:62be500c1d0683becdb0ff11dff94663bbed6e0b73f4f1fe7d80edb4a1bc56f0
-=======
-  gate_scripts_digest: sha256:cf3b97f16f97c8db472b95c55400b008920751135ae181e373557a2b829e834f
-  gate_workflows_digest: sha256:62be500c1d0683becdb0ff11dff94663bbed6e0b73f4f1fe7d80edb4a1bc56f0
->>>>>>> 6ac93e16... [workbuddy] fix(cli): resolve installed data for --user/--prefix installs
-=======
-  gate_scripts_digest: sha256:cf3b97f16f97c8db472b95c55400b008920751135ae181e373557a2b829e834f
-  gate_workflows_digest: sha256:62be500c1d0683becdb0ff11dff94663bbed6e0b73f4f1fe7d80edb4a1bc56f0
-=======
-  gate_scripts_digest: sha256:cf3b97f16f97c8db472b95c55400b008920751135ae181e373557a2b829e834f
-  gate_workflows_digest: sha256:62be500c1d0683becdb0ff11dff94663bbed6e0b73f4f1fe7d80edb4a1bc56f0
->>>>>>> 3e34e91f... [workbuddy] fail closed on unverifiable worktree cleanliness in artifact freeze
->>>>>>> 8c916f82... [workbuddy] fail closed on unverifiable worktree cleanliness in artifact freeze
