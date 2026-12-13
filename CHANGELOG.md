@@ -4,6 +4,19 @@ All notable changes to Change Harness are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release tags follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with preview suffixes.
 
+## [0.3.1] - 2026-12-13 (preview; not a true release)
+
+### Added
+
+- The Local Console setup page now renders the complete secret-free setup form:
+  root principal, harness SHA, profile, base-ref/test settings, required checks,
+  and all three reviewer seats. Preview is non-writing; confirmed write uses a
+  short-lived token bound to the repository, canonical plan, and force choice.
+- The form rejects secret-like values, never accepts private keys/App keys/tokens,
+  warns explicitly before overwriting candidates, shows Chinese validation and
+  server states, and displays the true-release gate without claiming protection.
+- Focused UI/API tests and browser/a11y coverage for the setup flow.
+
 ## [0.3.0] - 2026-12-13 (preview; not a true release)
 
 ### Added

@@ -825,7 +825,7 @@ class MainSuccessPathTests(_MainHarness):
         self.assertEqual(permit["epoch"], 1)
         self.assertEqual(
             permit["gate_digest"],
-            pi.digest({"gate": "change-harness", "version": "0.3.0"}),
+            pi.digest({"gate": "change-harness", "version": "0.3.1"}),
         )
 
     def test_gates_file_without_epoch_still_allows_an_r0_permit(self) -> None:

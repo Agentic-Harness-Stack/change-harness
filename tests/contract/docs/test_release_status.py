@@ -14,7 +14,7 @@ class ReleaseStatusContractTests(unittest.TestCase):
     def test_v03_is_preview_until_pptforge_deploys(self) -> None:
         status = json.loads(STATUS.read_text(encoding="utf-8"))
         self.assertEqual(status["schema"], "change-harness/release-status/v0.1")
-        self.assertEqual(status["version"], "0.3.0")
+        self.assertEqual(status["version"], "0.3.1")
         self.assertEqual(status["stage"], "preview")
         self.assertIs(status["true_release"], False)
         self.assertEqual(status["true_release_gate"], "pptforge-live-deployment")

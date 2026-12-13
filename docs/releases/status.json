@@ -1,6 +1,6 @@
 {
   "schema": "change-harness/release-status/v0.1",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "stage": "preview",
   "true_release": false,
   "true_release_gate": "pptforge-live-deployment",
