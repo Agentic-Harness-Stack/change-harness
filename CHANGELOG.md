@@ -76,8 +76,12 @@ All notable changes to Change Harness are recorded here. The format is based on
   protected-R2 barrier-overreach candidates, and universal-only C0 paths. `--check` enforces mechanical map
   invariants; it does not change authority.
 
-### Documentation
+### Added
 
+- `tests/contract/authority/root_2of3_setup.py`: interactive offline helper
+  that generates three root keys outside the repo, writes distinct public keys
+  and a candidate 2-of-3 trustees file, validates it, and refuses to overwrite
+  or replace the old root.
 - Add a read-only 2-of-3 root trustees validator and contract tests: three
   distinct public key files/ids/fingerprints, threshold 2, no placeholders, and
   public-key fingerprint verification. The path B template now uses three
