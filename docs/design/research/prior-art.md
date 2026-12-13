@@ -25,7 +25,7 @@ Change Harness must not rebuild proven primitives. This workstream decides what 
 | Decision receipt UX | Skylos `done` receipt, AGT audit entries | **Adopt shape, add signing** | stable schema; per-check status/evidence; base/head; history; `incomplete` never allows |
 | Policy developer loop | Chainloop `policy develop`, AGT `lint-policy`/`test` | **Adopt** | `init/lint/eval/test`; OPA authority in enforce mode; runtime/schema parity test |
 | Agent hooks | Skylos hooks, Chainloop trace hooks | **Adopt capture; block only C0** | session provenance; no generic secret/package firewall; consume other scanners as evidence |
-| Coverage-gap receipts | Bernstein ADR-012/017 | **Adopt principle** | executed/observed/unobserved + verified/claimed/unverified; `incomplete` never passes; state what the receipt does not prove |
+| Coverage-gap receipts | Bernstein ADR-012/017 | **Adopt principle** | executed/observed/unobserved + raw/claimed/verified (independence claimed/verified); `incomplete` never passes; state what the receipt does not prove |
 | Budgeted contract | Cordum CAP `JobRequest`/constraints | **Design only (BUSL-1.1)** | permit may bind paths/diff/runtime/remediation; not authority; no code reuse |
 | Line attribution | git-ai standard v3 (`refs/notes/ai`) | **Adopt standard** | optional observed material in ACA; notes are unsigned; not review/authority |
 | Landing authority | GitHub merge queue, GitLab trains, Gerrit submit | **Adopt/own** | candidate/landing-group tree, provider-neutral LandingPort, real queue binding, ledger lease |

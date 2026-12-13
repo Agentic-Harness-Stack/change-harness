@@ -74,6 +74,8 @@ in the ADR index/status JSON.
 | [verification/README.md](verification/README.md) | index | Directory/index navigation. |
 | [verification/evidence-collection.md](verification/evidence-collection.md) | target | Target design; enforce-mode only, not live in v0.1. |
 | [verification/public-profile.md](verification/public-profile.md) | target | Draft public wire profile; no published schema/vector yet. |
+| [verification/fixtures/README.md](verification/fixtures/README.md) | target | Design-level fixture index; not production code. |
+| [verification/fixtures/public-profile/README.md](verification/fixtures/public-profile/README.md) | target | Executable R2 design corpus; not a published schema. |
 | [verification/keyless-signing-mode.md](verification/keyless-signing-mode.md) | current | Current implementation contract; code/tests win over prose. |
 | [verification/transparency-modes.md](verification/transparency-modes.md) | current | Current implementation contract; code/tests win over prose. |
 | [verification/trusted-verifier.md](verification/trusted-verifier.md) | current | Current implementation contract; code/tests win over prose. |

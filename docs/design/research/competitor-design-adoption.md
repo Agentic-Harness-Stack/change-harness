@@ -59,7 +59,7 @@ Rules:
   reads unsigned local observe artifacts, commit trailers, hook events, or
   `.git/change-harness/` files. A forged local PASS is denied by a negative test.
 - Every receipt states coverage: `executed/observed/unobserved` for activity and
-  `verified/claimed/unverified` for authority (reviewer independence, identity,
+  `raw/claimed/verified` for evidence trust and `claimed/verified` for independence/identity (reviewer independence, identity,
   policy, evidence). Missing required coverage is `incomplete`.
 
 This mirrors Chainloop's local/control-plane split and Skylos' local gate, while
@@ -189,7 +189,7 @@ candidate_tree: {tree, strategy} | null
 policy: {digest, engine, version, gates_lock_digest, trust_root_digest}
 coverage: {
   activity: {executed[], observed[], unobserved[]},
-  authority: {verified[], claimed[], unverified[]},
+  authority: {verified[], claimed[], raw[]},
   incomplete_reasons[]
 }
 checks: [{id, rule, mode: block|advise, status: pass|fail|incomplete,
@@ -250,7 +250,7 @@ predicate:
           {ruleset, version, count, failures}, storage: pointer}
   change: {base, head, result_tree, diff_digest, changed_paths}
   tests: [{kind: junit|ctrf, digest, status}]
-  review: [{seat, identity, independence: verified|claimed|unverified,
+  review: [{seat, identity, independence: verified|claimed,
             attestation_digest}]
   policy: {digest, decision_reference}
   coverage: {executed[], observed[], unobserved[], incomplete_reasons[]}
@@ -417,7 +417,7 @@ order: schemas and boundaries first, analyzers later.
 
 1. **Object schemas + coverage**: DecisionReceipt, EvidenceEnvelope,
    ReviewAttestation, Permit, LandingReceipt, ACA. Include coverage
-   (`executed/observed/unobserved`, `verified/claimed/unverified`), signer key
+   (`executed/observed/unobserved`, `raw/claimed/verified`), signer key
    id, nonce/epoch/expiry, and "what this does not prove". Tests: schema
    acceptance, incomplete-never-pass, receipt-is-not-permit, forged local PASS.
 2. **Local observe trace**: ACA statement with result tree + diff manifest,
