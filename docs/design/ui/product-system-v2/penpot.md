@@ -25,16 +25,16 @@ Native tokens are active in the `light` theme / `core` set:
 - 3 border-radius tokens (`card`, `control`, `pill`).
 - 3 spacing tokens (`page`, `section`, `gap`).
 
-The file contains 8 native components with variants and 6 individual
-1440×1024 page frames, in addition to the page-level reference boards. Two
-review comments are open on `02 Shell` and `06 Handoff`. The imported/reference
-boards are retained as visual references; they are not a substitute for the
-native components and frames.
+The file contains 8 native components with variants and 9 individual
+1440×1024 page frames, in addition to the page-level reference boards. Three
+review comments record the multi-role signoff on `02 Shell`, `06 Handoff`, and
+the setup-form delta. The imported/reference boards are retained as visual
+references; they are not a substitute for the native components and frames.
 
-What remains is prototype connectors, owner signoff, and the target frames that
-are not yet split out individually (shell variants, the protected Overview,
-remote Setup, and auth/error). The native component library and six primary
-frames themselves now exist.
+What remains is prototype connectors and the target frames that are not yet
+split out individually (shell variants, the protected Overview, remote Setup,
+and auth/error). The native component library, nine primary frames, and owner
+signoff are complete.
 
 The clickable HTML prototype remains the higher-fidelity interaction reference.
 
@@ -55,7 +55,7 @@ Pages:
 
 ## Frames
 
-Six individual 1440×1024 page frames now exist:
+Nine individual 1440×1024 page frames now exist:
 
 | Frame | Size | Fidelity |
 |---|---|---|
@@ -65,6 +65,9 @@ Six individual 1440×1024 page frames now exist:
 | `Repositories/Local` | 1440×1024 | mid |
 | `Trust/Local` | 1440×1024 | mid |
 | `Operations/Local` | 1440×1024 | mid |
+| `Setup/Form` | 1440×1024 | high (optional candidate form) |
+| `Setup/Preview` | 1440×1024 | high (preview drawer) |
+| `Setup/Written` | 1440×1024 | high (post-write next actions) |
 
 The remaining target frames — shell variants, `Overview/Local/Protected`,
 `Setup/Remote/Read-only`, and `Login` / `403` / `Expired` — are described by the
