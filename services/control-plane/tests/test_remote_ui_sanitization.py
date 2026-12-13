@@ -40,6 +40,7 @@ def evidence_provider(session: object) -> dict[str, object]:
             "check_name": "https://ci-user:ci-pass@ci.example.test/run",
             "trust_root": "/etc/change-harness/root.pem",
             "default_branch": "main",
+            "trust_policy": "https://policy.example.test/doc?sig=SECRETSIG",
         },
     }
 
@@ -98,6 +99,20 @@ class ConfigRenderingTests(unittest.TestCase):
         self.assertNotIn("/home/", value)
         self.assertIn("[redacted]", value)
 
+    def test_allowlisted_policy_url_with_signature_is_redacted(self) -> None:
+        rows = dict(
+            web._config_rows(
+                {
+                    "trust_policy": (
+                        "https://policy.example.test/doc?sig=SECRETSIG"
+                    )
+                },
+                web._safe_text,
+            )
+        )
+
+        self.assertEqual(rows["trust_policy"], "[redacted]")
+
     def test_injected_config_pages_render_only_allowlisted_labels(self) -> None:
         ui = make_ui(data_provider=evidence_provider)
         client = make_client(ui)
@@ -107,7 +122,7 @@ class ConfigRenderingTests(unittest.TestCase):
         expectations = {
             "/ui/config": ("检查名称", "默认分支"),
             "/ui/setup": ("检查名称", "默认分支"),
-            "/ui/trust": ("信任根",),
+            "/ui/trust": ("信任根", "信任策略"),
         }
         for path, labels in expectations.items():
             with self.subTest(path=path):
@@ -118,6 +133,7 @@ class ConfigRenderingTests(unittest.TestCase):
                     self.assertIn(label, response.text)
                 self.assertNotIn("ci-pass", response.text)
                 self.assertNotIn("/etc/change-harness", response.text)
+                self.assertNotIn("SECRETSIG", response.text)
                 self.assertNotIn("check_name", response.text)
                 self.assertNotIn("client_secret", response.text)
 

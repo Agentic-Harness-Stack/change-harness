@@ -174,11 +174,8 @@ serious/critical gate in light and dark (`prefers-color-scheme: dark`) mode, at
 both 1440×1024 and 1280×800. If a violation returns, fix the production UI or
 its tokens rather than adding a baseline, allowlist, or disabled rule.
 
-Known product blocker (2026-12-13): the Remote UI `.button` keeps
-`color: #ffffff` in dark mode while `--accent` becomes `#5fcf9f`, so dark-mode
-axe fails on `/ui/login`, `/ui/`, and the 503 retry page. The suite keeps the
-strict gate and leaves `ui-browser` non-required until the Remote UI uses a
-dark-mode foreground token for primary buttons.
+Remote primary buttons now use the `--accent-ink` token, so dark-mode axe is
+clean on `/ui/login`, `/ui/`, and the 503 retry page.
 
 ## Console gate
 

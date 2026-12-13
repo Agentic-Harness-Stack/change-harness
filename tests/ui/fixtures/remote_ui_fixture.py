@@ -58,12 +58,14 @@ def data_provider(scenario: str):
                 "title": "Gate run",
                 "href": EVIDENCE_URL,
                 "status": "pass",
+                "fresh": True,
                 "digest": EVIDENCE_DIGEST,
             },
             {
                 "title": "Root pin",
                 "href": "/ui/evidence",
                 "status": "pass",
+                "fresh": True,
                 "digest": AUDIT_DIGEST,
             },
         ]

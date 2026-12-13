@@ -261,6 +261,7 @@ def sample_provider(session: object) -> dict[str, object]:
                 "title": "Gate run",
                 "href": EVIDENCE_URL,
                 "status": "pass",
+                "fresh": True,
                 "digest": DIGEST,
             }
         ],
@@ -491,7 +492,7 @@ class PureHelperTests(unittest.TestCase):
                 evidence=(web.UIEvidence(title="run", status="failed"),),
             )
         )
-        self.assertEqual(failed[0], "待验证")
+        self.assertEqual(failed[0], "需要处理")
 
         expired = web._protection_state(
             web.UISnapshot(
@@ -503,7 +504,7 @@ class PureHelperTests(unittest.TestCase):
                 ),
             )
         )
-        self.assertEqual(expired[0], "待验证")
+        self.assertEqual(expired[0], "需要处理")
 
         recorded = web._protection_state(
             web.UISnapshot(
@@ -524,6 +525,31 @@ class PureHelperTests(unittest.TestCase):
             )
         )
         self.assertEqual(passing[0], "保护已生效")
+
+        unknown_freshness = web._protection_state(
+            web.UISnapshot(
+                **positive,
+                evidence=(web.UIEvidence(title="run", status="pass"),),
+            )
+        )
+        self.assertEqual(unknown_freshness[0], "待验证")
+
+    def test_dashboard_uses_rendered_evidence_for_protection(self) -> None:
+        ui = make_ui(
+            data_provider=sample_provider,
+            evidence_reader=lambda session: [],
+        )
+        client = make_client(ui)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+
+        response = client.get(
+            "/ui/", headers=cookie_header(web.SESSION_COOKIE_NAME, token)
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("待验证", response.text)
+        self.assertIn("暂无证据记录", response.text)
+        self.assertNotIn('status-pill ok">保护已生效', response.text)
 
     def test_async_data_provider_is_supported(self) -> None:
         async def provider(session: object) -> dict[str, object]:

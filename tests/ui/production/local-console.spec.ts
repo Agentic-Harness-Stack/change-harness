@@ -210,6 +210,21 @@ test.describe("real local console", () => {
 
     await expect(page.locator("#view")).toContainText("未检查");
     await expect(page.locator("#view")).toContainText("不能显示为通过");
+
+    const readinessRow = page
+      .locator(".evidence-row")
+      .filter({ hasText: "验证配置" })
+      .first();
+    await readinessRow.getByRole("button", { name: /查看/ }).click();
+    await expect(page.locator("#drawer")).toContainText("未检查");
+    await expect(page.locator("#drawer .status-pill.ok")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    const tracks = await page
+      .locator(".evidence-row")
+      .first()
+      .evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").length);
+    expect(tracks).toBe(6);
   });
 
   test("keeps sidebar controls named when the sidebar is collapsed", async ({ page }) => {

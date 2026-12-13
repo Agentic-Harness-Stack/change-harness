@@ -392,7 +392,7 @@
       ...item,
       status: result.status,
       statusLabel: result.label,
-      detail: [item.detail, result.note].filter(Boolean).join(" "),
+      detail: result.label ? result.note : item.detail,
     };
   }
 
@@ -1813,7 +1813,7 @@
         status: result.status,
         statusLabel: result.label,
         limitation: "远程检查在本地控制台中为未运行（SKIP），不代表通过。",
-        open: () => openReadinessDetail(check, readiness),
+        open: () => openReadinessDetail(check, readiness, result),
       });
     }
     const trust = document.trust || {};
@@ -1839,17 +1839,22 @@
     return rows;
   }
 
-  function openReadinessDetail(check, readiness) {
+  function openReadinessDetail(check, readiness, result) {
     openDrawer(checkLabel(check.name), [
       drawerSection(
         "状态",
         kv([
-          ["结果", checkBadge(check.status === "PASS" ? "pass" : check.status === "FAIL" ? "fail" : "skip")],
+          ["结果", evidenceBadge({ status: result.status, statusLabel: result.label })],
           ["来源", "就绪检查"],
           ["时间", formatTime(readiness.generated_at)],
         ])
       ),
-      drawerSection("说明", el("p", { text: readinessReason(check) })),
+      drawerSection(
+        "说明",
+        el("p", {
+          text: [readinessReason(check), result.note].filter(Boolean).join(" "),
+        })
+      ),
       drawerSection("限制", el("p", { text: "远程检查在本地控制台中为未运行（SKIP），不代表通过。界面不替代账本和 root 验证。" })),
     ]);
   }

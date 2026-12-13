@@ -69,6 +69,23 @@ class EvidenceFreshnessRegressionTests(unittest.TestCase):
         self.assertIn("statusLabel: result.label", script)
         self.assertGreaterEqual(script.count("evidenceResult("), 5)
 
+    def test_evidence_drawer_and_grid_use_the_normalized_result(self) -> None:
+        script = read("app.js")
+        css = read("styles.css")
+        self.assertIn("function openReadinessDetail(check, readiness, result)", script)
+        self.assertIn(
+            '["结果", evidenceBadge({ status: result.status, statusLabel: result.label })]',
+            script,
+        )
+        self.assertIn(
+            "detail: result.label ? result.note : item.detail",
+            script,
+        )
+        self.assertIn(
+            "grid-template-columns: minmax(0, 2fr) 0.7fr 0.7fr 0.8fr auto auto;",
+            css,
+        )
+
     def test_rows_and_summaries_use_the_freshness_gate(self) -> None:
         script = read("app.js")
         self.assertIn(

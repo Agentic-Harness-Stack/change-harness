@@ -1686,6 +1686,10 @@ td code {
   text-align: left;
 }
 
+.evidence-row {
+  grid-template-columns: minmax(0, 2fr) 0.7fr 0.7fr 0.8fr auto auto;
+}
+
 .evidence-row.head,
 .repo-table-row.head {
   border-top: 0;

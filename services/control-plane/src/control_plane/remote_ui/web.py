@@ -536,6 +536,8 @@ def _redacted_quoted_path(match: re.Match[str]) -> str:
 def _redact_sensitive_value(value: str) -> str:
     """Redact credentials and absolute paths that are embedded in a value."""
 
+    if _href_has_secret(value):
+        return "[redacted]"
     value = _PRIVATE_KEY_RE.sub("[redacted]", value)
     value = _TOKEN_VALUE_RE.sub("[redacted]", value)
     value = _FILE_URI_RE.sub("[redacted]", value)
@@ -2681,14 +2683,17 @@ _UNSET_STATUSES = frozenset({"", "none", "n/a", "unknown"})
 
 
 def _evidence_supports(item: UIEvidence) -> bool:
-    return web_assets.tone(item.status) == "good" and item.fresh is not False
+    return web_assets.tone(item.status) == "good" and item.fresh is True
 
 
 def _evidence_blocks(item: UIEvidence) -> bool:
     return web_assets.tone(item.status) == "bad" or item.fresh is False
 
 
-def _protection_state(snapshot: UISnapshot) -> tuple[str, str, str]:
+def _protection_state(
+    snapshot: UISnapshot,
+    evidence: tuple[UIEvidence, ...] | None = None,
+) -> tuple[str, str, str]:
     """Derive the product protection state from the status values and evidence.
 
     Green is only rendered when every required status is positive and at least
@@ -2702,7 +2707,7 @@ def _protection_state(snapshot: UISnapshot) -> tuple[str, str, str]:
         snapshot.verification_status,
     )
     normalized = [value.strip().casefold() for value in statuses]
-    evidence = snapshot.evidence
+    evidence = snapshot.evidence if evidence is None else evidence
     if all(value in _UNSET_STATUSES for value in normalized) and not evidence:
         return (
             "未配置",
@@ -2724,9 +2729,9 @@ def _protection_state(snapshot: UISnapshot) -> tuple[str, str, str]:
         )
     if any(_evidence_blocks(item) for item in evidence):
         return (
-            "待验证",
-            "warn",
-            "证据存在失败、过期或不可用记录，保护尚未生效；请查看证据页面。",
+            "需要处理",
+            "danger",
+            "证据存在失败或过期记录，保护尚未生效；请查看证据页面。",
         )
     if all(value == "good" for value in tones) and any(
         _evidence_supports(item) for item in evidence
@@ -2735,6 +2740,12 @@ def _protection_state(snapshot: UISnapshot) -> tuple[str, str, str]:
             "保护已生效",
             "ok",
             "评审、授权与验证均通过，且存在可查看的新鲜证据。",
+        )
+    if not any(_evidence_supports(item) for item in evidence):
+        return (
+            "待验证",
+            "warn",
+            "证据缺少新鲜度证明，无法确认保护已生效；请重新采集并核对证据。",
         )
     return (
         "待验证",
@@ -2774,7 +2785,7 @@ def _boundary_card() -> str:
 
 def _dashboard_body(view: UIView) -> str:
     snapshot = view.snapshot
-    label, tone_value, reason = _protection_state(snapshot)
+    label, tone_value, reason = _protection_state(snapshot, view.evidence)
     actions = (
         '<a class="button" href="/ui/evidence">查看证据</a>'
         '<a class="button secondary" href="/ui/config">查看配置</a>'

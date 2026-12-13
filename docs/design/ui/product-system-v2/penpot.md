@@ -50,7 +50,7 @@ Pages:
 4. `03 High fidelity` — Overview, Setup, Evidence at 1440×1024.
 5. `04 Mid fidelity` — Repositories, Trust, Instance Operations, Remote
    login/error.
-6. `05 Flows` — five prototype flows with connectors.
+6. `05 Flows` — five prototype flow boards; connectors are still to add.
 7. `06 Handoff` — token JSON, measurements, component mapping, open questions.
 
 ## Frames
