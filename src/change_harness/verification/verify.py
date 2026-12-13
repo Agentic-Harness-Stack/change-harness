@@ -366,7 +366,9 @@ def load_live_bindings(gates_path: Path, revocations_path: Path) -> dict[str, An
     if not revocations_path.is_file():
         raise ValueError(f"live revocation list is missing: {revocations_path}")
     try:
-        revocations = json.loads(revocations_path.read_text(encoding="utf-8-sig"))
+        revocations = strict_json_loads(
+            revocations_path.read_text(encoding="utf-8-sig")
+        )
     except (OSError, ValueError) as exc:
         raise ValueError(f"live revocation list is unreadable: {exc}") from exc
     if not isinstance(revocations, dict):
@@ -406,7 +408,7 @@ def load_live_bindings_lightweight(policy_path: Path) -> dict[str, Any]:
         raise ValueError(f"live lightweight policy is missing: {policy_path}")
     raw = policy_path.read_bytes()
     try:
-        policy = json.loads(raw.decode("utf-8-sig"))
+        policy = strict_json_loads(raw.decode("utf-8-sig"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"live lightweight policy is unreadable: {exc}") from exc
     epoch = policy.get("epoch")
