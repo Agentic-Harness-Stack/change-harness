@@ -78,6 +78,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- Guard the legacy C0 standing-grant path: no shipped policy may enable
+  `c0_delegation`; authority C0 remains root-only/no-auto-merge; the legacy
+  verifier branch is explicitly not a completion claim. This is a one-way
+  kill-switch test, not a C0 migration.
 - Close the remaining C0 design-contract gaps: mark ADR 0046 as accepted design
   with implementation none, remove stale "Proposed" root text, and state in the
   seat registry that C0-C/C0-S use per-change root + two C0-scoped seats with no
