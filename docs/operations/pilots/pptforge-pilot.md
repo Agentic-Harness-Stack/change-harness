@@ -1,8 +1,10 @@
 # PPTForge pilot activation
 
-Status: **not live**. This page is the activation checklist for the PPTForge
-pilot. The product target supports R3, and PPTForge has two truthful consumer
-tracks:
+Status: **not live; this is the true-release gate.** `v0.3.0` is a consumer
+setup preview, not a true release. Change Harness is not considered released
+until the PPTForge deployment below is complete and the protection evidence is
+recorded in [the v0.3 release gate](../../releases/v0.3.md). The product target
+supports R3, and PPTForge has two truthful consumer tracks:
 
 - the **R3 final-state track**, where a real R3 change (release, deploy,
   infrastructure, or another high-risk path) runs the final R3 policy; and
