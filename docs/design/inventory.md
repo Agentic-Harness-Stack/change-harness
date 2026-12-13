@@ -73,10 +73,13 @@ in the ADR index/status JSON.
 | [research/standards-claim-register.md](research/standards-claim-register.md) | research | Research/reference; single standards claim vocabulary; not a conformance certificate. |
 | [research/design-decision-register.md](research/design-decision-register.md) | research | Research/governance; single open/recommended/deferred decision register; not a contract. |
 | [research/design-assurance-plan.md](research/design-assurance-plan.md) | research | Research/governance; external review/formal/conformance/benchmark plan; not a certification. |
+| [research/external-review-packet.md](research/external-review-packet.md) | research | Reviewer brief, evidence index, conformance/benchmark protocol; not a review result. |
 | [research/upstream-adoption.md](research/upstream-adoption.md) | research | Research/reference; not a live contract. |
 | [verification/README.md](verification/README.md) | index | Directory/index navigation. |
 | [verification/evidence-collection.md](verification/evidence-collection.md) | target | Target design; enforce-mode only, not live in v0.1. |
 | [verification/public-profile.md](verification/public-profile.md) | target | Draft public wire profile; no published schema/vector yet. |
+| [verification/formal/README.md](verification/formal/README.md) | target | Formal-model index; not a proof certificate. |
+| [verification/formal/landing-model.md](verification/formal/landing-model.md) | target | Executable bounded landing/permit/ledger model; invariants and limits. |
 | [verification/fixtures/README.md](verification/fixtures/README.md) | target | Design-level fixture index; not production code. |
 | [verification/fixtures/public-profile/README.md](verification/fixtures/public-profile/README.md) | target | Executable R2 design corpus; not a published schema. |
 | [verification/keyless-signing-mode.md](verification/keyless-signing-mode.md) | current | Current implementation contract; code/tests win over prose. |

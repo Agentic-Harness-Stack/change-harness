@@ -1011,7 +1011,10 @@ Assurance gates:
    contract;
 2. versioned schemas + executable conformance vectors, including negative cases;
 3. an external producer and consumer passing the vectors;
-4. a formal model of landing/permit/ledger/root properties;
+4. a formal model of landing/permit/ledger/root properties; a bounded
+   executable model now exists at
+   [formal/landing-model.md](verification/formal/landing-model.md), with TLA+/
+   independent review still target;
 5. an adversarial benchmark against documented baselines;
 6. a neutral-home decision for the ACA profile.
 
