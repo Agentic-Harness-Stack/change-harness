@@ -37,6 +37,7 @@ STYLESHEET = """\
   --muted: #65716a;
   --accent: #0b7a52;
   --accent-strong: #075f40;
+  --accent-ink: #ffffff;
   --accent-soft: #e6f3ec;
   --ok: #176b4d;
   --ok-soft: #e4f3ea;
@@ -70,6 +71,7 @@ STYLESHEET = """\
     --muted: #a9b6ae;
     --accent: #5fcf9f;
     --accent-strong: #86e0ba;
+    --accent-ink: #07150f;
     --accent-soft: #17362a;
     --ok: #7fd8ae;
     --ok-soft: #14352a;
@@ -564,7 +566,7 @@ pre,
   border: 1px solid var(--accent);
   border-radius: 9px;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-ink);
   font-size: 12px;
   font-weight: 650;
   text-decoration: none;
@@ -573,7 +575,7 @@ pre,
 .button:hover {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
-  color: #ffffff;
+  color: var(--accent-ink);
   text-decoration: none;
 }
 
