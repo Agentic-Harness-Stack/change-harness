@@ -17,6 +17,9 @@ CASES = {
     "decision-invalid-verdict.json": "decision-receipt.schema.json",
     "landing-missing-permit.json": "landing-receipt.schema.json",
     "bundle-decision-missing-receipt.json": "verification-bundle.schema.json",
+    "policy-missing-stages.json": "evidence-policy.schema.json",
+    "summary-invalid-result.json": "evidence-summary.schema.json",
+    "summary-missing-verifier.json": "evidence-summary.schema.json",
 }
 
 

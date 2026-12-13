@@ -1,0 +1,60 @@
+{
+  "collection_digest": "sha256:d4e91d68b694df4a91ccc324e93b34c514ac5b6ff2ac1c5d9469c98138374c22",
+  "coverage": {
+    "activity": {
+      "executed": [
+        "verifier",
+        "test",
+        "policy",
+        "scan",
+        "review"
+      ],
+      "observed": [],
+      "unobserved": []
+    },
+    "authority": {
+      "claimed": [
+        "review_independence"
+      ],
+      "raw": [],
+      "verified": [
+        "review_key"
+      ]
+    },
+    "incomplete_reasons": []
+  },
+  "items": [
+    {
+      "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "reason": "fixture",
+      "trust": "verified"
+    },
+    {
+      "digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+      "reason": "fixture",
+      "trust": "verified"
+    },
+    {
+      "digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+      "reason": "fixture",
+      "trust": "verified"
+    },
+    {
+      "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+      "reason": "fixture",
+      "trust": "verified"
+    },
+    {
+      "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+      "reason": "fixture",
+      "trust": "verified"
+    },
+    {
+      "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+      "reason": "fixture",
+      "trust": "verified"
+    }
+  ],
+  "schema": "change-harness/evidence-summary/v1",
+  "summary_result": "PASS"
+}
