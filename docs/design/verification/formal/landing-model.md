@@ -50,8 +50,12 @@ landing object.
 7. `unfreeze()` — bump freeze_seq, not epoch; old permits stay invalid.
 8. `reissue(permit)` — only unexpired, unchanged subject, unlanded; old
    `SUPERSEDED`, new permit id.
-9. `checkpoint()` / `truncate(seq)` — checkpoint seq monotonic; rollback is
-   refused.
+9. `checkpoint()` / `advance_ledger_checkpoint(digest)` / `truncate(seq)` —
+   checkpoint seq monotonic; rollback is refused and cannot go below the root
+   anchor.
+10. `set_root_anchor(seq, digest)` — anchor must be at/before the current ledger
+    checkpoint and match its digest.
+11. `rotate_root()` — bump epoch, invalidate active permits, clear leases.
 
 ## 4. Invariants
 
@@ -67,6 +71,8 @@ landing object.
 | FM8 | SUPERSEDED only for unexpired, unchanged subject; expiry is invalid | §10.5/§13 |
 | FM9 | object_id ignores envelope/freshness/proofs | §3, landing authority §1 |
 | FM10 | Checkpoint sequence never rolls back | §7 I9 |
+| FM11 | Root anchor seq/digest matches a ledger checkpoint; no anchor ahead | §7 I8/I9 |
+| FM12 | Root rotation invalidates old permits | §7 I8 |
 
 ## 5. Negative traces
 
@@ -78,6 +84,9 @@ The model and tests cover:
 - freeze then issue/acquire → `FROZEN`/`PERMIT_NOT_ACTIVE`;
 - expired permit reissue → `PERMIT_EXPIRED`;
 - checkpoint rollback → `CHECKPOINT_ROLLBACK`;
+- anchor digest mismatch/ahead → `ANCHOR_DIGEST_MISMATCH`/`ANCHOR_AHEAD`;
+- truncate below anchor → `TRUNCATE_BELOW_ANCHOR`;
+- root rotation → old permits invalidated;
 - same owner/attempt/fence consume → `IDEMPOTENT`, no second event.
 
 ## 6. Execution

@@ -95,6 +95,28 @@ class LandingModelTests(unittest.TestCase):
             state.truncate(1)
         self.assertEqual(ctx.exception.code, "CHECKPOINT_ROLLBACK")
 
+    def test_ledger_anchor_requires_matching_digest_and_no_rollback(self) -> None:
+        state = State()
+        state.advance_ledger_checkpoint("sha256:cp1")
+        state.set_root_anchor(1, "sha256:cp1")
+        with self.assertRaises(ActionError) as ctx:
+            state.set_root_anchor(1, "sha256:wrong")
+        self.assertEqual(ctx.exception.code, "ANCHOR_DIGEST_MISMATCH")
+        with self.assertRaises(ActionError) as ctx:
+            state.truncate(0)
+        self.assertEqual(ctx.exception.code, "TRUNCATE_BELOW_ANCHOR")
+        state.advance_ledger_checkpoint("sha256:cp2")
+        with self.assertRaises(ActionError) as ctx:
+            state.set_root_anchor(3, "sha256:cp2")
+        self.assertEqual(ctx.exception.code, "ANCHOR_AHEAD")
+
+    def test_root_rotation_invalidates_old_permits(self) -> None:
+        state = State()
+        permit = state.issue(subject())
+        state.rotate_root()
+        self.assertEqual(state.permits[permit.permit_id].status, "invalidated")
+        self.assertEqual(state.epoch, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
