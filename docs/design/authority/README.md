@@ -4,6 +4,8 @@ Status: current v0.1 authority boundary.
 
 - [C0 definition](c0-definition.md) — **normative target**: C0-Critical,
   C0-Scoped, R2, R3, pin/authority split, and current migration status.
+- [C0-Critical manifest and lock split](c0-critical-manifest.md) — target P2
+  schema, verification order, migration and acceptance.
 - [C0, embedded root, and trusted gate](c0-and-root.md) — current C0 gate and
   root boundary; live ruleset gaps are explicit.
 - [Root lifecycle](root-manifest-lifecycle.md) — **target**: RootManifest, thresholds,

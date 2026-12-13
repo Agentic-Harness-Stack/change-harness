@@ -36,6 +36,7 @@ in the ADR index/status JSON.
 | [authority/README.md](authority/README.md) | index | Directory/index navigation. |
 | [authority/c0-and-root.md](authority/c0-and-root.md) | current | Current implementation contract; code/tests win over prose. |
 | [authority/c0-definition.md](authority/c0-definition.md) | target | Canonical C0 authority model; normative target, with current implementation mapping and migration order. |
+| [authority/c0-critical-manifest.md](authority/c0-critical-manifest.md) | target | P2 target: root-signed C0-C manifest, lock split, verification order and acceptance. |
 | [authority/root-manifest-lifecycle.md](authority/root-manifest-lifecycle.md) | target | Target design; enforce-mode only, not live in v0.1. |
 | [control-plane/README.md](control-plane/README.md) | index | Directory/index navigation. |
 | [control-plane/final-control-plane-service.md](control-plane/final-control-plane-service.md) | target | Target design; not live in v0.1. |

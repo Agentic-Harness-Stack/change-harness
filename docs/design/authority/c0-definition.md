@@ -212,7 +212,7 @@ the per-change root threshold plus two distinct C0-scoped seats fails closed.
 
 ## Migration order
 
-1. Freeze the C0-C kernel boundary and generate a root-signed C0-C manifest.
+1. Freeze the C0-C kernel boundary and generate a root-signed C0-C manifest ([manifest design](c0-critical-manifest.md)).
 2. Split the monolithic gate lock into the C0-C manifest and an R2 integrity
    manifest; stop treating ordinary R2 pin moves as root changes.
 3. Move policy/schema/verifier configuration into the C0-S grant path and wire
