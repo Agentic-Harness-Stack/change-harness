@@ -78,7 +78,7 @@ class EvidenceFreshnessRegressionTests(unittest.TestCase):
             script,
         )
         self.assertIn(
-            "detail: result.label ? result.note : item.detail",
+            "let detail = result.label ? result.note : item.detail",
             script,
         )
         self.assertIn(

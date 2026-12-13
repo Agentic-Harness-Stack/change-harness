@@ -1057,7 +1057,7 @@ Audit 是 tenant-scoped 的只读证据页，不是管理后台或导出工具�
 | UI disabled | 404 | — | 无 | — | 部署者启用 | 伪造“未启用”页 |
 | 非 GitHub forge | — | — | 无 UI login | — | 使用 CLI/webhook/status | 声称多 forge UI |
 | network error | — | — | 浏览器级 | — | 重试 | 伪造 app 内错误页 |
-| evidence stale | 无字段 | — | 当前不可表达 | target | 需 freshness 字段 | 显示 protected |
+| evidence stale | `fresh=false` | `需要处理` | 当前可表达 | target | 需要 freshness 字段 | 显示 protected |
 
 补充：
 
@@ -1066,9 +1066,10 @@ Audit 是 tenant-scoped 的只读证据页，不是管理后台或导出工具�
 - **empty**：Dashboard/Evidence 共用 “No evidence is recorded yet.”；Audit 使用
   “No audit events are recorded yet.”；Config 使用 “No configuration values are available.”。
 - **configured-not-verified**：只能通过 neutral/unknown badge + 解释表达；不能用绿色。
-- **verified**：仍需 evidence；当前 contract 没有 freshness，因此不能升级为 protected。
-- **protected**：当前 Remote UI contract **不可表达**；需要 protection snapshot、
-  required checks、evidence freshness 和明确的数据字段。未实现前禁止显示。
+- **verified**：仍需 evidence；只有 `fresh=true` 的证据才能升级为 protected。
+- **protected**：仅当评审/授权/验证状态为正且至少一条证据 `fresh=true` 时可表达；
+  没有 freshness、证据为空或失败/过期时显示待验证/需要处理。Store provider 必须提供
+  `expires_at`（或等价 freshness），否则该部署保持安全的待验证状态。
 - **target/unsupported**：多租户、HA、PostgreSQL、GitLab/Gerrit UI、GitHub App install
   绑定、`/v1` API 都不在当前 Remote UI 页面中；不要用空状态暗示“即将支持”。
 - **visual**：以上所有状态均未在 live instance 上截图或测量；`unverified`。

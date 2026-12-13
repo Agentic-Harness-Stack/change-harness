@@ -268,8 +268,8 @@ Published/Status/Verdict/State 值使用 §3 的 tone 规则；`pending`、`acti
 
 1. `configured` 只能写“已配置”或 neutral；不得用绿色。
 2. `verified` 只能写“已验证”，并链接 Evidence；不得写“已受保护”。
-3. `protected` 当前没有 data contract；在新增 `protection_snapshot`、`required_checks`、
-   `evidence_freshness` 等字段并通过验收前，禁止渲染该词。
+3. `protected` 只在评审/授权/验证状态为正且至少一条证据 `fresh=true` 时渲染；
+   没有 freshness、证据为空或失败/过期时显示待验证/需要处理。
 4. 任何“绿色”都必须同时有文字状态与 evidence 入口；没有 evidence 时不得显示绿色。
 
 ## 7. Handoff 矩阵

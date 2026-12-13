@@ -388,12 +388,20 @@
 
   function normalizeEvidenceItem(item) {
     const result = evidenceResult(item.status, item.observed_at);
-    return {
-      ...item,
-      status: result.status,
-      statusLabel: result.label,
-      detail: result.label ? result.note : item.detail,
-    };
+    let status = result.status;
+    let statusLabel = result.label;
+    let detail = result.label ? result.note : item.detail;
+    const noObservation = observedTimestamp(item.observed_at) === null;
+    if (
+      noObservation &&
+      status !== "pass" &&
+      /本地\s*[:：]?\s*通过/.test(String(detail || ""))
+    ) {
+      status = "attention";
+      statusLabel = "未检查";
+      detail = "未检查：本地检查没有观测时间，不能显示为通过。";
+    }
+    return { ...item, status, statusLabel, detail };
   }
 
   function evidenceBadge(item) {

@@ -210,6 +210,9 @@ test.describe("real local console", () => {
 
     await expect(page.locator("#view")).toContainText("未检查");
     await expect(page.locator("#view")).toContainText("不能显示为通过");
+    await expect(page.locator(".summary-grid")).not.toContainText(
+      /本地\s*[:：]\s*通过/
+    );
 
     const readinessRow = page
       .locator(".evidence-row")
