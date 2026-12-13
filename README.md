@@ -17,7 +17,7 @@
 
 </div>
 
-> **Release status:** `v0.3.0` is a consumer setup preview, not a true release. Change Harness reaches true-release status only after PPTForge can be deployed from the release with real root, reviewer, App, and ruleset evidence. See [the v0.3 release gate](docs/releases/v0.3.md).
+> **Release status:** `v0.3.1` is a consumer setup preview, not a true release. Change Harness reaches true-release status only after PPTForge can be deployed from the release with real root, reviewer, App, and ruleset evidence. See [the v0.3 release gate](docs/releases/v0.3.md).
 
 Concretely, Change Harness is a **merge gate and authorization/evidence layer for code changes** — not a merge queue or a test runner. It decides whether a candidate tree may enter one, and why. As agents take on a growing share of software development, it answers one question at the point of merge: is this exact code tree authorized, who authorized it, on what evidence, and can that be verified again later?
 
