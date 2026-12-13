@@ -1031,9 +1031,12 @@ def _tabs(active: str) -> str:
         for href, label, key in (
             ("/ui/", "概览", "dashboard"),
             ("/ui/config", "配置", "config"),
+            ("/ui/setup", "接入", "setup"),
             ("/ui/evidence", "证据", "evidence"),
+            ("/ui/trust", "信任", "trust"),
             ("/ui/audit", "审计", "audit"),
             ("/ui/publication", "发布", "publication"),
+            ("/ui/help", "帮助", "help"),
         )
     )
     return f'<nav class="tabs" aria-label="页面导航">{links}</nav>'

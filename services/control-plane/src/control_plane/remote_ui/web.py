@@ -1819,6 +1819,155 @@ class RemoteUI:
                 operator=session.operator_id,
             )
 
+        @router.get("/ui/setup")
+        async def ui_setup(request: Request) -> Any:
+            try:
+                session, token = _session_for(ui, request)
+                view = await ui.page_view(session)
+                csrf = ui.csrf_token(token)
+            except SessionMismatchError:
+                return _html_error(
+                    403,
+                    "未获授权",
+                    "此会话无权访问该部署。",
+                    code="tenant_denied",
+                )
+            except SessionError:
+                return _html_error(
+                    401,
+                    "需要登录",
+                    "查看此页面需要有效会话。",
+                    code="unauthenticated",
+                )
+            except StoreMismatchError:
+                return _html_error(
+                    403,
+                    "未获授权",
+                    "此会话无权访问该部署。",
+                    code="tenant_denied",
+                )
+            except StoreError:
+                return _html_error(
+                    503,
+                    "服务暂不可用",
+                    "控制面存储暂不可用。",
+                    code="store_unavailable",
+                )
+            except Exception:
+                return _html_error(
+                    500,
+                    "服务暂不可用",
+                    "无法完成请求。",
+                    code="internal_error",
+                )
+            snapshot = view.snapshot
+            return _html_page(
+                title="接入状态",
+                eyebrow="接入",
+                subtitle="只读查看当前接入进度；写入与敏感交接仍在本地完成。",
+                body=_setup_body(view),
+                nav=True,
+                csrf_token=csrf,
+                active="setup",
+                tenant=snapshot.tenant_id,
+                repository=snapshot.repo,
+                operator=session.operator_id,
+            )
+
+        @router.get("/ui/trust")
+        async def ui_trust(request: Request) -> Any:
+            try:
+                session, token = _session_for(ui, request)
+                view = await ui.page_view(session)
+                csrf = ui.csrf_token(token)
+            except SessionMismatchError:
+                return _html_error(
+                    403,
+                    "未获授权",
+                    "此会话无权访问该部署。",
+                    code="tenant_denied",
+                )
+            except SessionError:
+                return _html_error(
+                    401,
+                    "需要登录",
+                    "查看此页面需要有效会话。",
+                    code="unauthenticated",
+                )
+            except StoreMismatchError:
+                return _html_error(
+                    403,
+                    "未获授权",
+                    "此会话无权访问该部署。",
+                    code="tenant_denied",
+                )
+            except StoreError:
+                return _html_error(
+                    503,
+                    "服务暂不可用",
+                    "控制面存储暂不可用。",
+                    code="store_unavailable",
+                )
+            except Exception:
+                return _html_error(
+                    500,
+                    "服务暂不可用",
+                    "无法完成请求。",
+                    code="internal_error",
+                )
+            snapshot = view.snapshot
+            return _html_page(
+                title="仓库信任",
+                eyebrow="信任",
+                subtitle="只读查看评审、授权、信任配置与证据。",
+                body=_trust_body(view),
+                nav=True,
+                csrf_token=csrf,
+                active="trust",
+                tenant=snapshot.tenant_id,
+                repository=snapshot.repo,
+                operator=session.operator_id,
+            )
+
+        @router.get("/ui/help")
+        async def ui_help(request: Request) -> Any:
+            try:
+                session, token = _session_for(ui, request)
+                csrf = ui.csrf_token(token)
+            except SessionMismatchError:
+                return _html_error(
+                    403,
+                    "未获授权",
+                    "此会话无权访问该部署。",
+                    code="tenant_denied",
+                )
+            except SessionError:
+                return _html_error(
+                    401,
+                    "需要登录",
+                    "查看此页面需要有效会话。",
+                    code="unauthenticated",
+                )
+            except Exception:
+                return _html_error(
+                    500,
+                    "服务暂不可用",
+                    "无法完成请求。",
+                    code="internal_error",
+                )
+            return _html_page(
+                title="帮助与术语",
+                eyebrow="帮助",
+                subtitle="只读远程控制台的术语、入口与安全边界。",
+                body=_help_body(),
+                nav=True,
+                csrf_token=csrf,
+                active="help",
+                tenant=ui.tenant.tenant_id,
+                repository=ui.tenant.target,
+                operator=session.operator_id,
+            )
+
         @router.get("/ui/evidence")
         async def ui_evidence(request: Request) -> Any:
             try:
@@ -2472,6 +2621,141 @@ def _config_body(view: UIView) -> str:
             body='<p><a href="/ui/audit">查看审计事件</a></p>',
             quiet=True,
         )
+    )
+    return web_assets.content_grid(main, rail)
+
+
+def _setup_body(view: UIView) -> str:
+    snapshot = view.snapshot
+    main = (
+        web_assets.readonly_note()
+        + web_assets.panel(
+            title="接入状态",
+            description="评审、授权与验证状态共同反映当前接入进度；远程界面只读。",
+            body=_status_badges(snapshot),
+        )
+        + web_assets.panel(
+            title="当前配置快照",
+            description="只展示白名单内的非敏感配置；完整接入写入在本地控制台或终端完成。",
+            body=web_assets.config_table(
+                view.config, empty_text="暂无远程可见的配置值。"
+            ),
+        )
+    )
+    rail = (
+        web_assets.rail_card(
+            title="远程边界",
+            body=(
+                "<p>本页不安装 App、不导入公钥、不生成 root，也不执行"
+                "复用或写入。</p>"
+                '<p><a href="/ui/config">查看完整配置</a></p>'
+            ),
+        )
+        + _boundary_card()
+    )
+    return web_assets.content_grid(main, rail)
+
+
+def _trust_body(view: UIView) -> str:
+    snapshot = view.snapshot
+    markers = ("review", "trust", "root", "policy", "app", "credential", "environment")
+    trust_rows = tuple(
+        (key, value)
+        for key, value in view.config
+        if any(marker in key.casefold() for marker in markers)
+    )
+    main = (
+        web_assets.readonly_note()
+        + web_assets.panel(
+            title="评审与授权",
+            description="只读查看当前评审、授权与验证状态。",
+            body=_status_badges(snapshot),
+        )
+        + web_assets.panel(
+            title="信任配置",
+            description="仅展示非敏感配置键；密钥、令牌和私钥不会出现在远程界面。",
+            body=web_assets.config_table(
+                trust_rows, empty_text="暂无远程可见的信任配置。"
+            ),
+        )
+        + web_assets.panel(
+            title="信任证据",
+            description="证据仅在存在新鲜证明时支持信任判断。",
+            body=_evidence_html(
+                view.evidence, empty_text="暂无信任证据记录。"
+            ),
+        )
+    )
+    rail = (
+        web_assets.rail_card(
+            title="阅读方式",
+            body=(
+                "<p>评审席位、Root 与策略的写入仍通过本地控制台或"
+                "终端交接完成。</p>"
+                '<p><a href="/ui/evidence">查看全部证据</a></p>'
+            ),
+        )
+        + _boundary_card()
+    )
+    return web_assets.content_grid(main, rail)
+
+
+def _help_body() -> str:
+    glossary = web_assets.config_table(
+        (
+            ("租户", "当前控制面实例隔离的授权边界。"),
+            ("仓库", "当前查看的仓库；租户与仓库共同定位上下文。"),
+            ("操作员", "当前登录并执行只读查看的身份。"),
+            ("证据", "支持状态判断的记录、摘要或链接；没有新鲜证据不显示绿色。"),
+            ("评审", "Reviewer 对变更作出裁决的状态。"),
+            ("授权", "发布或许可是否具备条件的只读状态。"),
+            ("验证", "证据、签名或 canary 是否通过并保持新鲜。"),
+            ("只读", "远程界面不提供写入、审批、合并或发布操作。"),
+        ),
+        empty_text="暂无术语。",
+    )
+    main = (
+        web_assets.panel(
+            title="只读远程控制台",
+            description="Remote UI 用于跨租户查看保护状态、证据与审计，不替代本地接入。",
+            body=(
+                "<p>需要安装 App、导入公钥、更新 Root、修复策略或运行"
+                "canary 时，请回到本地控制台或终端。</p>"
+                + web_assets.reasons_list(
+                    (
+                        "远程界面不接收密钥、令牌或私钥。",
+                        "远程界面不写入配置、审批、合并或发布。",
+                        "错误只返回固定说明与参考编号。",
+                    )
+                )
+            ),
+        )
+        + web_assets.panel(
+            title="术语",
+            description="用于理解远程只读页面的核心词汇。",
+            body=glossary,
+        )
+        + web_assets.panel(
+            title="安全边界",
+            description="远程界面的权限边界是产品约束，不是可配置项。",
+            body=web_assets.reasons_list(
+                (
+                    "只展示当前租户与仓库的只读数据。",
+                    "租户、仓库与操作员上下文在每页常驻。",
+                    "不显示密钥、访问令牌、绝对路径或原始异常。",
+                )
+            ),
+        )
+    )
+    rail = (
+        web_assets.rail_card(
+            title="从哪里开始",
+            body=(
+                "<p>先看概览确认保护结论，再查看证据和审计追踪依据。</p>"
+                '<p><a href="/ui/">返回概览</a></p>'
+            ),
+        )
+        + _boundary_card()
     )
     return web_assets.content_grid(main, rail)
 

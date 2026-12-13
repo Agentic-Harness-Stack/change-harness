@@ -25,7 +25,10 @@ const ROUTES = [
   { path: "/ui/config", title: "仓库配置", nav: "配置" },
   { path: "/ui/evidence", title: "证据与验证", nav: "证据" },
   { path: "/ui/audit", title: "租户审计", nav: "审计" },
-  { path: "/ui/publication", title: "发布与证据", nav: "发布" }
+  { path: "/ui/publication", title: "发布与证据", nav: "发布" },
+  { path: "/ui/setup", title: "接入状态", nav: "接入" },
+  { path: "/ui/trust", title: "仓库信任", nav: "信任" },
+  { path: "/ui/help", title: "帮助与术语", nav: "帮助" }
 ] as const;
 
 type Route = (typeof ROUTES)[number];
