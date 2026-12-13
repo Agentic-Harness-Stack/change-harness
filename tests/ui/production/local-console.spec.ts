@@ -168,9 +168,61 @@ test.describe("real local console", () => {
         await setViewport(page, viewport.width, viewport.height);
         const label = `${colorScheme} setup form at ${viewport.width}x${viewport.height}`;
         await expectNoHorizontalScroll(page, label);
+        expect(
+          await page
+            .locator("#setup-plan-form")
+            .evaluate((node) => node.scrollWidth - node.clientWidth),
+          `${label} form-level overflow`
+        ).toBeLessThanOrEqual(0);
         await expectNoSeriousAxeViolations(page, label);
       }
     }
+  });
+
+  test("partial setup write reports written files and never claims nothing was written", async ({
+    page,
+    consoleErrors
+  }) => {
+    await gotoLocalConsole(page, fixture.ready.url);
+    await revealSetupForm(page);
+    await fillSetupForm(page);
+
+    let wrote = false;
+    await page.route("**/actions/setup", async (route) => {
+      const body = JSON.parse(route.request().postData() ?? "{}");
+      if (body.preview !== false) {
+        await route.continue();
+        return;
+      }
+      wrote = true;
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: {
+            code: "ui.setup.partial",
+            message: "partial setup write"
+          },
+          partial_write: true,
+          written: ["change-harness.candidate.yaml", "ruleset.candidate.json"],
+          writes_repository: true
+        })
+      });
+    });
+
+    await page.getByRole("button", { name: "预览候选文件", exact: true }).click();
+    await expect(page.locator("#drawer")).toBeVisible();
+    await page.getByRole("button", { name: "确认写入", exact: true }).click();
+
+    expect(wrote).toBe(true);
+    await expect(page.locator("#setup-form-error")).toContainText("写入中断");
+    await expect(page.locator("#setup-form-error")).toContainText(
+      "change-harness.candidate.yaml"
+    );
+    await expect(page.locator("#setup-form-error")).not.toContainText(
+      "未写入任何文件"
+    );
+    consoleErrors.splice(0, consoleErrors.length);
   });
 
   test("lists evidence and closes the drawer with Escape", async ({ page }) => {

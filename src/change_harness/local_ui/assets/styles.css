@@ -2231,8 +2231,14 @@ td code {
   margin-top: 0;
 }
 
+.setup-field {
+  min-width: 0;
+}
+
 .setup-field small {
   line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .setup-form-subhead {

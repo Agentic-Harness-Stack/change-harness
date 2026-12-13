@@ -666,6 +666,9 @@
       const error = new Error(body?.error?.message || `HTTP ${response.status}`);
       error.status = response.status;
       error.code = body?.error?.code;
+      error.partial_write = body?.partial_write;
+      error.written = body?.written;
+      error.writes_repository = body?.writes_repository;
       throw error;
     }
     return body;
@@ -1908,6 +1911,16 @@
       }
       return "接入计划被拒绝，未写入任何文件。请检查表单后重试。";
     }
+    if (code === "ui.setup.partial") {
+      const files = Array.isArray(error.written)
+        ? error.written.filter(Boolean).join("、")
+        : "";
+      return (
+        "写入中断：部分候选文件可能已更新" +
+        (files ? `（${files}）` : "") +
+        "。请先检查或回滚这些文件，再重新预览；不要直接重试。"
+      );
+    }
     if (code === "ui.setup.failed") {
       if (/overwrite|--force|already exist/i.test(raw)) {
         return "写入被拒绝：已有候选文件。启用“允许覆盖（force）”后重新预览，或先在终端处理这些文件。";
@@ -1924,10 +1937,12 @@
       return "请求格式无效；请刷新页面后重试。";
     }
     if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(raw)) {
-      return "无法连接本地服务。请确认终端中的 ch ui 仍在运行，然后重试。";
+      return mode === "write"
+        ? "写入结果未知：连接中断，请刷新页面检查候选文件后再决定是否重试。"
+        : "无法连接本地服务。请确认终端中的 ch ui 仍在运行，然后重试。";
     }
     return mode === "write"
-      ? "写入失败，未写入任何文件。请重试。"
+      ? "写入结果未知，请刷新页面检查候选文件后再决定是否重试。"
       : "预览失败，未写入任何文件。请检查表单后重试。";
   }
 
@@ -2123,6 +2138,9 @@
       }),
       setupTextField("setup-base-ref", "base-ref 检查名", draft.base_ref_check, (value) => {
         draft.base_ref_check = value;
+      }, {
+        attrs: { readonly: "readonly", "aria-readonly": "true" },
+        hint: "当前版本固定为 base-ref；修改检查名需要后续 root/规则变更。",
       }),
       setupTextField("setup-test-command", "测试命令", draft.test_command, (value) => {
         draft.test_command = value;
@@ -2255,7 +2273,7 @@
       ),
       error,
       basics,
-      el("h4", { class: "setup-form-subhead", text: "三个评审席" }),
+      el("h3", { class: "setup-form-subhead", text: "三个评审席" }),
       el(
         "p",
         { class: "muted small setup-terms" },
@@ -2433,7 +2451,7 @@
       });
       state.setupPreview = null;
       state.setupWriteResults[repoId] = {
-        files: array(written?.files),
+        files: Array.isArray(written?.files) ? written.files : array(written),
         plan,
         writtenAt: new Date().toISOString(),
       };
@@ -2487,7 +2505,7 @@
           return el(
             "article",
             { class: "setup-preview-seat" },
-            el("h4", { text: `${seatLabel} · ${seat.seat}` }),
+            el("h3", { text: `${seatLabel} · ${seat.seat}` }),
             kv([
               ["负责人", seat.owner],
               ["Agent", seat.agent],
@@ -2587,7 +2605,7 @@
             ...files.map((file) => el("p", { class: "small" }, el("code", { text: file })))
           )
         : null,
-      el("h4", { class: "setup-form-subhead", text: "下一步" }),
+      el("h3", { class: "setup-form-subhead", text: "下一步" }),
       el(
         "ol",
         { class: "steps setup-next-actions" },
@@ -2787,7 +2805,7 @@
         el(
           "div",
           {},
-          el("h4", { text: "重新检查" }),
+          el("h3", { text: "重新检查" }),
           el("p", { class: "muted small", text: "在终端完成本步操作后，重新读取状态；不会重复写入已存在的文件。" })
         ),
         el("button", {

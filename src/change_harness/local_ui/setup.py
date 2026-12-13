@@ -42,7 +42,7 @@ _SECRET_KEY_MARKERS = (
     "password",
     "credential",
 )
-_PATH_PATTERN = re.compile(r"(?<![\w.-])(?:[A-Za-z]:)?(?:/|\.{1,2}/)[^\s'\"`]+")
+_PATH_PATTERN = re.compile(r"(?<![\w.-])(?:[A-Za-z]:[\\/]|\\\\|\.{1,2}[\\/]|/)[^\s'\"`]+")
 _QUOTED_PATTERN = re.compile(r"'[^']*'|\"[^\"]*\"")
 _replace = os.replace
 _TOP_LEVEL_FIELDS = frozenset(
@@ -152,6 +152,8 @@ def normalize_setup_plan(plan: Any) -> dict[str, Any]:
     base_ref = _clean_text(
         normalized.get("base_ref_check", "base-ref"), "base_ref_check"
     )
+    if base_ref != "base-ref":
+        raise SetupError("base_ref_check must be base-ref in this version")
     normalized["base_ref_check"] = base_ref
     checks = normalized.get("required_checks")
     if checks is not None:
