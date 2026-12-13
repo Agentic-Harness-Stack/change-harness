@@ -79,6 +79,11 @@ class State:
     frozen: bool = False
     epoch: int = 1
     checkpoint_seq: int = 0
+    ledger_checkpoint_seq: int = 0
+    ledger_checkpoint_digest: str = "sha256:genesis"
+    checkpoint_history: dict[int, str] = field(default_factory=lambda: {0: "sha256:genesis"})
+    root_anchor_seq: int = 0
+    root_anchor_digest: str = "sha256:genesis"
     subjects: dict[str, Subject] = field(default_factory=dict)
     permits: dict[str, Permit] = field(default_factory=dict)
     leases: dict[str, Lease] = field(default_factory=dict)
@@ -261,11 +266,39 @@ class State:
         self.events.append(("CHECKPOINT", self.checkpoint_seq))
         return self.checkpoint_seq
 
+    def advance_ledger_checkpoint(self, digest: str) -> int:
+        self.ledger_checkpoint_seq += 1
+        self.ledger_checkpoint_digest = digest
+        self.checkpoint_history[self.ledger_checkpoint_seq] = digest
+        self.events.append(("LEDGER_CHECKPOINT", self.ledger_checkpoint_seq, digest))
+        return self.ledger_checkpoint_seq
+
+    def set_root_anchor(self, seq: int, digest: str) -> None:
+        if seq > self.ledger_checkpoint_seq:
+            raise ActionError("ANCHOR_AHEAD")
+        if self.checkpoint_history.get(seq) != digest:
+            raise ActionError("ANCHOR_DIGEST_MISMATCH")
+        self.root_anchor_seq = seq
+        self.root_anchor_digest = digest
+        self.events.append(("ROOT_ANCHOR", seq, digest))
+
     def truncate(self, seq: int) -> None:
         if seq < self.checkpoint_seq:
             raise ActionError("CHECKPOINT_ROLLBACK")
+        if seq < self.root_anchor_seq:
+            raise ActionError("TRUNCATE_BELOW_ANCHOR")
         self.checkpoint_seq = seq
+        for old_seq in [value for value in self.checkpoint_history if value > seq]:
+            del self.checkpoint_history[old_seq]
         self.events.append(("CHECKPOINT_TRUNCATE", seq))
+
+    def rotate_root(self) -> None:
+        self.epoch += 1
+        for permit in self.permits.values():
+            if permit.status == "active":
+                permit.status = "invalidated"
+        self.leases.clear()
+        self.events.append(("ROOT_ROTATED", self.epoch))
 
     # ----- invariants --------------------------------------------------
     def invariant_errors(self) -> list[str]:
@@ -307,6 +340,14 @@ class State:
                     errors.append("active permit survives freeze")
         if self.checkpoint_seq < 0:
             errors.append("negative checkpoint")
+        if self.ledger_checkpoint_seq < 0:
+            errors.append("negative ledger checkpoint")
+        if self.root_anchor_seq > self.ledger_checkpoint_seq:
+            errors.append("root anchor is ahead of ledger checkpoint")
+        if self.checkpoint_history.get(self.root_anchor_seq) != self.root_anchor_digest:
+            errors.append("root anchor digest does not match the ledger checkpoint")
+        if self.checkpoint_history.get(self.ledger_checkpoint_seq) != self.ledger_checkpoint_digest:
+            errors.append("current ledger checkpoint digest is not in history")
         return errors
 
 
@@ -360,6 +401,9 @@ def explore(max_depth: int = 5) -> tuple[list[State], int]:
                 actions.append(lambda s: s.unfreeze())
             actions.append(lambda s: s.freeze())
             actions.append(lambda s: s.checkpoint())
+            actions.append(lambda s: s.advance_ledger_checkpoint("sha256:cp"))
+            actions.append(lambda s: s.set_root_anchor(s.ledger_checkpoint_seq, s.ledger_checkpoint_digest))
+            actions.append(lambda s: s.rotate_root())
             for permit in list(state.permits.values()):
                 lease = state.leases.get(permit.object_id)
                 if lease and lease.permit_id == permit.permit_id and not state.frozen:
