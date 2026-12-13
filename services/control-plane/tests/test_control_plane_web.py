@@ -2013,6 +2013,42 @@ class StoreBackedPageTests(unittest.TestCase):
         self.assertIn("需要处理", response.text)
         self.assertNotIn('status-pill ok">保护已生效', response.text)
 
+    def test_store_stale_claim_overrides_future_expiry(self) -> None:
+        store = make_store(self)
+        store.bind_repo(TENANT, "github", REPO, default_branch="main")
+        store.save_config_snapshot(
+            TENANT,
+            {
+                "reviewer_status": "approved",
+                "grant_status": "granted",
+                "verification_status": "verified",
+            },
+        )
+        store.save_evidence(
+            TENANT,
+            DIGEST,
+            subject={
+                "title": "Stale claim",
+                "status": "pass",
+                "fresh": False,
+                "href": EVIDENCE_URL,
+            },
+            provider="github",
+            repo_id=REPO,
+            object_uri="tenants/one/evidence/" + DIGEST,
+            expires_at="2099-01-01T00:00:00Z",
+            created_at="2026-12-11T08:00:00Z",
+        )
+        ui = make_ui(store=store)
+        client = make_client(ui)
+        _, headers = self.session_headers(ui)
+
+        response = client.get("/ui/", headers=headers)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("需要处理", response.text)
+        self.assertNotIn('status-pill ok">保护已生效', response.text)
+
     def test_pages_expose_skip_link_focus_and_current_nav(self) -> None:
         store = make_store(self)
         store.bind_repo(TENANT, "github", REPO, default_branch="main")
