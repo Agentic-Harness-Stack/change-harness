@@ -11,6 +11,7 @@ Status: current v0.1 limitation; owner-only recovery.
   records were removed and the audited sets are empty; the rescue code remains
   shipped but is quarantined, not an accepted authority path.
 
-See ADR 0037, ADR 0040, ADR 0042, and the canonical
+Run `PYTHONPATH=src python3 tests/contract/authority/root_state_audit.py` for
+the current public-artifact audit. See ADR 0037, ADR 0040, ADR 0042, and the canonical
 [root continuity design](../../design/authority/root-continuity.md): a lost root
 is a new deployment root, not a silent recovery.

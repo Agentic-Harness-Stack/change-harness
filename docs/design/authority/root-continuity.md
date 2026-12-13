@@ -112,6 +112,18 @@ Consumers must:
 
 ## 7. Current state (2026-12-13)
 
+The read-only audit reports the current facts without reading private keys:
+
+```bash
+PYTHONPATH=src python3 tests/contract/authority/root_state_audit.py
+```
+
+Current output: `state=historical-root-no-active-signer`, fingerprint
+`c6:6f:...:a3:75`, profile solo/1-of-1, authority `R0-only-preview`/`R0`,
+`c0.lock=false`, external anchor false, signer unavailable. This is the
+bootstrap state, not a live root.
+
+
 - Historical root: `root/trustees.public.pem` and `root/trust-policy.json`
   (fingerprint `c6:6f:...:75`, solo 1-of-1, signed 2026-11-22).
 - Private key: **not active/available**; no holder can sign.
