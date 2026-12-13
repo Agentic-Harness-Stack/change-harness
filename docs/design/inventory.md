@@ -27,6 +27,7 @@ in the ADR index/status JSON.
 | [adoption/local-ui.md](adoption/local-ui.md) | current | Current implementation contract; code/tests win over prose. |
 | [adoption/new-project-bootstrap.md](adoption/new-project-bootstrap.md) | current | Current implementation contract; code/tests win over prose. |
 | [adoption/provisioning-and-onboarding.md](adoption/provisioning-and-onboarding.md) | target | Target design; not live in v0.1. |
+| [adoption/live-enablement-decision.md](adoption/live-enablement-decision.md) | research | Decision brief for live scope/root/external proof; not an authorization. |
 | [architecture/README.md](architecture/README.md) | index | Directory/index navigation. |
 | [architecture/directory-structure.md](architecture/directory-structure.md) | historical | Historical record; not current guidance. |
 | [architecture/factory-product-consumer.md](architecture/factory-product-consumer.md) | mixed | Current subset plus target expansion; check the page status. |
