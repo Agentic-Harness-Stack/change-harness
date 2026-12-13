@@ -1,8 +1,11 @@
 # Change Harness UI Testing
 
-> 状态：测试计划（target）+ 当前差距审计，2026-12-10。
+> 状态：测试计划（target）+ 当前差距审计，2026-12-10；当前状态更新于
+> 2026-12-13。
 > 范围：本机控制台、实验性 Remote UI、设计系统 token 与组件状态。
-> 本文不表示这些测试已存在或已通过；Playwright/axe-core 当前不在仓库/CI。
+> 已提交的 Playwright + axe 套件位于 `tests/ui/`，由 `.github/workflows/ci.yml`
+> 的 `ui-browser` job 运行（非必需检查）；视觉回归、真实 Remote 实例与可用性
+> 测试仍未落地。
 
 ## 1. 当前事实与关键差距
 
@@ -18,30 +21,34 @@
 - `tests/e2e/`：当前是 Python 运行时/准入 E2E，不是浏览器 UI 测试。
 - `tests/contract/docs`：文档契约检查。
 
-这些测试能证明 HTML/API 契约，但不能证明 DOM 交互、焦点顺序、视觉回归、
-颜色对比或真实浏览器中的 console error。
+这些 pytest 测试能证明 HTML/API 契约；DOM 交互、焦点顺序、颜色对比和 console
+error 现由 `tests/ui/` 的 Playwright/axe 套件覆盖（见 §1.2），视觉回归与真实
+Remote 实例仍未覆盖。
 
-### 1.1.1 一次性核对
+### 1.1.1 已取代的一次性核对
 
-本次 local console 页面规格使用了一次性 Playwright（Chromium headless）smoke，
-仅用于截图/布局核对；它没有进入 `package.json`、CI 或仓库依赖，不构成浏览器
-回归门禁。详见 [local-console.md](local-console.md) §8.3。
+历史上的 local console 页面规格曾使用一次性 Playwright（Chromium headless）
+smoke，仅用于截图/布局核对；该临时核对已被提交的 `tests/ui/` 套件取代。套件由
+`package.json`/`package-lock.json` 固定 `@playwright/test` 1.66.0 与
+`@axe-core/playwright` 4.14.1，并由 `ui-browser` CI job 运行。详见
+[tests/ui/README.md](../../../tests/ui/README.md)。
 
 ### 1.2 缺失的工具（gap）
 
 | 项目 | 现状 | 影响 |
 |---|---|---|
-| Playwright | 仓库无 `package.json`/Node 测试依赖；CI workflows 未引用 Playwright | 无浏览器级交互、键盘、响应式、截图证据 |
-| Playwright browsers | 未安装/未缓存 | 无法在 CI 复现桌面/移动视口 |
+| Playwright | `tests/ui/` 有 `package.json`、`package-lock.json`、`playwright.config.ts`、`specs/`、`production/`；`ci.yml` 的 `ui-browser` job 运行 `npm test` | 已提供浏览器级交互、响应式、axe 与 console 检查 |
+| Playwright browsers | CI 每次安装 Chromium（`npx playwright install --with-deps chromium`）；浏览器未提交/未缓存 | 可在 CI 复现 Chromium 桌面视口，安装耗时增加 |
 | 视觉回归 baseline | 无 | 无法阻断非预期视觉变化 |
-| axe-core / `@axe-core/playwright` | 无 | 无自动化 WCAG 2.2 AA 门禁 |
-| console error 断言 | 无 | 前端运行时错误可能漏过 |
-| 对比度 token 检查 | 无 | Light `--faint` 4.24:1 未被发现（见 accessibility.md） |
+| axe-core / `@axe-core/playwright` | `@axe-core/playwright` 4.14.1；`specs/accessibility.spec.ts` 与 production specs 对 serious/critical 阻断 | 已有自动化 WCAG 2.2 AA 门禁 |
+| console error 断言 | `tests/ui/specs/console.spec.ts` 及 production fixture 的 console/pageerror 捕获 | 已有前端运行时错误检查 |
+| 对比度 token 检查 | `tests/integration/ui/test_ui_a11y_static.py` 计算对比度并断言 `#6b746e`/`#fafaf8` >= 4.5；本地 token 已为 `#6b746e` | Light `--faint` 4.24:1 已修复 |
 | 真实 Remote UI 实例 | 未提供 | Remote 视觉与无障碍只能标记 `unverified` |
 | 可用性测试记录 | 无 | 无法证明任务完成率/理解度 |
 
-**结论：Playwright 目前不在 repo/CI，是明确 gap。** 本文给的是接入计划，
-不是现状声明；在工具接入并通过评审前，不得声称“浏览器测试已覆盖”。
+**结论：Playwright + axe 已在 repo/CI，Chromium 桌面阻断集已落地；`ui-browser`
+仍不是 required check。** 视觉回归 baseline、真实 Remote 实例、可用性测试和
+WebKit/Firefox/完整视口矩阵仍是 gap；本文不把这些未落地项当作已覆盖。
 
 ## 2. 测试策略
 
@@ -67,51 +74,27 @@ Token/文案/状态单元检查（pytest 或脚本）
 - **无障碍是门禁**：axe serious/critical 阻断；键盘/焦点/缩放为必测场景。
 - **证据可追溯**：每个失败关联路由、状态、视口、浏览器、截图/trace。
 
-## 3. 建议的测试目录与工具接入
+## 3. 测试目录与工具（已落地）
 
-不修改现有 workflow；以下为评审通过后的目标结构：
+以下结构是历史上的接入草案，已被提交的 `tests/ui/` 套件取代；实际布局见
+[tests/ui/README.md](../../../tests/ui/README.md)：
 
 ```text
 tests/ui/
-  playwright.config.ts
-  fixtures/
-    workspace.ts          # 临时 workspace + token + repo 注册
-    states.ts             # 四状态 + pending/self-hosted 数据
-    remote.ts             # ASGI app / fake provider（无网络）
-  specs/
-    local-navigation.spec.ts
-    local-states.spec.ts
-    local-setup.spec.ts
-    local-evidence.spec.ts
-    local-forms.spec.ts
-    local-keyboard.spec.ts
-    local-responsive.spec.ts
-    remote-pages.spec.ts
-    remote-auth-errors.spec.ts
-  a11y/
-    axe.spec.ts
-  visual/
-    snapshots.spec.ts
-    __screenshots__/
-  helpers/
-    contrast.ts
-    redaction.ts
+  package.json / package-lock.json
+  playwright.config.ts              # 原型，静态服务器
+  playwright.production.config.ts   # 真实 Local/Remote，无静态服务器
+  fixtures/                         # 临时 workspace、Python fixture、axe/console helpers
+  specs/                            # 原型：overview/setup/evidence/mode/seats/console/accessibility
+  production/                       # 真实 local-console、local-empty、remote-console
 ```
 
-依赖（建议，不在本任务安装）：
+依赖已安装并固定：`@playwright/test` 1.66.0、`@axe-core/playwright` 4.14.1；
+`npm ci` 使用提交的 `package-lock.json`。没有 `visual/` 目录或视觉 baseline。
 
-```json
-{
-  "devDependencies": {
-    "@playwright/test": "^1.x",
-    "@axe-core/playwright": "^4.x"
-  }
-}
-```
-
-启动方式（建议）：用 pytest fixture 或 Node `webServer` 启动
-`ch ui`，绑定 `127.0.0.1`，注入临时 token 与 workspace；禁止使用真实用户
-目录或真实凭据。测试结束后清理临时目录。
+启动方式：production specs 用 Python fixture 启动真实 `ch ui` 或 Remote UI
+服务，绑定 `127.0.0.1`，注入临时 token 与 workspace；禁止使用真实用户目录或
+真实凭据。测试结束后清理临时目录。
 
 ## 4. 视口、主题与浏览器矩阵
 
@@ -304,8 +287,9 @@ expect(results.violations.filter(v => ["serious", "critical"].includes(v.impact)
 `accent/bg`、`on-accent/accent`、`ok/warn/danger/info` 对 `bg`、
 `focus-ring/bg`、`border/surface`。
 
-当前已知失败：Light `faint #717a74` / `bg #fafaf8` = 4.24:1。目标值
-`#6b746e` = 4.62:1（见 design-system.md §3.3）。
+Light `--faint` 已是 `#6b746e`（对 `#fafaf8` 约 4.62:1），由
+`tests/integration/ui/test_ui_a11y_static.py` 断言 >= 4.5；原型使用 `#667069`。
+其余 token 组合仍建议纳入同一脚本。
 
 ## 10. 可用性测试
 
@@ -340,27 +324,16 @@ expect(results.violations.filter(v => ["serious", "critical"].includes(v.impact)
 - 任何参与者无法用键盘完成主流程，按 P0 处理。
 - 结果写入测试报告；不修改实现或发布声明。
 
-## 11. CI 接入计划（未实施）
+## 11. CI 接入（已实施，非必需检查）
 
-当前 `.github/workflows/` 没有 Playwright job。建议新增独立 job（需 owner
-批准，本文不修改 workflow）：
+`.github/workflows/ci.yml` 的 `ui-browser` job 已运行 Playwright：Node 24.13.1、
+Python 3.12、`npm ci`、`npx playwright install --with-deps chromium`、`npm test`。
+它启动真实 `ch ui` 与 Remote UI 的 loopback fixture，不涉及 release 或 publish
+路径；该 job 故意不是 required check。
 
-```text
-1. checkout
-2. setup Node + cache npm
-3. npm ci
-4. npx playwright install --with-deps chromium
-5. 启动测试用 ch ui（临时 workspace/token）
-6. npx playwright test --project=chromium --grep-invert @nightly
-7. 上传 trace/screenshot/report artifact
-8. 失败时阻断 PR（至少 Chromium 阻断集）
-```
-
-Nightly：WebKit/Firefox、完整视口矩阵、完整视觉 baseline、axe 全量。
-发布前：完整矩阵 + 人工可用性记录 + Remote 实例（若可用）。
-
-在 CI 接入前，PR 只能依赖 pytest 契约测试；任何“UI 已验证”表述都必须
-注明“无浏览器级证据”。
+Nightly 目标仍未实施：WebKit/Firefox、完整视口矩阵、完整视觉 baseline、axe
+全量、人工可用性记录与真实 Remote 实例。PR 的阻断证据目前来自 `ui-browser`
+的非必需 job 与 pytest 契约测试；不得把未落地的矩阵或实例说成已覆盖。
 
 ## 12. 测试数据与安全
 
@@ -371,7 +344,9 @@ Nightly：WebKit/Firefox、完整视口矩阵、完整视觉 baseline、axe 全�
   就脱敏。
 - Remote 测试不打开外网 socket；OAuth/store 用 fake transport/provider。
 
-## 13. 追溯矩阵（模板）
+## 13. 追溯矩阵（目标模板）
+
+下表保留为目标追溯模板；已提交套件的实际 spec 名称见 §3，二者尚未一一对应。
 
 | 需求 | 路由/组件 | 测试 | 证据 |
 |---|---|---|---|
@@ -403,17 +378,19 @@ Nightly：WebKit/Firefox、完整视口矩阵、完整视觉 baseline、axe 全�
 
 | Gap | 状态 | 解除条件 |
 |---|---|---|
-| Playwright 不在 repo/CI | open | 依赖、配置、job 通过评审并落地 |
+| Playwright 不在 repo/CI | closed | `tests/ui/` 与 `ui-browser` job 已落地（非必需检查） |
 | 无视觉 baseline | open | 确定性 fixture + 字体 + 评审后的截图 |
-| 无 axe-core | open | `@axe-core/playwright` 接入并阻断 |
-| 无浏览器矩阵 | open | Chromium 先落地，再扩 WebKit/Firefox |
+| 无 axe-core | closed | `@axe-core/playwright` 4.14.1 + serious/critical 阻断 |
+| 无浏览器矩阵 | open | Chromium 已落地，再扩 WebKit/Firefox |
 | 无 Remote 实例 | open | 提供真实/可注入实例；否则保持 `unverified` |
 | 无可用性记录 | open | 完成 5–8 人任务测试并归档 |
-| Light `faint` 对比度 | open | token 改 `#6b746e` 并通过脚本 |
+| Light `faint` 对比度 | closed | token 已改 `#6b746e` 并通过静态测试 |
 
 ## 15. 非声明
 
-- 本文不表示 Playwright、视觉回归、axe-core 或可用性测试已经存在或通过。
+- Playwright 与 axe-core 已在 `tests/ui/` 及 `ui-browser` CI job 中存在并运行
+  （该 job 非必需检查）；本文不表示视觉回归、真实 Remote 实例或可用性测试
+  已经存在或通过。
 - 不表示 Remote UI、target service 或 hosted 形态已生产可用。
 - 不修改实现、workflow、release 文件或支持声明；CI 接入需单独评审。
 - 测试不得伪造 Remote 截图，不得使用真实 secret/token，不得把“配置完成”

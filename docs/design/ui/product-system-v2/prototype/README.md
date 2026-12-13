@@ -10,4 +10,5 @@ reference for the UI v2 product design; it is not production code.
 
 Do not use mock values as live product state. Desktop captures are in
 [screenshots/README.md](screenshots/README.md). Penpot is the editable design
-source once a Cloud workspace is available; see [penpot.md](../penpot.md).
+source; the Penpot Cloud file exists, and the remaining work is the native
+component library. See [penpot.md](../penpot.md).
