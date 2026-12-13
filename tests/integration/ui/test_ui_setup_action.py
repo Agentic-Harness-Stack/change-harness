@@ -21,6 +21,12 @@ TOKEN = "ui-setup-test-token"
 REPO_SLUG = "acme/setup-demo"
 OTHER_SLUG = "acme/setup-other"
 HARNESS_SHA = "a" * 40
+SECRET_LIKE_VALUES = (
+    "password=hunter2",
+    "github_pat_11ABCDEFG01234567890",
+    "sk-ABCDEFGHIJKLMNOPQRSTUVWX",
+    "glpat-ABCDEFGHIJKLMNOPQRSTUV",
+)
 CONFIG = (
     "schema: change-harness/consumer/v0.1\n"
     "repo: {repo}\n"
@@ -100,6 +106,21 @@ class UiSetupActionTests(unittest.TestCase):
             headers={
                 "Authorization": f"Bearer {TOKEN}",
                 "Content-Type": "application/json",
+                "Origin": self.origin,
+            },
+        )
+        response = connection.getresponse()
+        body = response.read()
+        connection.close()
+        return response.status, json.loads(body)
+
+    def get(self, path: str) -> tuple[int, dict]:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        connection.request(
+            "GET",
+            path,
+            headers={
+                "Authorization": f"Bearer {TOKEN}",
                 "Origin": self.origin,
             },
         )
@@ -211,6 +232,111 @@ class UiSetupActionTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertEqual(error["error"]["code"], "ui.action.preview_invalid")
+
+    def test_secret_like_reviewer_and_config_values_are_rejected_on_preview(self) -> None:
+        before = self.snapshot()
+        for secret in SECRET_LIKE_VALUES:
+            for field in ("reviewers", "config"):
+                with self.subTest(secret=secret, field=field):
+                    candidate = plan()
+                    if field == "reviewers":
+                        candidate["reviewers"][0]["context"] = secret
+                    else:
+                        candidate["profile"] = secret
+                    status, error = self.request({"preview": True, "plan": candidate})
+                    self.assertEqual(status, 400, error)
+                    self.assertEqual(error["error"]["code"], "ui.setup.invalid")
+                    self.assertNotIn("preview_token", error)
+                    self.assertNotIn(secret, json.dumps(error))
+                    self.assertEqual(self.snapshot(), before)
+
+    def test_secret_like_reviewer_and_config_values_are_rejected_on_write(self) -> None:
+        before = self.snapshot()
+        status, preview = self.preview()
+        self.assertEqual(status, 200, preview)
+        for secret in SECRET_LIKE_VALUES:
+            for field in ("reviewers", "config"):
+                with self.subTest(secret=secret, field=field):
+                    candidate = plan()
+                    if field == "reviewers":
+                        candidate["reviewers"][0]["vendor"] = secret
+                    else:
+                        candidate["test_command"] = secret
+                    status, error = self.request(
+                        {
+                            "preview": False,
+                            "plan": candidate,
+                            "preview_token": preview["preview_token"],
+                        }
+                    )
+                    self.assertEqual(status, 400, error)
+                    self.assertEqual(error["error"]["code"], "ui.setup.invalid")
+                    self.assertNotIn(secret, json.dumps(error))
+                    self.assertEqual(self.snapshot(), before)
+
+    def test_validation_errors_do_not_echo_caller_paths_or_secrets(self) -> None:
+        duplicate_path = plan()
+        duplicate_path["reviewers"][0]["context"] = "/etc/passwd"
+        duplicate_path["reviewers"][1]["context"] = "/etc/passwd"
+        duplicate_private = plan()
+        duplicate_private["reviewers"][0]["context"] = "/var/private/x"
+        duplicate_private["reviewers"][1]["context"] = "/var/private/x"
+        secret_value = plan(test_command="password=hunter2")
+        secret_key = plan(**{"password=hunter2": "value"})
+        for candidate, leaked in (
+            (duplicate_path, "/etc/passwd"),
+            (duplicate_private, "/var/private/x"),
+            (secret_value, "hunter2"),
+            (secret_value, "password=hunter2"),
+            (secret_key, "hunter2"),
+        ):
+            with self.subTest(leaked=leaked):
+                status, error = self.request({"preview": True, "plan": candidate})
+                self.assertEqual(status, 400, error)
+                self.assertEqual(error["error"]["code"], "ui.setup.invalid")
+                body = json.dumps(error)
+                self.assertNotIn(leaked, body)
+                self.assertNotIn("preview_token", error)
+
+    def test_base_ref_check_is_added_to_required_checks(self) -> None:
+        candidate = plan(
+            base_ref_check="custom-base-ref",
+            required_checks=["change-harness/verdict", "change-harness/root-approval"],
+        )
+        status, preview = self.request({"preview": True, "plan": candidate})
+        self.assertEqual(status, 200, preview)
+        self.assertIn("custom-base-ref", preview["plan"]["required_checks"])
+        status, written = self.request(
+            {
+                "preview": False,
+                "plan": candidate,
+                "preview_token": preview["preview_token"],
+            }
+        )
+        self.assertEqual(status, 200, written)
+        config = (self.root / "change-harness.candidate.yaml").read_text(encoding="utf-8")
+        ruleset = json.loads(
+            (self.root / "ruleset.candidate.json").read_text(encoding="utf-8")
+        )
+        contexts = [
+            item["context"]
+            for item in ruleset["rules"][0]["parameters"]["required_status_checks"]
+        ]
+        self.assertIn("custom-base-ref", config)
+        self.assertIn("custom-base-ref", contexts)
+        self.assertNotIn("base-ref", contexts)
+
+    def test_self_hosted_instance_refuses_setup_and_hides_the_form(self) -> None:
+        write(self.root / "root" / "self-hosted.json", '{"schema": "change-harness/self-hosted-root/v0.1"}\n')
+        before = self.snapshot()
+        status, error = self.preview()
+        self.assertEqual(status, 400, error)
+        self.assertEqual(error["error"]["code"], "ui.setup.unavailable")
+        self.assertEqual(self.snapshot(), before)
+        status, document = self.get(f"/api/v1/repos/{self.repo_id}/setup")
+        self.assertEqual(status, 200, document)
+        self.assertEqual(document["classification"], "self-hosted")
+        self.assertNotIn("setup", document["safe_actions"])
 
 
 if __name__ == "__main__":

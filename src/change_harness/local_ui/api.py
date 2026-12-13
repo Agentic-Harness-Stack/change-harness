@@ -25,10 +25,17 @@ from ..hosts import consumer_config, protection as protection_module
 from ..cli import onboard as onboard_module
 from ..review import r3 as r3_module
 from ..review import reviewer_onboarding
-from ..setup import PLAN_SCHEMA, SetupError, build_setup as build_setup_bundle
 from ..cli.audit import AuditError, observe_repo
 from ..policy import PolicyError
 from . import workspace as workspace_module
+from .setup import (
+    PLAN_SCHEMA,
+    PartialWriteError,
+    SetupError,
+    build_setup as build_setup_bundle,
+    normalize_setup_plan,
+    safe_setup_error,
+)
 
 STATUS_SCHEMA = "change-harness/ui-status/v0.1"
 META_SCHEMA = "change-harness/ui-meta/v0.1"
@@ -1265,10 +1272,18 @@ def _reviewer_task(row: Mapping[str, Any]) -> dict[str, Any]:
 class SetupActionError(ValueError):
     """A safe, browser-facing setup action failure."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        written: tuple[str, ...] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.written = tuple(written or ())
+        self.partial_write = written is not None
 
 
 def _setup_plan_defaults(context: UiContext) -> dict[str, Any]:
@@ -1322,6 +1337,19 @@ def _setup_plan(context: UiContext, raw: Any) -> dict[str, Any]:
     return plan
 
 
+def _setup_is_consumer(context: UiContext) -> bool:
+    return not (context.root / "root" / "self-hosted.json").is_file()
+
+
+def _require_consumer_setup(context: UiContext) -> None:
+    if not _setup_is_consumer(context):
+        raise SetupActionError(
+            "ui.setup.unavailable",
+            "setup is available only for consumer repositories; "
+            "this deployment instance is read-only",
+        )
+
+
 def setup_preview_plan(plan: Mapping[str, Any], *, force: bool) -> PreviewPlan:
     payload = json.dumps(
         {"plan": plan, "force": bool(force)},
@@ -1338,13 +1366,15 @@ def preview_setup_action(
     *,
     force: bool,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    _require_consumer_setup(context)
     plan = _setup_plan(context, raw_plan)
     try:
+        plan = normalize_setup_plan(plan)
         result = build_setup_bundle(plan, root=context.root, write=False)
     except SetupError as exc:
-        raise SetupActionError("ui.setup.invalid", _redact(exc, context.root)) from exc
+        raise SetupActionError("ui.setup.invalid", safe_setup_error(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise SetupActionError("ui.setup.invalid", _redact(exc, context.root)) from exc
+        raise SetupActionError("ui.setup.invalid", safe_setup_error(exc)) from exc
     document = _setup_action_document(entry, plan, result, preview=True, force=force)
     return document, plan
 
@@ -1356,15 +1386,23 @@ def write_setup_action(
     *,
     force: bool,
 ) -> dict[str, Any]:
+    _require_consumer_setup(context)
     plan = _setup_plan(context, raw_plan)
     try:
+        plan = normalize_setup_plan(plan)
         result = build_setup_bundle(
             plan, root=context.root, write=True, force=force
         )
+    except PartialWriteError as exc:
+        raise SetupActionError(
+            "ui.setup.partial",
+            safe_setup_error(exc),
+            written=exc.written,
+        ) from exc
     except SetupError as exc:
-        raise SetupActionError("ui.setup.failed", _redact(exc, context.root)) from exc
+        raise SetupActionError("ui.setup.failed", safe_setup_error(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise SetupActionError("ui.setup.failed", _redact(exc, context.root)) from exc
+        raise SetupActionError("ui.setup.failed", safe_setup_error(exc)) from exc
     return _setup_action_document(entry, plan, result, preview=False, force=force)
 
 
@@ -1576,10 +1614,16 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
                 phase["status"] = "pending_verification"
         current = phases[3]
         current["status"] = "doing"
+    classification = onboard_document.get("classification", "unknown")
+    setup_allowed = (
+        classification != "self-hosted"
+        and not onboard_document.get("refused")
+        and _setup_is_consumer(context)
+    )
     return {
         "schema": "change-harness/setup/v0.1",
         "repo": entry.to_document(redact_path=True),
-        "classification": onboard_document.get("classification", "unknown"),
+        "classification": classification,
         "phases": phases,
         "current_phase": current["id"] if current else None,
         "current_task": current["current_task"] if current else None,
@@ -1601,7 +1645,7 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
         "reviewers": reviewers,
         "protection": protection,
         "refresh_command": "ch protection refresh",
-        "safe_actions": ["scaffold", "setup"],
+        "safe_actions": ["scaffold", "setup"] if setup_allowed else [],
         "plan_defaults": _setup_plan_defaults(context),
         "read_only": True,
         "generated_at": _now(),
