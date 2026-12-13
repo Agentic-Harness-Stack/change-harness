@@ -197,7 +197,7 @@ This page does not re-list it. Summary:
  verifier_provenance_digest, review_attestation_digests,
  seat_registry_digest/version/epoch,
  root_manifest_digest/epoch, root_checkpoint seq/digest/state,
- ledger_checkpoint seq/digest, threshold_proof,
+ freeze_seq/digest, ledger_checkpoint seq/digest, threshold_proof,
  evidence/provenance expiry, landing_group_id/members,
  nonce, issued_at, expires_at)
 ```
@@ -363,7 +363,8 @@ Quorum rules:
   Do not require the scope grant to bind a candidate it never saw. Without a
   grant, R3 uses per-change root or blocks.
 - C0: `C0Approval = {repo, base_sha, head_sha, candidate_tree,
-  root_threshold_proof, seat_threshold_proof (two C0-scoped seats),
+  root_threshold_proof, seat_threshold_proof (two C0-scoped seats; one
+  independent/security seat carries `independence: verified`),
   policy_digest, epoch, c0_paths_digest,
   evidence_collection_digest, evidence_summary_digest,
   verifier_provenance_digest, nonce, approved_at, expires_at}`. Compute
@@ -391,10 +392,10 @@ An evidence item has:
 - `producer` identity and key/workload;
 - `method` (command, tool, version, environment, review scope);
 - `coverage` (`executed|observed|unobserved`);
-- `trust` (`raw|claimed|verified`);
 - `result` (`pass|fail|incomplete`);
 - `expires_at`, `nonce`, `epoch`;
-- `digest`, `signatures`.
+- `signature`/envelope; `trust` is computed by EvidenceSummary, not
+  self-declared by the item.
 
 No subject means no evidence. No producer/coverage means no authoritative use.
 `raw` is not usable for a required type. `claimed` is observation/non-required
@@ -535,8 +536,10 @@ evidence, or an author-signed approval.
    `verified|claimed` dimension.
 7. **Root is policy, not per-change approval**: root signs rules/registries/
    C0; it does not approve every R1–R3.
-8. **Epoch/freeze**: rotation, revocation, freeze, or stale checkpoint invalidates
-   old permits/approvals.
+8. **Epoch/freeze**: rotation or revocation invalidates old permits/approvals.
+   Freeze pauses issuance/consumption and invalidates permits bound to an older
+   `freeze_seq`; unfreeze does not bump the authority epoch but requires
+   re-issuance. A stale checkpoint is `INCOMPLETE`/`FROZEN`.
 9. **Append-only order**: ledger events are hash-chained; checkpoints are
    signed; truncation/reorder is detected relative to a pinned fresh checkpoint
    (an independent witness is target). Root and ledger checkpoint sequences are
@@ -617,9 +620,14 @@ Failure paths:
 
 - stale base or changed candidate before merge → `INVALIDATED`/re-verify;
 - missing/expired/conflicting evidence → `INCOMPLETE`; no permit;
-- replay/double consume or stale fencing token → `DENY` + incident;
-- crash after `CONSUMED` → reconcile forge first; `ABANDONED` only if not
-  landed, `VERIFIED_LANDING`/`INCIDENT` if landed;
+- same owner/attempt/fence retry → idempotent; takeover only after lease
+  deadline with `attempt+1`/higher fence; stale/foreign fence or a replay of a
+  completed permit → `DENY` + incident;
+- crash after `LEASE_ACQUIRED` → reconcile forge first; resume same permit if
+  valid, new attempt/takeover after deadline, `ABANDONED` only if permit expired
+  and not landed; landed match → `VERIFIED_LANDING`, mismatch → `INCIDENT`;
+- crash after `CONSUMED` (forge confirmed) → `RECEIPT_PENDING`; retry receipt,
+  never `ABANDONED`;
 - root freeze/revocation/epoch change → `FROZEN`/`INVALIDATED`; re-verify;
 - partial/batch landing → `PARTIAL_LANDING` incident; no silent success;
 - verifier/root compromise → `FREEZE`; do not auto-recover;
@@ -802,9 +810,9 @@ Public proof of authorization and coverage.
 - Output: DecisionReceipt (pre-landing verdict/coverage) and LandingReceipt
   (post-landing landed tree/members/consumption), plus ACA observation predicate.
 - Invariants: ACA never authorizes; receipts state what is not proven; digest
-  chain; no secret leakage. DecisionReceipt binds permit/evidence/root/checkpoint/
-  freeze; LandingReceipt binds decision receipt + landed tree/members/consumption/
-  ledger checkpoint. Both use a DSSE envelope in the target profile.
+  chain; no secret leakage. DecisionReceipt binds permit/evidence/root/checkpoint/freeze/ledger
+  checkpoint/verdict/coverage; LandingReceipt binds decision receipt + landed
+  tree/members/consumption/ledger checkpoint. Both use a DSSE envelope in the target profile.
 - Errors: missing coverage, inconsistent digest, unverifiable signature.
 - Current status: v0.1 receipt is detached, has no signature/coverage and merges
   decision/landing; it is not the target public audit object.
@@ -843,8 +851,12 @@ Managed operations for the same proof model.
 | Stale base | live base ≠ permit base | DENY/INVALIDATED | re-verify/rebind |
 | Rebase/squash before merge | candidate tree ≠ authorized tree | DENY/INVALIDATED | re-verify |
 | Landed tree ≠ candidate | forge landed result | INCIDENT/REVERT_PENDING | do not write FAILED; revert or new admitted change |
-| Replay/double consume | permit/lease/fencing token reused | DENY + incident | new permit only after investigation |
-| Crash after LEASE_ACQUIRED | ledger has lease, forge unknown | reconcile | forge-first: LANDED/ABANDONED/INCIDENT |
+| Idempotent retry | same owner/attempt/fence | continue | return same result |
+| Takeover | lease deadline passed, attempt+1/higher fence | continue | one owner; forge rejects stale fence |
+| Stale/foreign replay | old fence or other owner | DENY + incident | investigate; no new permit during incident |
+| Completed permit replay | permit already consumed/landed | DENY + incident | new change only |
+| Crash after LEASE_ACQUIRED | ledger has lease, forge unknown | reconcile | resume/new attempt/ABANDONED/VERIFIED_LANDING/INCIDENT |
+| Crash after CONSUMED | forge confirmed, receipt missing | RECEIPT_PENDING | retry receipt; never ABANDONED |
 | Forged check/evidence | producer/signature/subject mismatch | INCOMPLETE/DENY | re-produce by trusted source |
 | Self-graded test result | result channel inside candidate code | INCOMPLETE/claimed | isolate result channel or remove required type |
 | Missing evidence | required type absent | INCOMPLETE | produce required evidence |
@@ -893,7 +905,7 @@ adapter; Gerrit remains a documented gap. `LandingPort` is provider-neutral.
 Root profiles: Basic/Standard/Regulated defaults, with the security threshold
 raised, never lowered, by deployment policy. Basic must not claim separation of
 powers if gate/verifier/merger/ledger share one key; R2+ needs at least
-Standard. Enterprise managed keys never become the consumer’s root.
+Standard; any C0 requires Standard or Regulated. Enterprise managed keys never become the consumer’s root.
 
 ## 13. Latency and bottleneck controls
 

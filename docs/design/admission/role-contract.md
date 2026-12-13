@@ -29,7 +29,7 @@ Quorum and routing are **reviewer-only**.
 | R2 | 2 distinct reviewer seats (independence claimed; verified only with supporting evidence) | verifier + adjudicator + merger |
 | R3 | 2 distinct reviewer seats: owner/domain + independent/security; independent/security seat must be verified; claimed ⇒ INCOMPLETE | root authority via root-signed R3 standing grant; otherwise per-change root or block |
 | C0 **target, all scopes** | 2 distinct C0-scoped reviewer seats | per-change root approval + seat threshold proof; **no C0 standing grant** |
-| C0 **current** | 0 | per-change root approval; never auto-merge |
+| C0 **current** | 0 | declared control, not live; the ruleset does not yet require root approval; never auto-merge |
 
 The C0 row is target-only: `src/change_harness/policy/roles.py` still routes C0
 as per-change root with 0 reviewers. The target is per-change root plus two
@@ -124,7 +124,7 @@ target makes that honesty part of the evidence contract.
   evidence trust, and `claimed/verified` for independence/identity. `raw` is not
   usable for required evidence; required types need `verified`; R3
   independent/security independence needs `verified`. Missing required coverage
-  is `INCOMPLETE`. A decision receipt names a detached signature bundle; it does
+  is `INCOMPLETE`. A decision receipt uses a DSSE envelope in the target profile; it does
   not embed a signature and is not a permit.
 - Agent reviewer seats are identities with keys, not free-text names. Agent
   model/provider provenance is self-reported unless provider/gateway-signed;

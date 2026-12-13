@@ -14,7 +14,7 @@ R3-scoped grants; agents execute within those grants. Root does not delegate C0.
   verified only with registry/trust-domain evidence once those target fields
   exist. Without a grant, R3 uses per-change root approval or blocks.
 - **C0 (all scopes)**: never covered by a standing grant. Per-change root
-  approval plus two C0-scoped reviewer attestations and deterministic evidence.
+  approval plus two C0-scoped reviewer attestations (distinct principal/key, at least one verified independent/security) and deterministic evidence.
   C0-critical and C0-scoped both require the per-change root proof; the root
   proof and seat proof bind the same candidate/policy/epoch/C0-path/evidence.
 - **C0 standing grant**: rejected. It is not a current or target admission
@@ -58,7 +58,7 @@ forbidden_paths:
   INCOMPLETE, not a pass. Also require no test-file changes (target; not
   structurally enforced yet), signed evidence, and a valid report.
 - **C0 target:** never matches a grant. Requires per-change root approval + two
-  C0-scoped seats; missing either is denied. C0-critical and C0-scoped use the
+  C0-scoped seats (one verified independent/security); missing either is denied. C0-critical and C0-scoped use the
   same per-change root requirement.
 
 ## Why

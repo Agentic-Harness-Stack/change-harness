@@ -90,11 +90,11 @@ separate:
   base/head/candidate tree, policy digest, evidence collection + summary
   digests, verifier provenance digest, review attestations, seat-registry
   digest/version/epoch, root manifest/epoch, root checkpoint seq/digest/state,
-  ledger checkpoint seq, threshold proof, evidence/provenance expiry, landing
+  ledger checkpoint seq/digest, threshold proof, evidence/provenance expiry, landing
   group/members, nonce, expiry, and audience. The canonical schema is
   [landing authority](../admission/landing-authority.md) §1; the permit does not
   re-list fields indefinitely.
-- A decision receipt names a detached signature bundle; it carries no embedded
+- A decision receipt uses a DSSE envelope in the target profile; it carries no embedded
   signature (ADR 0020) and is not authority. A consumer must verify the separate
   permit and ledger consumption.
 - Current detached signing/consumption remains a preview until the split

@@ -79,7 +79,7 @@ authoritative ledger on the gate/merge path; a local ledger is observation-only.
   `payloadType`, signatures over PAE); Basic may use a single ledger key only
   with its recorded profile coverage. A shape-checked signature is not enough.
 - **One live permit/lease per `landing_object_id`.** A second permit is refused
-  unless the first is `ABANDONED`/`EXPIRED`/`INVALIDATED`; a landed-but-mismatched
+  unless the first is `SUPERSEDED`/`ABANDONED`/`EXPIRED`/`INVALIDATED`; a landed-but-mismatched
   object is `INCIDENT`, not `FAILED`. The ledger records the transition, not
   just the attempt.
 - Events: `PERMIT_ISSUED`, `PERMIT_SUPERSEDED`, `LEASE_ACQUIRED`,
@@ -179,10 +179,10 @@ The receipt records `permit_digest`, `consumption_slot`, `pr`, `head_sha`,
 commit, `consumed_seq`, `merge_style`, and the checkpoint
 `ledger_records_digest` when supplied. Target Receipt v1 also binds
 `ledger_checkpoint_seq`/`ledger_checkpoint_digest`, evidence/root coverage, and a
-detached signature bundle; the current v0.1 receipt does not, so it is not the
+DSSE signature; the current v0.1 receipt does not, so it is not the
 target public audit object. `receipt.binding_errors()` re-checks a loaded receipt
 against the permit, event, and checkpoint. These fields are optional on read for
 older receipts. The receipt still carries no embedded signature and does not
-authorize a merge; the detached permit bundle remains the trust input.
+authorize a merge.
 
 See [landing authority](../admission/landing-authority.md), [root lifecycle](../authority/root-manifest-lifecycle.md), [verifier provenance](../verification/verifier-provenance.md), and [evidence collection](../verification/evidence-collection.md).

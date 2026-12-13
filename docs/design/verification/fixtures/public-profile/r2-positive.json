@@ -4,9 +4,12 @@
       "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "tree": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
     },
-    "candidate_tree": "dddddddddddddddddddddddddddddddddddddddd",
+    "candidate_tree": {
+      "strategy": "merge",
+      "tree": "dddddddddddddddddddddddddddddddddddddddd"
+    },
     "change_ref": "owner/repo#1",
-    "collection_digest": "sha256:f933299f755d7edba11bb1b5e2a7fab51134e6f5058830fdb195f5c495802aa9",
+    "collection_digest": "sha256:8594404810150df1ad7f4d2beffef15c59734ac1e2620cb8939faa8661b6a00f",
     "conflicts": [],
     "coverage": {
       "executed": [
@@ -334,7 +337,7 @@
   },
   "schema": "change-harness/public-profile-fixture/v1",
   "summary": {
-    "collection_digest": "sha256:f933299f755d7edba11bb1b5e2a7fab51134e6f5058830fdb195f5c495802aa9",
+    "collection_digest": "sha256:8594404810150df1ad7f4d2beffef15c59734ac1e2620cb8939faa8661b6a00f",
     "coverage": {
       "activity": {
         "executed": [
@@ -357,6 +360,12 @@
         ]
       },
       "incomplete_reasons": []
+    },
+    "envelope": {
+      "payloadType": "application/vnd.change-harness.evidence-summary.v1+json",
+      "signatures": [
+        "DSSE-fixture"
+      ]
     },
     "items": [
       {

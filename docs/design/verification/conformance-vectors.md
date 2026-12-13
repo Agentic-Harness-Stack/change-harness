@@ -221,7 +221,7 @@ object but is required on the item.
     {"digest": "<review-envelope-digest-b>", "trust": "verified", "reason": "seat-b key registered"}
   ],
   "summary_result": "PASS",
-  "signature_bundle": {"digest": "sha256:<summary-sig>", "media_type": "application/vnd.dev.sigstore.bundle+json;version=0.3"}
+  "envelope": {"payloadType": "application/vnd.change-harness.evidence-summary.v1+json", "signatures": ["DSSE over the payload above"]}
 }
 ```
 

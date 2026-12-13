@@ -51,9 +51,9 @@ Rules:
 - Root/policy/spec thresholds cannot be lowered from Standard/Regulated without
   a C0 out-of-band change.
 - Thresholds may vary by risk class: R0 can use a single gate key under Basic;
-  C0-critical requires **at least Standard profile** and the profile's root
-  threshold, never a singleton. Basic may not process C0-critical; it must
-  upgrade or defer.
+  C0 (C0-C or C0-S) requires **at least Standard profile** and the profile's root
+  threshold, never a singleton. Basic may not process any C0; it must upgrade
+  or defer.
 - A 1-of-1 offline root is a single point of sovereignty. It is allowed only as
   Basic, with a successor/recovery plan; it cannot be represented as Standard or
   Regulated.
@@ -251,11 +251,12 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
   (monotonic `freeze_seq`, state, authority epoch, expiry) so a 03:00 freeze does
   not require the offline root; emit `ROOT_FROZEN` and stop issuance/consumption.
   Unfreeze is a new `FreezeRecord` with a root threshold co-sign; it does not
-  change the authority epoch. A partitioned consumer must read the pinned
-  current freeze record at `CONSUMED`, not only the state embedded in the
-  permit; the root checkpoint binds the freeze record digest/seq. If the current
-  freeze record cannot be fetched or is older than the bound seq, the result is
-  FROZEN/INCOMPLETE, never PASS.
+  change the authority epoch, but permits bound to an older `freeze_seq` remain
+  `INVALIDATED` and must be reissued. A partitioned consumer must read the
+  pinned current freeze record at `CONSUMED`, not only the state embedded in
+  the permit; the root checkpoint binds the freeze record digest/seq. If the
+  current freeze record cannot be fetched or is older than the bound seq, the
+  result is FROZEN/INCOMPLETE, never PASS.
 - **Rollback/freeze detection**: compare version/epoch/previous/expires and the
   checkpoint seq with the last trusted values; older/expired is refused.
 - **Recovery**: a recovery manifest has no valid old-threshold chain; it is
@@ -322,7 +323,7 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 | Frozen gate / missed freeze | FreezeRecord + freeze_seq; checkpoint state binds it |
 | Checkpoint missing/expired/stale | INCOMPLETE; no pass |
 | Evidence/provenance expiry before consumption | INCOMPLETE; re-collect/re-verify |
-| Basic profile attempts C0-critical | Refused; upgrade/defer |
+| Basic profile attempts C0 | Refused; upgrade/defer |
 | Successor not proven/accepted | Refused; recovery required |
 
 ## 12. Current / target boundary
