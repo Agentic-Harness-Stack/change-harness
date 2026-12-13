@@ -4,20 +4,17 @@ All notable changes to Change Harness are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release tags follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with preview suffixes.
 
-## [0.2.0] - 2026-12-11
+## [0.3.0] - 2026-12-13
 
 ### Added
 
-- Durable publication request queue and live reviewer/custody connectors.
-- v0.2 local console scope, acceptance matrix, and non-publishing artifact
-  freeze.
-- Signed ledger receipts, C0 grant admission wiring, upgrade/rollback drill, and
-  R2 policy calibration.
-
-## [Unreleased]
-
-### Added
-
+- `ch setup --plan` generates a secret-free consumer deployment bundle: the R2
+  policy overlay, verification profile, consumer config candidate, reviewer
+  plan, base-ref caller, ruleset candidate, and a `SETUP.md` handoff. It never
+  creates root/reviewer keys, installs an App, signs a registry, or applies a
+  ruleset, and it refuses to overwrite existing candidates without `--force`.
+- Setup docs and tests covering dry-run behavior, required-check preservation,
+  unsafe plan rejection, and overwrite protection.
 - Consumer-root layout is explicit (ADR 0032): `ch bootstrap --layout
   full|lightweight` records `layout:` in `change-harness.yaml`; `ch onboard`
   reads it and fails closed when the key is missing or disagrees with `root/`.
@@ -142,6 +139,16 @@ have gone through the C0 ceremony first.
 
 Recorded here because a process product that hides its own process breaches is
 not credible.
+
+## [0.2.0] - 2026-12-11
+
+### Added
+
+- Durable publication request queue and live reviewer/custody connectors.
+- v0.2 local console scope, acceptance matrix, and non-publishing artifact
+  freeze.
+- Signed ledger receipts, C0 grant admission wiring, upgrade/rollback drill, and
+  R2 policy calibration.
 
 ## [0.1.0-preview.5] - 2026-11-23
 

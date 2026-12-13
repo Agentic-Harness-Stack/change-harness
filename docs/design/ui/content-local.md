@@ -1,9 +1,14 @@
-# 本机控制台文案与术语基线（zh-CN）
+# 本机控制台文案与术语基线（zh-CN，v1 历史）
 
-> 配套：[local-console.md](local-console.md)。本文是 `ch ui` v1 的**文案矩阵与术语表**，
-> 供设计、实现、测试共用；不覆盖 CLI 文案，也不构成 production/远程控制台声明。
-> 事实来源：`src/change_harness/local_ui/assets/app.js`、`index.html`、`api.py`、
-> `workspace.py`，以及 `tests/integration/ui/*`。2026-12-10 核对。
+> 状态：**v1 历史文案基线（2026-12-10）**。本文记录 `ch ui` v1 顶栏外壳的文案，
+> 仅供历史对照；它不是 `74b3f62` 的现状，也不是 target 设计。当前实现已迁移到
+> UI v2 外壳，实际文案以 `src/change_harness/local_ui/assets/app.js` 与
+> [product-system-v2](product-system-v2/README.md) 为准。
+> 配套：[local-console.md](local-console.md)。原文只覆盖 `ch ui` v1 的文案矩阵与
+> 术语表，不覆盖 CLI 文案，也不构成 production/远程控制台声明。
+> 原事实来源：`src/change_harness/local_ui/assets/app.js`、`index.html`、`api.py`、
+> `workspace.py`，以及 `tests/integration/ui/*`。2026-12-10 核对；2026-12-13
+> 冻结为历史文档。
 
 ## 1. 语言与语气
 
@@ -400,9 +405,12 @@
 | 英文整句直接给用户 | 语言不一致 | `apiText` 映射或服务端中文 |
 | 通用“查看”无对象 | 读屏不友好 | `查看裁决` / `查看就绪` / `查看信任` |
 
-## 14. 已知文案/渲染缺陷（实现待修）
+## 14. 已知文案/渲染缺陷（v1 历史，2026-12-10）
 
-以下为 2026-12-10 Playwright 核对时观察到的实现问题；本文只登记，不在本次修改：
+以下为 2026-12-10 Playwright 核对 v1 时观察到的实现问题，仅作历史记录，不应
+作为 `74b3f62` 的当前缺陷引用。截至 UI v2：第 1、2 条已修复；第 3 条路径已
+不可达；三个通用“查看”按钮仍在 Evidence 摘要卡上；第 5 条移动端目标不适用于
+desktop-only 的 v2 目标。
 
 1. Setup 的 Reviewer 席位卡片出现 `[object Object]`：
    `app.js:674-678` 将 `{ text: "..." }` 作为 `el` 的 child 传入，`append` 对其
@@ -418,10 +426,9 @@
 
 ## 15. 维护规则
 
-- 新增状态/字段：先更新本文词表与 `local-console.md` 数据契约，再改实现与测试。
+- 本文已冻结为 v1 历史；新增状态/字段与文案变更更新 UI v2 文档与实现，不再回写本文。
 - 服务端新增英文 detail：必须在 `apiText` 增加映射，或直接返回中文。
 - 新增按钮：遵循“一页一个 primary”；文案用动宾结构；补 `aria-label`（图标按钮）。
 - 新增错误：使用 `ui-error/v0.1`；文案给原因 + 动作；不得含路径/token/secret。
-- 文案变更需同时更新：`app.js` 常量、`index.html` 静态文案、UI 测试断言、本文矩阵。
-- 中文为默认；未来 i18n 需保持 key 稳定，本文可作为 zh-CN 基线。
+- 中文为默认；未来 i18n 需保持 key 稳定。
 - 不把本文当作 production/远程控制台的文案承诺；hosted 形态需单独评审。

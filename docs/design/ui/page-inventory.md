@@ -4,9 +4,11 @@
 > （experimental）。本文是页面级 UX 清单，不是支持声明；代码和测试优先。
 > 章程与信息架构见 [README.md](README.md)。
 >
-> 观察边界：Local Console 用隔离 fixture 在 1440×900 与 390×844 做过 Playwright
-> smoke；Remote UI 未在真实实例上截图。所有未观察项在每页 `Open questions` 与
-> 文末 §7 中保留。
+> 观察边界：Local Console 由已提交的 Playwright 套件
+> `tests/ui/production/local-console.spec.ts` 与 `local-empty.spec.ts` 在
+> Chromium 1440/1280 宽下覆盖主要路由（含 Trust/Operations）；原型 specs 在
+> 1440 宽下运行。仓库内没有已提交的 390×844 运行，Remote UI 也未在真实实例上
+> 截图。所有未观察项在每页 `Open questions` 与文末 §7 中保留。
 
 ## 1. 阅读方式
 
@@ -14,7 +16,8 @@
 - `Status` 只使用：`current`、`experimental`、`target`、`unverified`。
 - `Primary action` 每页最多一个；`Secondary` 必须更弱。
 - Data contract 只列 UI 消费字段，不复制完整 API schema；不列出 secret 值。
-- “已观察”只指本次 Playwright smoke，不代表其他 viewport/状态已验证。
+- “已观察”只指已提交的 Playwright 套件或本文明确注明的特定运行，不代表其他
+  viewport/状态已验证。
 
 ## 2. Local Console 页面总览
 
@@ -29,6 +32,8 @@
 | L7 | 详情 drawer | overlay | current | 无（只读详情） | 多来源：protection、readiness、trust、admissions、scaffold preview |
 | L8 | Fatal / blocked shell | `#fatal` | current | 重新运行 `ch ui` / 刷新 | 无（客户端错误） |
 | L9 | 空仓库态 | `#/repos` empty | current | 添加仓库 | `GET /api/v1/workspace` |
+| L10 | 信任与权限 Trust & Permissions | `#/r/<repo_id>/trust` | current | 查看交接命令 | `GET /api/v1/repos/{id}/trust`、可选 `GET /api/v1/repos/{id}/setup` |
+| L11 | 实例运维 Instance Operations | `#/r/<repo_id>/operations` | current | 无（只读） | `GET /api/v1/meta`、可选 `GET /api/v1/repos/{id}/r3` |
 
 Local Console 的 route 是 Hash route；直接打开 `#/r/<id>/...` 仍需要初始 URL 中的
 `#token=...` 已写入 `sessionStorage`。`#/repos` 与 `#/help` 隐藏区域导航。
@@ -39,8 +44,8 @@ Local Console 的 route 是 Hash route；直接打开 `#/r/<id>/...` 仍需要�
 
 **Purpose**：回答“这个 repo 现在是否受保护；如果不是，唯一下一步是什么”。
 
-**Entry/exit**：默认落地 `#/r/<repo_id>`；repo switcher、L4 选择、L2/L3 区域导航可
-进入；主行动去 L2、L3 或 L5；保护依据“查看”打开 L7。
+**Entry/exit**：默认落地 `#/r/<repo_id>`；repo switcher、L4 选择、L2/L3/L10/L11
+区域导航可进入；主行动去 L2、L3 或 L5；保护依据“查看”打开 L7。
 
 **Layout zones**：sticky top bar → area nav → 单列 main（max 880px）→ page head →
 repo head → hero（状态/解释/主次按钮）→ “接下来”三条 → “保护依据”摘要。没有首屏
@@ -85,8 +90,8 @@ CTA 使用 `primary_action.label`；三条 next steps 使用服务端 `steps`；
 drawer 关闭后的 focus 返回。
 
 **Acceptance**：`tests/integration/ui/test_ui_server.py` 覆盖四状态/overview；
-`tests/unit/admission/test_protection.py` 覆盖状态派生。本次 Playwright 观察到
-`接入中` 形态，无 console error。
+`tests/unit/admission/test_protection.py` 覆盖状态派生；
+`tests/ui/production/local-console.spec.ts` 覆盖真实 overview（`in_progress`）与 axe。
 
 **Open questions**：`已受保护` 与 `需处理` 的真实 fixture 未观察；live ruleset 未
 强制 verdict 时，概览是否应把 `已受保护` 降级或加 caveat？
@@ -143,8 +148,8 @@ drawer 全宽。
 scaffold drawer 使用 dialog 语义。未验证 keyboard 全流程和 focus trap。
 
 **Acceptance**：`test_ui_server.py` 覆盖 setup 四阶段/scaffold 预览/IDOR；
-`test_ui_preview.py`、`test_ui_r3.py`。本次 Playwright 观察到 `接入中` setup
-（缺 root），无 console error。
+`test_ui_preview.py`、`test_ui_r3.py`；`tests/ui/production/local-console.spec.ts`
+覆盖真实 setup stepper 且断页面无凭据输入。
 
 **Open questions**：四阶段真实完成态、reviewer ready、R3 ready 未观察；是否需要
 为长命令提供“复制并打开 terminal”而不只是复制？
@@ -193,8 +198,9 @@ merge_commit_sha/report_digest/evidence_bundle_digest`；readiness
 **Accessibility**：summary 是 `ul/li`；drawer 内 table 有表头；未验证 notice 使用
 `role="status"`。
 
-**Acceptance**：`test_ui_server.py` 覆盖 evidence 三条摘要；本次 Playwright 观察到
-空裁决/远程未运行/凭据缺失形态，无 console error。
+**Acceptance**：`test_ui_server.py` 覆盖 evidence 三条摘要；
+`tests/ui/production/local-console.spec.ts` 覆盖真实 evidence 列表与 drawer
+打开/关闭及 axe。
 
 **Open questions**：有真实 ledger event 的详情未观察；是否需要在 UI 内验证 hash
 chain，还是永久保持“未验证 + terminal handoff”？
@@ -228,8 +234,9 @@ display_name`；`protection_display/state`；`last_checked`；`warnings`；`erro
 
 **Accessibility**：表格有 `th`；repo name 是 button；确认使用 `window.confirm`。
 
-**Acceptance**：`test_ui_server.py` 覆盖 workspace/多 repo/IDOR；本次 Playwright 观察
-到单 repo 列表和空态逻辑（空态通过代码确认）。
+**Acceptance**：`test_ui_server.py` 覆盖 workspace/多 repo/IDOR；
+`tests/ui/production/local-empty.spec.ts` 覆盖空仓库的 overview 与各区域 axe；
+`#/repos` 空态仍通过代码路径确认。
 
 **Open questions**：窄屏表格是否需要卡片化？prune/forget 是否应改成非原生 confirm
 dialog？
@@ -261,7 +268,8 @@ sessionStorage”；快照文案“本地观测缓存，不是签名授权”。
 
 **Accessibility**：`kv` 为定义列表；外链 `target="_blank" rel="noreferrer"`。
 
-**Acceptance**：本次 Playwright 观察到 help 页面，无 console error。
+**Acceptance**：`test_ui_server.py` 覆盖概览主行动到 help；本文没有已提交的 help
+浏览器验收。
 
 **Open questions**：是否需要按接入阶段过滤 docs，避免一次给过多链接？
 
@@ -287,13 +295,14 @@ root”；v1 说明“需要本地检出；远程安装发现尚未实现”。
 
 **Handoff**：无；不联网。
 
-**Responsive**：dialog max 560px；≤560px 近似全宽；本次未单独测量。
+**Responsive**：dialog max 560px；≤560px 近似全宽；窄屏未单独测量。
 
 **Accessibility**：`aria-modal`、labelledby/describedby；打开 focus 到 path；关闭
 返回触发按钮；未验证 focus trap。
 
-**Acceptance**：`test_ui_server.py` 覆盖 add repo/IDOR/path 规则；本次 Playwright
-观察到 dialog，无 console error。
+**Acceptance**：`test_ui_server.py` 覆盖 add repo/IDOR/path 规则；
+`tests/ui/production/local-console.spec.ts` 覆盖真实 dialog 打开、Escape 关闭与
+焦点返回。
 
 **Open questions**：是否需要路径选择器或 repo 发现？v1 文档明确“远程安装发现尚未
 实现”，不应在 UI 暗示已支持。
@@ -328,8 +337,9 @@ preview_token`（token 只在内存，不回显到文档）。
 **Accessibility**：`role="dialog" aria-modal`；focus 到 close；Escape 关闭；未验证
 focus trap 与关闭后 focus 返回。
 
-**Acceptance**：`test_ui_server.py` 覆盖 scaffold preview/confirm、路径脱敏；本次
-Playwright 未打开所有 drawer 类型。
+**Acceptance**：`test_ui_server.py` 覆盖 scaffold preview/confirm、路径脱敏；
+production spec 覆盖 evidence drawer 的打开/Escape；其他 drawer 类型未全部由
+浏览器套件打开。
 
 **Open questions**：嵌套 drawer（admissions → event detail）是否应改为同一 drawer
 内 push/pop，避免焦点栈混乱？
@@ -358,8 +368,8 @@ Playwright 未打开所有 drawer 类型。
 
 **Accessibility**：`role="alert"`；无 focus 管理。
 
-**Acceptance**：`test_ui_server.py` 覆盖无 token/401/路径脱敏；本次未故意触发所有
-fatal 分支。
+**Acceptance**：`test_ui_server.py` 覆盖无 token/401/路径脱敏；浏览器套件未故意
+触发所有 fatal 分支。
 
 **Open questions**：是否需要在 fatal 中提供“复制 ch ui 命令”按钮？
 
@@ -382,9 +392,66 @@ fatal 分支。
 
 **Handoff**：无。
 
-**Acceptance**：代码路径确认；本次 fixture 已有 repo，未单独截图空态。
+**Acceptance**：代码路径确认；production fixture 的 empty scenario 覆盖未配置
+仓库，而不是 `#/repos` 空列表，后者仍待截图。
 
 **Open questions**：空态是否应直接展示“v1 需要本地检出”以降低误解？
+
+### L10 信任与权限 Trust & Permissions
+
+**Purpose**：查看评审席位、Root 与信任锚、仓库级信任元数据和凭据边界；敏感变更通过终端或浏览器交接完成，不在页面内写入。
+
+**Entry/exit**：`#/r/<id>/trust`；来自 area nav 或概览的 trust 主行动；通过“查看实例运维”进入 L11；各席位和根元数据的交接命令打开 L7 drawer。
+
+**Layout zones**：page head → repo head + state badge → trust grid（评审席位、Root 与信任锚、实例级策略、凭据与轮换）→ context rail。
+
+**Content priority**：席位就绪度 → Root/策略元数据与吊销状态 → 凭据存在状态 → 交接入口。
+
+**Primary action**：查看交接命令（打开只读命令 drawer）。没有创建 App、secret、root key 或导入私钥的写动作。
+
+**States**：席位 ready/不足；root 策略缺失或仍有 `REPLACE_WITH`；吊销状态读取失败；凭据 present/absent/placeholder；远程 App 与环境校验未启用。
+
+**Copy matrix**：标题“信任与权限”；副标题“仓库信任配置”；面板标题“评审席位（Reviewer）”“Root 与信任锚”“实例级策略”“凭据与轮换”；边界说明“只展示公开元数据；签名验证与 root 变更通过终端交接完成。”与“只展示引用、存在状态与轮换时间，不显示 secret 或私钥。”
+
+**Data contract**：`schema`、`repo`、`items[].name/kind/status/source/fingerprint`、`policy.name/root_fingerprint/epoch/valid_from/valid_until/evidence_digest/permit_digest/placeholders`、`revocations.epoch/revoked_count/source/error`、`coverage.remote_github/note`；评审席位来自 setup 的 `reviewers.seats[]/overall_state`。
+
+**Handoff**：所有敏感动作都是 terminal/browser handoff；页面只读，不接收私钥、passphrase 或 secret 值。
+
+**Responsive**：桌面两列 trust grid；≤1040px 单列。
+
+**Accessibility**：面板使用 section + 标题层级；交接 drawer 使用 dialog 语义；production spec 运行 axe serious/critical 门禁。
+
+**Acceptance**：`tests/ui/production/local-console.spec.ts` 覆盖真实 trust 面板、交接 drawer 和“无密码输入”；`tests/integration/ui/test_ui_server.py` 覆盖 trust 元数据且不泄露 secret。
+
+**Open questions**：席位不足时的扩展流程是否需要在页面内提供更完整的只读清单？
+
+### L11 实例运维 Instance Operations
+
+**Purpose**：查看 Change Harness 实例自身的 R3 激活状态、canary、策略与配置、版本和安全边界；不描述用户应用的 CI/CD 或部署状态。
+
+**Entry/exit**：`#/r/<id>/operations`；来自 area nav 或 L10“查看实例运维”；页面只读，诊断命令通过 `ch doctor` 在终端执行。
+
+**Layout zones**：page head → 实例级信息 notice → ops grid（R3 激活状态、实例信息、Canary、策略与配置）→ context rail。
+
+**Content priority**：R3 就绪与 live 声明 → 本地绑定/只读/网络边界 → canary → 策略与分发来源。
+
+**Primary action**：无（只读）。
+
+**States**：R3 ready/not ready/不可用；离线预检或 live 声明；检查项 pass/skip/fail；meta 读取失败；canary 或策略检查缺失。
+
+**Copy matrix**：标题“实例运维”；副标题“Change Harness 实例”；notice“实例级信息”“本页仅适用于 Change Harness 实例本身；仓库级保护状态请查看概览与证据。”；边界“本页只读；控制台不读取 token，也不触发发布或回滚。”
+
+**Data contract**：`meta.tool.version`、`meta.api.version/base/read_only/network`、`meta.security.bind/secrets_in_browser/writes_repository`、`meta.capabilities.actions`；`r3.ready/live/checks[].id/status/detail/fix`。
+
+**Handoff**：只读；诊断和修复通过终端 `ch doctor`，不在 UI 内触发发布、回滚或修复。
+
+**Responsive**：桌面两列 ops grid；≤1040px 单列。
+
+**Accessibility**：页头与面板使用标题层级；production spec 运行 axe serious/critical 门禁并断言无横向溢出。
+
+**Acceptance**：`tests/ui/production/local-console.spec.ts` 覆盖真实 `/api/v1/meta` 与 R3 只读状态；`tests/integration/ui/test_ui_r3.py` 覆盖 R3 响应，`tests/integration/ui/test_local_ui_error_paths.py` 覆盖 meta 错误路径。
+
+**Open questions**：实例运维是否需要显示最近一次发布/回滚记录，还是继续保持只读就绪视图？
 
 ## 4. Remote UI 页面总览
 
@@ -502,11 +569,11 @@ exchange/identity/tenant 失败、session replacement。
 
 **Purpose**：回答“这个 tenant/repo 的 reviewer/grant/verification/evidence 状态是什么”。
 
-**Entry/exit**：登录成功 302；nav 从 R5/R6/R7/R8 回；Publication 链接到 R7；Audit 链接到 R8；Sign out R10。
+**Entry/exit**：登录成功 302；nav 从 R5/R6/R7/R8 回；发布链接到 R7；审计链接到 R8；退出登录 R10。
 
-**Layout zones**：header 品牌 + nav（Dashboard/Configuration/Evidence + Sign out）→
-main `h1 Dashboard` → tenant/repo/operator facts → “View audit log” → Status badges →
-Evidence list。
+**Layout zones**：header 品牌 + nav（概览/配置/证据/审计/发布 + 退出登录）→
+main `h1 仓库保护概览` → 租户/仓库/操作员 facts → 状态判定 → 发布摘要 →
+证据摘要。
 
 **Content priority**：
 
@@ -520,8 +587,9 @@ Evidence list。
 **States**：正常、evidence empty、store empty（仍渲染空态）、session 401、tenant
 403、store 503、内部 500。
 
-**Copy matrix**：标题“Dashboard”；facts “Tenant/Repository/Operator”；Status
-“Reviewer/Grant/Verification”；Evidence empty “No evidence is recorded yet.”
+**Copy matrix**：标题“仓库保护概览”；facts “租户/仓库/操作员”；Status
+“评审/授权/验证”；Evidence empty “暂无证据记录。”；只读说明“只读模式：远程控制台
+只展示状态、配置与证据，不提供写入、审批或合并操作。”
 
 **Data contract**：`snapshot.tenant_id/repo/reviewer_status/grant_status/
 verification_status`；`session.operator_id`；`view.evidence[]`。
@@ -543,20 +611,20 @@ store error。
 
 **Purpose**：只读查看该 tenant/repo 的配置行。
 
-**Entry/exit**：nav 从 R4/R6/R7/R8；Publication 链接 R7；Audit 链接 R8；Sign out R10。
+**Entry/exit**：nav 从 R4/R6/R7/R8；发布链接 R7；审计链接 R8；退出登录 R10。
 
-**Layout zones**：header/nav → tenant/repo/operator facts → audit link → readonly
-note → `h2 Configuration` → config table。
+**Layout zones**：header/nav → 租户/仓库/操作员 facts → 审计链接 → 只读说明 →
+`h2 仓库配置` / “配置值” panel → config table。
 
 **Content priority**：context → read-only 说明 → config rows。
 
 **Primary action**：无。
 
-**States**：正常、空配置（“No configuration values are available.”）、secret key
+**States**：正常、空配置（“暂无配置值。”）、secret key
 被过滤、401/403/503/500。
 
-**Copy matrix**：readonly “Read-only view. This page does not change configuration,
-approvals, or evidence.”；空态固定文案。
+**Copy matrix**：只读说明“只读视图：本页面不会更改配置、审批或证据。”；空态
+“暂无配置值。”
 
 **Data contract**：`view.config` rows；`snapshot` context；不渲染 secret 值/路径。
 
@@ -574,18 +642,18 @@ approvals, or evidence.”；空态固定文案。
 
 **Purpose**：只读查看 verification badges 和 evidence 条目。
 
-**Entry/exit**：nav；Publication 链接 R7；Audit 链接 R8；Sign out R10。
+**Entry/exit**：nav；发布链接 R7；审计链接 R8；退出登录 R10。
 
-**Layout zones**：context → audit link → `h2 Verification` badges → `h2 Evidence`
-list/empty。
+**Layout zones**：context → 审计链接 → 三类 summary card（裁决/就绪/信任）→
+“证据记录” panel → “发布与证据摘要” panel。
 
-**Content priority**：context → verification → evidence title/status/digest/link。
+**Content priority**：context → 裁决/就绪/信任 → evidence title/status/digest/link。
 
 **Primary action**：无。
 
 **States**：正常、空 evidence、失效 link（只接受 http(s) 或 `/ui/`）、401/403/503/500。
 
-**Copy matrix**：标题“Evidence”；空态“No evidence is recorded yet.”
+**Copy matrix**：标题“证据与验证”；空态“暂无证据记录。”
 
 **Data contract**：`view.evidence[].title/href/status/digest`；`snapshot` badges。
 
@@ -604,12 +672,12 @@ list/empty。
 **Purpose**：回答“publication request 当前状态、publisher/check 结果、evidence/permit
 digest 和最近 decision 是什么”。只读，不是发布/合并控制台。
 
-**Entry/exit**：nav “Publication”；Dashboard/Evidence 的 “View publication details”；
-正文 “View audit log” → R8；Sign out R10。
+**Entry/exit**：nav “发布”；Dashboard/Evidence 的“查看发布详情”；
+正文“查看审计事件” → R8；退出登录 R10。
 
-**Layout zones**：top bar + nav → context facts → read-only note → Publication requests
-panels → Publisher outcome panel → Evidence and permit table → Recent decisions panels →
-audit link。单列 max 60rem，无写按钮。
+**Layout zones**：top bar + nav → context facts → 只读说明 → “发布请求” panel →
+“发布方结果” panel → “证据与许可” table → “最近裁决” panel → 审计链接。单列
+max 60rem，无写按钮。
 
 **Content priority**：binding 上下文 → 最新 request state → publisher/check outcome →
 evidence/permit digest → recent decisions。
@@ -621,8 +689,9 @@ invalid digest（省略）、secret/path（`[redacted]`）、provider mismatch�
 `internal_error`）、provider store failure（503 `store_unavailable`）、401/403、
 UI disabled（404）。所有视觉状态 **unverified**。
 
-**Copy matrix**：标题 `Publication`；requests/outcome/digests/decisions 空态见
-[content-remote.md](content-remote.md) §4.7；read-only note 明确不授权 merge。
+**Copy matrix**：标题“发布与证据”；只读说明“只读发布与证据视图：状态来自控制面
+注入的数据。本页面无法签名、签发许可、授权合并或更改主机状态。”；
+requests/outcome/digests/decisions 空态见 [content-remote.md](content-remote.md) §4.7。
 
 **Data contract**：`UIPublicationRequest`（delivery/state/change/SHA/digest）、
 `UIPublisherOutcome`（published/status/check/reasons/digest）、`UIDecision`
@@ -645,18 +714,18 @@ request 分页而不是最多 10 条？
 
 **Purpose**：查看 tenant-scoped audit chain。
 
-**Entry/exit**：nav 或 “View audit log”；Sign out R10。
+**Entry/exit**：nav 或“查看审计事件”；退出登录 R10。
 
-**Layout zones**：context → `h2 Audit events` → 每个 event 一个 panel + config table
-（Sequence/Time/Actor/Action/Target/Result/Digest）。
+**Layout zones**：context → `h2 审计事件` → 每个 event 一个 panel + config table
+（序号/时间/操作员/操作/对象/结果/摘要）。
 
 **Content priority**：context → event sequence/time/actor/action/result/digest。
 
 **Primary action**：无。
 
-**States**：正常、空（“No audit events are recorded yet.”）、store error/401/403/503。
+**States**：正常、空（“暂无审计事件。”）、store error/401/403/503。
 
-**Copy matrix**：标题“Audit”；空态固定。
+**Copy matrix**：标题“租户审计”；空态“暂无审计事件。”
 
 **Data contract**：`events[].seq/timestamp/actor/action/target/result/digest`；
 `tenant.tenant_id/target`。
@@ -756,20 +825,26 @@ request 分页而不是最多 10 条？
 
 ## 7. 未验证与验收证据
 
-### 7.1 本次已观察
+### 7.1 已提交的浏览器观察
 
-- Local Console，2026-12-10，隔离 fixture，Chromium（system Chrome）：
-  - 1440×900 与 390×844；
-  - routes：overview、setup、evidence、repos、help、add repository dialog；
-  - 无 console error / pageerror；
-  - `scrollWidth == clientWidth`（无横向 overflow）；
-  - 观察到 `接入中`、空 evidence、缺 root 的 setup。
-- 截图只保存在临时目录，未提交到仓库；本文不把截图当成产品资产。
+- Local Console：`tests/ui/production/local-console.spec.ts` 与
+  `local-empty.spec.ts` 启动真实 `ch ui`，在 Chromium 1440/1280 宽下覆盖
+  overview、setup、evidence、trust、operations、空仓库、键盘路径、无横向溢出
+  与 axe serious/critical；`local-console.spec.ts` 的 fixture 定义了
+  console/pageerror 捕获。
+- 原型：`tests/ui/specs/` 在 1440 宽下覆盖页面交互、console 健康与 axe；它是
+  静态原型，不是真实 Local Console 的替代。
+- 仓库内没有已提交的 390×844 Playwright 运行；Remote UI 仍只在 loopback
+  fixture 上渲染，未在真实 HTTPS/OAuth 实例截图。
+- 截图只保存在测试输出目录，未提交到仓库；本文不把截图当成产品资产。
 
 ### 7.2 测试证据
 
 Local：
 
+- `tests/ui/production/local-console.spec.ts`、`local-empty.spec.ts`：真实
+  `ch ui` 的 overview/setup/evidence/trust/operations、空仓库、键盘、布局与 axe。
+- `tests/ui/specs/`：原型页面、console 与 axe。
 - `tests/integration/ui/test_ui_server.py`：HTML/JS、路由、四状态、setup、evidence、
   scaffold、多 repo/IDOR、无 secret/绝对路径。
 - `tests/integration/ui/test_ui_preview.py`、`test_ui_r3.py`。
@@ -777,6 +852,8 @@ Local：
 
 Remote：
 
+- `tests/ui/production/remote-console.spec.ts`：真实 Remote UI 渲染的
+  dashboard/config/evidence/audit/publication、只读上下文、布局与 axe。
 - `services/control-plane/tests/test_control_plane_web.py`：login/callback、session、
   tenant、CSRF、origin、dashboard/config/evidence/audit、store error。
 - `services/control-plane/tests/test_control_plane_api_surface.py`：UI route surface。

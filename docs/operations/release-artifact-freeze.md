@@ -76,13 +76,15 @@ Optional input `commit` freezes a specific full or short SHA; omit it to freeze
 the dispatched ref. Every job checks out that same commit, and the final collect
 job rejects a checkout that does not match the requested commit.
 
-The workflow has five bounded jobs:
+The workflow has six bounded jobs, including `preflight`:
 
-1. `python-dist` builds the five distributions.
-2. `native-linux` builds the `.deb` and `.rpm`.
-3. `native-windows` builds the portable ZIP.
-4. `container-helm` builds the image tar and packages the chart.
-5. `freeze` collects all four outputs, generates SBOMs with pinned `syft`,
+1. `preflight` asserts the checkout is the requested commit and compiles the
+   freeze tool.
+2. `python-dist` builds the five distributions.
+3. `native-linux` builds the `.deb` and `.rpm`.
+4. `native-windows` builds the portable ZIP.
+5. `container-helm` builds the image tar and packages the chart.
+6. `freeze` collects all four outputs, generates SBOMs with pinned `syft`,
    writes the unified checksums/manifest/report, and fails closed with
    `--fail-on-incomplete`.
 
@@ -149,8 +151,9 @@ workflow after the freeze is accepted.
 - Artifact builds are not bit-for-bit reproducible across hosts. The freeze
   binds hashes to one build of one commit, not to a reproducible-build claim.
 - macOS is covered by `platform-smoke.yml`, not by this freeze.
-- GitHub keeps the workflow artifact for 14 days; copy it to the release
-  evidence store if it must outlive that window.
+- GitHub keeps the workflow artifact for the repository's artifact/log
+  retention window (currently 90 days); copy it to the release evidence store
+  if it must outlive that window.
 - A green freeze does not lift the release freeze, prove the v0.2 gates, or
   authorize a tag.
 

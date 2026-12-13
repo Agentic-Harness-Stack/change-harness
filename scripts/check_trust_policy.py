@@ -294,6 +294,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/cli/repo_root.py",
     "src/change_harness/repo_root.py",
     "src/change_harness/self_review.py",
+    "src/change_harness/setup.py",
     "src/change_harness/github_settings.py",
     "src/change_harness/r3_seats.py",
     "src/change_harness/test_manifest.py",

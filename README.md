@@ -89,6 +89,17 @@ Explain a decision — read-only, never authorizes:
 ch why <change-path> --policy policies/change-harness.policy.json
 ```
 
+For a consumer that wants one generated, secret-free deployment bundle, use the setup wizard:
+
+```bash
+ch setup --plan setup-plan.json --root /path/to/consumer
+ch setup --plan setup-plan.json --root /path/to/consumer --write
+```
+
+It generates the R2 policy, profile, consumer config candidate, reviewer plan,
+base-ref and ruleset candidates, and a `SETUP.md` handoff. It does not create
+keys or Apps, sign a registry, or apply a ruleset. See the [setup wizard](docs/operations/start/setup.md).
+
 Onboarding scaffolds the root authority and runs the readiness check. Creating the two GitHub Apps (adjudication and merge identities) and the offline root ceremony remain explicit manual steps; see the [onboarding guide](docs/operations/start/pilot.md) and [GitHub App setup](docs/operations/start/github-app-setup.md). GitLab and Gerrit follow the same flow through their platform adapters, with an identical permit, ledger, and root model.
 
 ## Capabilities

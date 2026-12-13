@@ -522,7 +522,7 @@ class PolicyVerifyReportShapeTests(_VerifyCase):
         self.assertEqual(report["report_id"], _REPORT_ID)
         self.assertEqual(report["generated_at"], _GENERATED_AT)
         self.assertEqual(
-            report["tool"], {"name": "change-harness", "version": "0.2.0"}
+            report["tool"], {"name": "change-harness", "version": "0.3.0"}
         )
         self.assertEqual(report["verdict"], "INCOMPLETE")
         self.assertEqual(report["conclusion"], "action_required")

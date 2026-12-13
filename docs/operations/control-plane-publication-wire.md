@@ -85,9 +85,10 @@ successful publication, not merely that a non-success status was written.
 
 ## Operational limits
 
-- The intake store in this slice is still the in-memory
-  `InMemoryPublicationRequestStore`. There is no SQLite publication queue or
-  schema migration yet.
+- The in-memory `InMemoryPublicationRequestStore` remains for tests and the
+  skeleton. `SQLitePublicationRequestStore` provides a durable, tenant-scoped,
+  idempotent publication queue for publisher/merger workers without changing
+  the control-plane read-model schema.
 - There is no HTTP endpoint for publication or merge, and `create_app` does not
   import the role packages. A separate worker process must own each role.
 - The coordinator does not supervise retries. A retry after a lost store update
