@@ -1,0 +1,238 @@
+{
+  "base": {
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tree": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "candidate_tree": {
+    "strategy": "merge",
+    "tree": "dddddddddddddddddddddddddddddddddddddddd"
+  },
+  "change_ref": "owner/repo#1",
+  "collection_digest": "sha256:d4e91d68b694df4a91ccc324e93b34c514ac5b6ff2ac1c5d9469c98138374c22",
+  "conflicts": [],
+  "coverage": {
+    "executed": [
+      "verifier",
+      "test",
+      "policy",
+      "scan",
+      "review"
+    ],
+    "observed": [],
+    "reasons": [],
+    "unobserved": []
+  },
+  "diff_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "epoch": 7,
+  "freeze_record_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "freeze_seq": 1,
+  "head": {
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "tree": "cccccccccccccccccccccccccccccccccccccccc"
+  },
+  "items": [
+    {
+      "coverage": {
+        "executed": [
+          "verifier"
+        ],
+        "observed": [],
+        "reasons": [],
+        "unobserved": []
+      },
+      "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "epoch": 7,
+      "expires_at": "2027-01-01T00:00:00Z",
+      "kind": "verifier",
+      "nonce": "nonce-verifier",
+      "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000a",
+      "signer": {
+        "identity": "verifier",
+        "key_id": "verifier-key",
+        "kind": "workload"
+      },
+      "subject": {
+        "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "candidate_tree": "dddddddddddddddddddddddddddddddddddddddd",
+        "diff_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "head_tree": "cccccccccccccccccccccccccccccccccccccccc",
+        "policy_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "repo": "owner/repo"
+      },
+      "type": "https://slsa.dev/provenance/v1"
+    },
+    {
+      "coverage": {
+        "executed": [
+          "test"
+        ],
+        "observed": [],
+        "reasons": [],
+        "unobserved": []
+      },
+      "digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+      "epoch": 7,
+      "expires_at": "2027-01-01T00:00:00Z",
+      "kind": "test",
+      "nonce": "nonce-test",
+      "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000b",
+      "signer": {
+        "identity": "verifier",
+        "key_id": "verifier-key",
+        "kind": "workload"
+      },
+      "subject": {
+        "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "candidate_tree": "dddddddddddddddddddddddddddddddddddddddd",
+        "diff_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "head_tree": "cccccccccccccccccccccccccccccccccccccccc",
+        "policy_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "repo": "owner/repo"
+      },
+      "type": "change-harness/test-report/v1"
+    },
+    {
+      "coverage": {
+        "executed": [
+          "policy"
+        ],
+        "observed": [],
+        "reasons": [],
+        "unobserved": []
+      },
+      "digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+      "epoch": 7,
+      "expires_at": "2027-01-01T00:00:00Z",
+      "kind": "policy",
+      "nonce": "nonce-policy",
+      "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000c",
+      "signer": {
+        "identity": "verifier",
+        "key_id": "verifier-key",
+        "kind": "workload"
+      },
+      "subject": {
+        "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "candidate_tree": "dddddddddddddddddddddddddddddddddddddddd",
+        "diff_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "head_tree": "cccccccccccccccccccccccccccccccccccccccc",
+        "policy_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "repo": "owner/repo"
+      },
+      "type": "change-harness/policy-decision/v1"
+    },
+    {
+      "coverage": {
+        "executed": [
+          "scan"
+        ],
+        "observed": [],
+        "reasons": [],
+        "unobserved": []
+      },
+      "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+      "epoch": 7,
+      "expires_at": "2027-01-01T00:00:00Z",
+      "kind": "scan",
+      "nonce": "nonce-scan",
+      "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000d",
+      "signer": {
+        "identity": "security",
+        "key_id": "security-key",
+        "kind": "workload"
+      },
+      "subject": {
+        "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "candidate_tree": "dddddddddddddddddddddddddddddddddddddddd",
+        "diff_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "head_tree": "cccccccccccccccccccccccccccccccccccccccc",
+        "policy_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "repo": "owner/repo"
+      },
+      "type": "change-harness/dependency-scan/v1"
+    },
+    {
+      "coverage": {
+        "executed": [
+          "review"
+        ],
+        "observed": [],
+        "reasons": [],
+        "unobserved": []
+      },
+      "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+      "epoch": 7,
+      "expires_at": "2027-01-01T00:00:00Z",
+      "kind": "review",
+      "nonce": "nonce-review",
+      "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000e",
+      "signer": {
+        "identity": "seat-a",
+        "key_id": "seat-a",
+        "kind": "seat"
+      },
+      "subject": {
+        "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "candidate_tree": "dddddddddddddddddddddddddddddddddddddddd",
+        "diff_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "head_tree": "cccccccccccccccccccccccccccccccccccccccc",
+        "policy_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "repo": "owner/repo"
+      },
+      "type": "change-harness/review-attestation/v1"
+    },
+    {
+      "coverage": {
+        "executed": [
+          "review"
+        ],
+        "observed": [],
+        "reasons": [],
+        "unobserved": []
+      },
+      "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+      "epoch": 7,
+      "expires_at": "2027-01-01T00:00:00Z",
+      "kind": "review",
+      "nonce": "nonce-review",
+      "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000f",
+      "signer": {
+        "identity": "seat-b",
+        "key_id": "seat-b",
+        "kind": "seat"
+      },
+      "subject": {
+        "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "candidate_tree": "dddddddddddddddddddddddddddddddddddddddd",
+        "diff_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "head_tree": "cccccccccccccccccccccccccccccccccccccccc",
+        "policy_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "repo": "owner/repo"
+      },
+      "type": "change-harness/review-attestation/v1"
+    }
+  ],
+  "ledger_checkpoint_seq": 17,
+  "policy": {
+    "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "engine": "fixture",
+    "epoch": 7,
+    "id": "fixture-r2",
+    "version": 1
+  },
+  "repo": "owner/repo",
+  "root_checkpoint_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "root_checkpoint_seq": 42,
+  "root_checkpoint_state": "active",
+  "root_manifest_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+  "schema": "change-harness/evidence-collection/v1",
+  "seat_registry_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "seat_registry_epoch": 7,
+  "seat_registry_version": 1
+}
