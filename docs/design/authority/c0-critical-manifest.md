@@ -117,8 +117,8 @@ For a candidate change, the kernel must:
 4. Verify the merge actuator is the required App/check/ruleset binding.
 5. Verify the hidden oracle runner/test digest.
 6. Verify the per-change C0Approval: root threshold + two distinct C0-scoped
-   seats (at least one verified independent/security)
-   seats, same candidate/policy/epoch/C0-path/evidence, nonce, TTL, revocation.
+   seats (at least one verified independent/security), same candidate/policy/
+   epoch/C0-path/evidence, nonce, TTL, revocation.
 7. If any check fails, deny. A missing manifest is the legacy mode, never a
    pass for a C0-C path.
 
@@ -209,7 +209,7 @@ The preview is a design aid, not a manifest. It must not be copied into
 - Exact kernel boundary and entrypoint.
 - Hidden oracle runner/image ownership.
 - R2 lock location and signing/update owner.
-- Root threshold (1-of-1 now; 2-of-3 target).
+- Root threshold: 2-of-3 minimum for any C0; Basic/1-of-1 cannot process C0.
 - Whether C0-S policy/schema can share the C0-C manifest transaction or must
   be a separate policy envelope.
 

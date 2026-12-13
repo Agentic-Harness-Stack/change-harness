@@ -95,7 +95,7 @@ LandingPort:
     {entry_ref, candidate_tree, strategy, group_id} | unsupported
   activate(entry_ref, landing_object_id, permit_digest) -> entry_ref
   candidate(landing_group) -> {candidate_tree, strategy, members} | unsupported
-  enqueue(entry_ref, permit_digest, idempotency_key) -> entry_ref
+  enqueue(entry_ref, landing_object_id, permit_digest, idempotency_key) -> entry_ref
   dequeue/invalidate(entry_ref)
   landing(entry_ref, attempt, fencing_token) -> {landed_commit, landed_tree, members}
   revert(landing_ref) -> new_change_ref | unsupported
@@ -143,10 +143,10 @@ must state the weaker coverage; it cannot claim landing authority.
 | `RESERVED` | `LandingPort.reserve` returns entry_ref + candidate tree; no permit yet | `(change_id, reserve_key)` | unsupported → `OBSERVED`/`CLOSED` |
 | `VERIFIED` | candidate-bound evidence/provenance valid, unexpired | `(candidate_tree, collection_digest, provenance_digest)` | fail/incomplete → `OBSERVED`/`CLOSED` |
 | `ADJUDICATED` | deterministic policy + quorum → ALLOW/DENY/INCOMPLETE | `(policy_digest, authority_set_hash, evidence_digest)` | DENY/INCOMPLETE → `OBSERVED`/`CLOSED` |
-| `PERMITTED` | issue signed permit with landing_object_id, TTL, threshold proof; issuance is recorded/CAS-guarded | `(landing_object_id, permit_id)` | expiry → `EXPIRED` |
-| `ACTIVE` | `LandingPort.activate(entry_ref, landing_object_id, permit_digest, attempt, fence)` | `(landing_object_id, entry_ref, permit_digest)` | queue reshuffle → `REVERIFY`; base move → `INVALIDATED`; permit re-issue → `SUPERSEDED` |
+| `PERMITTED` | issue signed permit with landing_object_id, TTL, threshold proof, and `decision_receipt_digest`; issuance is recorded/CAS-guarded | `(landing_object_id, permit_id, decision_receipt_digest)` | expiry → `EXPIRED` |
+| `ACTIVE` | `LandingPort.activate(entry_ref, landing_object_id, permit_digest)` | `(landing_object_id, entry_ref, permit_digest)` | queue reshuffle → `REVERIFY`; base move → `INVALIDATED`; permit re-issue → `SUPERSEDED` |
 | `REVERIFY` | candidate/policy/evidence changed after reservation; re-run verifier/adjudicator | `(landing_object_id, candidate_tree)` | fail → `INVALIDATED`/`CLOSED` |
-| `QUEUED` | entry is merge-eligible; ledger/queue lease acquired | `(entry_ref, landing_object_id, epoch)` | base move → `INVALIDATED`; candidate change → `REVERIFY` |
+| `QUEUED` | provider queue entry only; no ledger lease (ledger `LEASE_ACQUIRED` happens at `LANDING`) | `(landing_object_id, entry_ref, permit_digest)` | wait → `LANDING`; provider queue loss → re-enqueue idempotently; permit expiry → `EXPIRED`; dequeue → `ABANDONED` |
 | `LANDING` | `LEASE_ACQUIRED(slot, attempt, lease_owner, lease_deadline, fencing_token)`; `CONSUMED` is written only after forge confirmation of merge (or reconciliation confirms landed) | `(landing_object_id, slot, attempt, fencing_token)` | crash → reconcile; lease expiry before merge → `LEASE_EXPIRED`; not landed + permit expired → `ABANDONED`; landed mismatch → `INCIDENT`; freeze → `FROZEN` |
 | `LANDED` | forge reports landed commit + tree | `(merge_commit, landing_object_id)` | no report → reconcile |
 | `VERIFIED_LANDING` | landed tree == candidate tree; member set matches | `(merge_commit, tree, members)` | mismatch → `INCIDENT`/`REVERT_PENDING` |

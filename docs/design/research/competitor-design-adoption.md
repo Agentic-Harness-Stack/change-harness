@@ -204,8 +204,8 @@ verifier_provenance_digest: ... | null
 evidence_collection_digest, evidence_summary_digest
 seat_registry_digest, seat_registry_version, seat_registry_epoch
 landing_object_id: ... | null
-permit_id: ... | null
-ledger: {seq, anchor} | null
+decision_id: ...
+independence_class: claimed | verified
 evidence_expires_at, provenance_expires_at
 issued_at, expires_at, nonce
 policy_decision: allow | deny | escalate

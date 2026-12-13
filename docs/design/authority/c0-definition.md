@@ -36,9 +36,9 @@ manifest, not a directory convention, is the authoritative range. It contains:
 | Hidden oracle | Hidden/admission test code, runner image/harness digest and isolation boundary | It is the authoritative source of "green" |
 
 C0-C paths cannot be changed by a standing grant or by a C0-scoped seat quorum
-alone. Every C0-C change requires a per-change C0Approval: root threshold + two
-C0-scoped seat proofs, bound to the exact candidate/policy/epoch/C0-path/
-evidence. A root-only or singleton approval is invalid. C0-C is intentionally
+alone. Every C0-C change requires a per-change C0Approval: root threshold + two C0-scoped seat proofs (at least one
+verified independent/security), bound to the exact candidate/policy/epoch/
+C0-path/evidence. A root-only or singleton approval is invalid. C0-C is intentionally
 small; if a change does not affect these capabilities, it does not belong here.
 
 ### C0-Scoped (C0-S): bounded authority, same per-change approval

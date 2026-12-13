@@ -133,7 +133,7 @@ unique; signature covers the DSSE PAE; provenance is not expired.
       "payload_digest": "sha256:<payload>",
       "signer": {"kind": "workload", "identity": "https://change-harness.dev/verifier/<deployment>", "key_id": "<verifier-key>"},
       "subject": {"repo": "owner/repo", "base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "diff_digest": "sha256:<diff>", "policy_digest": "sha256:<policy>"},
-      "coverage": {"executed": ["unit", "integration"], "observed": [], "unobserved": []},
+      "coverage": {"executed": ["unit", "integration"], "observed": [], "unobserved": [], "reasons": []},
       "expires_at": "2026-12-10T16:00:00Z",
       "nonce": "<nonce-test>",
       "epoch": 7

@@ -86,14 +86,12 @@ separate:
 
 - The permit references the evidence/ACA digest; ACA never references a permit
   (no circularity).
-- The permit carries the canonical landing object: repo/change,
-  base/head/candidate tree, policy digest, evidence collection + summary
-  digests, verifier provenance digest, review attestations, seat-registry
-  digest/version/epoch, root manifest/epoch, root checkpoint seq/digest/state, freeze_seq/digest,
-  ledger checkpoint seq/digest, threshold proof, evidence/provenance expiry, landing
-  group/members, nonce, expiry, and audience. The canonical schema is
-  [landing authority](../admission/landing-authority.md) §1; the permit does not
-  re-list fields indefinitely.
+- The permit carries `landing_object_id` (the subject fields only, per
+  [landing authority](../admission/landing-authority.md) §1) plus a
+  `permit_envelope`: seat/root registry/epoch, root/ledger checkpoint,
+  freeze, threshold/C0 proofs, decision_receipt_digest, evidence/provenance
+  expiry, nonce, expiry, and audience. The subject and envelope are separate; the permit does not re-list
+  fields indefinitely.
 - A decision receipt uses a DSSE envelope in the target profile; signatures are
   over the DSSE PAE and never inside the payload. It is not authority. A consumer must verify the separate
   permit and ledger consumption.
