@@ -17,7 +17,9 @@
     "test:debug": "playwright test --config playwright.config.ts --debug",
     "report": "playwright show-report playwright-report/prototype",
     "report:production": "playwright show-report playwright-report/production",
-    "install:browsers": "playwright install chromium"
+    "install:browsers": "playwright install chromium",
+    "test:cross-browser": "playwright test --config playwright.cross-browser.config.ts",
+    "install:cross-browser": "playwright install --with-deps firefox webkit"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
