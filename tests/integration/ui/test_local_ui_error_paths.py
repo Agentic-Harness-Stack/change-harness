@@ -384,8 +384,8 @@ class WorkspaceValidationErrorTests(UiErrorServerTestCase):
                 self.assertEqual(status, 400)
                 self.assert_error(
                     json.loads(body),
-                    "ui.workspace.path_required",
-                    "path is required",
+                    "ui.workspace.source_required",
+                    "a repository URL or local path is required",
                 )
 
     def test_add_repo_rejects_a_missing_or_non_checkout_directory(self) -> None:
@@ -396,8 +396,8 @@ class WorkspaceValidationErrorTests(UiErrorServerTestCase):
         self.assertEqual(status, 400)
         self.assert_error(
             json.loads(body),
-            "ui.workspace.add_failed",
-            f"not a directory: {missing.name}",
+            "ui.workspace.path_missing",
+            "local repository path does not exist",
         )
 
         plain = Path(self.tmp.name) / "plain-directory"
@@ -408,8 +408,8 @@ class WorkspaceValidationErrorTests(UiErrorServerTestCase):
         self.assertEqual(status, 400)
         self.assert_error(
             json.loads(body),
-            "ui.workspace.add_failed",
-            f"not a git checkout or change-harness repository: {plain.name}",
+            "ui.workspace.path_invalid",
+            "local path is not a git checkout or change-harness repository",
         )
 
     def test_add_repo_rejects_an_embedded_nul_path(self) -> None:
@@ -419,8 +419,8 @@ class WorkspaceValidationErrorTests(UiErrorServerTestCase):
         self.assertEqual(status, 400)
         self.assert_error(
             json.loads(body),
-            "ui.workspace.add_failed",
-            "invalid repository path",
+            "ui.workspace.source_invalid",
+            "repository source contains a NUL",
         )
         self.assertNotIn(b"\x00", body)
 

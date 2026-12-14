@@ -4340,7 +4340,6 @@
     $("add-repo-dialog").hidden = false;
     $("add-repo-error").hidden = true;
     $("repo-path").value = "";
-    $("repo-name").value = "";
     setShellInert(true);
     setTimeout(() => $("repo-path").focus(), 0);
   }
@@ -4354,22 +4353,23 @@
 
   async function submitAddRepo(event) {
     event.preventDefault();
-    const path = $("repo-path").value.trim();
-    const fullName = $("repo-name").value.trim();
+    const source = $("repo-path").value.trim();
     const errorNode = $("add-repo-error");
     errorNode.hidden = true;
-    if (!path) {
-      errorNode.textContent = "请输入本地路径";
+    if (!source) {
+      errorNode.textContent = "请输入 GitHub/GitLab URL 或本地绝对路径";
       errorNode.hidden = false;
       return;
     }
     const submit = event.target.querySelector("button[type=submit]");
+    const originalLabel = submit.textContent;
     submit.disabled = true;
+    submit.textContent = "检测中…";
     try {
       const result = await apiRequest("/api/v1/workspace/repos", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path, full_name: fullName || undefined }),
+        body: JSON.stringify({ source }),
       });
       closeAddRepo();
       toast("仓库已添加");
@@ -4380,6 +4380,7 @@
       errorNode.hidden = false;
     } finally {
       submit.disabled = false;
+      submit.textContent = originalLabel;
     }
   }
 

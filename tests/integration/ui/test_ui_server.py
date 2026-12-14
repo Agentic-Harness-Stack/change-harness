@@ -494,6 +494,37 @@ class UiServerTests(unittest.TestCase):
         )
         self.assertEqual(status, 403)
 
+    def test_workspace_adds_a_hosted_source_after_clone(self) -> None:
+        clone = self.root / "hosted-clone"
+        write(
+            clone / "change-harness.yaml",
+            "schema: change-harness/consumer/v0.1\n"
+            "repo: ralf003/PPTForge\n"
+            "mode: shadow\n"
+            "layout: lightweight\n"
+            "autonomy: R0\n"
+            "profile: profiles/change-harness.json\n",
+        )
+        payload = json.dumps(
+            {"source": "https://github.com/ralf003/PPTForge"}
+        ).encode("utf-8")
+        with mock.patch.object(
+            ui_server, "materialize_repo_source", return_value=clone
+        ):
+            status, _headers, body = self.request(
+                "/api/v1/workspace/repos",
+                method="POST",
+                body=payload,
+                content_type="application/json",
+                origin=f"http://127.0.0.1:{self.port}",
+            )
+        self.assertEqual(status, 201)
+        added = json.loads(body)
+        self.assertEqual(added["source"]["kind"], "hosted")
+        self.assertEqual(added["source"]["full_name"], "ralf003/PPTForge")
+        self.assertEqual(added["repo"]["full_name"], "ralf003/PPTForge")
+        self.assertEqual(len(self.server.workspace.entries()), 2)
+
     def test_admissions_reads_interactive_ledger(self) -> None:
         write(
             self.root / "ledger" / "events.jsonl",

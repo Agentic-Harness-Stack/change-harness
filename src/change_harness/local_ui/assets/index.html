@@ -130,20 +130,16 @@
         <h2 id="add-repo-title">添加仓库</h2>
         <button id="add-repo-close" class="btn btn-icon" type="button" aria-label="关闭">×</button>
       </div>
-      <p id="add-repo-copy" class="muted">输入本地检出的绝对路径。只写本地工作区注册表，不创建 App、密钥或 root。</p>
-      <p class="muted small">本地控制台只读取本地配置、验证配置和账本，不使用 GitHub token；远程安装发现尚未实现。</p>
+      <p id="add-repo-copy" class="muted">输入 GitHub/GitLab 仓库 URL，或本地代码的绝对路径。URL 会在本机 clone；本地路径直接纳管。</p>
+      <p class="muted small">托管仓库需要本机 git 和相应凭据；token/私钥不会进入浏览器。本地未托管代码也可以先纳管，但不会声称远程保护。</p>
       <label class="field">
-        <span>本地路径</span>
-        <input id="repo-path" type="text" spellcheck="false" placeholder="/home/you/src/repo" required>
-      </label>
-      <label class="field">
-        <span>owner/name（可选）</span>
-        <input id="repo-name" type="text" spellcheck="false" placeholder="owner/name">
+        <span>仓库地址</span>
+        <input id="repo-path" type="text" spellcheck="false" placeholder="https://github.com/owner/repo 或 /home/you/src/repo" required>
       </label>
       <p id="add-repo-error" class="notice notice-danger" role="alert" hidden></p>
       <div class="dialog-actions">
         <button id="add-repo-cancel" class="btn btn-ghost" type="button">取消</button>
-        <button class="btn btn-primary" type="submit">添加</button>
+        <button class="btn btn-primary" type="submit">添加并检测</button>
       </div>
     </form>
   </div>
