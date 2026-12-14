@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 from change_harness.evidence.canonical import canonical_bytes
@@ -23,6 +24,13 @@ KIND_TO_STAGE = {
     "policy": "verifier",
     "scan": "security",
     "review": "review",
+}
+KIND_TO_REQUIREMENT = {
+    "verifier": "verifier_provenance",
+    "test": "test",
+    "policy": "policy_decision",
+    "scan": "dependency_scan",
+    "review": "review_attestation",
 }
 REQUIRED_TO_KIND = {
     "verifier_provenance": "verifier",

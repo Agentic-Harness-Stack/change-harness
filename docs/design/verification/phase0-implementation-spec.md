@@ -34,9 +34,11 @@ Required behavior:
   replay are denied;
 - permit/ledger/receipt bind the same decision/approval digests.
 
-Current code area to verify before editing: `verification/root_approval.py`,
-`verification/verify.py`, `policy/roles.py`, `spec/admission/schemas/root-approval.schema.json`,
-`tests/unit/admission/test_verify_documents_characterization.py`.
+Current code area to verify before editing: `root/c0_approval.py`,
+`verification/root_approval.py`, `verification/verify.py`, `policy/roles.py`,
+`spec/admission/schemas/root-approval.schema.json`, seat-registry loaders, and
+`tests/unit/admission/test_verify_documents_characterization.py`. Bind the seat
+registry digest/version/epoch into C0Approval/permit/receipt.
 
 Acceptance tests:
 
@@ -87,7 +89,9 @@ Required behavior:
 - required test inputs/config are base-controlled/hidden or digest-pinned;
 - candidate changes to `conftest.py`, `sitecustomize.py`, `.pth`, pytest config,
   or startup hooks invalidate the required test or escalate C0-C;
-- ordinary test/fixture edits remain R2 and invalidate the required test.
+- R1 pilot scope is tests-only + docs/non-runtime; ordinary test/fixture edits
+  remain R1 but invalidate the required hidden/base oracle; startup hooks/config
+  that can alter the result are C0-C.
 
 Acceptance tests:
 
@@ -136,7 +140,8 @@ Acceptance tests:
 
 Required behavior:
 
-- R1 selects one registered reviewer seat and R1 evidence policy;
+- R1 pilot selects one registered reviewer seat and tests-only/docs scope;
+  same-operator/self-review residual risk is recorded;
 - R2+ remains blocked until author/operator exclusion and role quorum exist;
 - v0.2 candidate tree is used for R1; v0.1 head-tree result is not accepted for
   new R1 permits;

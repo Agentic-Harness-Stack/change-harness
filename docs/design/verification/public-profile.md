@@ -1,10 +1,12 @@
 # Public evidence profile
 
-Status: **design source for published public draft v1**, 2026-12-13. The
+Status: **design source for published public draft v1**, 2026-12-14. The
 normative publication now lives at
 [`spec/public/profile.md`](../../../spec/public/profile.md); this page remains
-the design rationale and links to it. Publication is not a conformance claim and
-does not imply an external implementation exists.
+the design rationale and links to it. The publication is owner-bootstrap, not a
+root-signed C0 approval; a Standard 2-of-3 root is still required for C0/live.
+It is not a conformance claim and does not imply an external implementation
+exists.
 
 Related: [design contract](../design-contract.md),
 [EvidenceCollection](evidence-collection.md),
@@ -72,9 +74,9 @@ Planned payload types (draft; schema `$id` is not yet published):
 
 A **design draft** of the EvidenceCollection schema is
 [schemas/evidence-collection.schema.json](schemas/evidence-collection.schema.json);
-it is not a published C0 schema. Schema `$id`s must be immutable and versioned by path (for example
-`https://change-harness.dev/schema/evidence-collection/v1`). Adding an
-incompatible field creates a new version; it never edits an existing `$id`.
+it is not a published C0 schema. The published v1 schemas use
+`https://changeharness.dev/spec/public/v1/...`; incompatible changes add a v2
+path and never edit v1. D6 neutral namespace remains open.
 
 ## 3. Subject and evidence item fields
 
