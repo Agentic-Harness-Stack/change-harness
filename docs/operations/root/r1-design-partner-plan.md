@@ -45,7 +45,9 @@ Do not start the ceremony until these are implementation-tested:
 - [ ] R1 routing + one reviewer seat; candidate-tree permit path;
 - [ ] freeze/unfreeze and disable/rollback path.
 
-Until these pass, B is a plan, not a live deployment.
+Until these pass, B is a plan, not a live deployment. The implementation
+acceptance detail is in
+[Phase 0 implementation spec](../../design/verification/phase0-implementation-spec.md).
 
 ## 3. Phase 1: Standard 2-of-3 root ceremony
 

@@ -79,6 +79,7 @@ in the ADR index/status JSON.
 | [verification/README.md](verification/README.md) | index | Directory/index navigation. |
 | [verification/evidence-collection.md](verification/evidence-collection.md) | target | Target design; enforce-mode only, not live in v0.1. |
 | [verification/public-profile.md](verification/public-profile.md) | target | Draft public wire profile; no published schema/vector yet. |
+| [verification/phase0-implementation-spec.md](verification/phase0-implementation-spec.md) | target | R1 Phase 0 code-gate spec; not an implementation or live claim. |
 | [verification/formal/README.md](verification/formal/README.md) | target | Formal-model index; not a proof certificate. |
 | [verification/schemas/README.md](verification/schemas/README.md) | target | Draft schema index; not published C0 schema. |
 | [verification/fixtures/public-profile-bundles/README.md](verification/fixtures/public-profile-bundles/README.md) | target | Decision/Landing receipt and bundle examples for public schemas. |
