@@ -267,9 +267,14 @@ jobs:
 
   ui-cross-browser:
     # Firefox/WebKit production smoke gate. Deliberately non-required; the
-    # Chromium gate remains the merge-blocking browser check.
+    # Chromium gate remains the merge-blocking browser check. WebKit refuses
+    # __Host- Secure cookies on loopback HTTP, so this job uses a test-only
+    # non-prefixed cookie to exercise the authenticated UI over HTTP; the
+    # Chromium job still exercises the production __Host- cookie.
     timeout-minutes: 30
     runs-on: ubuntu-latest
+    env:
+      CH_UI_TEST_COOKIE_NAME: ch_session
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce

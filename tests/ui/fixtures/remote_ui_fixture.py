@@ -24,6 +24,8 @@ import threading
 import time
 from pathlib import Path
 
+import os
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 for candidate in (REPO_ROOT / "services/control-plane/src", REPO_ROOT / "src"):
     if str(candidate) not in sys.path:
@@ -174,6 +176,9 @@ def exchange_code(_code: str) -> object:
 
 
 def build_ui(scenario: str = "default") -> tuple[object, str]:
+    cookie_name = os.environ.get("CH_UI_TEST_COOKIE_NAME")
+    if cookie_name:
+        web.SESSION_COOKIE_NAME = cookie_name
     oauth = auth.GitHubOAuth(
         auth.GitHubOAuthConfig(
             client_id="ui-browser-client-id",
@@ -248,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
                     "value": session_token,
                     "domain": "127.0.0.1",
                     "path": "/",
-                    "secure": True,
+                    "secure": not bool(os.environ.get("CH_UI_TEST_COOKIE_NAME")),
                     "httpOnly": True,
                     "sameSite": "Lax",
                 },
