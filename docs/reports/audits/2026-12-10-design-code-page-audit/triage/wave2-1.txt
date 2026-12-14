@@ -1,0 +1,10 @@
+docs/design/adoption/live-enablement-decision.md
+docs/design/authority/root-continuity.md
+docs/design/verification/fixtures/README.md
+docs/design/verification/fixtures/public-profile-negative/README.md
+docs/design/verification/formal/README.md
+docs/design/verification/phase0-implementation-spec.md
+docs/operations/pilots/pptforge-true-release.md
+docs/operations/root/r1-design-partner-plan.md
+docs/operations/root/r1-repo-onboarding.md
+docs/releases/v0.3.md

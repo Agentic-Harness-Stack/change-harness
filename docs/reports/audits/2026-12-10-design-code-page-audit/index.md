@@ -35,9 +35,9 @@ the audit base. It is valid YAML at current main, but the line-based pin check
 still has no strict YAML/format refusal; see
 `plans/sync-drift-implementation-fixes.md`.
 
-- Pages inventoried: 508 (199 audit baseline + 309 current-main pages; 38 new design/operations pages audited; 10 doc drift pages repaired)
-- Design-bearing triage: 183 / 508 pages
-- Claims extracted: 183 pages / 3045 claims
+- Pages inventoried: 573 (508 coverage baseline + 65 new pages; 19 additional design/operations pages audited)
+- Design-bearing triage: 202 / 573 pages
+- Claims extracted: 202 pages / ~4,000 claims
 - Code-verified: 69 current/mixed pages at base
 - Design-evaluated: 29 target pages at base
 - Structurally screened: 46 historical/research/index/governance/report/transitional pages
