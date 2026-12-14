@@ -7,7 +7,7 @@
 # package index:
 #
 #   docker build -f deploy/control-plane/Dockerfile \
-#     -t change-harness-control-plane:0.3.1 .
+#     -t change-harness-control-plane:0.3.2 .
 #
 # The image installs the core `change-harness` wheel and the separate
 # `change-harness-control-plane` distribution (with its `server` extra) into
@@ -26,7 +26,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 LABEL org.opencontainers.image.title="change-harness-core-control-plane" \
       org.opencontainers.image.description="Change Harness CLI and optional control-plane service in one image" \
-      org.opencontainers.image.version="0.3.1" \
+      org.opencontainers.image.version="0.3.2" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 # Git is a runtime dependency for the CLI's ledger and evidence commands.

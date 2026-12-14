@@ -1,6 +1,6 @@
 # PPTForge True-Release Gate
 
-Status: **not live / evidence checklist only**. `v0.3.1` is a pre-release.
+Status: **not live / evidence checklist only**. `v0.3.2` is a pre-release.
 This page turns the matching issue into an executable owner checklist; it does
 not create a release, tag, deployment, or true-release claim.
 
@@ -18,7 +18,7 @@ publishing preview tags as pre-releases and `true_release` must remain false.
 
 | # | Gate | Evidence to record | Owner |
 |---|---|---|---|
-| 1 | Install published artifact | `uv tool install change-harness==0.3.1` (or published wheel) and `ch version` = `0.3.1` | deployment operator |
+| 1 | Install published artifact | `uv tool install change-harness==0.3.2` (or published wheel) and `ch version` = `0.3.2` | deployment operator |
 | 2 | Generate/review candidates | `ch setup` / Local Console setup form produces a reviewed candidate diff | product owner |
 | 3 | PPTForge root | root public material committed; root is the only trust anchor; signed registry/grant verify | root principal |
 | 4 | Reviewer seats | three independent public keys/runners registered; 2-of-3 attestations verify | reviewer owners |

@@ -4,7 +4,22 @@ All notable changes to Change Harness are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release tags follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with preview suffixes.
 
-## [0.3.1] - 2026-12-13 (preview; not a true release)
+## [0.3.2] - 2026-12-14 (preview; not a true release)
+
+### Fixed
+
+- Re-cut the consumer setup preview after the invalid `v0.3.1` artifact: the
+  tag now points at a valid `root/gates.lock` and the reviewed setup form.
+- Setup form security: server-side secret rejection, path/credential scrubbing,
+  self-hosted refusal, atomic rollback, truthful partial-write reporting, and
+  a fixed `base-ref` caller.
+- Setup form UX/accessibility: optional step-1 placement, persistent post-write
+  actions, required/aria semantics, first-invalid focus, form-level 1280/1440
+  overflow, and light/dark axe coverage.
+- The release workflow marks `true_release: false` previews as GitHub
+  pre-releases automatically.
+
+## [0.3.1] - 2026-12-13 (preview; not a true release; invalid tag artifact)
 
 ### Added
 
