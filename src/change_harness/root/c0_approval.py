@@ -1,56 +1,27 @@
-#!/usr/bin/env python3
-"""Read-only prototype of the per-change C0 approval threshold rules.
+"""Per-change C0 approval verification primitives.
 
-This is a design/test aid, not production authority. It verifies:
-- a root threshold over the exact C0 approval payload;
-- two distinct C0-scoped seat proofs with distinct principals/keys;
-- expiry and one-shot nonce;
-- rejection of root-only, one-seat, duplicate, wrong-payload and replayed approvals.
-
-It uses the local openssl CLI only for ECDSA verification in tests.
+This module is not yet wired into the C0 admission path. It provides the pure
+payload/seat/threshold rules so the verifier can be migrated without embedding
+policy in a CLI. Signature verification is injected by the caller.
 """
 
 from __future__ import annotations
 
-import base64
 import json
-import subprocess
-import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Protocol
+
+SignatureVerifier = Callable[[bytes, str, Path], bool]
 
 
 def canonical_payload(payload: dict[str, Any]) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
 
 
-def _verify_signature(payload: bytes, signature_b64: str, public_key: Path) -> bool:
-    with tempfile.TemporaryDirectory() as raw:
-        data = Path(raw) / "payload"
-        sig = Path(raw) / "sig"
-        data.write_bytes(payload)
-        sig.write_bytes(base64.b64decode(signature_b64))
-        result = subprocess.run(
-            [
-                "openssl",
-                "dgst",
-                "-sha256",
-                "-verify",
-                str(public_key),
-                "-signature",
-                str(sig),
-                str(data),
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        return result.returncode == 0
-
-
 @dataclass(frozen=True)
-class Proof:
+class C0Proof:
     role: str
     key_id: str
     public_key: Path
@@ -59,7 +30,11 @@ class Proof:
     principal: str | None = None
 
 
-class NonceStore:
+class NonceStore(Protocol):
+    def consume(self, nonce: str) -> bool: ...
+
+
+class InMemoryNonceStore:
     def __init__(self) -> None:
         self._used: set[str] = set()
 
@@ -72,13 +47,15 @@ class NonceStore:
 
 def verify_c0_approval(
     payload: dict[str, Any],
-    proofs: list[Proof],
+    proofs: list[C0Proof],
+    verify_signature: SignatureVerifier,
     *,
     root_threshold: int = 2,
     seat_threshold: int = 2,
     now: datetime | None = None,
     nonce_store: NonceStore | None = None,
 ) -> list[str]:
+    """Return an empty list only when the per-change C0 approval is valid."""
     errors: list[str] = []
     now = now or datetime.now(timezone.utc)
     for field in (
@@ -99,9 +76,10 @@ def verify_c0_approval(
             errors.append(f"missing payload field: {field}")
     if errors:
         return errors
+
     try:
-        expires = datetime.fromisoformat(payload["expires_at"].replace("Z", "+00:00"))
-        issued = datetime.fromisoformat(payload["issued_at"].replace("Z", "+00:00"))
+        expires = datetime.fromisoformat(str(payload["expires_at"]).replace("Z", "+00:00"))
+        issued = datetime.fromisoformat(str(payload["issued_at"]).replace("Z", "+00:00"))
     except ValueError:
         return ["issued_at/expires_at are not ISO-8601"]
     if expires <= now:
@@ -135,7 +113,7 @@ def verify_c0_approval(
     if any(not proof.seat or not proof.principal for proof in seat_proofs):
         errors.append("C0 seat proof lacks seat/principal")
     for proof in proofs:
-        if not _verify_signature(canonical, proof.signature, proof.public_key):
+        if not verify_signature(canonical, proof.signature, proof.public_key):
             errors.append(f"invalid signature for {proof.role}:{proof.key_id}")
     if nonce_store is not None and not nonce_store.consume(str(payload["nonce"])):
         errors.append("C0 approval nonce was already consumed")

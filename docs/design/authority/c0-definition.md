@@ -214,10 +214,10 @@ Acceptance for the design: no C0 standing grant is accepted; C0-S cannot expand
 C0-C or lower `default_risk`; R3 grants cannot cover C0; a C0 change without
 the per-change root threshold plus two distinct C0-scoped seats fails closed.
 
-A test-only prototype (`tests/contract/authority/c0_approval_prototype.py`)
-exercises the target C0Approval rules (two root proofs, two distinct C0-scoped
-seats, expiry, nonce replay, wrong payload). It is not production wiring and
-does not make C0 live; it is a design/acceptance aid.
+`src/change_harness/root/c0_approval.py` now contains the per-change approval
+rules (two root proofs, two distinct C0-scoped seats, expiry, nonce replay,
+wrong payload). It is pinned but **not wired into `verify.py`/`roles.py`** and
+no shipped policy enables it. It does not make C0 live.
 
 ## Migration order
 

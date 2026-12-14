@@ -23,6 +23,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Added
 
+- Add the pinned `src/change_harness/root/c0_approval.py` per-change C0
+  approval verifier and unit tests: root threshold + two distinct C0-scoped
+  seats, expiry and nonce replay. It is not wired into live verification and
+  does not claim C0 live.
 - The Local Console setup page now renders the complete secret-free setup form:
   root principal, harness SHA, profile, base-ref/test settings, required checks,
   and all three reviewer seats. Preview is non-writing; confirmed write uses a
