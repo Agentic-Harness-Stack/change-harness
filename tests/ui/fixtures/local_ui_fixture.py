@@ -75,6 +75,93 @@ def prepare_checkout(root: Path, scenario: str) -> str:
         git(root, "commit", "-qm", "fixture checkout")
         git(root, "branch", "-m", "main")
         return "acme/demo"
+    if scenario == "pptforge-placeholder":
+        write(
+            root / "change-harness.yaml",
+            "schema: change-harness/consumer/v0.1\n"
+            "repo: ralf003/PPTForge\n"
+            "mode: shadow\n"
+            "layout: lightweight\n"
+            "autonomy: R0\n"
+            "branch: main\n"
+            "profile: profiles/change-harness.json\n",
+        )
+        placeholder_profile = {
+            "schema": "change-harness/verification-profile/v0.1",
+            "project": "PPTForge",
+            "phases": {
+                "static": {"command": "REPLACE_WITH_STATIC_COMMAND", "timeout": 300},
+                "tests": {"command": "REPLACE_WITH_TEST_COMMAND", "timeout": 900},
+            },
+            "cadences": {"verify": ["static", "tests"], "merge": ["static", "tests"]},
+            "risks": {"R0": ["static"], "R1": ["static", "tests"]},
+            "capability": {},
+            "autonomy_ceiling": "R0",
+        }
+        write(
+            root / "profiles" / "change-harness.json",
+            json.dumps(placeholder_profile, indent=2, sort_keys=True) + "\n",
+        )
+        write(
+            root / "root" / "lightweight-policy.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/lightweight-policy/v0.1",
+                    "root_fingerprint": "REPLACE_WITH_ROOT_FINGERPRINT",
+                    "valid_from": "REPLACE_WITH_ISO8601_TIMESTAMP",
+                    "valid_until": "REPLACE_WITH_ISO8601_TIMESTAMP",
+                },
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n",
+        )
+        write(
+            root / "root" / "apps.yaml",
+            "schema: change-harness/apps/v0.1\n"
+            "apps:\n"
+            "  - slug: REPLACE_WITH_YOUR_ADJUDICATOR_SLUG\n"
+            "    app_id: 0\n"
+            "    installation_id: 0\n"
+            "    role: adjudicator\n"
+            "  - slug: REPLACE_WITH_YOUR_MERGER_SLUG\n"
+            "    app_id: 0\n"
+            "    installation_id: 0\n"
+            "    role: merger\n",
+        )
+        write(
+            root / "root" / "authority.yaml",
+            "root_principal: REPLACE_WITH_ROOT_PRINCIPAL\n",
+        )
+        write(
+            root / "root" / "trustees.yaml",
+            "trustees:\n"
+            "  - key_id: REPLACE_WITH_TRUSTEE_KEY\n",
+        )
+        write(
+            root / "pyproject.toml",
+            '[project]\nname = "pptforge"\nrequires-python = ">=3.11"\n',
+        )
+        write(root / "tests" / "test_smoke.py", "def test_smoke():\n    assert True\n")
+        write(
+            root / ".github" / "workflows" / "ci.yml",
+            "name: CI\n"
+            "on: [pull_request, push]\n"
+            "jobs:\n"
+            "  quality:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            '        python-version: ["3.11", "3.12", "3.13"]\n'
+            "    steps:\n"
+            "      - run: ruff check src tests\n"
+            "      - run: mypy src\n"
+            "      - run: pytest\n",
+        )
+        git(root, "add", ".")
+        git(root, "commit", "-qm", "pptforge placeholder fixture")
+        git(root, "branch", "-m", "main")
+        return "ralf003/PPTForge"
     # Empty repository: a valid checkout with no consumer config and no
     # commits. The console must render its real unconfigured state.
     git(root, "symbolic-ref", "HEAD", "refs/heads/main")
@@ -135,7 +222,11 @@ def wait_for_url(process: subprocess.Popen[str]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scenario", choices=("configured", "empty"), default="configured")
+    parser.add_argument(
+        "--scenario",
+        choices=("configured", "empty", "pptforge-placeholder"),
+        default="configured",
+    )
     args = parser.parse_args(argv)
 
     stopping = threading.Event()

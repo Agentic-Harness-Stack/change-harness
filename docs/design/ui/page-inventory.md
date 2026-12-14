@@ -469,22 +469,29 @@ production spec 覆盖 evidence drawer 的打开/Escape；其他 drawer 类型�
 “验证配置（自动）”卡片（运行时/版本、依赖管理/锁文件、test/build/static、
 CI 矩阵/检查、要求状态、执行环境）→ 默认折叠的高级详情（来源与 digest）。
 
-**Content priority**：仓库身份与来源；验证配置状态（自动检测/需补充/不兼容/
-本地未托管）；执行环境“尚未绑定 runner”；开始接入。
+**Content priority**：仓库身份与来源；验证配置状态（自动检测/配置未完成/不兼容/
+本地未托管）；“配置检查”具体阻塞项（占位命令、模板占位、未绑定 runner）；
+执行环境“尚未绑定 runner”；开始接入。
 
 **Primary action**：`开始接入`（去 L2）；卡片无输入、无执行、无第二 branch 控件。
 
-**States**：缺 verification → `需补充` + “验证要求待补充”；无 test →
+**States**：缺 verification → `配置未完成` + “配置检查”列出未读取到验证要求；
+占位命令/模板占位/未绑定 runner → `配置未完成` + 具体中文检查项；无 test →
 “可先 R0/shadow，R2 不启用”；runner incompatible → `不兼容` + reason；
 repo source local → 额外 `本地未托管`；检测接口失败 → 检测暂不可用 + 重试。
 
 **Copy matrix**：标题“验证配置（自动）”；只读说明“只读取检测结果；本页不会在
-本机运行测试或执行验证命令”；不出现“保护已生效”或“测试已运行”。
+本机运行测试或执行验证命令”；“配置检查”列出具体阻塞项并提供“使用检测到的 CI
+命令”“绑定现有 CI/runner”“重新检查”；模板 Root/App 行显示“模板占位，未验证/
+未安装”；有占位时预览按钮标注“预览并生成接入配置（仍有占位）”；不出现“需补充”、
+“保护已生效”或“测试已运行”。
 
 **Data contract**：`verification.runtime{language,versions,source}`、
 `dependency_manager`、`lockfiles[{path,digest}]`、`commands{test,build,static}`、
-`matrix[{python}]`、`ci_checks[]`、`ready`、`reason`；可选
-`runner{status,selector,reason}`。字段缺失时不得推测 Python/pytest。
+`matrix[{python}]`、`ci_checks[]`、`ready`、`reason`；新增
+`missing[{code,field,message}]`、`suggestions{static,test,build,source}`；可选
+`runner{status,selector,reason}` 与 `change_harness.template_issues[{field,message}]`。
+字段缺失时不得推测 Python/pytest，占位值不得当作有效命令、root 或已安装 App。
 
 **Handoff**：无写操作；开始接入只导航。测试执行与 runner 绑定不在本页发生。
 
