@@ -1931,7 +1931,7 @@
     window.document.title = `${head.full_name} · 仓库检测 · Change Harness`;
   }
 
-  function taskAction(task, repoId) {
+  function taskAction(task, repoId, suppressScaffold = false) {
     if (task.status === "done") return badge("已完成", "ok");
     const action = task.action || {};
     if (action.kind === "none") return badge(action.label || "等待", "skip");
@@ -1945,6 +1945,7 @@
       });
     }
     if (action.kind === "local" && action.action === "scaffold") {
+      if (suppressScaffold) return badge("等待写入", "warn");
       return el("button", {
         class: "btn btn-primary btn-small",
         type: "button",
@@ -1968,7 +1969,7 @@
     return null;
   }
 
-  function renderTask(task, repoId) {
+  function renderTask(task, repoId, suppressScaffold = false) {
     return el(
       "div",
       { class: "task" },
@@ -1979,7 +1980,7 @@
         taskBadge(task.status)
       ),
       task.detail ? el("p", { class: "task-detail", text: apiText(task.detail) }) : null,
-      el("div", { class: "task-actions" }, taskAction(task, repoId))
+      el("div", { class: "task-actions" }, taskAction(task, repoId, suppressScaffold))
     );
   }
 
@@ -3527,6 +3528,33 @@
     }
     const selected = phases.find((phase) => phase.id === state.setupStep) || phases[0];
     const selectedIndex = Math.max(0, phases.indexOf(selected));
+    const nextScaffoldTask =
+      selected.id === "prepare"
+        ? array(selected.tasks).find(
+            (task) =>
+              task.status !== "done" &&
+              task.action?.kind === "local" &&
+              task.action?.action === "scaffold"
+          )
+        : null;
+    const nextActionPanel = nextScaffoldTask
+      ? el(
+          "div",
+          { class: "callout next-action", attrs: { role: "note" } },
+          el("strong", { text: "下一步：预览并写入本地脚手架" }),
+          el("p", {
+            text:
+              "先确认上方保护分支和自动验证配置；预览不会写入，确认后才生成本地配置。" +
+              "下方“可选候选生成”不是当前步骤，可以先忽略。",
+          }),
+          el("button", {
+            class: "btn btn-primary",
+            type: "button",
+            text: "预览并写入本地脚手架",
+            onclick: () => previewScaffold(repo.repo_id),
+          })
+        )
+      : null;
     const currentIndex = Math.max(0, phases.findIndex((phase) => phase.id === currentPhase));
     const bodyId = `phase-body-${selectedIndex}`;
 
@@ -3627,7 +3655,14 @@
         ? prepareBranchPanel(document)
         : null,
       selected.id === "prepare" ? verificationConfigCard(setupVerificationDocument(document)) : null,
-      el("div", { class: "task-list" }, ...array(selected.tasks).map((task) => renderTask(task, repo.repo_id))),
+      nextActionPanel,
+      el(
+        "div",
+        { class: "task-list" },
+        ...array(selected.tasks).map((task) =>
+          renderTask(task, repo.repo_id, Boolean(nextScaffoldTask))
+        )
+      ),
       el(
         "div",
         { class: "step-recheck" },
