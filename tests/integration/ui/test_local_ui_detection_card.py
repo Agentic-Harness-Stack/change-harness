@@ -92,6 +92,85 @@ class DetectionCardAssetContractTests(unittest.TestCase):
         self.assertIn("（只读）", card)
         self.assertIn("protected_branch", card)
 
+    def test_verification_environment_block_is_on_the_detection_card(self) -> None:
+        card = function_block(self.script, "detectionCard")
+        self.assertIn("detectionVerificationBlock(document)", card)
+        block = function_block(self.script, "detectionVerificationBlock")
+        self.assertIn('"验证执行环境"', block)
+        for label in (
+            "运行时",
+            "运行时来源",
+            "依赖管理",
+            "锁文件",
+            "测试",
+            "构建",
+            "静态检查",
+            "CI 矩阵",
+            "CI 检查项",
+            "原因",
+            "执行目标",
+        ):
+            with self.subTest(label=label):
+                self.assertIn(f'"{label}"', block)
+        for field in (
+            "verification.runtime",
+            "verification.dependency_manager",
+            "verification.lockfiles",
+            "commands.test",
+            "commands.build",
+            "commands.static",
+            "verification.matrix",
+            "verification.ci_checks",
+        ):
+            with self.subTest(field=field):
+                self.assertIn(field, block)
+
+    def test_verification_missing_state_does_not_invent_python_or_pytest(self) -> None:
+        block = function_block(self.script, "detectionVerificationBlock")
+        self.assertIn('"验证要求待补充"', block)
+        self.assertIn("不会推测语言、依赖或测试命令", block)
+        self.assertIn("不会在本机运行测试", block)
+        self.assertNotIn("Python", block)
+        self.assertNotIn("pytest", block)
+
+    def test_verification_readiness_and_reason_are_truthful(self) -> None:
+        readiness = function_block(self.script, "verificationReadiness")
+        self.assertIn("验证要求已就绪", readiness)
+        self.assertIn("验证要求未就绪", readiness)
+        self.assertIn("未提供原因", readiness)
+        self.assertIn("verification.ready", readiness)
+        self.assertIn("verification.reason", readiness)
+
+    def test_verification_runner_states_are_truthful(self) -> None:
+        runner = function_block(self.script, "verificationRunner")
+        self.assertIn('status: "unbound"', runner)
+        node = function_block(self.script, "verificationRunnerNode")
+        for label in (
+            "尚未绑定 runner",
+            "runner 兼容",
+            "runner 不兼容",
+            "runner 状态未知",
+        ):
+            with self.subTest(label=label):
+                self.assertIn(label, node)
+        self.assertIn("未提供原因", node)
+        self.assertNotIn("保护已生效", node)
+
+    def test_verification_block_is_read_only(self) -> None:
+        block = function_block(self.script, "detectionVerificationBlock")
+        for forbidden in (
+            'type: "password"',
+            "<input",
+            "<textarea",
+            "onclick",
+            "开始接入",
+            "setup-",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, block)
+        self.assertIn("本页不会在本机运行测试", block)
+        self.assertIn("不代表仓库已受保护", block)
+
     def test_unavailable_state_is_truthful_and_retryable(self) -> None:
         unavailable = function_block(self.script, "renderDetectionUnavailable")
         self.assertIn('"检测暂不可用"', unavailable)

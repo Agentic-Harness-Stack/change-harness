@@ -1338,6 +1338,204 @@
     return configured || document?.default_branch || "main";
   }
 
+  function verificationDocument(document) {
+    const verification = document?.verification;
+    if (!verification || typeof verification !== "object" || Array.isArray(verification)) {
+      return null;
+    }
+    return verification;
+  }
+
+  function verificationRunner(document) {
+    const runner = document?.runner;
+    if (!runner || typeof runner !== "object" || Array.isArray(runner)) {
+      return { status: "unbound", selector: [], reason: null };
+    }
+    const raw = typeof runner.status === "string" ? runner.status.trim() : "";
+    const status = ["unbound", "compatible", "incompatible", "unknown"].includes(raw) ? raw : "unknown";
+    return {
+      status,
+      selector: array(runner.selector),
+      reason: typeof runner.reason === "string" && runner.reason.trim() ? runner.reason.trim() : null,
+    };
+  }
+
+  function verificationSelectorText(item) {
+    if (typeof item === "string" && item.trim()) return item.trim();
+    if (item && typeof item === "object") {
+      const value = item.name || item.label || item.selector || item.id;
+      if (value) return String(value);
+    }
+    return null;
+  }
+
+  function verificationRuntime(runtime) {
+    const info = runtime && typeof runtime === "object" && !Array.isArray(runtime) ? runtime : {};
+    const language = info.language ? String(info.language) : "";
+    const versions = array(info.versions)
+      .map((item) => (item === null || item === undefined ? null : String(item).trim()))
+      .filter(Boolean);
+    if (language && versions.length) return `${language} · ${versions.join(", ")}`;
+    if (language) return language;
+    if (versions.length) return versions.join(", ");
+    return el("span", { class: "muted", text: "未声明" });
+  }
+
+  function verificationCommand(value) {
+    return value ? el("code", { text: String(value) }) : el("span", { class: "muted", text: "未声明" });
+  }
+
+  function verificationLockfiles(value) {
+    const lockfiles = array(value)
+      .map((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+        const path = item.path ? String(item.path) : "";
+        const digest = item.digest ? String(item.digest) : "";
+        return path || digest ? { path, digest } : null;
+      })
+      .filter(Boolean);
+    if (!lockfiles.length) return el("span", { class: "muted", text: "未声明" });
+    return el(
+      "div",
+      { class: "verification-lockfiles" },
+      ...lockfiles.map((lockfile) =>
+        el(
+          "div",
+          { class: "verification-lockfile" },
+          el("code", { text: lockfile.path || "路径未声明" }),
+          el("span", {
+            class: "muted small",
+            text: lockfile.digest ? `digest ${lockfile.digest}` : "digest 未声明",
+          })
+        )
+      )
+    );
+  }
+
+  function verificationMatrix(value) {
+    const entries = array(value)
+      .map((item) => {
+        if (item && typeof item === "object" && !Array.isArray(item)) {
+          const python = item.python;
+          if (python === null || python === undefined || python === "") return null;
+          return `Python ${String(python)}`;
+        }
+        if (typeof item === "string" && item.trim()) return item.trim();
+        return null;
+      })
+      .filter(Boolean);
+    if (!entries.length) return el("span", { class: "muted", text: "未声明" });
+    return el("div", { class: "chip-row" }, ...entries.map((entry) => badge(entry, "info")));
+  }
+
+  function verificationChecks(value) {
+    const checks = array(value)
+      .map(detectionCheckLabel)
+      .filter((check) => check && check !== "CI 检查");
+    if (!checks.length) return el("span", { class: "muted", text: "未声明" });
+    return el("div", { class: "chip-row" }, ...checks.map((check) => badge(check, "info")));
+  }
+
+  function verificationReadiness(verification) {
+    if (typeof verification.ready !== "boolean") {
+      return { label: "要求状态未声明", tone: "skip", detail: null };
+    }
+    const reason =
+      typeof verification.reason === "string" && verification.reason.trim()
+        ? verification.reason.trim()
+        : null;
+    if (verification.ready) return { label: "验证要求已就绪", tone: "ok", detail: reason };
+    return { label: "验证要求未就绪", tone: "warn", detail: reason || "未提供原因" };
+  }
+
+  function verificationRunnerNode(document) {
+    const runner = verificationRunner(document);
+    const labels = {
+      unbound: "尚未绑定 runner",
+      compatible: "runner 兼容",
+      incompatible: "runner 不兼容",
+      unknown: "runner 状态未知",
+    };
+    const tones = {
+      unbound: "skip",
+      compatible: "ok",
+      incompatible: "fail",
+      unknown: "warn",
+    };
+    const selector = runner.selector.map(verificationSelectorText).filter(Boolean);
+    const reason = runner.reason || (runner.status === "incompatible" ? "未提供原因" : null);
+    return el(
+      "div",
+      { class: "verification-runner" },
+      badge(labels[runner.status], tones[runner.status]),
+      selector.length
+        ? el("div", { class: "chip-row" }, ...selector.map((item) => el("code", { text: item })))
+        : null,
+      reason ? el("span", { class: "muted small", text: reason }) : null
+    );
+  }
+
+  function detectionVerificationBlock(document) {
+    const verification = verificationDocument(document);
+    const readOnlyNote = "只读取检测结果；本页不会在本机运行测试或验证命令。";
+    if (!verification) {
+      return el(
+        "section",
+        { class: "verification-block", attrs: { "aria-labelledby": "verification-title" } },
+        el(
+          "div",
+          { class: "verification-head" },
+          el("h4", { id: "verification-title", text: "验证执行环境" }),
+          badge("待补充", "skip")
+        ),
+        el("p", { class: "muted small", text: readOnlyNote }),
+        el("p", { class: "verification-missing", text: "验证要求待补充" }),
+        el("p", {
+          class: "muted small",
+          text: "检测结果未包含验证要求；不会推测语言、依赖或测试命令。",
+        }),
+        kv([["执行目标", verificationRunnerNode(document)]])
+      );
+    }
+    const runtime =
+      verification.runtime && typeof verification.runtime === "object" && !Array.isArray(verification.runtime)
+        ? verification.runtime
+        : {};
+    const commands =
+      verification.commands && typeof verification.commands === "object" && !Array.isArray(verification.commands)
+        ? verification.commands
+        : {};
+    const readiness = verificationReadiness(verification);
+    const rows = [
+      ["运行时", verificationRuntime(runtime)],
+      ["运行时来源", detectionField(runtime.source, "未声明")],
+      ["依赖管理", detectionField(verification.dependency_manager, "未声明")],
+      ["锁文件", verificationLockfiles(verification.lockfiles)],
+      ["测试", verificationCommand(commands.test)],
+      ["构建", verificationCommand(commands.build)],
+      ["静态检查", verificationCommand(commands.static)],
+      ["CI 矩阵", verificationMatrix(verification.matrix)],
+      ["CI 检查项", verificationChecks(verification.ci_checks)],
+    ];
+    if (readiness.detail !== null) rows.push(["原因", readiness.detail]);
+    rows.push(["执行目标", verificationRunnerNode(document)]);
+    return el(
+      "section",
+      { class: "verification-block", attrs: { "aria-labelledby": "verification-title" } },
+      el(
+        "div",
+        { class: "verification-head" },
+        el("h4", { id: "verification-title", text: "验证执行环境" }),
+        badge(readiness.label, readiness.tone)
+      ),
+      el("p", {
+        class: "muted small",
+        text: `${readOnlyNote}要求就绪不代表仓库已受保护。`,
+      }),
+      kv(rows)
+    );
+  }
+
   function detectionCard(document, fallbackRepo) {
     const repo = document?.repo || {};
     const changeHarness = document?.change_harness || {};
@@ -1398,6 +1596,7 @@
           ),
         ],
       ]),
+      detectionVerificationBlock(document),
       el(
         "div",
         { class: "actions" },

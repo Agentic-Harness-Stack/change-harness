@@ -1469,6 +1469,53 @@ td code {
   border-top: 0;
 }
 
+.verification-block {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-strong);
+}
+
+.verification-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.verification-head h4 {
+  font-size: 13.5px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+}
+
+.verification-missing {
+  margin: 10px 0 2px;
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.verification-block > .kv {
+  margin-top: 10px;
+}
+
+.verification-lockfiles {
+  display: grid;
+  gap: 4px;
+}
+
+.verification-lockfile,
+.verification-runner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.verification-block code {
+  overflow-wrap: anywhere;
+}
+
 .input,
 .select {
   height: 36px;
