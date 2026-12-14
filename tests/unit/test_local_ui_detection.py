@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -349,6 +350,161 @@ class FileDetectionTests(unittest.TestCase):
         self.assertIsNone(detection._package_document(self.root))
         self.write("package.json", '{"scripts": {"test": "vitest"}}')
         self.assertIsInstance(detection._package_document(self.root), dict)
+
+
+class VerificationRequirementTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def write(self, relative: str, text: str = "") -> None:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def build(self) -> dict:
+        context = SimpleNamespace(root=self.root, config=None)
+        package = detection._package_document(self.root)
+        language = detection._detect_language(self.root, package)
+        return detection._verification_requirements(
+            self.root, context, language, package
+        )
+
+    def test_pyproject_version_pytest_and_uv_lockfile(self) -> None:
+        self.write("pyproject.toml", '[project]\nrequires-python = ">=3.11"\n')
+        self.write("tests/test_app.py", "def test_ok():\n    assert True\n")
+        self.write("uv.lock", "version = 1\n")
+
+        document = self.build()
+
+        self.assertEqual(
+            detection.VERIFICATION_SCHEMA,
+            "change-harness/verification-requirements/v0.1",
+        )
+        self.assertEqual(
+            document["runtime"],
+            {"language": "python", "versions": ["3.11"], "source": "pyproject"},
+        )
+        self.assertEqual(document["dependency_manager"], "uv")
+        self.assertEqual(
+            document["lockfiles"],
+            [
+                {
+                    "path": "uv.lock",
+                    "digest": (
+                        "sha256:"
+                        + hashlib.sha256(b"version = 1\n").hexdigest()
+                    ),
+                }
+            ],
+        )
+        self.assertEqual(document["commands"]["test"], "python -m pytest")
+        self.assertTrue(document["ready"])
+        self.assertIsNone(document["reason"])
+        self.assertNotIn(str(self.root), json.dumps(document))
+
+    def test_dot_python_version_is_a_version_source(self) -> None:
+        self.write(".python-version", "3.12.1\n")
+        self.write("pytest.ini", "[pytest]\n")
+
+        document = self.build()
+
+        self.assertEqual(
+            document["runtime"],
+            {"language": "python", "versions": ["3.12"], "source": "python-version"},
+        )
+        self.assertEqual(document["commands"]["test"], "python -m pytest")
+
+    def test_ci_matrix_sets_versions_and_expands_checks(self) -> None:
+        self.write(
+            ".github/workflows/ci.yml",
+            "name: CI\n"
+            "on: [push]\n"
+            "jobs:\n"
+            "  quality:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            '        python: ["3.11", "3.12"]\n'
+            "    steps:\n"
+            "      - run: python -m pytest\n"
+            "      - run: ruff check .\n"
+            "  docs:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            "      - run: echo docs\n",
+        )
+        self.write("main.py", "print('fixture')\n")
+
+        document = self.build()
+
+        self.assertEqual(
+            document["runtime"],
+            {
+                "language": "python",
+                "versions": ["3.11", "3.12"],
+                "source": "ci-matrix",
+            },
+        )
+        self.assertEqual(
+            document["matrix"], [{"python": "3.11"}, {"python": "3.12"}]
+        )
+        self.assertEqual(
+            document["ci_checks"], ["quality (3.11)", "quality (3.12)", "docs"]
+        )
+        self.assertEqual(document["commands"]["test"], "python -m pytest")
+        self.assertEqual(document["commands"]["static"], "ruff check .")
+        self.assertTrue(document["ready"])
+
+    def test_project_without_tests_is_not_ready(self) -> None:
+        self.write("pyproject.toml", '[project]\nrequires-python = ">=3.11"\n')
+        self.write("src/app.py", "VALUE = 1\n")
+
+        document = self.build()
+
+        self.assertIsNone(document["commands"]["test"])
+        self.assertFalse(document["ready"])
+        self.assertIn("test command", document["reason"])
+        self.assertEqual(document["runtime"]["versions"], ["3.11"])
+
+    def test_unknown_project_is_not_ready(self) -> None:
+        document = self.build()
+
+        self.assertEqual(
+            document["runtime"],
+            {"language": "unknown", "versions": [], "source": "unknown"},
+        )
+        self.assertEqual(document["dependency_manager"], "unknown")
+        self.assertEqual(document["lockfiles"], [])
+        self.assertEqual(
+            document["commands"], {"test": None, "build": None, "static": None}
+        )
+        self.assertEqual(document["matrix"], [])
+        self.assertFalse(document["ready"])
+        self.assertIn("unknown project language", document["reason"])
+
+    def test_absolute_and_secret_like_ci_commands_are_dropped(self) -> None:
+        self.write(
+            ".github/workflows/ci.yml",
+            "name: CI\n"
+            "on: [push]\n"
+            "jobs:\n"
+            "  test:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            "      - run: /usr/bin/python -m pytest\n"
+            "      - run: python -m pytest --token=SECRET-CI-TOKEN\n",
+        )
+        self.write("main.py", "print('fixture')\n")
+
+        document = self.build()
+
+        self.assertIsNone(document["commands"]["test"])
+        text = json.dumps(document)
+        self.assertNotIn("/usr/bin/python", text)
+        self.assertNotIn("SECRET-CI-TOKEN", text)
+        self.assertNotIn(str(self.root), text)
 
 
 if __name__ == "__main__":

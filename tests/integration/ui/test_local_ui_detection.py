@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import subprocess
@@ -39,10 +40,23 @@ DETECTION_KEYS = {
     "dirty",
     "language",
     "test_command",
+    "verification",
     "ci_checks",
     "change_harness",
     "next_action",
 }
+VERIFICATION_KEYS = {
+    "runtime",
+    "dependency_manager",
+    "lockfiles",
+    "commands",
+    "matrix",
+    "ci_checks",
+    "ready",
+    "reason",
+}
+RUNTIME_KEYS = {"language", "versions", "source"}
+COMMAND_KEYS = {"test", "build", "static"}
 REPO_KEYS = {"id", "full_name", "path", "source"}
 CHANGE_HARNESS_KEYS = {
     "configured",
@@ -160,6 +174,16 @@ class RepoDetectionTests(unittest.TestCase):
         self.assertEqual(set(document), DETECTION_KEYS)
         self.assertEqual(set(document["repo"]), REPO_KEYS)
         self.assertEqual(set(document["change_harness"]), CHANGE_HARNESS_KEYS)
+        verification = document["verification"]
+        self.assertEqual(set(verification), VERIFICATION_KEYS)
+        self.assertEqual(set(verification["runtime"]), RUNTIME_KEYS)
+        self.assertEqual(set(verification["commands"]), COMMAND_KEYS)
+        self.assertEqual(verification["runtime"]["language"], "python")
+        self.assertEqual(verification["runtime"]["versions"], [])
+        self.assertEqual(verification["runtime"]["source"], "unknown")
+        self.assertEqual(verification["commands"]["test"], "python -m pytest")
+        self.assertFalse(verification["ready"])
+        self.assertIn("Python version", verification["reason"])
 
         self.assertEqual(document["repo"]["id"], self.entry.repo_id)
         self.assertEqual(document["repo"]["full_name"], REPO_SLUG)
@@ -396,6 +420,104 @@ class RepoDetectionTests(unittest.TestCase):
         _status, document = self.document()
         self.assertEqual(document["language"], "TypeScript")
         self.assertEqual(document["test_command"], "npm test")
+
+    def test_verification_reports_python_version_and_lockfile(self) -> None:
+        write(
+            self.root / "pyproject.toml",
+            '[project]\nrequires-python = ">=3.11"\n',
+        )
+        write(self.root / "uv.lock", "version = 1\n")
+        _status, document = self.document()
+        verification = document["verification"]
+        self.assertEqual(
+            verification["runtime"],
+            {"language": "python", "versions": ["3.11"], "source": "pyproject"},
+        )
+        self.assertEqual(verification["dependency_manager"], "uv")
+        self.assertEqual(
+            verification["lockfiles"],
+            [
+                {
+                    "path": "uv.lock",
+                    "digest": (
+                        "sha256:"
+                        + hashlib.sha256(b"version = 1\n").hexdigest()
+                    ),
+                }
+            ],
+        )
+        self.assertTrue(verification["ready"])
+        self.assertIsNone(verification["reason"])
+
+    def test_verification_without_tests_is_not_ready(self) -> None:
+        (self.root / "profiles" / "change-harness.json").unlink()
+        write(
+            self.root / "pyproject.toml",
+            '[project]\nrequires-python = ">=3.11"\n',
+        )
+        _status, document = self.document()
+        verification = document["verification"]
+        self.assertEqual(verification["runtime"]["versions"], ["3.11"])
+        self.assertIsNone(document["test_command"])
+        self.assertIsNone(verification["commands"]["test"])
+        self.assertFalse(verification["ready"])
+        self.assertIn("test command", verification["reason"])
+
+    def test_verification_ci_matrix_and_commands(self) -> None:
+        write(
+            self.root / ".github" / "workflows" / "ci.yml",
+            "name: CI\n"
+            "on: [push]\n"
+            "jobs:\n"
+            "  quality:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            '        python: ["3.11", "3.12"]\n'
+            "    steps:\n"
+            "      - run: python -m pytest\n"
+            "      - run: ruff check .\n",
+        )
+        _status, document = self.document()
+        verification = document["verification"]
+        self.assertEqual(
+            verification["runtime"],
+            {
+                "language": "python",
+                "versions": ["3.11", "3.12"],
+                "source": "ci-matrix",
+            },
+        )
+        self.assertEqual(
+            verification["matrix"], [{"python": "3.11"}, {"python": "3.12"}]
+        )
+        self.assertEqual(
+            verification["ci_checks"],
+            ["quality (3.12)", "change-harness/verdict", "quality (3.11)"],
+        )
+        self.assertEqual(verification["commands"]["test"], "python -m pytest")
+        self.assertEqual(verification["commands"]["static"], "true")
+
+    def test_verification_drops_absolute_and_secret_like_ci_commands(self) -> None:
+        (self.root / "profiles" / "change-harness.json").unlink()
+        write(
+            self.root / ".github" / "workflows" / "ci.yml",
+            "name: CI\n"
+            "on: [push]\n"
+            "jobs:\n"
+            "  test:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            "      - run: /usr/bin/python -m pytest\n"
+            "      - run: python -m pytest --token=SECRET-CI-TOKEN\n",
+        )
+        _status, _headers, body = self.request()
+        document = json.loads(body)
+        self.assertIsNone(document["verification"]["commands"]["test"])
+        text = body.decode("utf-8")
+        self.assertNotIn("/usr/bin/python", text)
+        self.assertNotIn("SECRET-CI-TOKEN", text)
+        self.assertNotIn(str(self.root), text)
 
     def test_unparseable_root_policy_keeps_setup_open(self) -> None:
         write(self.root / "root" / "lightweight-policy.json", "{not json")
