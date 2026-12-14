@@ -92,23 +92,29 @@ class DetectionCardAssetContractTests(unittest.TestCase):
         self.assertIn("（只读）", card)
         self.assertIn("protected_branch", card)
 
-    def test_verification_environment_block_is_on_the_detection_card(self) -> None:
+    def test_verification_config_card_is_reused_by_detection_and_prepare(self) -> None:
         card = function_block(self.script, "detectionCard")
-        self.assertIn("detectionVerificationBlock(document)", card)
-        block = function_block(self.script, "detectionVerificationBlock")
-        self.assertIn('"验证执行环境"', block)
+        self.assertIn("verificationConfigCard(document)", card)
+        self.assertIn(
+            'selected.id === "prepare" ? verificationConfigCard(setupVerificationDocument(document)) : null',
+            self.script,
+        )
+        self.assertIn("function setupVerificationDocument", self.script)
+        self.assertIn("state.setupDetection", self.script)
+        self.assertIn("optionalApi(`/api/v1/repos/${parsed.repoId}/detection`)", self.script)
+        block = function_block(self.script, "verificationConfigCard")
+        self.assertIn('"验证配置（自动）"', block)
         for label in (
             "运行时",
-            "运行时来源",
             "依赖管理",
             "锁文件",
             "测试",
             "构建",
             "静态检查",
             "CI 矩阵",
-            "CI 检查项",
-            "原因",
-            "执行目标",
+            "CI 检查",
+            "要求状态",
+            "执行环境",
         ):
             with self.subTest(label=label):
                 self.assertIn(f'"{label}"', block)
@@ -121,17 +127,35 @@ class DetectionCardAssetContractTests(unittest.TestCase):
             "commands.static",
             "verification.matrix",
             "verification.ci_checks",
+            "verification.ready",
+            "verification.reason",
         ):
             with self.subTest(field=field):
-                self.assertIn(field, block)
+                self.assertIn(field, self.script)
+        for value in ("pyproject", "CI", "config", "默认"):
+            with self.subTest(value=value):
+                self.assertIn(f'"{value}"', self.script)
+        for state in ("自动检测", "需补充", "不兼容", "本地未托管"):
+            with self.subTest(state=state):
+                self.assertIn(f'"{state}"', self.script)
 
     def test_verification_missing_state_does_not_invent_python_or_pytest(self) -> None:
-        block = function_block(self.script, "detectionVerificationBlock")
+        block = function_block(self.script, "verificationConfigCard")
         self.assertIn('"验证要求待补充"', block)
+        self.assertIn("可先 R0/shadow，R2 不启用", block)
         self.assertIn("不会推测语言、依赖或测试命令", block)
         self.assertIn("不会在本机运行测试", block)
         self.assertNotIn("Python", block)
         self.assertNotIn("pytest", block)
+
+    def test_verification_advanced_details_are_collapsed_and_carry_sources(self) -> None:
+        advanced = function_block(self.script, "verificationAdvanced")
+        self.assertIn('"高级详情：来源与 digest"', advanced)
+        self.assertIn('"details"', advanced)
+        self.assertIn("运行时来源", advanced)
+        self.assertIn("锁文件", advanced)
+        self.assertIn("digest 未声明", advanced)
+        self.assertNotIn("open:", advanced)
 
     def test_verification_readiness_and_reason_are_truthful(self) -> None:
         readiness = function_block(self.script, "verificationReadiness")
@@ -156,13 +180,14 @@ class DetectionCardAssetContractTests(unittest.TestCase):
         self.assertIn("未提供原因", node)
         self.assertNotIn("保护已生效", node)
 
-    def test_verification_block_is_read_only(self) -> None:
-        block = function_block(self.script, "detectionVerificationBlock")
+    def test_verification_block_is_read_only_and_has_no_branch_control(self) -> None:
+        block = function_block(self.script, "verificationConfigCard")
         for forbidden in (
             'type: "password"',
             "<input",
             "<textarea",
             "onclick",
+            "setup-branch",
             "开始接入",
             "setup-",
         ):

@@ -34,6 +34,7 @@
 | L9 | 空仓库态 | `#/repos` empty | current | 添加仓库 | `GET /api/v1/workspace` |
 | L10 | 信任与权限 Trust & Permissions | `#/r/<repo_id>/trust` | current | 查看交接命令 | `GET /api/v1/repos/{id}/trust`、可选 `GET /api/v1/repos/{id}/setup` |
 | L11 | 实例运维 Instance Operations | `#/r/<repo_id>/operations` | current | 无（只读） | `GET /api/v1/meta`、可选 `GET /api/v1/repos/{id}/r3` |
+| L12 | 检测 Detection | `#/r/<repo_id>/detection` | current | 开始接入 | `GET /api/v1/repos/{id}/detection` |
 
 Local Console 的 route 是 Hash route；直接打开 `#/r/<id>/...` 仍需要初始 URL 中的
 `#token=...` 已写入 `sessionStorage`。`#/repos` 与 `#/help` 隐藏区域导航。
@@ -104,8 +105,10 @@ drawer 关闭后的 focus 返回。
 （scaffold preview）；终态回 L1，证据去 L3。
 
 **Layout zones**：page head → repo head + state badge/classification → 安全边界 notice
-→（可选）已有配置 reconcile → 四阶段 accordion → Reviewer 三席 card → R3 就绪 card
-→ 采纳计划 card。已完成阶段折叠，当前阶段默认展开。
+→（可选）已有配置 reconcile → 准备阶段唯一“保护分支（base branch）”输入 →
+只读“验证配置（自动）”卡片 → 四阶段 accordion → Reviewer 三席 card → R3 就绪 card
+→ 采纳计划 card。已完成阶段折叠，当前阶段默认展开；验证卡片不在表单内，不新增
+branch 输入或 profile/check 确认控件。
 
 **Content priority**：
 
@@ -135,7 +138,9 @@ drawer 关闭后的 focus 返回。
 
 **Data contract**：`phases[].id/title/status/tasks[]`；`current_phase`；
 `classification`；`reconcile.reuse/repair/manual`；`reviewers`；`r3.ready/blockers`；
-`adoption.coverage.check_runs/required/retire_from_required/advisory/conflicts`。
+`adoption.coverage.check_runs/required/retire_from_required/advisory/conflicts`；
+准备阶段额外只读复用 detection 的 `verification.runtime/dependency_manager/lockfiles/
+commands/matrix/ci_checks/ready/reason` 与可选 `runner.status/selector/reason`。
 不接收 secret 值。
 
 **Handoff**：阶段 1 是 local safe write；阶段 2–4 是 terminal/docs；root/App/secret
@@ -153,6 +158,44 @@ scaffold drawer 使用 dialog 语义。未验证 keyboard 全流程和 focus tra
 
 **Open questions**：四阶段真实完成态、reviewer ready、R3 ready 未观察；是否需要
 为长命令提供“复制并打开 terminal”而不只是复制？
+
+### L12 检测 Detection
+
+**Purpose**：在接入前回答“这个仓库检出与验证要求是什么”；只读，不执行测试。
+
+**Entry/exit**：`#/r/<id>/detection`；添加仓库后自动进入；区域导航“检测”可进入；
+主行动“开始接入”去 L2。
+
+**Layout zones**：page head → repo head + 来源徽章 → 仓库检测面板 → 只读
+“验证配置（自动）”卡片（运行时/版本、依赖管理/锁文件、test/build/static、
+CI 矩阵/检查、要求状态、执行环境）→ 默认折叠的高级详情（来源与 digest）。
+
+**Content priority**：仓库身份与来源；验证配置状态（自动检测/需补充/不兼容/
+本地未托管）；执行环境“尚未绑定 runner”；开始接入。
+
+**Primary action**：`开始接入`（去 L2）；卡片无输入、无执行、无第二 branch 控件。
+
+**States**：缺 verification → `需补充` + “验证要求待补充”；无 test →
+“可先 R0/shadow，R2 不启用”；runner incompatible → `不兼容` + reason；
+repo source local → 额外 `本地未托管`；检测接口失败 → 检测暂不可用 + 重试。
+
+**Copy matrix**：标题“验证配置（自动）”；只读说明“只读取检测结果；本页不会在
+本机运行测试或执行验证命令”；不出现“保护已生效”或“测试已运行”。
+
+**Data contract**：`verification.runtime{language,versions,source}`、
+`dependency_manager`、`lockfiles[{path,digest}]`、`commands{test,build,static}`、
+`matrix[{python}]`、`ci_checks[]`、`ready`、`reason`；可选
+`runner{status,selector,reason}`。字段缺失时不得推测 Python/pytest。
+
+**Handoff**：无写操作；开始接入只导航。测试执行与 runner 绑定不在本页发生。
+
+**Responsive / Accessibility**：单列；来源徽章与值可换行；`<details>` 原生折叠，
+summary 可键盘操作；无横向溢出、无 serious/critical axe。
+
+**Acceptance**：`test_local_ui_detection_card.py` 守卫只读契约；
+`tests/ui/production/local-detection.spec.ts` 覆盖 populated/missing/ready:false/
+missing-test/unbound/incompatible/local-unhosted；`local-console.spec.ts` 覆盖
+Prepare 复用同一卡片且只有一个 branch 输入。
 
 ### L3 证据 Evidence
 
