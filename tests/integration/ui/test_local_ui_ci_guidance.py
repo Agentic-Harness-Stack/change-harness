@@ -383,7 +383,3 @@ class CiGuidancePlatformTests(CiGuidanceServerTestCase):
         status, document = self.guidance()
         self.assertEqual(status, 200)
         self.assertEqual(document["platform"], "gitlab")
-
-
-if __name__ == "__main__":
-    unittest.main()

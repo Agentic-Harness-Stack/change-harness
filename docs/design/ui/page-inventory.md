@@ -467,7 +467,9 @@ production spec 覆盖 evidence drawer 的打开/Escape；其他 drawer 类型�
 
 **Layout zones**：page head → repo head + 来源徽章 → 仓库检测面板 → 只读
 “验证配置（自动）”卡片（运行时/版本、依赖管理/锁文件、test/build/static、
-CI 矩阵/检查、要求状态、执行环境）→ 默认折叠的高级详情（来源与 digest）。
+CI 矩阵/检查、要求状态、执行环境）→ 默认折叠的高级详情（来源与 digest）→
+只读“CI 验证”摘要（已有 CI 检查/待绑定/已有候选，或未发现 CI/外部 CI/Gerrit
+不支持）→ 开始接入。
 
 **Content priority**：仓库身份与来源；验证配置状态（自动检测/配置未完成/不兼容/
 本地未托管）；“配置检查”具体阻塞项（占位命令、模板占位、未绑定 runner）；
@@ -492,6 +494,32 @@ repo source local → 额外 `本地未托管`；检测接口失败 → 检测�
 `missing[{code,field,message}]`、`suggestions{static,test,build,source}`；可选
 `runner{status,selector,reason}` 与 `change_harness.template_issues[{field,message}]`。
 字段缺失时不得推测 Python/pytest，占位值不得当作有效命令、root 或已安装 App。
+**Content priority**：仓库身份与来源；验证配置状态（自动检测/需补充/不兼容/
+本地未托管）；CI 验证状态（已有/未发现/不支持）；执行环境“尚未绑定 runner”；
+开始接入。
+
+**Primary action**：`开始接入`（去 L2）；卡片无输入、无执行、无第二 branch 控件。
+
+**States**：缺 verification → `需补充` + “验证要求待补充”；无 test →
+“可先 R0/shadow，R2 不启用”，且不提供会假装验证的工作流；runner incompatible
+→ `不兼容` + reason；repo source local → 额外 `本地未托管`；CI guidance 缺失
+（404/字段缺失）→ `CI 验证指引暂不可用`，不写文件；检测接口失败 → 检测暂不可用
++ 重试。
+
+**Copy matrix**：标题“验证配置（自动）”；只读说明“只读取检测结果；本页不会在
+本机运行测试或执行验证命令”；“CI 验证”摘要：已有 CI → 列出检测检查 +
+“待绑定/已有候选”，未发现 CI → “未发现 CI”+“生成推荐验证工作流 / 使用外部
+CI / 稍后配置”，unsupported（Gerrit）→ 外部 CI 指引且无生成按钮；候选预览抽屉
+标题“预览推荐验证工作流”，展示路径、完整 YAML、前置条件、要求与“预览不会写入
+任何文件”，仅在 `write_supported` 为 true 且后端提供写入动作时显示写入按钮；不
+出现“保护已生效”“已通过”或“测试已运行”，不添加 root/reviewer/密钥/第二
+branch 输入。
+
+**Data contract**：`verification.runtime{language,versions,source}`、
+`dependency_manager`、`lockfiles[{path,digest}]`、`commands{test,build,static}`、
+`matrix[{python}]`、`ci_checks[]`、`ready`、`reason`；可选
+`runner{status,selector,reason}`。字段缺失时不得推测 Python/pytest。 另只读请求 `GET /api/v1/repos/{id}/ci-guidance` →
+`{schema,platform,status:existing|missing|unsupported,existing_checks[],candidate:null|{id,path,content,prerequisites[],requires[],write_supported},actions[{id,label,enabled}],reason}`；可选端点/字段缺失时安全降级，不生成或写入。
 
 **Handoff**：无写操作；开始接入只导航。测试执行与 runner 绑定不在本页发生。
 
@@ -499,9 +527,12 @@ repo source local → 额外 `本地未托管`；检测接口失败 → 检测�
 summary 可键盘操作；无横向溢出、无 serious/critical axe。
 
 **Acceptance**：`test_local_ui_detection_card.py` 守卫只读契约；
-`tests/ui/production/local-detection.spec.ts` 覆盖 populated/missing/ready:false/
-missing-test/unbound/incompatible/local-unhosted；`local-console.spec.ts` 覆盖
-Prepare 复用同一卡片且只有一个 branch 输入。
+`test_local_ui_ci_guidance.py` 与 `tests/ui/fixtures/ci-guidance.ts` 守卫 CI
+指引文案、写入门控与 fixture；`local-detection.spec.ts` 覆盖 populated/missing/
+ready:false/missing-test/unbound/incompatible/local-unhosted；
+`local-ci-guidance.spec.ts` 覆盖 existing、missing+candidate、missing 无 tests、
+GitLab prerequisites、Gerrit unsupported、preview-no-write、无保护声明与写入门控；
+`local-console.spec.ts` 覆盖 Prepare 复用同一卡片且只有一个 branch 输入。
 
 ## 4. Remote UI 页面总览
 

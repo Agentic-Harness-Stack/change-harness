@@ -265,7 +265,8 @@ fixture 仓库与临时 workspace registry，只用于观察布局与真实文�
 
 把“从零到受保护”拆成四个阶段，只暴露当前一步；安全地写本地脚手架，其余敏感动作
 交给终端/文档，并明确“预览后再写入”。准备阶段同时显示只读的“验证配置（自动）”
-卡片：验证要求来自检测结果，不要求用户重新确认 profile、命令或 checks。
+与“CI 验证”卡片：验证要求来自检测结果，不要求用户重新确认 profile、命令或
+checks；CI 验证只读取 `GET /api/v1/repos/{id}/ci-guidance`，不写仓库或修改保护。
 
 ### 3.2 进入 / 离开
 
@@ -282,6 +283,8 @@ fixture 仓库与临时 workspace registry，只用于观察布局与真实文�
 4. `已有配置`（可选）：复用 / 需修复 / 需人工。
 5. `保护分支`（准备阶段可写时）：唯一“保护分支（base branch）”输入；预填配置/检测/default；可选候选区只显示同一个值。
 6. `验证配置（自动）`：只读自动摘要；显示运行时/版本、依赖管理与锁文件、test/build/static 命令、CI 矩阵/检查、要求状态与“执行环境：尚未绑定 runner”；行内标注已知来源（pyproject / CI / config / 默认），来源与 digest 收进默认折叠的“高级详情”。卡片内始终展示“配置检查”区：逐条列出 `verification.missing`、占位命令、`change_harness.template_issues` 与未绑定 runner，并提供“使用检测到的 CI 命令”（预览/复制建议并说明应用位置，不写仓库）、“绑定现有 CI/runner”、“重新检查”。
+6. `验证配置（自动）`：只读自动摘要；显示运行时/版本、依赖管理与锁文件、test/build/static 命令、CI 矩阵/检查、要求状态与“执行环境：尚未绑定 runner”；行内标注已知来源（pyproject / CI / config / 默认），来源与 digest 收进默认折叠的“高级详情”。
+6b. `CI 验证`：只读摘要；已有 CI 列出检查并标记“待绑定/已有候选”，未发现 CI 显示“未发现 CI”与“生成推荐验证工作流 / 使用外部 CI / 稍后配置”，unsupported（Gerrit）只引导外部 CI 且无生成按钮；候选预览抽屉展示路径、完整 YAML、前置条件、要求与“预览不会写入任何文件”；仅 `write_supported` true 且后端提供写入动作时显示写入按钮；不新增 root/reviewer/密钥或第二 branch 输入。
 7. `四阶段`：四个可折叠 section；每个 phase 头部有编号、标题、状态；body 内是 task。
 8. `Reviewer 三席` 卡片：只读状态 + 交接命令。
 9. `R3 就绪` 卡片：离线预检 blockers + fix。
@@ -320,6 +323,8 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 | phase | `done` 折叠；`doing` 展开；`todo` 折叠；`blocked` 展开且标红；`pending_verification` 展开并转“验证”阶段 |
 | task | `done` / `doing` / `todo` / `needs_operator` / `blocked` / `pending_verification` | 胶囊标签 + 动作 |
 | 验证配置 | `自动检测` / `配置未完成` / `不兼容` / `本地未托管` | 自动检测为命令已识别；配置未完成表示“配置检查”存在具体阻塞项（占位命令、模板占位或未绑定 runner）；不兼容表示 runner 不匹配；本地未托管表示无 remote；均不声称保护 |
+| 验证配置 | `自动检测` / `需补充` / `不兼容` / `本地未托管` | 自动检测为正常，需补充表示缺 test/build/runner 信息，不兼容表示 runner 不匹配，本地未托管表示无 remote；均不声称保护 |
+| CI 验证 | `已有 CI`+`待绑定`/`已有候选` / `未发现 CI` / `不支持自动生成` / `暂不可用` | 只列检测结果，不声称通过或保护；无测试命令时提示“可先 R0/shadow，R2 不启用”且不提供验证工作流；Gerrit 无生成按钮；预览不写入，写入门控见候选 `write_supported` 与后端动作 |
 | scaffold | 预览成功 / 预览失败 / 确认成功 / token 过期 / 无 token / 写失败 | 预览列表 + 二次确认；错误内联 |
 | reviewer | `identity_pending` / `test_pending` / `test_failed` / `registry_pending` / `canary_pending` / `canary_failed` / `blocked` / `ready` | 三席卡片 + 交接命令 |
 | R3 | ready / blocked / error | 阻塞列表；不声称上线 |
@@ -350,6 +355,9 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 | 模板占位 | `模板占位，未验证/未安装` | Root / App / Change Harness 行；不得当作有效 root、已安装 App 或保护 |
 | 预览占位 | `预览并生成接入配置（仍有占位）` / `模板占位未解决，仍可预览将生成的配置` | 预览可查看将生成内容；生成不会替换占位，R2/真实保护前必须解决 |
 | 验证缺失 | `配置检查` 中列出 `未读取到验证要求（缺少运行时、依赖和命令）；不会推测语言、依赖或测试命令`；`未检测到测试命令。可先 R0/shadow，R2 不启用。` | 不推测 Python/pytest |
+| 验证缺失 | `验证要求待补充`；`未检测到测试命令。可先 R0/shadow，R2 不启用。` | 不推测 Python/pytest；CI 验证同步显示 R0/shadow 提示且不提供工作流 |
+| CI 验证文案 | `CI 验证` / `已有 CI` / `未发现 CI` / `待绑定/已有候选` / `生成推荐验证工作流` / `使用外部 CI` / `稍后配置` / `不支持自动生成` | Gerrit 只引导外部绑定，无伪造生成按钮 |
+| 候选预览 | `预览推荐验证工作流` / `路径` / `前置条件` / `要求` / `完整 YAML 内容` / `复制 YAML` / `预览不会写入任何文件` | 预览与复制不产生写请求；写入按钮仅在 `write_supported` true 且后端动作启用时出现 |
 | 高级详情 | `高级详情：来源与 digest` | 默认折叠；仅只读来源/命令/矩阵/检查/digest |
 | 身份任务 | `安装两个 App` / `创建 admission 环境与密钥` / Reviewer 三席 | 文档 handoff |
 | Root 任务 | `完成 root 签名与验证` | 离线 ceremony |
@@ -389,6 +397,10 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 准备阶段渲染“验证配置（自动）”时，前端额外只读请求
 `GET /api/v1/repos/{id}/detection`，复用 `verification` 与可选 `runner`；该请求
 失败或字段缺失不阻断 Setup 主流程，卡片显示“配置检查”和具体缺失项，不推测语言或测试命令。仍有模板占位时保留“下一步：预览并生成接入配置”，但按钮标注“（仍有占位）”，预览内说明生成不会替换占位、R2/真实保护前必须先解决。
+失败或字段缺失不阻断 Setup 主流程，卡片显示“需补充”，不推测语言或测试命令。
+准备阶段和检测页还只读请求 `GET /api/v1/repos/{id}/ci-guidance`（字段见页面清单
+L12）；端点缺失或字段不全时显示“CI 验证指引暂不可用”或安全降级，不生成、不写入、
+不阻断主流程，也不新增受保护分支输入。
 
 Task 形状：`{id,title,why,status,action:{kind,label,command?,docs?,action?},detail}`；
 `kind` ∈ `none/docs/terminal/local`。

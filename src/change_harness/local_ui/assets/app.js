@@ -134,6 +134,7 @@
     setupR3: null,
     setupAdoption: null,
     setupDetection: null,
+    setupCiGuidance: null,
     setupStep: null,
     setupDraft: null,
     setupDraftRepoId: null,
@@ -755,6 +756,7 @@
           dataset: { repoId: repo.repo_id },
           title: `${repo.full_name} · ${locationText} · ${statusText}`,
           attrs: {
+            "aria-label": `${repo.full_name} ${locationText} · ${statusText}`,
             "aria-current": isActive ? "page" : null,
           },
         },
@@ -763,6 +765,7 @@
           "span",
           {},
           el("strong", { text: repo.full_name }),
+          " ",
           el("small", { text: `${locationText} · ${statusText}` })
         )
       );
@@ -2444,7 +2447,543 @@
     );
   }
 
-  function detectionCard(document, fallbackRepo) {
+  function ciGuidanceCandidate(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const path = typeof value.path === "string" && value.path.trim() ? value.path.trim() : null;
+    return {
+      id: value.id !== null && value.id !== undefined && String(value.id).trim() ? String(value.id).trim() : null,
+      path,
+      content: typeof value.content === "string" ? value.content : "",
+      prerequisites: array(value.prerequisites).map(ciGuidanceTextItem).filter(Boolean),
+      requires: array(value.requires).map(ciGuidanceTextItem).filter(Boolean),
+      write_supported: value.write_supported === true,
+    };
+  }
+
+  function ciGuidanceTextItem(item) {
+    if (typeof item === "string" && item.trim()) return item.trim();
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      for (const key of ["label", "title", "name", "id", "description", "detail"]) {
+        const value = item[key];
+        if (value !== null && value !== undefined && String(value).trim()) return String(value).trim();
+      }
+    }
+    return null;
+  }
+
+  function ciGuidanceActionKind(action) {
+    const id = String(action?.id || "").trim().toLowerCase();
+    const label = String(action?.label || "").trim();
+    if (/write|apply|save/.test(id)) return "write";
+    if (/preview/.test(id)) return "preview";
+    if (/generate|recommend|create/.test(id)) return "generate";
+    if (/external/.test(id)) return "external";
+    if (/later|defer|skip|not_now/.test(id)) return "later";
+    if (/生成|推荐/.test(label) && !/写入|应用/.test(label)) return "generate";
+    if (/预览/.test(label) && !/写入|应用/.test(label)) return "preview";
+    if (/写入|应用/.test(label)) return "write";
+    if (/外部\s*CI/.test(label)) return "external";
+    if (/稍后/.test(label)) return "later";
+    return "other";
+  }
+
+  function ciGuidanceActions(value) {
+    return array(value)
+      .map((item, index) => {
+        if (typeof item === "string" && item.trim()) {
+          const id = item.trim();
+          return { id, label: null, enabled: true, kind: ciGuidanceActionKind({ id }), endpoint: null };
+        }
+        if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+        const id =
+          item.id !== null && item.id !== undefined && String(item.id).trim()
+            ? String(item.id).trim()
+            : `action-${index}`;
+        const label =
+          item.label !== null && item.label !== undefined && String(item.label).trim()
+            ? String(item.label).trim()
+            : null;
+        const endpoint =
+          typeof item.endpoint === "string" && item.endpoint.trim()
+            ? item.endpoint.trim()
+            : typeof item.path === "string" && item.path.trim()
+              ? item.path.trim()
+              : null;
+        return {
+          id,
+          label,
+          enabled: item.enabled !== false,
+          kind: ciGuidanceActionKind({ id, label: label || "" }),
+          endpoint,
+        };
+      })
+      .filter(Boolean);
+  }
+
+  function ciGuidanceDocument(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return {
+        available: false,
+        status: "unavailable",
+        platform: null,
+        existing_checks: [],
+        candidate: null,
+        actions: [],
+        reason: null,
+      };
+    }
+    if (raw.schema === "change-harness/ui-error/v0.1" || (raw.error && !raw.status)) {
+      return {
+        available: false,
+        status: "unavailable",
+        platform: null,
+        existing_checks: [],
+        candidate: null,
+        actions: [],
+        reason: null,
+      };
+    }
+    const rawStatus = typeof raw.status === "string" ? raw.status.trim().toLowerCase() : "";
+    const status = ["existing", "missing", "unsupported"].includes(rawStatus) ? rawStatus : "unknown";
+    return {
+      available: true,
+      schema: typeof raw.schema === "string" ? raw.schema : null,
+      platform: typeof raw.platform === "string" && raw.platform.trim() ? raw.platform.trim() : null,
+      status,
+      existing_checks: array(raw.existing_checks),
+      candidate: ciGuidanceCandidate(raw.candidate),
+      actions: ciGuidanceActions(raw.actions),
+      reason: typeof raw.reason === "string" && raw.reason.trim() ? raw.reason.trim() : null,
+    };
+  }
+
+  function ciGuidancePlatformKey(value) {
+    const normalized = String(value || "").trim().toLowerCase();
+    if (!normalized) return "unknown";
+    if (normalized.includes("github")) return "github";
+    if (normalized.includes("gitlab")) return "gitlab";
+    if (normalized.includes("gerrit")) return "gerrit";
+    return normalized;
+  }
+
+  function ciGuidancePlatformLabel(value) {
+    const key = ciGuidancePlatformKey(value);
+    if (key === "github") return "GitHub";
+    if (key === "gitlab") return "GitLab";
+    if (key === "gerrit") return "Gerrit";
+    if (key === "unknown") return "平台未知";
+    return String(value || "").trim() || "平台未知";
+  }
+
+  function ciGuidanceHasTest(context) {
+    const verification = verificationDocument(context);
+    if (verification) {
+      const commands = verificationCommands(verification);
+      return Boolean(commands.test && String(commands.test).trim());
+    }
+    const fallback = context && typeof context === "object" ? context.test_command : null;
+    return Boolean(fallback && String(fallback).trim());
+  }
+
+  function ciGuidanceChecksNode(checks) {
+    const labels = checks.map(detectionCheckLabel).filter(Boolean);
+    if (!labels.length) return el("span", { class: "muted", text: "未列出检查名称" });
+    return el("div", { class: "chip-row" }, ...labels.map((label) => badge(label, "info")));
+  }
+
+  function ciGuidanceList(items, emptyText) {
+    if (!items.length) return el("p", { class: "muted small", text: emptyText });
+    return el(
+      "ul",
+      { class: "ci-guidance-list" },
+      ...items.map((item) => el("li", { text: item }))
+    );
+  }
+
+  function ciGuidanceActionLabel(action) {
+    if (action.kind === "generate") return "生成推荐验证工作流";
+    if (action.kind === "external") return "使用外部 CI";
+    if (action.kind === "later") return "稍后配置";
+    if (action.kind === "preview") return "预览推荐验证工作流";
+    if (action.kind === "write") return action.label || "写入推荐验证工作流";
+    return action.label || "继续";
+  }
+
+  function ciGuidanceWriteAction(guidance) {
+    if (!guidance || !guidance.available) return null;
+    return guidance.actions.find((action) => action.kind === "write" && action.enabled) || null;
+  }
+
+  function openCiExternalDrawer(guidance) {
+    const platformKey = ciGuidancePlatformKey(guidance.platform);
+    const platform = ciGuidancePlatformLabel(guidance.platform);
+    let detail =
+      "如需绑定外部 CI，请在外部 CI 中运行验证并产生可绑定的检查；本控制台不会创建、修改或写入外部 CI 配置。";
+    if (platformKey === "gitlab") {
+      detail =
+        "绑定外部 CI 前，请在 GitLab 项目中确认流水线会产生所需检查，并在项目设置或分支保护中手动绑定；本控制台不会写入 .gitlab-ci.yml 或修改项目设置。";
+    } else if (platformKey === "gerrit") {
+      detail =
+        "请在 Gerrit 中绑定外部 CI：在外部 CI 中运行验证并回传结果，再按组织流程绑定检查；本控制台不会生成托管工作流，也不会写入仓库。";
+    } else if (platformKey === "github") {
+      detail =
+        "继续使用 GitHub 上的外部 CI 时，请在仓库中确认已有工作流会产生检查，并在保护设置中手动绑定；本控制台不会修改工作流或分支保护。";
+    }
+    openDrawer("使用外部 CI", [
+      drawerSection("外部 CI", el("p", { text: `平台：${platform}。${detail}` })),
+      drawerSection("不会做什么", el("p", {
+        text: "不会生成或写入工作流，不会绑定检查，不会修改分支保护，也不会读取或提交令牌、私钥或密钥。",
+      })),
+    ]);
+  }
+
+  async function applyCiGuidanceWrite(repoId, candidate, action, button) {
+    if (!candidate || candidate.write_supported !== true || !action) return;
+    const endpoint =
+      action.endpoint && action.endpoint.startsWith("/")
+        ? action.endpoint
+        : `/api/v1/repos/${repoId}/actions/ci-guidance`;
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在写入…";
+    }
+    try {
+      await apiRequest(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          candidate_id: candidate.id,
+          path: candidate.path,
+          content: candidate.content,
+        }),
+      });
+      closeDrawer();
+      toast("候选工作流已写入；仍需完成绑定与保护检查，当前不会自动修改分支保护。");
+      await refreshCurrent();
+    } catch (error) {
+      if (isAuthError(error)) {
+        closeDrawer();
+        setFatalFromError(error, "无法写入候选工作流");
+        return;
+      }
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = ciGuidanceActionLabel(action);
+      }
+      toast(`写入失败，未确认任何文件已写入：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  function openCiCandidatePreview(repoId, candidate, guidance) {
+    const content = candidate.content;
+    const writeAction = ciGuidanceWriteAction(guidance);
+    const canWrite = candidate.write_supported === true && Boolean(writeAction);
+    const copyButton = el("button", {
+      class: "btn btn-ghost btn-small",
+      type: "button",
+      text: "复制 YAML",
+      disabled: content ? null : "disabled",
+      onclick: () => copyText(content, copyButton),
+    });
+    const writeButton = canWrite
+      ? el("button", {
+          class: "btn btn-primary btn-small",
+          type: "button",
+          text: ciGuidanceActionLabel(writeAction),
+          onclick: () => applyCiGuidanceWrite(repoId, candidate, writeAction, writeButton),
+        })
+      : null;
+    const copyNote = canWrite
+      ? null
+      : el("span", {
+          class: "muted small",
+          text:
+            candidate.write_supported === true
+              ? "后端未提供写入动作，仅支持预览与复制。"
+              : "仅支持预览与复制；不会写入仓库。",
+        });
+    openDrawer("预览推荐验证工作流", [
+      notice(
+        "预览不会写入任何文件",
+        "此预览只展示候选工作流的路径、完整 YAML 内容、前置条件与要求；预览或复制都不会修改仓库。",
+        "warn"
+      ),
+      drawerSection(
+        "路径",
+        el("p", {}, el("code", { class: "ci-candidate-path", text: candidate.path || "未提供路径" }))
+      ),
+      drawerSection("前置条件", ciGuidanceList(candidate.prerequisites, "无前置条件。")),
+      drawerSection("要求", ciGuidanceList(candidate.requires, "无额外要求。")),
+      drawerSection(
+        "完整 YAML 内容",
+        el(
+          "div",
+          { class: "ci-candidate-yaml-wrap" },
+          el(
+            "pre",
+            { class: "ci-candidate-yaml", attrs: { tabindex: "0", "aria-label": "完整 YAML 内容" } },
+            el("code", { text: content || "未提供 YAML 内容" })
+          ),
+          el("div", { class: "actions" }, copyButton, copyNote)
+        )
+      ),
+      canWrite
+        ? drawerSection(
+            "写入",
+            el("p", {
+              class: "small",
+              text: "后端声明支持写入此候选；写入只涉及候选工作流文件，不会修改 root、评审席位、密钥或分支保护。",
+            }),
+            writeButton
+          )
+        : null,
+    ]);
+  }
+
+  function ciGuidanceActionButton(action, { repoId, guidance, candidate, testsReady, unsupported, statusNode }) {
+    const disabled = action.enabled === false;
+    return el("button", {
+      class: `btn ${["generate", "preview"].includes(action.kind) ? "btn-primary" : "btn-ghost"} btn-small`,
+      type: "button",
+      text: ciGuidanceActionLabel(action),
+      disabled: disabled ? "disabled" : null,
+      attrs: { "aria-disabled": String(disabled), "data-ci-action": action.kind || action.id },
+      onclick: () => {
+        if (disabled) return;
+        if (action.kind === "generate" || action.kind === "preview") {
+          if (candidate && testsReady && !unsupported) {
+            openCiCandidatePreview(repoId, candidate, guidance);
+          } else {
+            const message = testsReady
+              ? "尚未收到候选工作流；不会在浏览器内生成或写入任何文件。"
+              : "未检测到可用的测试命令或验证要求；不会提供假装验证的工作流。";
+            statusNode.hidden = false;
+            statusNode.textContent = message;
+            toast(message);
+          }
+          return;
+        }
+        if (action.kind === "external") {
+          openCiExternalDrawer(guidance);
+          return;
+        }
+        if (action.kind === "later") {
+          const message = "已选择稍后配置；不会生成或写入任何文件。";
+          statusNode.hidden = false;
+          statusNode.textContent = message;
+          toast(message);
+          return;
+        }
+        const message = "本页不会执行该动作或写入仓库。";
+        statusNode.hidden = false;
+        statusNode.textContent = message;
+      },
+    });
+  }
+
+  function ciGuidanceCard(raw, context) {
+    const guidance = ciGuidanceDocument(raw);
+    const statusMeta = !guidance.available
+      ? { label: "暂不可用", tone: "skip" }
+      : guidance.status === "existing"
+        ? { label: "已有 CI", tone: "info" }
+        : guidance.status === "missing"
+          ? { label: "未发现 CI", tone: "warn" }
+          : guidance.status === "unsupported"
+            ? { label: "不支持自动生成", tone: "warn" }
+            : { label: "状态未知", tone: "skip" };
+    const platform = ciGuidancePlatformLabel(guidance.platform);
+    const platformKey = ciGuidancePlatformKey(guidance.platform);
+    const testsReady = ciGuidanceHasTest(context);
+    const unsupported =
+      guidance.available && (guidance.status === "unsupported" || platformKey === "gerrit");
+    const existing = guidance.available && guidance.status === "existing";
+    const missing = guidance.available && guidance.status === "missing";
+    const candidate = guidance.candidate;
+    const canPreviewCandidate = Boolean(candidate) && testsReady && !unsupported;
+    const showGenerate = missing && testsReady && !unsupported;
+    const repoId = context?.repo?.repo_id || context?.repo_id || state.activeId || "";
+    const headBadges = [badge(statusMeta.label, statusMeta.tone)];
+    if (guidance.available && guidance.platform) headBadges.push(badge(platform, "skip"));
+    if (existing) {
+      headBadges.push(badge("待绑定", "warn"));
+      if (candidate) headBadges.push(badge("已有候选", "info"));
+    }
+    const head = el(
+      "div",
+      { class: "verification-head ci-guidance-head" },
+      el("h4", { id: "ci-guidance-title", text: "CI 验证" }),
+      el("div", { class: "chip-row" }, ...headBadges)
+    );
+    const sectionAttrs = {
+      class: "verification-block ci-guidance-card",
+      attrs: { "aria-labelledby": "ci-guidance-title" },
+      dataset: { ciGuidanceStatus: guidance.status },
+    };
+    if (!guidance.available) {
+      return el(
+        "section",
+        sectionAttrs,
+        head,
+        el("p", {
+          class: "muted small",
+          text: "CI 验证指引暂不可用；本页不会生成或写入工作流，也不会修改分支保护。",
+        }),
+        el("p", {
+          class: "verification-note",
+          text: "未读取到 CI 验证指引。可继续完成当前接入步骤，稍后重新检查。",
+        })
+      );
+    }
+    const rows = [];
+    if (guidance.platform) {
+      rows.push({ id: "platform", label: "平台", source: null, value: platform });
+    }
+    if (existing) {
+      rows.push({
+        id: "existing-checks",
+        label: "检测到的检查",
+        source: null,
+        value: ciGuidanceChecksNode(guidance.existing_checks),
+      });
+    }
+    if (candidate && testsReady && !unsupported) {
+      rows.push({
+        id: "candidate",
+        label: "候选工作流",
+        source: null,
+        value: el("code", { text: candidate.path || "路径未提供" }),
+      });
+    }
+    if (guidance.reason) {
+      rows.push({
+        id: "reason",
+        label: "说明",
+        source: null,
+        value: el("span", { class: "ci-guidance-reason", text: guidance.reason }),
+      });
+    }
+    let summary = null;
+    if (existing) {
+      summary = el("p", {
+        class: "ci-guidance-summary",
+        text: candidate
+          ? "已检测到现有 CI 配置，同时存在候选工作流（待绑定/已有候选）。此处仅列出检测结果，不代表检查已运行，也不代表分支保护状态。"
+          : "已检测到现有 CI 配置（待绑定）。此处仅列出检测结果，不代表检查已运行，也不代表分支保护状态。",
+      });
+    } else if (unsupported) {
+      summary = el("p", {
+        class: "verification-note",
+        text: `${platformKey === "gerrit" ? "Gerrit" : platform} 不支持生成托管 CI 工作流。请绑定外部 CI 完成验证；本页不提供生成按钮，也不会写入仓库。`,
+      });
+    } else if (missing) {
+      summary = el("p", {
+        class: "ci-guidance-summary",
+        text:
+          candidate || showGenerate
+            ? "未发现 CI。可以预览推荐验证工作流，或使用外部 CI；也可以稍后配置。"
+            : "未发现 CI。可以生成推荐验证工作流、使用外部 CI，或稍后配置；后端尚未提供候选时，页面不会在浏览器内生成或写入文件。",
+      });
+    } else {
+      summary = el("p", {
+        class: "verification-note",
+        text: "无法确认 CI 状态；本页不会生成或写入工作流。",
+      });
+    }
+    const testNote = !testsReady
+      ? el("p", {
+          class: "verification-note",
+          text: "未检测到测试命令或验证要求。可先 R0/shadow，R2 不启用。",
+        })
+      : null;
+    const statusNode = el("p", {
+      class: "ci-guidance-status muted small",
+      attrs: { role: "status", "aria-live": "polite" },
+      hidden: "hidden",
+    });
+    const backendActions = guidance.actions;
+    let actions = [];
+    if (existing) {
+      actions = backendActions.filter(
+        (action) => !["generate", "write", "preview"].includes(action.kind)
+      );
+      if (canPreviewCandidate) {
+        actions.unshift({
+          id: "preview_candidate",
+          label: "预览推荐验证工作流",
+          enabled: true,
+          kind: "preview",
+        });
+      }
+    } else if (missing) {
+      const external =
+        backendActions.find((action) => action.kind === "external") || {
+          id: "use_external_ci",
+          label: "使用外部 CI",
+          enabled: true,
+          kind: "external",
+        };
+      const later =
+        backendActions.find((action) => action.kind === "later") || {
+          id: "later",
+          label: "稍后配置",
+          enabled: true,
+          kind: "later",
+        };
+      actions = [];
+      if (showGenerate) {
+        const generate =
+          backendActions.find((action) => action.kind === "generate") || {
+            id: "generate_workflow",
+            label: "生成推荐验证工作流",
+            enabled: true,
+            kind: "generate",
+          };
+        actions.push(generate);
+      }
+      actions.push(external, later);
+    } else if (unsupported) {
+      const external =
+        backendActions.find((action) => action.kind === "external") || {
+          id: "use_external_ci",
+          label: "使用外部 CI",
+          enabled: true,
+          kind: "external",
+        };
+      const later =
+        backendActions.find((action) => action.kind === "later") || {
+          id: "later",
+          label: "稍后配置",
+          enabled: true,
+          kind: "later",
+        };
+      actions = [external, later];
+    } else {
+      actions = backendActions.filter((action) => action.kind !== "write");
+    }
+    const actionNodes = actions.map((action) =>
+      ciGuidanceActionButton(action, {
+        repoId,
+        guidance,
+        candidate,
+        testsReady,
+        unsupported,
+        statusNode,
+      })
+    );
+    return el(
+      "section",
+      sectionAttrs,
+      head,
+      summary,
+      rows.length ? verificationRows(rows) : null,
+      testNote,
+      actionNodes.length ? el("div", { class: "actions ci-guidance-actions" }, ...actionNodes) : null,
+      statusNode
+    );
+  }
+
+  function detectionCard(document, fallbackRepo, ciGuidance = null) {
     const repo = document?.repo || {};
     const changeHarness = document?.change_harness || {};
     const head = detectionHeadRepo(document, fallbackRepo);
@@ -2514,6 +3053,7 @@
         ],
       ]),
       verificationConfigCard(document),
+      ciGuidanceCard(ciGuidance, document),
       el(
         "div",
         { class: "actions" },
@@ -2628,7 +3168,7 @@
     window.document.title = `${head.full_name} · 仓库检测 · Change Harness`;
   }
 
-  function renderDetection(document, fallbackRepo) {
+  function renderDetection(document, fallbackRepo, ciGuidance = null) {
     if (
       !document ||
       typeof document !== "object" ||
@@ -2646,7 +3186,7 @@
     append(view, [
       pageHead("检测", "仓库检测", "添加仓库后先确认检测结果，再开始接入。"),
       setRepoHead(head, [badge(source, "info")]),
-      detectionCard(document, fallbackRepo),
+      detectionCard(document, fallbackRepo, ciGuidance),
     ]);
     setContextBar({
       kicker: "检测",
@@ -4393,6 +4933,7 @@
         : null,
       selected.id === "prepare" ? verificationConfigCard(setupVerificationDocument(document)) : null,
       nextActionPanel,
+      selected.id === "prepare" ? ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document)) : null,
       el(
         "div",
         { class: "task-list" },
@@ -6003,9 +6544,12 @@
         };
         renderDetectionLoading(fallbackRepo);
         try {
-          const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/detection`);
+          const [document, ciGuidance] = await Promise.all([
+            apiRequest(`/api/v1/repos/${parsed.repoId}/detection`),
+            optionalApi(`/api/v1/repos/${parsed.repoId}/ci-guidance`),
+          ]);
           if (sequence !== state.routeSeq) return;
-          renderDetection(document, fallbackRepo);
+          renderDetection(document, fallbackRepo, ciGuidance);
         } catch (error) {
           if (sequence !== state.routeSeq) return;
           if (isAuthError(error)) throw error;
@@ -6013,15 +6557,17 @@
         }
       } else if (parsed.area === "setup") {
         state.setupStep = null;
-        const [document, adoption, detection] = await Promise.all([
+        const [document, adoption, detection, ciGuidance] = await Promise.all([
           apiRequest(`/api/v1/repos/${parsed.repoId}/setup`),
           optionalApi(`/api/v1/repos/${parsed.repoId}/adoption`),
           optionalApi(`/api/v1/repos/${parsed.repoId}/detection`),
+          optionalApi(`/api/v1/repos/${parsed.repoId}/ci-guidance`),
         ]);
         if (sequence !== state.routeSeq) return;
         state.setupAdoption = adoption;
         state.setupDetection =
           detection && detection.schema === DETECTION_SCHEMA ? detection : null;
+        state.setupCiGuidance = ciGuidance;
         renderSetup(document, adoption);
       } else if (parsed.area === "evidence") {
         const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/evidence`);
