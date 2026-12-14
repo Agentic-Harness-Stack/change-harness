@@ -34,6 +34,7 @@ caller, and the root principal:
   "repo": "ralf003/PPTForge",
   "root_principal": "human:ralf003",
   "harness_sha": "470e1acde88d98d232dc057356bd5a8f6381e967",
+  "branch": "main",
   "profile": "pptforge-r2",
   "base_ref_check": "base-ref",
   "required_checks": ["quality (3.11)", "quality (3.12)", "quality (3.13)",
@@ -52,6 +53,10 @@ caller, and the root principal:
   ]
 }
 ```
+
+`branch` is the protected/base branch. It defaults to the repository default
+branch; the local console shows the value and lets the operator edit it. The
+current version protects one branch only.
 
 Review the candidates before committing. `change-harness.candidate.yaml` and
 `base-ref-caller.candidate.yml` are not live paths; the final names and pins are

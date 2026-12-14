@@ -1566,6 +1566,7 @@
     return {
       root_principal: String(defaults.root_principal || ""),
       harness_sha: String(defaults.harness_sha || ""),
+      branch: String(defaults.branch || "main"),
       profile: String(defaults.profile || "consumer-r2"),
       base_ref_check: String(defaults.base_ref_check || "base-ref"),
       test_command: String(defaults.test_command || "python -m pytest"),
@@ -1617,6 +1618,7 @@
       repo: repoFullName,
       root_principal: draft.root_principal.trim(),
       harness_sha: draft.harness_sha.trim(),
+      branch: draft.branch.trim(),
       profile: draft.profile.trim(),
       base_ref_check: draft.base_ref_check.trim(),
       required_checks: draft.required_checks.map((item) => item.trim()).filter(Boolean),
@@ -1690,6 +1692,22 @@
           "setup-harness-sha",
           "harness SHA 必须是 40 位小写十六进制提交 SHA。"
         )
+      );
+    }
+    const branch = draft.branch.trim();
+    if (
+      !branch ||
+      !/^[A-Za-z0-9._/-]+$/.test(branch) ||
+      branch.startsWith("-") ||
+      branch.startsWith("/") ||
+      branch.startsWith(".") ||
+      branch.endsWith("/") ||
+      branch.endsWith(".") ||
+      branch.includes("..") ||
+      branch.includes("//")
+    ) {
+      errors.push(
+        setupValidationError("setup-branch", "填写保护分支，例如 main 或 release/1.0。")
       );
     }
     if (!draft.profile.trim()) {
@@ -2131,6 +2149,17 @@
             "填写已审计的 Change Harness 发行提交，不是目标仓库 HEAD。" +
             "40 位小写十六进制；用于固定 base-ref caller 的 workflow 版本。" +
             "示例：470e1acde88d98d232dc057356bd5a8f6381e967",
+        }
+      ),
+      setupTextField(
+        "setup-branch",
+        "保护分支（base branch）",
+        draft.branch,
+        (value) => {
+          draft.branch = value;
+        },
+        {
+          hint: "默认使用仓库默认分支；当前版本只保护一个分支。",
         }
       ),
       setupTextField("setup-profile", "验证 profile", draft.profile, (value) => {
