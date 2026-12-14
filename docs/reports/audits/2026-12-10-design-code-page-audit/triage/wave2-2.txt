@@ -1,0 +1,9 @@
+docs/design/authority/c0-critical-manifest.md
+docs/design/research/external-review-packet.md
+docs/design/verification/fixtures/public-profile-bundles/README.md
+docs/design/verification/fixtures/public-profile/README.md
+docs/design/verification/formal/landing-model.md
+docs/design/verification/schemas/README.md
+docs/operations/root/new-deployment-root.md
+docs/operations/root/r1-execution-checklist.md
+docs/operations/start/setup.md
