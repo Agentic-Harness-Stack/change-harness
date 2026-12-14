@@ -34,6 +34,7 @@ from typing import Any, cast
 from urllib.parse import urlsplit
 
 from .repo_source import RepoSourceError, materialize_repo_source, parse_repo_source
+from .detection import build_detection
 from .api import (
     ERROR_SCHEMA,
     PreviewTokenError,
@@ -73,7 +74,7 @@ STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/assets/styles.css": ("styles.css", "text/css; charset=utf-8"),
 }
 REPO_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption))?$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection))?$"
 )
 ACTION_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup)$"
@@ -250,6 +251,8 @@ class UiHandler(BaseHTTPRequestHandler):
             document = build_r3(entry)
         elif section == "adoption":
             document = build_adoption(entry)
+        elif section == "detection":
+            document = build_detection(context, entry)
         else:
             return self._error("ui.route.not_found", path), HTTPStatus.NOT_FOUND
         return document, self._status_for(document)

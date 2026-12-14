@@ -308,6 +308,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/verify_profile.py",
     "src/change_harness/local_ui/__init__.py",
     "src/change_harness/local_ui/api.py",
+    "src/change_harness/local_ui/detection.py",
     "src/change_harness/local_ui/repo_source.py",
     "src/change_harness/local_ui/server.py",
     "src/change_harness/local_ui/workspace.py",
