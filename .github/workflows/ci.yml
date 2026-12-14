@@ -38,9 +38,6 @@ jobs:
           # refs. A shallow GitHub-hosted checkout has no history to answer
           # that question, so the test job must fetch the full repository.
           fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
       - name: Workflow secret boundary guard
         run: python3 scripts/check_workflow_boundaries.py --root . --environment admission
       - name: Compile
@@ -95,9 +92,6 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
       - name: Install the package
         run: |
           set -euo pipefail
@@ -130,9 +124,6 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
       - name: Install pinned Helm
         run: |
           set -euo pipefail
@@ -242,13 +233,6 @@ jobs:
           node-version: "24.13.1"
           cache: npm
           cache-dependency-path: tests/ui/package-lock.json
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            pyproject.toml
-            services/control-plane/pyproject.toml
       - name: Install Python runtime dependencies
         run: |
           set -euo pipefail
@@ -280,13 +264,6 @@ jobs:
           node-version: "24.13.1"
           cache: npm
           cache-dependency-path: tests/ui/package-lock.json
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            pyproject.toml
-            services/control-plane/pyproject.toml
       - name: Install Python runtime dependencies
         run: |
           set -euo pipefail
@@ -308,9 +285,6 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
       - name: Install test tooling
         run: |
           set -euo pipefail
@@ -332,10 +306,6 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      # GitHub-hosted job: use an explicit Python 3.12 interpreter.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
       - name: Interpreter
         run: |
           if command -v python >/dev/null 2>&1; then python --version; else echo "no python (bare)"; fi
@@ -357,9 +327,6 @@ jobs:
       # Hosted on purpose: this check fetches main and the ledger branch. The
       # self-hosted ECS network has failed that fetch with github.com timeouts,
       # turning a required check red without a code failure.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
       # Make the floor an assertion rather than an observation about the host:
       # a pass below 3.11 means the machine, not the configuration, was enough.
       #
@@ -460,10 +427,6 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      # GitHub-hosted job: use an explicit Python 3.12 interpreter.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
       - name: Interpreter
         run: |
           if command -v python >/dev/null 2>&1; then python --version; else echo "no python (bare)"; fi
@@ -487,10 +450,6 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      # GitHub-hosted job: use an explicit Python 3.12 interpreter.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
       - name: Interpreter
         run: |
           if command -v python >/dev/null 2>&1; then python --version; else echo "no python (bare)"; fi
@@ -529,9 +488,6 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
       - name: Workflow pin readiness
         run: python3 tools/integration_readiness.py --root . --fail-on-workflow
       - name: actionlint
