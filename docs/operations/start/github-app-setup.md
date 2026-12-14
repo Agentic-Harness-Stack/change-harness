@@ -131,6 +131,21 @@ If you skip this and move on, the first symptom is a `verdict` check-run that
 never appears — the adjudicator has no installation to report into. That is a
 slower way to learn the same thing.
 
+## Backend manifest helper (not wired to the console yet)
+
+`change_harness.hosts.github_identity` can generate the prefilled manifest for
+each role and exchange the create callback for the App ID, private key, client
+secret, and webhook secret. It stores the material through an injected secret
+store and returns only secret references. This is a backend/domain helper; the
+local console wizard does not call it at this HEAD.
+
+The helper still stops before installation. It returns status `created` with
+the App install URL, and the same two install clicks above remain a human
+action. Permission verification also needs the signer/installation-token
+inspector from ADR 0044; without it the result stays `installed`, not
+`verified`. See [identity-provisioner.md](../../design/hosts/identity-provisioner.md)
+and [ADR 0051](../../adr/0051-host-identity-provisioner.md).
+
 ## What this step cannot be automated to
 
 GitHub exposes `GET /app/installations` to list installs and
