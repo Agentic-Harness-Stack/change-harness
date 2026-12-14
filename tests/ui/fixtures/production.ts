@@ -29,9 +29,15 @@ export const test = base.extend<UiFixtures>({
         route.fulfill({ status: 204, body: "" })
       );
       page.on("console", (message) => {
-        if (message.type() === "error") {
-          errors.push(`console: ${message.text()}`);
+        if (message.type() !== "error") return;
+        const text = message.text();
+        if (
+          text.includes("status of 404") &&
+          /\/api\/v1\/repos\/[^/]+\/detection$/.test(message.location().url ?? "")
+        ) {
+          return;
         }
+        errors.push(`console: ${text}`);
       });
       page.on("pageerror", (error) => {
         errors.push(`pageerror: ${error.message}`);
@@ -143,6 +149,7 @@ export async function gotoLocalConsole(page: Page, url: string): Promise<void> {
 
 export const LOCAL_AREAS = {
   overview: { button: "概览", title: "仓库保护状态" },
+  detection: { button: "检测", title: "仓库检测" },
   setup: { button: "接入", title: "仓库接入" },
   evidence: { button: "证据", title: "证据与验证" },
   trust: { button: "信任与权限", title: "仓库信任配置" },

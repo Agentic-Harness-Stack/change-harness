@@ -19,8 +19,10 @@
   };
   const PLACEHOLDER_PATTERN = /REPLACE_WITH/i;
   const EVIDENCE_FRESH_MS = 24 * 60 * 60 * 1000;
+  const DETECTION_SCHEMA = "change-harness/repo-detection/v0.1";
   const AREA_LABELS = {
     overview: "概览",
+    detection: "检测",
     setup: "接入",
     evidence: "证据",
     trust: "信任与权限",
@@ -1247,6 +1249,271 @@
     updateRepoContext(repo, displayState, document.last_checked);
     renderAreaNav("overview");
     window.document.title = `${repo.full_name} · Change Harness`;
+  }
+
+  function detectionHeadRepo(document, fallbackRepo) {
+    const repo = document?.repo || {};
+    const fallback = fallbackRepo || {};
+    const fullName = repo.full_name || fallback.full_name || fallback.repo_id || "仓库";
+    const displayName = fallback.display_name || repo.path || repo.full_name || fullName;
+    return {
+      repo_id: fallback.repo_id || repo.id || repo.repo_id || "",
+      full_name: fullName,
+      display_name: displayName,
+    };
+  }
+
+  function detectionField(value, fallback = "未检测到") {
+    return value === null || value === undefined || value === "" ? fallback : String(value);
+  }
+
+  function detectionSourceLabel(value) {
+    if (value === "hosted") return "托管仓库";
+    if (value === "local") return "本地代码";
+    return "来源未知";
+  }
+
+  function detectionVisibilityLabel(value) {
+    if (value === "public") return "公开";
+    if (value === "private") return "私有";
+    return "未知";
+  }
+
+  function detectionDirtyLabel(value) {
+    if (value === true) return "有未提交改动";
+    if (value === false) return "工作区干净";
+    return "未知";
+  }
+
+  function detectionReviewerText(value) {
+    if (value === null || value === undefined || value === "") return "未知";
+    const count = Number(value);
+    if (!Number.isFinite(count) || count < 0) return "未知";
+    return `${count} 个席位`;
+  }
+
+  function detectionAppsText(value) {
+    const apps = array(value);
+    return apps.length ? `${apps.length} 个 App` : "未发现";
+  }
+
+  function detectionCheckLabel(check) {
+    if (typeof check === "string" && check.trim()) return check.trim();
+    if (check && typeof check === "object") {
+      const value = check.name || check.label || check.id || check.check;
+      if (value) return String(value);
+    }
+    return "CI 检查";
+  }
+
+  function detectionProtectedBranch(document) {
+    const configured = document?.change_harness?.protected_branch;
+    return configured || document?.default_branch || "main";
+  }
+
+  function detectionCard(document, fallbackRepo) {
+    const repo = document?.repo || {};
+    const changeHarness = document?.change_harness || {};
+    const head = detectionHeadRepo(document, fallbackRepo);
+    const checks = array(document?.ci_checks);
+    const protectedBranch = detectionProtectedBranch(document);
+    const configuredNode = changeHarness.configured
+      ? el(
+          "span",
+          {},
+          badge("已配置", "info"),
+          el("span", { class: "muted small", text: " 保护状态需另行确认" })
+        )
+      : badge("未配置", "skip");
+    const checksNode = checks.length
+      ? el("div", { class: "chip-row" }, ...checks.map((check) => badge(detectionCheckLabel(check), "info")))
+      : el("span", { class: "muted", text: "未检测到 CI 检查" });
+    return el(
+      "section",
+      { class: "section panel detection-card", attrs: { "aria-labelledby": "detection-title" } },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el(
+          "div",
+          {},
+          el("h3", { id: "detection-title", text: "仓库检测结果" }),
+          el("p", { text: "只读取当前检出；不写入仓库，保护状态需另行确认。" })
+        ),
+        statusPill("检测完成", "info")
+      ),
+      kv([
+        ["仓库", head.full_name],
+        ["路径", detectionField(repo.path)],
+        ["来源", detectionSourceLabel(repo.source)],
+        ["托管平台", detectionField(document?.host)],
+        ["可见性", detectionVisibilityLabel(document?.visibility)],
+        ["默认分支", detectionField(document?.default_branch)],
+        ["当前分支", detectionField(document?.current_branch)],
+        ["工作区", detectionDirtyLabel(document?.dirty)],
+        ["语言", detectionField(document?.language)],
+        ["测试命令", document?.test_command ? el("code", { text: String(document.test_command) }) : "未检测到"],
+        ["CI 检查", checksNode],
+        ["Change Harness", configuredNode],
+        ["Root", changeHarness.root ? "已存在（未验证）" : "未检测到"],
+        ["评审席位", detectionReviewerText(changeHarness.reviewer_count)],
+        ["App", detectionAppsText(changeHarness.apps)],
+        [
+          "保护分支",
+          el(
+            "span",
+            {},
+            el("code", { text: protectedBranch }),
+            el("span", {
+              class: "muted small",
+              text: changeHarness.protected_branch ? "（只读）" : "（默认；只读）",
+            })
+          ),
+        ],
+      ]),
+      el(
+        "div",
+        { class: "actions" },
+        el("button", {
+          class: "btn btn-primary",
+          type: "button",
+          text: "开始接入",
+          onclick: () => navigate(`#/r/${head.repo_id}/setup`),
+        })
+      ),
+      el("p", {
+        class: "muted small mt",
+        text: "开始接入只打开接入步骤；不会在此页写入 root、评审席位或密钥。",
+      })
+    );
+  }
+
+  function renderDetectionLoading(fallbackRepo) {
+    const view = $("view");
+    clear(view);
+    const head = detectionHeadRepo(null, fallbackRepo);
+    append(view, [
+      pageHead("检测", "仓库检测", "添加仓库后先确认检测结果，再开始接入。"),
+      setRepoHead(head),
+      el(
+        "section",
+        {
+          class: "section panel detection-card",
+          attrs: { "aria-labelledby": "detection-title", "aria-busy": "true" },
+        },
+        el(
+          "div",
+          { class: "section-head panel-head" },
+          el(
+            "div",
+            {},
+            el("h3", { id: "detection-title", text: "仓库检测结果" }),
+            el("p", { text: "正在读取当前检出；不会写入仓库。" })
+          )
+        ),
+        notice("正在检测仓库", "读取仓库身份、分支、语言、测试命令、CI 检查与已有接入配置…", "info")
+      ),
+    ]);
+    setContextBar({
+      kicker: "检测",
+      title: head.full_name,
+      status: "检测中",
+      tone: "info",
+      meta: "正在读取本地检出；不会写入仓库",
+    });
+    renderAreaNav("detection");
+    window.document.title = `${head.full_name} · 仓库检测 · Change Harness`;
+  }
+
+  function renderDetectionUnavailable(fallbackRepo, error) {
+    const view = $("view");
+    clear(view);
+    const head = detectionHeadRepo(null, fallbackRepo);
+    append(view, [
+      pageHead("检测", "仓库检测", "添加仓库后先确认检测结果，再开始接入。"),
+      setRepoHead(head),
+      el(
+        "section",
+        { class: "section panel detection-card", attrs: { "aria-labelledby": "detection-title" } },
+        el(
+          "div",
+          { class: "section-head panel-head" },
+          el(
+            "div",
+            {},
+            el("h3", { id: "detection-title", text: "仓库检测结果" }),
+            el("p", { text: "检测接口不可用时，本页不会推测分支或保护状态。" })
+          )
+        ),
+        notice(
+          "检测暂不可用",
+          "无法读取仓库检测结果。请确认本地控制台仍在运行，然后重试；重试不会写入仓库。",
+          "danger"
+        ),
+        kv([
+          [
+            "保护分支",
+            el(
+              "span",
+              {},
+              el("code", { text: "main" }),
+              el("span", { class: "muted small", text: "（默认；检测不可用时未确认）" })
+            ),
+          ],
+        ]),
+        el(
+          "div",
+          { class: "actions" },
+          el("button", {
+            class: "btn btn-primary",
+            type: "button",
+            text: "重试检测",
+            onclick: () => route(),
+          })
+        ),
+        el("p", { class: "muted small mt", text: friendlyError(error) }),
+      ),
+    ]);
+    setContextBar({
+      kicker: "检测",
+      title: head.full_name,
+      status: "检测不可用",
+      tone: "warn",
+      meta: "未推断保护状态；可重试",
+    });
+    renderAreaNav("detection");
+    window.document.title = `${head.full_name} · 仓库检测 · Change Harness`;
+  }
+
+  function renderDetection(document, fallbackRepo) {
+    if (
+      !document ||
+      typeof document !== "object" ||
+      Array.isArray(document) ||
+      document.schema !== DETECTION_SCHEMA
+    ) {
+      renderDetectionUnavailable(fallbackRepo, new Error("检测响应不可用"));
+      return;
+    }
+    const view = $("view");
+    clear(view);
+    const repo = document.repo || {};
+    const head = detectionHeadRepo(document, fallbackRepo);
+    const source = detectionSourceLabel(repo.source);
+    append(view, [
+      pageHead("检测", "仓库检测", "添加仓库后先确认检测结果，再开始接入。"),
+      setRepoHead(head, [badge(source, "info")]),
+      detectionCard(document, fallbackRepo),
+    ]);
+    setContextBar({
+      kicker: "检测",
+      title: head.full_name,
+      status: "检测完成",
+      tone: "info",
+      meta: `来源：${source} · 保护分支 ${detectionProtectedBranch(document)}`,
+    });
+    renderAreaNav("detection");
+    window.document.title = `${head.full_name} · 仓库检测 · Change Harness`;
   }
 
   function taskAction(task, repoId) {
@@ -4322,7 +4589,24 @@
       }
       state.activeId = parsed.repoId;
       $("repo-switcher").value = parsed.repoId;
-      if (parsed.area === "setup") {
+      if (parsed.area === "detection") {
+        const summary = repoById(parsed.repoId);
+        const fallbackRepo = summary?.repo || {
+          repo_id: parsed.repoId,
+          full_name: parsed.repoId,
+          display_name: parsed.repoId,
+        };
+        renderDetectionLoading(fallbackRepo);
+        try {
+          const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/detection`);
+          if (sequence !== state.routeSeq) return;
+          renderDetection(document, fallbackRepo);
+        } catch (error) {
+          if (sequence !== state.routeSeq) return;
+          if (isAuthError(error)) throw error;
+          renderDetectionUnavailable(fallbackRepo, error);
+        }
+      } else if (parsed.area === "setup") {
         state.setupStep = null;
         const [document, adoption] = await Promise.all([
           apiRequest(`/api/v1/repos/${parsed.repoId}/setup`),
@@ -4403,7 +4687,7 @@
       closeAddRepo();
       toast("仓库已添加");
       await loadWorkspace();
-      navigate(`#/r/${result.repo.repo_id}`);
+      navigate(`#/r/${result.repo.repo_id}/detection`);
     } catch (error) {
       errorNode.textContent = error instanceof Error ? error.message : String(error);
       errorNode.hidden = false;
