@@ -789,6 +789,7 @@ jobs:
           QUORUM_POLICY: ${{ vars.CHANGE_HARNESS_QUORUM_POLICY }}
           ATTESTATION_KEYS_DIR: ${{ vars.CHANGE_HARNESS_ATTESTATION_KEYS_DIR }}
           REQUIRED_SEATS: ${{ vars.CHANGE_HARNESS_REQUIRED_SEATS }}
+          HARNESS: .change-harness
           # ADR 0009 author overlay opt-in. Unset/empty/false keeps admission
           # author-agnostic; only an explicit true adds --author arguments.
           CHANGE_HARNESS_AUTHOR_OVERLAY: ${{ vars.CHANGE_HARNESS_AUTHOR_OVERLAY }}
