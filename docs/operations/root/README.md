@@ -3,6 +3,7 @@
 Status: current offline/root-holder procedures. The reference repository has no
 active root.
 
+- [R1 design-partner plan](r1-design-partner-plan.md) — selected path B; 2-of-3 root + C0 drill + R1 enforce; not executed.
 - [Root key ceremony](root-ceremony.md)
 - [Root policy](root-policy.md)
 - [Root handoff](root-handoff.md)
