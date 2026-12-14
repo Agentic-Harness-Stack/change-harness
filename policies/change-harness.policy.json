@@ -167,7 +167,8 @@
     "uv.lock",
     "yarn.lock",
     "examples/**",
-    "templates/**"
+    "templates/**",
+    "src/change_harness/runner_capability.py"
   ],
   "r1": [
     "tests/**"

@@ -88,7 +88,8 @@ listening there is reused outside CI.
 
 ### Real local console (`ch ui`)
 
-`production/local-console.spec.ts` and `production/local-empty.spec.ts` start
+`production/local-console.spec.ts`, `production/local-empty.spec.ts`, and
+`production/local-detection.spec.ts` start
 the real CLI as a subprocess against a throwaway git checkout and parse the
 loopback URL and bearer token it prints:
 
@@ -105,6 +106,7 @@ The specs never call the API directly and never mock it. They assert:
 | Evidence | Real evidence rows from readiness/trust/admission data; drawer open and Escape close; no freshness claim or time filter the local console cannot prove. |
 | Trust | Real reviewer, root, policy, and credential panels; handoff drawer and Escape close. |
 | Instance Operations | Real `GET /api/v1/meta` and R3 checks; bind/network/read-only boundary. |
+| Detection / verification | Read-only automatic “验证配置（自动）” summary on detection and Prepare: populated/missing fields, `ready:false`, missing test (`R0/shadow` guidance), runner unbound/incompatible, local-unhosted, source badges, collapsed advanced details, and no branch/input duplication. |
 | Repositories and Help | Real `/api/v1/workspace` table and `/api/v1/meta` help/terms page, with no checkout path or session token in the rendered view. |
 | Empty repository | A valid git checkout with no `change-harness.yaml`; real `unconfigured` state and empty-page behavior. |
 | Keyboard | Skip link, Enter navigation, Escape dialogs, restored focus; sidebar controls keep accessible names when collapsed. |

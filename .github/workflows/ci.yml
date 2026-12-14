@@ -30,7 +30,7 @@ jobs:
     needs: service-authority
     if: always()
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -92,7 +92,7 @@ jobs:
     # a fast import-closure/runtime/layout compatibility subset so the required
     # check still reports without duplicating the 4k+ test run.
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -127,7 +127,7 @@ jobs:
 
   service-authority:
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -349,14 +349,14 @@ jobs:
         run: PYTHONPATH=src python3 -m unittest tests.integration.adoption.test_consumer_smoke -v
   ledger-integrity:
     timeout-minutes: 20
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      # Hosted on purpose: this check fetches main and the ledger branch. The
-      # self-hosted ECS network has failed that fetch with github.com timeouts,
-      # turning a required check red without a code failure.
+      # Uses CI_RUNNER_LABELS; when hosted Actions budget is unavailable this
+      # required check must run on the self-hosted fallback. Fetch retries are
+      # retained because the ECS network has historically timed out at github.com.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"

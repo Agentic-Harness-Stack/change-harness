@@ -8,6 +8,13 @@ import {
   test,
   type StartedFixture
 } from "../fixtures/production";
+import {
+  VERIFICATION_DETECTION,
+  VERIFICATION_LOCAL_UNHOSTED,
+  VERIFICATION_MISSING_TEST,
+  VERIFICATION_NOT_READY,
+  VERIFICATION_RUNNER_INCOMPATIBLE
+} from "../fixtures/verification";
 import type { Locator, Page } from "@playwright/test";
 
 const DETECTION_GLOB = "**/api/v1/repos/*/detection";
@@ -69,6 +76,14 @@ function detectionValue(page: Page, label: string): Locator {
     .locator(".detection-card .kv dt")
     .filter({ hasText: new RegExp(`^${label}$`) })
     .locator("xpath=following-sibling::dd[1]");
+}
+
+function verificationRow(page: Page, id: string): Locator {
+  return page.locator(`.verification-config-card [data-verification-row="${id}"]`);
+}
+
+function verificationValue(page: Page, id: string): Locator {
+  return verificationRow(page, id).locator("dd");
 }
 
 async function openDetectionArea(page: Page): Promise<void> {
@@ -238,5 +253,146 @@ test.describe("repository detection card", () => {
     await page.getByRole("button", { name: "开始接入", exact: true }).click();
     await expect(page).toHaveURL(/#\/r\/[^/]+\/setup$/);
     await expect(page.locator("#view .page-title")).toHaveText("仓库接入");
+  });
+});
+
+test.describe("verification configuration card", () => {
+  test("renders the automatic summary with source badges and collapsed advanced details", async ({
+    page
+  }) => {
+    await page.route(DETECTION_GLOB, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(VERIFICATION_DETECTION)
+      })
+    );
+    await openDetectionArea(page);
+
+    const block = page.locator(".verification-config-card");
+    await expect(block.getByRole("heading", { name: "验证配置（自动）", exact: true })).toBeVisible();
+    await expect(block.getByText("自动检测", { exact: true })).toBeVisible();
+    await expect(block).toContainText("只读取检测结果");
+    await expect(block).toContainText("不会在本机运行测试或执行验证命令");
+    await expect(block.getByText("验证要求已就绪", { exact: true })).toBeVisible();
+    await expect(verificationValue(page, "runtime")).toContainText("Python");
+    await expect(verificationValue(page, "runtime")).toContainText("3.11");
+    await expect(verificationValue(page, "runtime")).toContainText("3.12");
+    await expect(verificationRow(page, "runtime").locator("dt")).toContainText("pyproject");
+    await expect(verificationValue(page, "dependency")).toHaveText("uv");
+    await expect(verificationValue(page, "lockfiles")).toContainText("uv.lock");
+    await expect(verificationValue(page, "test")).toHaveText("uv run pytest");
+    await expect(verificationValue(page, "build")).toHaveText("uv build");
+    await expect(verificationValue(page, "static")).toHaveText("uv run ruff check .");
+    await expect(verificationRow(page, "matrix").locator("dt")).toContainText("CI");
+    await expect(verificationValue(page, "matrix")).toContainText("Python 3.11");
+    await expect(verificationValue(page, "matrix")).toContainText("Python 3.12");
+    await expect(verificationValue(page, "checks")).toContainText("test (3.11)");
+    await expect(verificationValue(page, "checks")).toContainText("test (3.12)");
+    await expect(verificationValue(page, "runner")).toContainText("尚未绑定 runner");
+    await expect(verificationRow(page, "runner").locator("dt")).toContainText("默认");
+
+    const advanced = block.locator("details.verification-advanced");
+    await expect(advanced).not.toHaveAttribute("open");
+    await advanced.locator("summary").click();
+    await expect(advanced).toHaveAttribute("open");
+    await expect(advanced).toContainText("sha256:0123456789abcdef");
+
+    await expect(block.locator("input, textarea, select, button")).toHaveCount(0);
+    await expect(page.locator("#view").getByText("保护已生效", { exact: true })).toHaveCount(0);
+    await expectNoHorizontalScroll(page, "verification configuration card");
+    await expectNoSeriousAxeViolations(page, "verification configuration card");
+  });
+
+  test("shows 验证要求待补充 and the R0/shadow guidance when fields are absent", async ({ page }) => {
+    await page.route(DETECTION_GLOB, (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(DETECTED) })
+    );
+    await openDetectionArea(page);
+
+    const block = page.locator(".verification-config-card");
+    await expect(block.getByRole("heading", { name: "验证配置（自动）", exact: true })).toBeVisible();
+    await expect(block.getByText("需补充", { exact: true })).toBeVisible();
+    await expect(block).toContainText("验证要求待补充");
+    await expect(block).toContainText("不会推测语言、依赖或测试命令");
+    await expect(block).toContainText("可先 R0/shadow，R2 不启用");
+    await expect(block).not.toContainText("Python");
+    await expect(block).not.toContainText("pytest");
+    await expect(block).not.toContainText("uv run pytest");
+    await expect(verificationValue(page, "runner")).toContainText("尚未绑定 runner");
+    await expect(block.locator("input, textarea, select, button")).toHaveCount(0);
+  });
+
+  test("shows ready:false as 需补充 with its reason without claiming protection", async ({ page }) => {
+    await page.route(DETECTION_GLOB, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(VERIFICATION_NOT_READY)
+      })
+    );
+    await openDetectionArea(page);
+
+    const block = page.locator(".verification-config-card");
+    await expect(block.getByText("需补充", { exact: true })).toBeVisible();
+    await expect(block.getByText("验证要求未就绪", { exact: true })).toBeVisible();
+    await expect(verificationValue(page, "readiness")).toContainText(
+      "Python version not found in pyproject.toml, .python-version, or CI matrix"
+    );
+    await expect(page.locator("#view").getByText("保护已生效", { exact: true })).toHaveCount(0);
+  });
+
+  test("shows a missing test command with the R0/shadow guidance", async ({ page }) => {
+    await page.route(DETECTION_GLOB, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(VERIFICATION_MISSING_TEST)
+      })
+    );
+    await openDetectionArea(page);
+
+    const block = page.locator(".verification-config-card");
+    await expect(block.getByText("需补充", { exact: true })).toBeVisible();
+    await expect(block).toContainText("未检测到测试命令。可先 R0/shadow，R2 不启用。");
+    await expect(verificationValue(page, "test")).toHaveText("未检测到");
+    await expect(block).not.toContainText("python -m pytest");
+  });
+
+  test("shows an incompatible runner and reason without claiming tests ran", async ({ page }) => {
+    await page.route(DETECTION_GLOB, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(VERIFICATION_RUNNER_INCOMPATIBLE)
+      })
+    );
+    await openDetectionArea(page);
+
+    const block = page.locator(".verification-config-card");
+    await expect(block.getByText("不兼容", { exact: true })).toBeVisible();
+    await expect(verificationValue(page, "runner")).toContainText("runner 不兼容");
+    await expect(verificationValue(page, "runner")).toContainText(
+      "runner 的 Python 版本不满足要求"
+    );
+    await expect(verificationValue(page, "runner")).toContainText("python-3.10");
+    await expect(block).toContainText("不会在本机运行测试");
+    await expect(page.locator("#view").getByText("保护已生效", { exact: true })).toHaveCount(0);
+  });
+
+  test("shows 本地未托管 for a local checkout with detected requirements", async ({ page }) => {
+    await page.route(DETECTION_GLOB, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(VERIFICATION_LOCAL_UNHOSTED)
+      })
+    );
+    await openDetectionArea(page);
+
+    const block = page.locator(".verification-config-card");
+    await expect(block.getByText("自动检测", { exact: true })).toBeVisible();
+    await expect(block.getByText("本地未托管", { exact: true })).toBeVisible();
+    await expect(verificationValue(page, "runner")).toContainText("尚未绑定 runner");
   });
 });

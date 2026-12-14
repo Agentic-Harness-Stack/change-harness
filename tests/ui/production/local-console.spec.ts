@@ -13,6 +13,7 @@ import {
   test,
   type StartedFixture
 } from "../fixtures/production";
+import { VERIFICATION_DETECTION } from "../fixtures/verification";
 import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -212,6 +213,34 @@ test.describe("real local console", () => {
     ).toBe(true);
     await page.keyboard.press("Escape");
     await expect(page.locator("#drawer")).toBeHidden();
+  });
+
+  test("Prepare shows one read-only automatic verification configuration card", async ({
+    page
+  }) => {
+    await page.route("**/api/v1/repos/*/detection", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(VERIFICATION_DETECTION)
+      })
+    );
+    await gotoLocalConsole(page, fixture.ready.url);
+    await revealSetupForm(page);
+
+    const card = page.locator(".verification-config-card");
+    await expect(card).toBeVisible();
+    await expect(
+      card.getByRole("heading", { name: "验证配置（自动）", exact: true })
+    ).toBeVisible();
+    await expect(card.getByText("自动检测", { exact: true })).toBeVisible();
+    await expect(card).toContainText("尚未绑定 runner");
+    await expect(card.locator("input, textarea, select, button")).toHaveCount(0);
+    await expect(page.locator("#setup-branch")).toHaveCount(1);
+    await expect(page.locator('input[id*="branch"], select[id*="branch"]')).toHaveCount(1);
+    await expect(card.locator("details.verification-advanced")).not.toHaveAttribute("open");
+    await expectNoHorizontalScroll(page, "Prepare verification configuration card");
+    await expectNoSeriousAxeViolations(page, "Prepare verification configuration card");
   });
 
   test("setup form has no overflow or serious axe violations in light and dark at 1280 and 1440", async ({
