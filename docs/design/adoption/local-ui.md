@@ -20,6 +20,17 @@
 - 多仓库通过顶部 switcher 切换；“全部仓库”是二级页，不是默认首页。
 - 中文 only；`root`、`App`、`ch` 命令、路径、`R0/C0` 等技术标识符保留英文。
 
+### 2.1 添加仓库：URL 或本地路径
+
+“添加仓库”只有一个主输入“仓库地址”，二选一：
+
+- `https://github.com/owner/repo`、`https://gitlab.example/group/repo`、`ssh://...`、`git@...`：判定为托管仓库；本机后端校验 URL、clone 到状态目录，再读取本地检出。
+- `/home/you/src/repo`、`~/src/repo`：判定为本地代码；直接纳管，不 clone、不覆盖。
+
+URL 不做浏览器端 GitHub token 处理；私有仓库使用本机 git credential helper/SSH。clone 目标已存在且是同一仓库时可复用；指向不同仓库或非空非 git 目录时拒绝。添加成功后进入仓库概览；检测默认分支、CI、已有配置和接入状态，再显示“开始接入”。
+
+本地代码如果检测到 `origin`，提示可绑定托管平台；没有 remote 时显示“本地未托管”，不能据此声称已有远程保护。
+
 ## 2. 四状态
 
 | 状态 | 判定 | 主按钮 |
@@ -119,7 +130,7 @@ ch protection status [--json]
 | GET | `/api/v1/repos/{id}/readiness` | 就绪检查 |
 | GET | `/api/v1/repos/{id}/trust` | 信任元数据 |
 | POST | `/api/v1/repos/{id}/actions/scaffold` | 预览/写入本地脚手架 |
-| POST | `/api/v1/workspace/repos` | 添加本地 checkout |
+| POST | `/api/v1/workspace/repos` | 添加仓库：接受 `source` URL 或绝对路径；URL 由本机 clone |
 | POST | `/api/v1/workspace/active` | 切换 active repo |
 
 所有 `/api/*` 需要 bearer token；POST 还需要同源 Origin、`application/json`、

@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlsplit
 
+from .repo_source import RepoSourceError, materialize_repo_source, parse_repo_source
 from .api import (
     ERROR_SCHEMA,
     PreviewTokenError,
@@ -364,18 +365,35 @@ class UiHandler(BaseHTTPRequestHandler):
         body = self._read_json_body()
         if body is None:
             return
-        path_value = body.get("path")
+        source_value = body.get("source")
+        if source_value is None:
+            source_value = body.get("path")
         full_name = body.get("full_name")
-        if not isinstance(path_value, str) or not path_value.strip():
+        try:
+            source = parse_repo_source(source_value)
+        except RepoSourceError as exc:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
-                self._error("ui.workspace.path_required", "path is required"),
+                self._error(exc.code, exc.message),
+            )
+            return
+        try:
+            checkout = materialize_repo_source(source)
+        except RepoSourceError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
             )
             return
         try:
             entry = self.ui_server.workspace.add(
-                Path(path_value),
-                full_name if isinstance(full_name, str) and full_name.strip() else None,
+                checkout,
+                source.full_name
+                or (
+                    full_name
+                    if isinstance(full_name, str) and full_name.strip()
+                    else None
+                ),
             )
         except WorkspaceError as exc:
             self._send_json(
@@ -393,6 +411,11 @@ class UiHandler(BaseHTTPRequestHandler):
             HTTPStatus.CREATED,
             {
                 "schema": "change-harness/workspace-repo/v0.1",
+                "source": {
+                    "kind": source.kind,
+                    "full_name": source.full_name,
+                    "host": source.host,
+                },
                 "repo": entry.to_document(redact_path=True),
                 "workspace": self.ui_server.workspace.summary(),
             },
