@@ -502,14 +502,69 @@ def _apps(root: Path) -> list[str]:
     return apps
 
 
-def _visibility(context: UiContext) -> str:
+def _visibility(context: UiContext, root: Path | None = None) -> str:
     config = context.config
     detected = getattr(config, "detected", None) if config is not None else None
     if isinstance(detected, Mapping):
         value = detected.get("visibility")
         if value in {"public", "private"}:
             return str(value)
-    return "unknown"
+    if root is None or not _public_remote(root):
+        return "unknown"
+    return "public"
+
+
+def _public_remote(root: Path) -> bool:
+    """Probe read-only access without credentials.
+
+    A successful ls-remote with prompts/credential helpers disabled proves
+    public readability; failures stay unknown rather than guessing private.
+    """
+    remote = _remote_url(root)
+    if not remote or any(char in remote for char in "\r\n\x00"):
+        return False
+    if "://" in remote:
+        try:
+            parsed = urlsplit(remote)
+        except ValueError:
+            return False
+        if parsed.username or parsed.password:
+            return False
+    env = _git_env()
+    env.update(
+        {
+            "GIT_ASKPASS": "/bin/false",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=3",
+        }
+    )
+    try:
+        completed = subprocess.run(
+            [
+                "git",
+                "-c",
+                "credential.helper=",
+                "-c",
+                "core.fsmonitor=false",
+                "-C",
+                str(root),
+                "ls-remote",
+                "--heads",
+                "--",
+                remote,
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=4,
+            check=False,
+            env=env,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return completed.returncode == 0 and bool(completed.stdout.strip())
 
 
 def _reviewer_count(context: UiContext) -> int:
@@ -715,7 +770,7 @@ def build_detection(context: UiContext, entry: RepoEntry) -> dict[str, Any]:
             "source": "hosted" if state.host is not None else "local",
         },
         "host": state.host,
-        "visibility": _visibility(context),
+        "visibility": _visibility(context, root),
         "default_branch": state.default_branch,
         "current_branch": state.current_branch,
         "dirty": state.dirty,

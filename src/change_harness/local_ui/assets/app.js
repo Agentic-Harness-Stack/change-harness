@@ -744,6 +744,7 @@
       const dot = tone === "ok" ? "ok" : tone === "fail" || tone === "warn" ? "warn" : "muted";
       const lastChecked = summary.last_checked ? formatTime(summary.last_checked) : "尚未检查";
       const statusText = `${stateLabel(value)} · ${lastChecked}`;
+      const locationText = repo.display_path || repo.path;
       const isActive = repo.repo_id === state.activeId;
       const button = el(
         "button",
@@ -751,7 +752,7 @@
           class: `repo-row${isActive ? " active" : ""}`,
           type: "button",
           dataset: { repoId: repo.repo_id },
-          title: `${repo.full_name} · ${statusText}`,
+          title: `${repo.full_name} · ${locationText} · ${statusText}`,
           attrs: {
             "aria-label": `${repo.full_name}，${statusText}`,
             "aria-current": isActive ? "page" : null,
@@ -762,10 +763,10 @@
           "span",
           {},
           el("strong", { text: repo.full_name }),
-          el("small", { text: statusText })
+          el("small", { text: `${locationText} · ${statusText}` })
         )
       );
-      button.addEventListener("click", () => navigate(`#/r/${repo.repo_id}`));
+      button.addEventListener("click", () => selectRepo(repo.repo_id));
       list.append(button);
     }
   }
@@ -819,6 +820,22 @@
     location.hash = hash;
   }
 
+  async function selectRepo(repoId) {
+    if (!repoId) return;
+    state.activeId = repoId;
+    renderSwitcher();
+    try {
+      await apiRequest("/api/v1/workspace/active", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo_id: repoId }),
+      });
+    } catch (error) {
+      if (isAuthError(error)) throw error;
+    }
+    navigate(`#/r/${repoId}`);
+  }
+
   function defaultHash() {
     if (state.activeId) return `#/r/${state.activeId}`;
     return "#/repos";
@@ -842,7 +859,16 @@
       "div",
       { class: "repo-head" },
       el("h2", { text: repo.full_name }),
-      el("span", { class: "repo-meta", text: `本地检出：${repo.display_name}` }),
+      el("span", { class: "repo-meta", text: `本地检出：${repo.display_name}${repo.display_path ? ` · ${repo.display_path}` : ""}` }),
+      repo.remote_url
+        ? el("a", {
+            class: "repo-link",
+            href: repo.remote_url,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            text: repo.remote_url,
+          })
+        : null,
       ...extra
     );
   }
@@ -4738,6 +4764,7 @@
       }
       state.activeId = parsed.repoId;
       $("repo-switcher").value = parsed.repoId;
+      renderSwitcher();
       if (parsed.area === "detection") {
         const summary = repoById(parsed.repoId);
         const fallbackRepo = summary?.repo || {
@@ -4879,15 +4906,7 @@
 
   function bindEvents() {
     $("repo-switcher").addEventListener("change", (event) => {
-      const id = event.target.value;
-      if (!id) return;
-      state.activeId = id;
-      apiRequest("/api/v1/workspace/active", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repo_id: id }),
-      }).catch(() => {});
-      navigate(`#/r/${id}`);
+      selectRepo(event.target.value).catch(() => {});
     });
     $("add-repo").addEventListener("click", openAddRepo);
     $("add-repo-close").addEventListener("click", closeAddRepo);

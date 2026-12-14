@@ -11,12 +11,14 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import tempfile
 import threading
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Mapping
+from urllib.parse import urlsplit
 
 from .. import resources
 from ..hosts import consumer_config
@@ -51,6 +53,62 @@ def default_workspace_path(environ: Mapping[str, str] | None = None) -> Path:
 def _basename(path: str) -> str:
     parts = [part for part in re.split(r"[\\/]+", path.rstrip("\\/")) if part]
     return parts[-1] if parts else path
+
+
+def _display_path(path: str) -> str:
+    try:
+        resolved = Path(path).expanduser().resolve()
+        relative = resolved.relative_to(Path.home().resolve())
+        return "~/" + relative.as_posix()
+    except (OSError, RuntimeError, ValueError):
+        return _basename(path)
+
+
+def _remote_url(path: str) -> str | None:
+    try:
+        completed = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "-C", path, "config", "--get", "remote.origin.url"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=2,
+            check=False,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    value = completed.stdout.strip().strip("\r\n\x00")
+    if not value or len(value) > 2048:
+        return None
+    if value.startswith("git@") and ":" in value:
+        user_host, remote_path = value.split(":", 1)
+        host = user_host.split("@", 1)[-1]
+        value = f"https://{host}/{remote_path.lstrip('/')}"
+    elif value.startswith("ssh://"):
+        try:
+            parsed = urlsplit(value)
+        except ValueError:
+            return None
+        host = parsed.hostname
+        if not host:
+            return None
+        value = f"https://{host}{parsed.path}"
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return None
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return None
+    if parsed.query or parsed.fragment or parsed.password or parsed.username:
+        return None
+    path = parsed.path.rstrip("/")
+    if path.endswith(".git"):
+        path = path[:-4]
+    if not path:
+        return None
+    return f"https://{parsed.hostname}{path}"
 
 
 def _repo_id(path: Path, full_name: str) -> str:
@@ -121,6 +179,8 @@ class RepoEntry:
             "repo_id": self.repo_id,
             "full_name": self.full_name,
             "path": _basename(self.path) if redact_path else self.path,
+            "display_path": _display_path(self.path),
+            "remote_url": _remote_url(self.path),
             "display_name": self.display_name,
             "pinned": self.pinned,
             "added_at": self.added_at,
