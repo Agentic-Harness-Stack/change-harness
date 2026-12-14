@@ -159,44 +159,6 @@ scaffold drawer 使用 dialog 语义。未验证 keyboard 全流程和 focus tra
 **Open questions**：四阶段真实完成态、reviewer ready、R3 ready 未观察；是否需要
 为长命令提供“复制并打开 terminal”而不只是复制？
 
-### L12 检测 Detection
-
-**Purpose**：在接入前回答“这个仓库检出与验证要求是什么”；只读，不执行测试。
-
-**Entry/exit**：`#/r/<id>/detection`；添加仓库后自动进入；区域导航“检测”可进入；
-主行动“开始接入”去 L2。
-
-**Layout zones**：page head → repo head + 来源徽章 → 仓库检测面板 → 只读
-“验证配置（自动）”卡片（运行时/版本、依赖管理/锁文件、test/build/static、
-CI 矩阵/检查、要求状态、执行环境）→ 默认折叠的高级详情（来源与 digest）。
-
-**Content priority**：仓库身份与来源；验证配置状态（自动检测/需补充/不兼容/
-本地未托管）；执行环境“尚未绑定 runner”；开始接入。
-
-**Primary action**：`开始接入`（去 L2）；卡片无输入、无执行、无第二 branch 控件。
-
-**States**：缺 verification → `需补充` + “验证要求待补充”；无 test →
-“可先 R0/shadow，R2 不启用”；runner incompatible → `不兼容` + reason；
-repo source local → 额外 `本地未托管`；检测接口失败 → 检测暂不可用 + 重试。
-
-**Copy matrix**：标题“验证配置（自动）”；只读说明“只读取检测结果；本页不会在
-本机运行测试或执行验证命令”；不出现“保护已生效”或“测试已运行”。
-
-**Data contract**：`verification.runtime{language,versions,source}`、
-`dependency_manager`、`lockfiles[{path,digest}]`、`commands{test,build,static}`、
-`matrix[{python}]`、`ci_checks[]`、`ready`、`reason`；可选
-`runner{status,selector,reason}`。字段缺失时不得推测 Python/pytest。
-
-**Handoff**：无写操作；开始接入只导航。测试执行与 runner 绑定不在本页发生。
-
-**Responsive / Accessibility**：单列；来源徽章与值可换行；`<details>` 原生折叠，
-summary 可键盘操作；无横向溢出、无 serious/critical axe。
-
-**Acceptance**：`test_local_ui_detection_card.py` 守卫只读契约；
-`tests/ui/production/local-detection.spec.ts` 覆盖 populated/missing/ready:false/
-missing-test/unbound/incompatible/local-unhosted；`local-console.spec.ts` 覆盖
-Prepare 复用同一卡片且只有一个 branch 输入。
-
 ### L3 证据 Evidence
 
 **Purpose**：回答“能不能信”：先看裁决、就绪、信任三条摘要，再下钻。
@@ -495,6 +457,44 @@ production spec 覆盖 evidence drawer 的打开/Escape；其他 drawer 类型�
 **Acceptance**：`tests/ui/production/local-console.spec.ts` 覆盖真实 `/api/v1/meta` 与 R3 只读状态；`tests/integration/ui/test_ui_r3.py` 覆盖 R3 响应，`tests/integration/ui/test_local_ui_error_paths.py` 覆盖 meta 错误路径。
 
 **Open questions**：实例运维是否需要显示最近一次发布/回滚记录，还是继续保持只读就绪视图？
+
+### L12 检测 Detection
+
+**Purpose**：在接入前回答“这个仓库检出与验证要求是什么”；只读，不执行测试。
+
+**Entry/exit**：`#/r/<id>/detection`；添加仓库后自动进入；区域导航“检测”可进入；
+主行动“开始接入”去 L2。
+
+**Layout zones**：page head → repo head + 来源徽章 → 仓库检测面板 → 只读
+“验证配置（自动）”卡片（运行时/版本、依赖管理/锁文件、test/build/static、
+CI 矩阵/检查、要求状态、执行环境）→ 默认折叠的高级详情（来源与 digest）。
+
+**Content priority**：仓库身份与来源；验证配置状态（自动检测/需补充/不兼容/
+本地未托管）；执行环境“尚未绑定 runner”；开始接入。
+
+**Primary action**：`开始接入`（去 L2）；卡片无输入、无执行、无第二 branch 控件。
+
+**States**：缺 verification → `需补充` + “验证要求待补充”；无 test →
+“可先 R0/shadow，R2 不启用”；runner incompatible → `不兼容` + reason；
+repo source local → 额外 `本地未托管`；检测接口失败 → 检测暂不可用 + 重试。
+
+**Copy matrix**：标题“验证配置（自动）”；只读说明“只读取检测结果；本页不会在
+本机运行测试或执行验证命令”；不出现“保护已生效”或“测试已运行”。
+
+**Data contract**：`verification.runtime{language,versions,source}`、
+`dependency_manager`、`lockfiles[{path,digest}]`、`commands{test,build,static}`、
+`matrix[{python}]`、`ci_checks[]`、`ready`、`reason`；可选
+`runner{status,selector,reason}`。字段缺失时不得推测 Python/pytest。
+
+**Handoff**：无写操作；开始接入只导航。测试执行与 runner 绑定不在本页发生。
+
+**Responsive / Accessibility**：单列；来源徽章与值可换行；`<details>` 原生折叠，
+summary 可键盘操作；无横向溢出、无 serious/critical axe。
+
+**Acceptance**：`test_local_ui_detection_card.py` 守卫只读契约；
+`tests/ui/production/local-detection.spec.ts` 覆盖 populated/missing/ready:false/
+missing-test/unbound/incompatible/local-unhosted；`local-console.spec.ts` 覆盖
+Prepare 复用同一卡片且只有一个 branch 输入。
 
 ## 4. Remote UI 页面总览
 
