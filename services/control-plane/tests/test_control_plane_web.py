@@ -2073,7 +2073,7 @@ class StoreBackedPageTests(unittest.TestCase):
         self.assertIn("prefers-color-scheme: dark", css.text)
         self.assertIn("--accent:", css.text)
         self.assertIn("--surface:", css.text)
-        self.assertIn("--faint: #667069;", css.text)
+        self.assertIn("--faint: #636d66;", css.text)
         self.assertIn("--muted: #65716a;", css.text)
 
     def test_store_config_and_evidence_survive_reopen(self) -> None:
