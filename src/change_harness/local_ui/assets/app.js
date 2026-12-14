@@ -1430,8 +1430,12 @@
 
   function verificationChecks(value) {
     const checks = array(value)
-      .map(detectionCheckLabel)
-      .filter((check) => check && check !== "CI 检查");
+      .filter(
+        (check) =>
+          (typeof check === "string" && check.trim()) ||
+          (check && typeof check === "object" && (check.name || check.label || check.id || check.check))
+      )
+      .map(detectionCheckLabel);
     if (!checks.length) return el("span", { class: "muted", text: "未声明" });
     return el("div", { class: "chip-row" }, ...checks.map((check) => badge(check, "info")));
   }
