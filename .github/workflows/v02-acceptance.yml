@@ -54,7 +54,7 @@ jobs:
 
       - name: Run coverage ratchet
         run: |
-          python3 tests/coverage_ratchet.py | tee "$RUNNER_TEMP/v0.2-coverage.log"
+          python3 -m tests.coverage_ratchet | tee "$RUNNER_TEMP/v0.2-coverage.log"
 
       - name: Upload acceptance evidence
         if: always()
