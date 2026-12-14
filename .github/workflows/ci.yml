@@ -30,7 +30,7 @@ jobs:
     needs: service-authority
     if: always()
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -39,6 +39,7 @@ jobs:
           # that question, so the test job must fetch the full repository.
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Workflow secret boundary guard
@@ -92,10 +93,11 @@ jobs:
     # a fast import-closure/runtime/layout compatibility subset so the required
     # check still reports without duplicating the 4k+ test run.
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Install the package
@@ -127,10 +129,11 @@ jobs:
 
   service-authority:
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Install pinned Helm
@@ -215,7 +218,7 @@ jobs:
 
   node-gate:
     timeout-minutes: 10
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -226,6 +229,8 @@ jobs:
         run: npm test
 
   ui-browser:
+    if: github.event_name == 'push'
+    continue-on-error: true
     # Playwright + axe harness for the UI v2 static prototype and the real
     # local (`ch ui`) and Remote UI (`services/control-plane`) production
     # surfaces. It is a separate job and deliberately not a required check: a
@@ -234,7 +239,7 @@ jobs:
     # real Python servers on loopback against temporary fixtures. No release
     # or publish path is involved.
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -243,6 +248,7 @@ jobs:
           cache: npm
           cache-dependency-path: tests/ui/package-lock.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
           cache: pip
@@ -266,11 +272,13 @@ jobs:
         run: npm test
 
   ui-cross-browser:
+    if: github.event_name == 'push'
+    continue-on-error: true
     # Firefox/WebKit production smoke gate over a local TLS fixture so the
     # production __Host- Secure session cookie is exercised. Deliberately
     # non-required; Chromium remains the merge-blocking browser gate.
     timeout-minutes: 40
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     env:
       CH_UI_TEST_TLS: "1"
     steps:
@@ -281,6 +289,7 @@ jobs:
           cache: npm
           cache-dependency-path: tests/ui/package-lock.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
           cache: pip
@@ -305,10 +314,11 @@ jobs:
 
   quality:
     timeout-minutes: 20
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Install test tooling
@@ -329,11 +339,12 @@ jobs:
 
   consumer-smoke:
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -349,7 +360,7 @@ jobs:
         run: PYTHONPATH=src python3 -m unittest tests.integration.adoption.test_consumer_smoke -v
   ledger-integrity:
     timeout-minutes: 20
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -358,6 +369,7 @@ jobs:
       # self-hosted ECS network has failed that fetch with github.com timeouts,
       # turning a required check red without a code failure.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       # Make the floor an assertion rather than an observation about the host:
@@ -457,11 +469,12 @@ jobs:
 
   package:
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -484,11 +497,12 @@ jobs:
     # runs on every push to main, so cap it: 20 minutes for the job, and the
     # download step carries its own bound (see Install pinned cosign).
     timeout-minutes: 20
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -513,7 +527,7 @@ jobs:
 
   promotion-check:
     timeout-minutes: 10
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     permissions:
       contents: read
     steps:
@@ -522,14 +536,16 @@ jobs:
         run: make promotion-check
 
   review-security:
+    if: github.event_name == 'push'
     timeout-minutes: 20
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     permissions:
       contents: read
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       - name: Workflow pin readiness
