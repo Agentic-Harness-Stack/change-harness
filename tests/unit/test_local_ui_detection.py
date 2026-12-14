@@ -104,6 +104,7 @@ class ValueCleaningTests(unittest.TestCase):
     def test_safe_display_name(self) -> None:
         self.assertEqual(detection._safe_name("/"), "repo")
         self.assertEqual(detection._safe_name("/a/b"), "b")
+        self.assertEqual(detection._safe_name("C:\\Users\\me\\repo"), "repo")
         self.assertEqual(detection._safe_name("bad\nname"), "badname")
         self.assertEqual(detection._safe_name(None), "repo")
         self.assertEqual(len(detection._safe_name("x" * 200)), 100)

@@ -129,7 +129,9 @@ def _branch_name(value: Any) -> str | None:
 def _safe_name(value: Any) -> str:
     if not isinstance(value, str):
         return "repo"
-    name = Path(value).name
+    # Split on both separators so a Windows path cannot leak as a basename
+    # when the console is running on POSIX.
+    name = value.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
     name = "".join(char for char in name if char.isprintable() and char not in "\r\n")
     return name[:_MAX_NAME] or "repo"
 
