@@ -133,6 +133,7 @@
     expandedPhase: null,
     setupR3: null,
     setupAdoption: null,
+    setupDetection: null,
     setupStep: null,
     setupDraft: null,
     setupDraftRepoId: null,
@@ -1338,6 +1339,392 @@
     return configured || document?.default_branch || "main";
   }
 
+  function verificationDocument(document) {
+    const verification = document?.verification;
+    if (!verification || typeof verification !== "object" || Array.isArray(verification)) {
+      return null;
+    }
+    return verification;
+  }
+
+  function verificationRunner(document) {
+    const runner = document?.runner;
+    if (!runner || typeof runner !== "object" || Array.isArray(runner)) {
+      return { status: "unbound", selector: [], reason: null };
+    }
+    const raw = typeof runner.status === "string" ? runner.status.trim() : "";
+    const status = ["unbound", "compatible", "incompatible", "unknown"].includes(raw) ? raw : "unknown";
+    return {
+      status,
+      selector: array(runner.selector),
+      reason: typeof runner.reason === "string" && runner.reason.trim() ? runner.reason.trim() : null,
+    };
+  }
+
+  function verificationSelectorText(item) {
+    if (typeof item === "string" && item.trim()) return item.trim();
+    if (item && typeof item === "object") {
+      const value = item.name || item.label || item.selector || item.id;
+      if (value) return String(value);
+    }
+    return null;
+  }
+
+  function verificationCommands(verification) {
+    const commands = verification?.commands;
+    return commands && typeof commands === "object" && !Array.isArray(commands) ? commands : {};
+  }
+
+  function verificationSourceLabel(value) {
+    if (typeof value !== "string" || !value.trim()) return null;
+    const normalized = value.trim().toLowerCase();
+    if (["ci", "ci-matrix", "workflow", "workflows"].includes(normalized)) return "CI";
+    if (["pyproject", "pyproject.toml"].includes(normalized)) return "pyproject";
+    if (["config", "profile", "python-version", ".python-version"].includes(normalized)) {
+      return "config";
+    }
+    if (["default", "默认"].includes(normalized)) return "默认";
+    return null;
+  }
+
+  function verificationSources(verification) {
+    const sources = verification?.sources;
+    return sources && typeof sources === "object" && !Array.isArray(sources) ? sources : {};
+  }
+
+  function verificationSourceBadge(label) {
+    return label ? badge(label, "skip") : null;
+  }
+
+  function verificationRuntimeNode(runtime) {
+    const info = runtime && typeof runtime === "object" && !Array.isArray(runtime) ? runtime : {};
+    const rawLanguage = info.language ? String(info.language).trim() : "";
+    const language =
+      rawLanguage && rawLanguage.toLowerCase() !== "unknown"
+        ? rawLanguage.toLowerCase() === "python"
+          ? "Python"
+          : rawLanguage
+        : "";
+    const versions = array(info.versions)
+      .map((item) => (item === null || item === undefined ? null : String(item).trim()))
+      .filter(Boolean);
+    if (language && versions.length) return `${language} · ${versions.join(", ")}`;
+    if (language) return language;
+    if (versions.length) return versions.join(", ");
+    return el("span", { class: "muted", text: "未声明" });
+  }
+
+  function verificationCommandNode(value) {
+    return value ? el("code", { text: String(value) }) : el("span", { class: "muted", text: "未检测到" });
+  }
+
+  function verificationLockfileEntries(value) {
+    return array(value)
+      .map((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+        const path = item.path ? String(item.path) : "";
+        const digest = item.digest ? String(item.digest) : "";
+        return path || digest ? { path, digest } : null;
+      })
+      .filter(Boolean);
+  }
+
+  function verificationLockfilesNode(entries) {
+    if (!entries.length) return el("span", { class: "muted", text: "未检测到" });
+    return el(
+      "div",
+      { class: "chip-row" },
+      ...entries.map((entry) => el("code", { text: entry.path || "路径未声明" }))
+    );
+  }
+
+  function verificationMatrixEntries(value) {
+    return array(value)
+      .map((item) => {
+        if (item && typeof item === "object" && !Array.isArray(item)) {
+          const python = item.python;
+          if (python === null || python === undefined || python === "") return null;
+          return `Python ${String(python)}`;
+        }
+        if (typeof item === "string" && item.trim()) return item.trim();
+        return null;
+      })
+      .filter(Boolean);
+  }
+
+  function verificationMatrixNode(entries) {
+    if (!entries.length) return el("span", { class: "muted", text: "未检测到" });
+    return el("div", { class: "chip-row" }, ...entries.map((entry) => badge(entry, "info")));
+  }
+
+  function verificationChecks(value) {
+    return array(value)
+      .filter(
+        (check) =>
+          (typeof check === "string" && check.trim()) ||
+          (check && typeof check === "object" && (check.name || check.label || check.id || check.check))
+      )
+      .map(detectionCheckLabel);
+  }
+
+  function verificationChecksNode(checks) {
+    if (!checks.length) return el("span", { class: "muted", text: "未检测到" });
+    return el("div", { class: "chip-row" }, ...checks.map((check) => badge(check, "info")));
+  }
+
+  function verificationReadiness(verification) {
+    if (!verification || typeof verification.ready !== "boolean") {
+      return { label: "要求状态未声明", tone: "skip", detail: null };
+    }
+    const reason =
+      typeof verification.reason === "string" && verification.reason.trim()
+        ? verification.reason.trim()
+        : null;
+    if (verification.ready) return { label: "验证要求已就绪", tone: "ok", detail: reason };
+    return { label: "验证要求未就绪", tone: "warn", detail: reason || "未提供原因" };
+  }
+
+  function verificationState(document, verification, runner) {
+    if (runner.status === "incompatible") return { label: "不兼容", tone: "fail" };
+    if (!verification) return { label: "需补充", tone: "warn" };
+    const commands = verificationCommands(verification);
+    if (
+      !commands.test ||
+      !commands.build ||
+      verification.ready !== true ||
+      runner.status === "unknown"
+    ) {
+      return { label: "需补充", tone: "warn" };
+    }
+    return { label: "自动检测", tone: "info" };
+  }
+
+  function verificationRunnerNode(document) {
+    const runner = verificationRunner(document);
+    const labels = {
+      unbound: "尚未绑定 runner",
+      compatible: "runner 兼容",
+      incompatible: "runner 不兼容",
+      unknown: "runner 状态未知",
+    };
+    const tones = {
+      unbound: "skip",
+      compatible: "ok",
+      incompatible: "fail",
+      unknown: "warn",
+    };
+    const selector = runner.selector.map(verificationSelectorText).filter(Boolean);
+    const reason = runner.reason || (runner.status === "incompatible" ? "未提供原因" : null);
+    return el(
+      "div",
+      { class: "verification-runner" },
+      badge(labels[runner.status], tones[runner.status]),
+      selector.length
+        ? el("div", { class: "chip-row" }, ...selector.map((item) => el("code", { text: item })))
+        : null,
+      reason ? el("span", { class: "muted small", text: reason }) : null
+    );
+  }
+
+  function verificationRows(rows) {
+    return el(
+      "dl",
+      { class: "verification-rows" },
+      ...rows.map((row) =>
+        el(
+          "div",
+          { class: "verification-row", dataset: { verificationRow: row.id } },
+          el("dt", {}, el("span", { text: row.label }), verificationSourceBadge(row.source)),
+          el("dd", {}, row.value)
+        )
+      )
+    );
+  }
+
+  function verificationAdvanced(verification, runner) {
+    const items = [];
+    if (verification) {
+      const runtime =
+        verification.runtime && typeof verification.runtime === "object" && !Array.isArray(verification.runtime)
+          ? verification.runtime
+          : {};
+      if (runtime.source) items.push(["运行时来源", String(runtime.source)]);
+      for (const entry of verificationLockfileEntries(verification.lockfiles)) {
+        items.push([`锁文件 ${entry.path || "路径未声明"}`, entry.digest || "digest 未声明"]);
+      }
+      const matrix = verificationMatrixEntries(verification.matrix);
+      if (matrix.length) items.push(["CI 矩阵", matrix.join("、")]);
+      const checks = verificationChecks(verification.ci_checks);
+      if (checks.length) items.push(["CI 检查", checks.join("、")]);
+      if (verification.reason) items.push(["检测说明", String(verification.reason)]);
+    }
+    if (runner.reason) items.push(["执行环境说明", runner.reason]);
+    const selector = runner.selector.map(verificationSelectorText).filter(Boolean);
+    if (selector.length) items.push(["执行环境选择器", selector.join("、")]);
+    if (!items.length) return null;
+    return el(
+      "details",
+      { class: "verification-advanced" },
+      el("summary", { text: "高级详情：来源与 digest" }),
+      el(
+        "dl",
+        { class: "verification-advanced-list" },
+        ...items.flatMap(([label, value]) => [
+          el("dt", { text: label }),
+          el("dd", { text: value }),
+        ])
+      )
+    );
+  }
+
+  function verificationConfigCard(document) {
+    const verification = verificationDocument(document);
+    const runner = verificationRunner(document);
+    const state = verificationState(document, verification, runner);
+    const readOnlyNote = "只读取检测结果；本页不会在本机运行测试或执行验证命令。";
+    const headBadges = [badge(state.label, state.tone)];
+    if (document?.repo?.source === "local") headBadges.push(badge("本地未托管", "skip"));
+    const head = el(
+      "div",
+      { class: "verification-head" },
+      el("h4", { id: "verification-config-title", text: "验证配置（自动）" }),
+      el("div", { class: "chip-row" }, ...headBadges)
+    );
+    if (!verification) {
+      return el(
+        "section",
+        {
+          class: "verification-block verification-config-card",
+          attrs: { "aria-labelledby": "verification-config-title" },
+          dataset: { verificationState: state.label },
+        },
+        head,
+        el("p", { class: "muted small", text: readOnlyNote }),
+        el("p", { class: "verification-missing", text: "验证要求待补充" }),
+        el("p", {
+          class: "muted small",
+          text: "未读取到验证要求；不会推测语言、依赖或测试命令。",
+        }),
+        el("p", {
+          class: "verification-note",
+          text: "未检测到测试命令。可先 R0/shadow，R2 不启用。",
+        }),
+        verificationRows([
+          {
+            id: "runner",
+            label: "执行环境",
+            source: runner.status === "unbound" ? "默认" : null,
+            value: verificationRunnerNode(document),
+          },
+        ]),
+        verificationAdvanced(null, runner)
+      );
+    }
+    const runtime =
+      verification.runtime && typeof verification.runtime === "object" && !Array.isArray(verification.runtime)
+        ? verification.runtime
+        : {};
+    const commands = verificationCommands(verification);
+    const entries = verificationLockfileEntries(verification.lockfiles);
+    const matrix = verificationMatrixEntries(verification.matrix);
+    const checks = verificationChecks(verification.ci_checks);
+    const readiness = verificationReadiness(verification);
+    const sources = verificationSources(verification);
+    const manager = verification.dependency_manager
+      ? String(verification.dependency_manager)
+      : "";
+    const managerKnown = manager && manager.toLowerCase() !== "unknown";
+    const runtimeSource =
+      verificationSourceLabel(sources.runtime) || verificationSourceLabel(runtime.source);
+    const dependencySource =
+      verificationSourceLabel(sources.dependency_manager) ||
+      verificationSourceLabel(sources.lockfiles) ||
+      (entries.length || ["uv", "poetry"].includes(manager.toLowerCase())
+        ? "pyproject"
+        : managerKnown
+          ? "config"
+          : null);
+    const commandSources =
+      sources.commands && typeof sources.commands === "object" && !Array.isArray(sources.commands)
+        ? sources.commands
+        : {};
+    const ciSource =
+      verificationSourceLabel(sources.ci_checks) ||
+      verificationSourceLabel(sources.matrix) ||
+      (matrix.length || checks.length ? "CI" : null);
+    const rows = [
+      { id: "runtime", label: "运行时", source: runtimeSource, value: verificationRuntimeNode(runtime) },
+      {
+        id: "dependency",
+        label: "依赖管理",
+        source: dependencySource,
+        value: managerKnown ? manager : el("span", { class: "muted", text: "未检测到" }),
+      },
+      { id: "lockfiles", label: "锁文件", source: dependencySource, value: verificationLockfilesNode(entries) },
+      {
+        id: "test",
+        label: "测试",
+        source: verificationSourceLabel(commandSources.test),
+        value: verificationCommandNode(commands.test),
+      },
+      {
+        id: "build",
+        label: "构建",
+        source: verificationSourceLabel(commandSources.build),
+        value: verificationCommandNode(commands.build),
+      },
+      {
+        id: "static",
+        label: "静态检查",
+        source: verificationSourceLabel(commandSources.static),
+        value: verificationCommandNode(commands.static),
+      },
+      { id: "matrix", label: "CI 矩阵", source: ciSource, value: verificationMatrixNode(matrix) },
+      { id: "checks", label: "CI 检查", source: ciSource, value: verificationChecksNode(checks) },
+      {
+        id: "readiness",
+        label: "要求状态",
+        source: null,
+        value: readiness.detail
+          ? el(
+              "div",
+              { class: "verification-readiness" },
+              badge(readiness.label, readiness.tone),
+              el("span", { class: "muted small", text: readiness.detail })
+            )
+          : badge(readiness.label, readiness.tone),
+      },
+      {
+        id: "runner",
+        label: "执行环境",
+        source: runner.status === "unbound" ? "默认" : null,
+        value: verificationRunnerNode(document),
+      },
+    ];
+    const testNote = !commands.test
+      ? el("p", {
+          class: "verification-note",
+          text: "未检测到测试命令。可先 R0/shadow，R2 不启用。",
+        })
+      : null;
+    return el(
+      "section",
+      {
+        class: "verification-block verification-config-card",
+        attrs: { "aria-labelledby": "verification-config-title" },
+        dataset: { verificationState: state.label },
+      },
+      head,
+      el("p", {
+        class: "muted small",
+        text: `${readOnlyNote}要求就绪不代表仓库已受保护。`,
+      }),
+      verificationRows(rows),
+      testNote,
+      verificationAdvanced(verification, runner)
+    );
+  }
+
   function detectionCard(document, fallbackRepo) {
     const repo = document?.repo || {};
     const changeHarness = document?.change_harness || {};
@@ -1398,6 +1785,7 @@
           ),
         ],
       ]),
+      verificationConfigCard(document),
       el(
         "div",
         { class: "actions" },
@@ -3111,6 +3499,13 @@
     );
   }
 
+  function setupVerificationDocument(document) {
+    const detection = state.setupDetection;
+    if (detection && detection.schema === DETECTION_SCHEMA) return detection;
+    if (document && (document.verification || document.runner)) return document;
+    return null;
+  }
+
   function renderSetup(document, adoption = state.setupAdoption) {
     const view = $("view");
     clear(view);
@@ -3231,6 +3626,7 @@
         array(document.safe_actions).includes("setup"))
         ? prepareBranchPanel(document)
         : null,
+      selected.id === "prepare" ? verificationConfigCard(setupVerificationDocument(document)) : null,
       el("div", { class: "task-list" }, ...array(selected.tasks).map((task) => renderTask(task, repo.repo_id))),
       el(
         "div",
@@ -4784,12 +5180,15 @@
         }
       } else if (parsed.area === "setup") {
         state.setupStep = null;
-        const [document, adoption] = await Promise.all([
+        const [document, adoption, detection] = await Promise.all([
           apiRequest(`/api/v1/repos/${parsed.repoId}/setup`),
           optionalApi(`/api/v1/repos/${parsed.repoId}/adoption`),
+          optionalApi(`/api/v1/repos/${parsed.repoId}/detection`),
         ]);
         if (sequence !== state.routeSeq) return;
         state.setupAdoption = adoption;
+        state.setupDetection =
+          detection && detection.schema === DETECTION_SCHEMA ? detection : null;
         renderSetup(document, adoption);
       } else if (parsed.area === "evidence") {
         const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/evidence`);
