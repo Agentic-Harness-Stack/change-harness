@@ -33,7 +33,7 @@ STYLESHEET = """\
   --border: #e1e7e1;
   --border-strong: #c9d4cc;
   --text: #15201a;
-  --faint: #667069;
+  --faint: #636d66;
   --muted: #65716a;
   --accent: #0b7a52;
   --accent-strong: #075f40;
