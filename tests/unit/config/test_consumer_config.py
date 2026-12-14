@@ -389,6 +389,20 @@ class FullConfigTests(unittest.TestCase):
         self.assertEqual(config.merge_queue_method, "REBASE")
         self.assertFalse(config.block_deletion)
 
+    def test_branch_names_may_use_nested_slash_but_not_unsafe_forms(self) -> None:
+        config = ConsumerConfig.from_mapping(
+            {
+                "repository": REPO,
+                "branch": "release/1.0",
+                "environment": {"deployment_branch": "release/1.0"},
+            }
+        )
+        self.assertEqual(config.branch, "release/1.0")
+        self.assertEqual(config.deployment_branch, "release/1.0")
+        for branch in ("", "../main", "release//1.0", "release 1.0", "-main", "main."):
+            with self.subTest(branch=branch), self.assertRaises(ConsumerConfigError):
+                ConsumerConfig.from_mapping({"repository": REPO, "branch": branch})
+
 
 class SchemaTests(unittest.TestCase):
     def test_consumer_config_schema_is_present_and_valid(self) -> None:

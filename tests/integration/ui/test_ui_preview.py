@@ -22,6 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 from change_harness.cli import onboard as onboard_module
+from change_harness.hosts import consumer_config
 from change_harness.local_ui import api as ui_api
 from change_harness.local_ui import server as ui_server
 from change_harness.local_ui import workspace as workspace_module
@@ -154,6 +155,25 @@ class UiPreviewTokenTests(unittest.TestCase):
         assert entry is not None
         return entry
 
+    def add_repo(
+        self, name: str, *, config: str | None = None
+    ) -> workspace_module.RepoEntry:
+        root = Path(self.state_tmp.name) / name
+        root.mkdir()
+        if config is not None:
+            write(root / "change-harness.yaml", config)
+            write(
+                root / "profiles" / "change-harness.json",
+                json.dumps(VALID_PROFILE, indent=2, sort_keys=True) + "\n",
+            )
+        git(root, "init", "-q")
+        git(root, "symbolic-ref", "HEAD", "refs/heads/trunk")
+        git(root, "config", "user.email", "ui-preview@example.com")
+        git(root, "config", "user.name", "UI Preview Test")
+        git(root, "add", ".")
+        git(root, "commit", "-qm", "init")
+        return self.server.workspace.add(root, f"acme/{name}")
+
     @staticmethod
     def snapshot(root: Path) -> dict[str, bytes]:
         files: dict[str, bytes] = {}
@@ -177,6 +197,131 @@ class UiPreviewTokenTests(unittest.TestCase):
         self.assertEqual(after, before)
         for payload in after.values():
             self.assertNotIn(token.encode("utf-8"), payload)
+
+    def test_protected_branch_preview_is_read_only_and_write_uses_it(self) -> None:
+        entry = self.add_repo("branch-repo")
+        root = Path(entry.path)
+        before = self.snapshot(root)
+        status, _headers, body = self.scaffold(
+            {"preview": True, "branch": "release/1.0"}, repo_id=entry.repo_id
+        )
+        self.assertEqual(status, 200, body)
+        document = json.loads(body)
+        self.assertEqual(document["protected_branch"], "release/1.0")
+        self.assertIn("change-harness.yaml", document["would_write"])
+        self.assertEqual(self.snapshot(root), before)
+        self.assertFalse((root / "change-harness.yaml").exists())
+
+        status, _headers, body = self.scaffold(
+            {
+                "preview": False,
+                "preview_token": document["preview_token"],
+                "branch": "release/1.0",
+            },
+            repo_id=entry.repo_id,
+        )
+        self.assertEqual(status, 200, body)
+        written = json.loads(body)
+        self.assertEqual(written["protected_branch"], "release/1.0")
+        config = consumer_config.load_config(
+            root / "change-harness.yaml",
+            require_repository=False,
+        )
+        self.assertEqual(config.branch, "release/1.0")
+        self.assertEqual(config.deployment_branch, "release/1.0")
+
+    def test_omitted_branch_uses_detected_default_branch(self) -> None:
+        entry = self.add_repo("detected-branch")
+        status, _headers, body = self.scaffold(
+            {"preview": True}, repo_id=entry.repo_id
+        )
+        self.assertEqual(status, 200, body)
+        document = json.loads(body)
+        self.assertEqual(document["protected_branch"], "trunk")
+        status, _headers, body = self.scaffold(
+            {
+                "preview": False,
+                "preview_token": document["preview_token"],
+            },
+            repo_id=entry.repo_id,
+        )
+        self.assertEqual(status, 200, body)
+        config = consumer_config.load_config(
+            Path(entry.path) / "change-harness.yaml",
+            require_repository=False,
+        )
+        self.assertEqual(config.branch, "trunk")
+        self.assertEqual(config.deployment_branch, "trunk")
+
+    def test_invalid_protected_branch_is_rejected_without_writes(self) -> None:
+        before = self.snapshot(self.root)
+        for branch in ("../main", "release//1.0", "release 1.0", "/main", "main."):
+            with self.subTest(branch=branch):
+                status, _headers, body = self.scaffold(
+                    {"preview": True, "branch": branch}
+                )
+                self.assertEqual(status, 400, body)
+                error = json.loads(body)
+                self.assertEqual(error["error"]["code"], "ui.action.invalid_branch")
+                self.assertIn("保护分支无效", error["error"]["message"])
+                self.assertNotIn(b"preview_token", body)
+        self.assertEqual(self.snapshot(self.root), before)
+
+    def test_configured_branch_is_the_scaffold_default(self) -> None:
+        entry = self.add_repo(
+            "configured-branch",
+            config=CONFIG.format(repo="acme/configured-branch")
+            + "branch: release/1.0\n",
+        )
+        status, _headers, body = self.scaffold(
+            {"preview": True}, repo_id=entry.repo_id
+        )
+        self.assertEqual(status, 200, body)
+        document = json.loads(body)
+        self.assertEqual(document["protected_branch"], "release/1.0")
+        self.assertTrue(document["preview_token"])
+
+    def test_conflicting_config_branch_is_rejected_without_writes(self) -> None:
+        entry = self.add_repo(
+            "explicit-branch",
+            config=CONFIG.format(repo="acme/explicit-branch") + "branch: main\n",
+        )
+        root = Path(entry.path)
+        before = self.snapshot(root)
+        status, _headers, body = self.scaffold(
+            {"preview": True, "branch": "release/1.0"}, repo_id=entry.repo_id
+        )
+        self.assertEqual(status, 400, body)
+        error = json.loads(body)
+        self.assertEqual(error["error"]["code"], "ui.action.branch_conflict")
+        self.assertIn("保护分支冲突", error["error"]["message"])
+        self.assertIn("main", error["error"]["message"])
+        self.assertNotIn(b"preview_token", body)
+        self.assertEqual(self.snapshot(root), before)
+
+    def test_changed_branch_invalidates_the_preview_token(self) -> None:
+        entry = self.add_repo("branch-token")
+        root = Path(entry.path)
+        status, _headers, body = self.scaffold(
+            {"preview": True, "branch": "release/1.0"}, repo_id=entry.repo_id
+        )
+        self.assertEqual(status, 200, body)
+        document = json.loads(body)
+        before = self.snapshot(root)
+        status, _headers, body = self.scaffold(
+            {
+                "preview": False,
+                "preview_token": document["preview_token"],
+                "branch": "main",
+            },
+            repo_id=entry.repo_id,
+        )
+        self.assertEqual(status, 400, body)
+        self.assertEqual(
+            json.loads(body)["error"]["code"], "ui.action.preview_invalid"
+        )
+        self.assertEqual(self.snapshot(root), before)
+        self.assertFalse((root / "change-harness.yaml").exists())
 
     def test_write_without_a_token_is_rejected_without_writes(self) -> None:
         document = self.preview()
@@ -265,7 +410,9 @@ class UiPreviewTokenTests(unittest.TestCase):
         token = document["preview_token"]
         planned = list(document["would_write"])
         self.assertTrue(planned)
-        target = self.root / planned[0]
+        target = self.root / next(
+            item for item in planned if item != "change-harness.yaml"
+        )
         write(target, "operator edit\n")
         before = self.snapshot(self.root)
         status, _headers, body = self.scaffold(
@@ -298,7 +445,11 @@ class UiPreviewTokenTests(unittest.TestCase):
             token = document["preview_token"]
             self.assertEqual(
                 set(document["would_write"]),
-                {"root/apps.yaml", "root/lightweight-policy.json"},
+                {
+                    "change-harness.yaml",
+                    "root/apps.yaml",
+                    "root/lightweight-policy.json",
+                },
             )
             before = self.snapshot(self.root)
             template.write_text("second: true\n", encoding="utf-8")

@@ -55,8 +55,14 @@ caller, and the root principal:
 ```
 
 `branch` is the protected/base branch. It defaults to the repository default
-branch; the local console shows the value and lets the operator edit it. The
-current version protects one branch only.
+branch (an explicit `branch:` in an existing `change-harness.yaml` wins, then
+the detected branch, then `main`); the local console shows the value once in
+the primary Prepare step and lets the operator edit it. The optional setup
+candidate section consumes that same value, and the generated
+`change-harness.candidate.yaml` records it in both `branch:` and
+`environment.deployment_branch:`. An invalid value or one that contradicts an
+explicit existing config branch fails closed; nothing is silently rewritten.
+The current version protects one branch only.
 
 Review the candidates before committing. `change-harness.candidate.yaml` and
 `base-ref-caller.candidate.yml` are not live paths; the final names and pins are

@@ -18,7 +18,7 @@ in the ADR index/status JSON.
 | [admission/c0-standing-grants.md](admission/c0-standing-grants.md) | target | Target design; not live in v0.1. |
 | [admission/landing-authority.md](admission/landing-authority.md) | target | Target design; reviewed, not live in v0.1. |
 | [admission/r1-live-admission.md](admission/r1-live-admission.md) | target | Target design; not live in v0.1. |
-| [admission/protected-branch-scope.md](admission/protected-branch-scope.md) | current | One editable protected branch; multi-branch is a documented future extension. |
+| [admission/protected-branch-scope.md](admission/protected-branch-scope.md) | current | One editable protected branch in the primary Prepare flow; scaffold/config/caller/ruleset share it; multi-branch is a documented future extension. |
 | [admission/reviewer-onboarding.md](admission/reviewer-onboarding.md) | target | Target design; not live in v0.1. |
 | [admission/role-contract.md](admission/role-contract.md) | mixed | Current subset plus target expansion; check the page status. |
 | [admission/seat-registry.md](admission/seat-registry.md) | target | Target design; root-signed seat/identity registry; not live in v0.1. |

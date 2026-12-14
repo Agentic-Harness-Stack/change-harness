@@ -320,6 +320,23 @@ class RepoDetectionTests(unittest.TestCase):
         self.assertEqual(document["default_branch"], "release")
         self.assertEqual(document["current_branch"], "main")
 
+    def test_absent_config_branch_follows_the_detected_default_branch(self) -> None:
+        config = self.root / "change-harness.yaml"
+        config.write_text(
+            config.read_text(encoding="utf-8").replace("branch: main\n", ""),
+            encoding="utf-8",
+        )
+        git(self.root, "branch", "release")
+        git(
+            self.root,
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/release",
+        )
+        _status, document = self.document()
+        self.assertEqual(document["default_branch"], "release")
+        self.assertEqual(document["change_harness"]["protected_branch"], "release")
+
     def test_workflow_jobs_are_reported_as_ci_checks(self) -> None:
         write(
             self.root / ".github" / "workflows" / "ci.yml",

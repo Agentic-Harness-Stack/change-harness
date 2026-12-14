@@ -109,6 +109,7 @@ _REPOSITORY_PATTERN = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*"
 )
 _NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_BRANCH_PATTERN = re.compile(r"[A-Za-z0-9._/-]+")
 _SELF_HOSTED_PATTERN = re.compile(r"self-hosted:[^\s,]+")
 _INTEGER_PATTERN = re.compile(r"-?(?:0|[1-9][0-9]*)")
 _NUMBER_PATTERN = re.compile(r"-?(?:0|[1-9][0-9]*)\.[0-9]+")
@@ -571,7 +572,14 @@ def _optional_enum(
 
 
 def _check_branch(value: str, name: str) -> str:
-    if _NAME_PATTERN.fullmatch(value) is None:
+    if (
+        len(value) > 255
+        or _BRANCH_PATTERN.fullmatch(value) is None
+        or value.startswith(("-", "/", "."))
+        or value.endswith(("/", "."))
+        or ".." in value
+        or "//" in value
+    ):
         raise ConsumerConfigError(f"{name} must be a URL-safe branch name")
     return value
 

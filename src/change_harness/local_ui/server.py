@@ -469,6 +469,9 @@ class UiHandler(BaseHTTPRequestHandler):
             )
             return
         preview = body["preview"]
+        branch = body.get("branch")
+        if isinstance(branch, str) and not branch.strip():
+            branch = None
         try:
             entry = self.ui_server.workspace.get(repo_id)
         except WorkspaceError:
@@ -481,7 +484,7 @@ class UiHandler(BaseHTTPRequestHandler):
             return
         if preview:
             try:
-                plan = build_preview_plan(entry)
+                plan = build_preview_plan(entry, branch=branch)
                 document = apply_scaffold(entry, preview=True)
             except PreviewTokenError as exc:
                 self._send_json(
@@ -492,6 +495,7 @@ class UiHandler(BaseHTTPRequestHandler):
             except Exception as exc:  # noqa: BLE001 - report a safe action failure
                 self._scaffold_failed(exc)
                 return
+            document["protected_branch"] = plan.branch
             document["would_write"] = list(plan.would_write)
             token, expires_at = issue_preview_token(
                 self.ui_server.preview_secret,
@@ -515,7 +519,7 @@ class UiHandler(BaseHTTPRequestHandler):
         # Rebuild the rendered plan on write so the token only authorizes the
         # exact bytes the operator saw; the verified plan is then written.
         try:
-            plan = build_preview_plan(entry)
+            plan = build_preview_plan(entry, branch=branch)
         except PreviewTokenError as exc:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
@@ -549,6 +553,7 @@ class UiHandler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001 - report a safe action failure
             self._scaffold_failed(exc)
             return
+        document["protected_branch"] = plan.branch
         self._send_json(HTTPStatus.OK, document)
 
     def _post_setup(self, repo_id: str) -> None:

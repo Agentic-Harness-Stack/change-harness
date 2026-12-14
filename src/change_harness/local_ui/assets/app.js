@@ -142,6 +142,7 @@
     overviewEvidence: null,
     previewToken: null,
     previewRepoId: null,
+    previewBranch: null,
     lastFocus: null,
   };
 
@@ -1834,6 +1835,7 @@
       root_principal: String(defaults.root_principal || ""),
       harness_sha: String(defaults.harness_sha || ""),
       branch: String(defaults.branch || "main"),
+      branch_default: String(defaults.branch || "main"),
       profile: String(defaults.profile || "consumer-r2"),
       base_ref_check: String(defaults.base_ref_check || "base-ref"),
       test_command: String(defaults.test_command || "python -m pytest"),
@@ -1871,6 +1873,76 @@
     return state.setupDraft;
   }
 
+  const PROTECTED_BRANCH_ERROR =
+    "保护分支无效：只能包含字母、数字、点、下划线、连字符和斜杠；" +
+    "不能以 -、/、. 开头或以 /、. 结尾，不能包含空格、.. 或 //。";
+
+  function normalizedDraftBranch(draft) {
+    const value = String(draft.branch || "").trim();
+    return value || String(draft.branch_default || "main");
+  }
+
+  function protectedBranchError(branch) {
+    if (
+      !branch ||
+      !/^[A-Za-z0-9._/-]+$/.test(branch) ||
+      branch.startsWith("-") ||
+      branch.startsWith("/") ||
+      branch.startsWith(".") ||
+      branch.endsWith("/") ||
+      branch.endsWith(".") ||
+      branch.includes("..") ||
+      branch.includes("//")
+    ) {
+      return PROTECTED_BRANCH_ERROR;
+    }
+    return null;
+  }
+
+  function syncSharedBranchValue(branch) {
+    const shared = $("setup-branch-shared-value");
+    if (shared) shared.textContent = branch || "（使用默认分支）";
+  }
+
+  function syncDefaultBranchField() {
+    const draft = state.setupDraft;
+    if (!draft || String(draft.branch || "").trim()) return;
+    draft.branch = String(draft.branch_default || "main");
+    const control = $("setup-branch");
+    if (control) control.value = draft.branch;
+    syncSharedBranchValue(draft.branch);
+  }
+
+  function clearPrepareBranchError() {
+    const notice = $("prepare-branch-error");
+    if (notice) {
+      notice.hidden = true;
+      notice.textContent = "";
+    }
+    const control = $("setup-branch");
+    if (control) {
+      control.removeAttribute("aria-invalid");
+      const field = control.closest(".setup-field, .setup-check");
+      if (field) field.classList.remove("is-invalid");
+    }
+    const fieldError = $("setup-branch-error");
+    if (fieldError) {
+      fieldError.hidden = true;
+      fieldError.textContent = "";
+    }
+  }
+
+  function showPrepareBranchError(message) {
+    clearPrepareBranchError();
+    const notice = $("prepare-branch-error");
+    if (notice) {
+      notice.textContent = message;
+      notice.hidden = false;
+    }
+    applySetupValidationErrors([setupValidationError("setup-branch", message)]);
+    focusFirstSetupError([setupValidationError("setup-branch", message)]);
+  }
+
   function showSetupFormError(message) {
     const node = $("setup-form-error");
     if (!node) return;
@@ -1885,7 +1957,7 @@
       repo: repoFullName,
       root_principal: draft.root_principal.trim(),
       harness_sha: draft.harness_sha.trim(),
-      branch: draft.branch.trim(),
+      branch: normalizedDraftBranch(draft),
       profile: draft.profile.trim(),
       base_ref_check: draft.base_ref_check.trim(),
       required_checks: draft.required_checks.map((item) => item.trim()).filter(Boolean),
@@ -1961,21 +2033,10 @@
         )
       );
     }
-    const branch = draft.branch.trim();
-    if (
-      !branch ||
-      !/^[A-Za-z0-9._/-]+$/.test(branch) ||
-      branch.startsWith("-") ||
-      branch.startsWith("/") ||
-      branch.startsWith(".") ||
-      branch.endsWith("/") ||
-      branch.endsWith(".") ||
-      branch.includes("..") ||
-      branch.includes("//")
-    ) {
-      errors.push(
-        setupValidationError("setup-branch", "填写保护分支，例如 main 或 release/1.0。")
-      );
+    const branch = normalizedDraftBranch(draft);
+    const branchProblem = protectedBranchError(branch);
+    if (branchProblem) {
+      errors.push(setupValidationError("setup-branch", branchProblem));
     }
     if (!draft.profile.trim()) {
       errors.push(setupValidationError("setup-profile", "填写验证 profile。"));
@@ -2154,6 +2215,9 @@
   function setupErrorText(error, mode) {
     const code = error && error.code ? String(error.code) : "";
     const raw = error instanceof Error ? error.message : String(error || "");
+    if (code === "ui.setup.invalid_branch") {
+      return PROTECTED_BRANCH_ERROR;
+    }
     if (code === "ui.setup.invalid") {
       if (/secret material/i.test(raw)) {
         return "接入计划被拒绝：表单包含疑似密钥或凭据。浏览器不会提交私钥、App 私钥、令牌或密码。";
@@ -2373,6 +2437,51 @@
     );
   }
 
+  function prepareBranchPanel(document) {
+    const draft = setupDraftFor(document);
+    const field = setupTextField(
+      "setup-branch",
+      "保护分支（base branch）",
+      draft.branch,
+      (value) => {
+        draft.branch = value;
+        clearPrepareBranchError();
+        syncSharedBranchValue(value.trim() ? value.trim() : draft.branch_default);
+      },
+      {
+        hint:
+          "默认来自仓库检测或 change-harness.yaml；当前版本只保护一个分支。" +
+          "脚手架写入的配置、可选候选的 ruleset 与 base-ref caller 都使用这个值。",
+      }
+    );
+    return el(
+      "section",
+      {
+        class: "section panel prepare-branch-panel",
+        attrs: { "aria-labelledby": "prepare-branch-title" },
+      },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el(
+          "div",
+          {},
+          el("span", { class: "eyebrow", text: "保护目标" }),
+          el("h3", { id: "prepare-branch-title", text: "保护分支" }),
+          el("p", {
+            text:
+              "这是本页唯一的保护分支输入。修改后先预览；预览不会写入配置或保护任何分支。",
+          })
+        )
+      ),
+      el(
+        "div",
+        { id: "prepare-branch-error", class: "notice notice-danger", attrs: { role: "alert", tabindex: "-1" }, hidden: "hidden" }
+      ),
+      el("div", { class: "setup-form-grid" }, field)
+    );
+  }
+
   function setupFormPanel(document) {
     const draft = setupDraftFor(document);
     const repoId = document.repo.repo_id;
@@ -2416,17 +2525,6 @@
             "填写已审计的 Change Harness 发行提交，不是目标仓库 HEAD。" +
             "40 位小写十六进制；用于固定 base-ref caller 的 workflow 版本。" +
             "示例：470e1acde88d98d232dc057356bd5a8f6381e967",
-        }
-      ),
-      setupTextField(
-        "setup-branch",
-        "保护分支（base branch）",
-        draft.branch,
-        (value) => {
-          draft.branch = value;
-        },
-        {
-          hint: "默认使用仓库默认分支；当前版本只保护一个分支。",
         }
       ),
       setupTextField("setup-profile", "验证 profile", draft.profile, (value) => {
@@ -2567,6 +2665,13 @@
         el("span", { class: "required-indicator", attrs: { "aria-hidden": "true" }, text: "*" }),
         " 的字段为必填；覆盖（force）为可选。",
       ),
+      el(
+        "p",
+        { class: "muted small setup-shared-branch" },
+        "保护分支沿用上方第 1 步的“保护分支（base branch）”：",
+        el("code", { id: "setup-branch-shared-value", text: normalizedDraftBranch(draft) }),
+        "。本表单不再提供第二个分支输入。"
+      ),
       error,
       basics,
       el("h3", { class: "setup-form-subhead", text: "三个评审席" }),
@@ -2655,8 +2760,8 @@
           el("h2", { id: "setup-form-title", text: "可选：生成接入候选文件" }),
           el("p", {
             text:
-              "这是可选的候选生成器，与上方第 1 步脚手架相互独立，写入策略、评审计划和 SETUP.md 等不同文件；" +
-              "不会替代脚手架，也不会执行 root、App 或 ruleset 动作。",
+              "这是可选的候选生成器，写入策略、评审计划和 SETUP.md 等不同文件；" +
+              "保护分支沿用上方步骤 1 的同一个输入，不会替代脚手架，也不会执行 root、App 或 ruleset 动作。",
           })
         ),
         badge("可选", "skip")
@@ -2668,6 +2773,7 @@
   async function previewSetup(repoId, repoFullName, button) {
     const draft = state.setupDraft;
     if (!draft) return;
+    syncDefaultBranchField();
     clearSetupValidationErrors();
     showSetupFormError("");
     const errors = setupValidationErrors(draft);
@@ -3094,6 +3200,11 @@
         el("strong", { text: "控制台不会在页面内接收密钥。" }),
         " App 安装、environment、root 与 canary 通过终端或浏览器交接完成；本页只展示状态、命令与验证结果。"
       ),
+      selected.id === "prepare" &&
+      (array(document.safe_actions).includes("scaffold") ||
+        array(document.safe_actions).includes("setup"))
+        ? prepareBranchPanel(document)
+        : null,
       el("div", { class: "task-list" }, ...array(selected.tasks).map((task) => renderTask(task, repo.repo_id))),
       el(
         "div",
@@ -3185,14 +3296,23 @@
   }
 
   async function previewScaffold(repoId) {
+    const draft = state.setupDraft;
+    syncDefaultBranchField();
+    const branch = draft ? normalizedDraftBranch(draft) : "main";
+    const branchProblem = protectedBranchError(branch);
+    if (branchProblem) {
+      showPrepareBranchError(branchProblem);
+      return;
+    }
     state.previewToken = null;
     state.previewRepoId = null;
+    state.previewBranch = null;
     let document;
     try {
       document = await apiRequest(`/api/v1/repos/${repoId}/actions/scaffold`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ preview: true }),
+        body: JSON.stringify({ preview: true, branch }),
       });
     } catch (error) {
       toast(`预览失败，未写入任何文件：${error instanceof Error ? error.message : String(error)}`);
@@ -3206,10 +3326,27 @@
     }
     state.previewToken = previewToken;
     state.previewRepoId = repoId;
+    state.previewBranch = branch;
     const files = array(document.would_write || document.written);
+    const protectedBranch =
+      typeof document.protected_branch === "string" && document.protected_branch
+        ? document.protected_branch
+        : branch;
     openDrawer(
       "预览写入",
       [
+        drawerSection(
+          "保护分支",
+          el(
+            "p",
+            {},
+            el("code", { text: protectedBranch }),
+            el("span", {
+              class: "muted small",
+              text: "（生成配置、ruleset 与 base-ref caller 共用这一个值；当前只保护一个分支）",
+            })
+          )
+        ),
         drawerSection(
           "将写入",
           files.length
@@ -3231,31 +3368,43 @@
           class: "btn btn-primary",
           type: "button",
           text: "确认写入",
-          onclick: () => applyScaffold(repoId, previewToken),
+          onclick: () => applyScaffold(repoId, previewToken, protectedBranch),
         }),
       ]
     );
   }
 
-  async function applyScaffold(repoId, previewToken) {
+  async function applyScaffold(repoId, previewToken, branch) {
     const token = typeof previewToken === "string" ? previewToken : "";
-    if (!token || state.previewRepoId !== repoId || state.previewToken !== token) {
+    const selectedBranch = typeof branch === "string" ? branch : state.previewBranch;
+    if (
+      !token ||
+      !selectedBranch ||
+      state.previewRepoId !== repoId ||
+      state.previewToken !== token ||
+      state.previewBranch !== selectedBranch
+    ) {
       closeDrawer();
-      toast("预览已失效：缺少有效的确认令牌，未写入任何文件。请重新预览。");
+      toast("预览已失效：确认令牌或保护分支与当前计划不匹配，未写入任何文件。请重新预览。");
       return;
     }
     try {
       await apiRequest(`/api/v1/repos/${repoId}/actions/scaffold`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ preview: false, preview_token: token }),
+        body: JSON.stringify({
+          preview: false,
+          preview_token: token,
+          branch: selectedBranch,
+        }),
       });
       closeDrawer();
-      toast("本地脚手架已写入");
+      toast("本地脚手架已写入；保护尚未生效，保护分支以预览中的值为准。");
       await refreshCurrent();
     } catch (error) {
       state.previewToken = null;
       state.previewRepoId = null;
+      state.previewBranch = null;
       toast(`写入失败，请重新预览并检查：${error instanceof Error ? error.message : String(error)}`);
     }
   }

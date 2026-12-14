@@ -77,6 +77,7 @@ class SetupTests(unittest.TestCase):
             config = (Path(tmp) / "change-harness.candidate.yaml").read_text()
             ruleset = json.loads((Path(tmp) / "ruleset.candidate.json").read_text())
             caller = (Path(tmp) / "base-ref-caller.candidate.yml").read_text()
+            self.assertIn("branch: main", config)
             self.assertIn("deployment_branch: main", config)
             self.assertEqual(ruleset["conditions"]["ref_name"]["include"], ["refs/heads/main"])
             self.assertIn("branches: [\"main\"]", caller)
@@ -86,6 +87,7 @@ class SetupTests(unittest.TestCase):
             config = (Path(tmp) / "change-harness.candidate.yaml").read_text()
             ruleset = json.loads((Path(tmp) / "ruleset.candidate.json").read_text())
             caller = (Path(tmp) / "base-ref-caller.candidate.yml").read_text()
+            self.assertIn("branch: release/1.0", config)
             self.assertIn("deployment_branch: release/1.0", config)
             self.assertEqual(ruleset["name"], "release/1.0 protection")
             self.assertEqual(

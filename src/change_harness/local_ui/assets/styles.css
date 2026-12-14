@@ -2213,6 +2213,18 @@ td code {
   margin-bottom: 20px;
 }
 
+.prepare-branch-panel {
+  margin: 16px 0;
+}
+
+.prepare-branch-panel .setup-form-grid {
+  max-width: 520px;
+}
+
+.setup-shared-branch {
+  margin: 0 0 8px;
+}
+
 .setup-form {
   margin-top: 12px;
 }

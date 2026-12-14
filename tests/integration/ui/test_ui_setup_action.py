@@ -191,6 +191,82 @@ class UiSetupActionTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(error["error"]["code"], "ui.action.preview_invalid")
 
+    def test_plan_defaults_prefer_the_explicit_config_branch(self) -> None:
+        write(
+            self.root / "change-harness.yaml",
+            CONFIG.format(repo=REPO_SLUG) + "branch: release/1.0\n",
+        )
+        status, document = self.get(f"/api/v1/repos/{self.repo_id}/setup")
+        self.assertEqual(status, 200, document)
+        self.assertEqual(document["plan_defaults"]["branch"], "release/1.0")
+
+    def test_omitted_branch_uses_detected_default_branch(self) -> None:
+        subprocess.run(
+            ["git", "symbolic-ref", "HEAD", "refs/heads/trunk"],
+            cwd=self.root,
+            check=True,
+        )
+        status, preview = self.preview()
+        self.assertEqual(status, 200, preview)
+        self.assertEqual(preview["plan"]["branch"], "trunk")
+        status, written = self.request(
+            {
+                "preview": False,
+                "plan": plan(),
+                "preview_token": preview["preview_token"],
+            }
+        )
+        self.assertEqual(status, 200, written)
+        config = (self.root / "change-harness.candidate.yaml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("branch: trunk", config)
+        self.assertIn("deployment_branch: trunk", config)
+
+    def test_branch_is_shared_by_config_ruleset_and_caller(self) -> None:
+        status, preview = self.preview(branch="release/1.0")
+        self.assertEqual(status, 200, preview)
+        self.assertEqual(preview["plan"]["branch"], "release/1.0")
+        status, written = self.request(
+            {
+                "preview": False,
+                "plan": plan(branch="release/1.0"),
+                "preview_token": preview["preview_token"],
+            }
+        )
+        self.assertEqual(status, 200, written)
+        config = (self.root / "change-harness.candidate.yaml").read_text(
+            encoding="utf-8"
+        )
+        ruleset = json.loads(
+            (self.root / "ruleset.candidate.json").read_text(encoding="utf-8")
+        )
+        caller = (self.root / "base-ref-caller.candidate.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("branch: release/1.0", config)
+        self.assertIn("deployment_branch: release/1.0", config)
+        self.assertEqual(
+            ruleset["conditions"]["ref_name"]["include"],
+            ["refs/heads/release/1.0"],
+        )
+        self.assertIn('branches: ["release/1.0"]', caller)
+
+    def test_invalid_branch_is_rejected_without_writes(self) -> None:
+        before = self.snapshot()
+        for branch in ("../main", "release//1.0", "release 1.0", "/main"):
+            with self.subTest(branch=branch):
+                status, error = self.request(
+                    {"preview": True, "plan": plan(branch=branch)}
+                )
+                self.assertEqual(status, 400, error)
+                self.assertEqual(
+                    error["error"]["code"], "ui.setup.invalid_branch"
+                )
+                self.assertIn("保护分支无效", error["error"]["message"])
+                self.assertNotIn("preview_token", error)
+                self.assertEqual(self.snapshot(), before)
+
     def test_existing_candidates_need_force(self) -> None:
         status, preview = self.preview()
         self.assertEqual(status, 200, preview)

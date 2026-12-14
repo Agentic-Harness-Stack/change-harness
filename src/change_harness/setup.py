@@ -141,9 +141,16 @@ def _profile() -> dict[str, Any]:
     }
 
 
-def _branch(plan: Mapping[str, Any]) -> str:
-    raw = plan.get("branch", "main")
-    branch = _text(raw, "branch") if raw is not None else "main"
+def branch_name(value: Any, *, default: str = "main") -> str:
+    """Return the one protected branch name, or fail closed.
+
+    ``None`` (an omitted field) uses ``default``; an explicit empty or
+    malformed value is rejected. The same rule is used by the candidate
+    generator, the primary scaffold, and the local console so one branch value
+    cannot be interpreted differently by each writer.
+    """
+
+    branch = _text(default if value is None else value, "branch")
     if len(branch) > 255 or not re.fullmatch(r"[A-Za-z0-9._/-]+", branch):
         _fail("branch must be a URL-safe branch name")
     if (
@@ -154,6 +161,10 @@ def _branch(plan: Mapping[str, Any]) -> str:
     ):
         _fail("branch must be a simple URL-safe branch name")
     return branch
+
+
+def _branch(plan: Mapping[str, Any]) -> str:
+    return branch_name(plan.get("branch"))
 
 
 def _required_checks(plan: Mapping[str, Any]) -> list[str]:
@@ -179,6 +190,7 @@ def _config(plan: Mapping[str, Any], reviewer_plan: Mapping[str, Any]) -> str:
         f"repo: {repo}",
         "mode: enforce",
         "autonomy: R2",
+        f"branch: {branch}",
         "profile: profiles/r2.json",
         "reviewers:",
     ]

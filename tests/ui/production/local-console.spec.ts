@@ -14,12 +14,15 @@ import {
   type StartedFixture
 } from "../fixtures/production";
 import type { Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 let fixture: StartedFixture;
 
 const SETUP_TEXT_FIELDS = [
   "setup-root-principal",
   "setup-harness-sha",
+  "setup-branch",
   "setup-profile",
   "setup-base-ref",
   "setup-test-command",
@@ -149,6 +152,64 @@ test.describe("real local console", () => {
       "preview must not issue a setup write"
     ).toBe(false);
 
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#drawer")).toBeHidden();
+  });
+
+  test("protected branch is one editable Prepare field shared by scaffold and candidate previews", async ({
+    page
+  }) => {
+    await gotoLocalConsole(page, fixture.ready.url);
+    await revealSetupForm(page);
+
+    const branchFields = page.getByLabel(/保护分支（base branch）/);
+    await expect(branchFields).toHaveCount(1);
+    await expect(page.locator("#setup-branch")).toHaveValue("main");
+
+    await page.locator("#setup-branch").fill("release/2.0");
+    await expect(page.locator("#setup-branch-shared-value")).toHaveText("release/2.0");
+
+    const root = String(fixture.ready.root ?? "");
+    const configPath = path.join(root, "change-harness.yaml");
+    const before = readFileSync(configPath, "utf8");
+    const scaffoldBodies: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().includes("/actions/scaffold")) {
+        scaffoldBodies.push(request.postData() ?? "");
+      }
+    });
+
+    await page.getByRole("button", { name: "预览并写入", exact: true }).first().click();
+    await expect(page.locator("#drawer")).toBeVisible();
+    await expect(page.locator("#drawer")).toContainText("保护分支");
+    await expect(page.locator("#drawer")).toContainText("release/2.0");
+    expect(scaffoldBodies).toHaveLength(1);
+    expect(JSON.parse(scaffoldBodies[0])).toMatchObject({
+      preview: true,
+      branch: "release/2.0"
+    });
+    expect(
+      readFileSync(configPath, "utf8"),
+      "scaffold preview must not write change-harness.yaml"
+    ).toBe(before);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#drawer")).toBeHidden();
+
+    const setupBodies: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().includes("/actions/setup")) {
+        setupBodies.push(request.postData() ?? "");
+      }
+    });
+    await fillSetupForm(page);
+    await page.getByRole("button", { name: "预览候选文件", exact: true }).click();
+    await expect(page.locator("#drawer")).toBeVisible();
+    expect(setupBodies).toHaveLength(1);
+    expect(JSON.parse(setupBodies[0]).plan.branch).toBe("release/2.0");
+    expect(
+      JSON.parse(setupBodies[0]).preview,
+      "candidate preview must not issue a write"
+    ).toBe(true);
     await page.keyboard.press("Escape");
     await expect(page.locator("#drawer")).toBeHidden();
   });
