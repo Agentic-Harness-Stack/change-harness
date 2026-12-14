@@ -35,7 +35,7 @@
     verify: "验证",
   };
   const SETUP_STEP_GOALS = {
-    prepare: "确认本地检出、验证命令与将写入的文件。",
+    prepare: "确认本地检出、验证命令与将生成的配置。",
     identity: "安装 GitHub App，创建 admission 环境与密钥，并确认绑定。",
     root: "完成 root 签名、评审席位与评审策略。",
     verify: "启用必需检查，运行正/反验证，并生成保护快照。",
@@ -1949,7 +1949,7 @@
       return el("button", {
         class: "btn btn-primary btn-small",
         type: "button",
-        text: "预览并写入",
+        text: "预览并生成",
         onclick: () => previewScaffold(repoId),
       });
     }
@@ -2233,7 +2233,7 @@
   }
 
   function setupStepChange(phase) {
-    if (phase.id === "prepare") return "确认检出与验证命令，并预览将写入的本地文件。";
+    if (phase.id === "prepare") return "确认检出与验证命令，并预览将生成的接入配置。";
     if (phase.id === "identity") return "安装 App、创建 admission 环境与密钥引用，并确认绑定。";
     if (phase.id === "root") return "完成 root 签名、评审席位与评审策略。";
     if (phase.id === "verify") return "启用必需检查、运行正/反验证，并生成保护快照。";
@@ -3456,17 +3456,17 @@
           el(
             "div",
             {},
-            el("strong", { text: scaffoldPending ? "继续写入本地脚手架" : "本地脚手架已写入" }),
+            el("strong", { text: scaffoldPending ? "继续生成接入配置" : "接入配置已生成" }),
             el("span", {
               text: scaffoldPending
-                ? "第 1 步仍有脚手架文件待写入；这与上面的候选文件不同。"
-                : "第 1 步脚手架已写入；请按上方重新检查确认状态。",
+                ? "第 1 步仍有接入配置文件待生成；这与上面的候选文件不同。"
+                : "第 1 步接入配置已生成；请按上方重新检查确认状态。",
             }),
             scaffoldPending
               ? el("button", {
                   class: "btn btn-ghost btn-small mt",
                   type: "button",
-                  text: "预览并写入脚手架",
+                  text: "预览并生成接入配置",
                   onclick: () => previewScaffold(repoId),
                 })
               : null
@@ -3541,16 +3541,16 @@
       ? el(
           "div",
           { class: "callout next-action", attrs: { role: "note" } },
-          el("strong", { text: "下一步：预览并写入本地脚手架" }),
+          el("strong", { text: "下一步：预览并生成接入配置" }),
           el("p", {
             text:
-              "先确认上方保护分支和自动验证配置；预览不会写入，确认后才生成本地配置。" +
+              "先确认上方保护分支和自动验证配置；预览不会写入文件，确认后才生成接入配置。" +
               "下方“可选候选生成”不是当前步骤，可以先忽略。",
           }),
           el("button", {
             class: "btn btn-primary",
             type: "button",
-            text: "预览并写入本地脚手架",
+            text: "预览并生成接入配置",
             onclick: () => previewScaffold(repo.repo_id),
           })
         )
@@ -3789,44 +3789,75 @@
       typeof document.protected_branch === "string" && document.protected_branch
         ? document.protected_branch
         : branch;
+    const repoName = repoById(repoId)?.repo?.full_name || "该仓库";
+    const groups = [
+      ["项目接入配置（影子模式，不阻断合并）", (file) => file === "change-harness.yaml"],
+      ["验证配置（测试/静态检查命令）", (file) => file.startsWith("profiles/")],
+      ["风险与审批策略模板", (file) => file.includes("lightweight-policy") || file.endsWith("policy.json")],
+      ["App 角色模板（不会安装 App）", (file) => file.endsWith("apps.yaml")],
+      ["权限与角色模板", (file) => file.endsWith("authority.yaml")],
+      ["root/信任人模板（不会生成 root 密钥）", (file) => file.endsWith("trustees.yaml")],
+    ];
+    const groupedFiles = groups
+      .map(([label, matches]) => [label, files.filter(matches)])
+      .filter(([, matched]) => matched.length);
     openDrawer(
-      "预览写入",
+      "确认接入配置",
       [
         drawerSection(
           "保护分支",
           el(
-            "p",
+            "div",
             {},
-            el("code", { text: protectedBranch }),
-            el("span", {
-              class: "muted small",
-              text: "（生成配置、ruleset 与 base-ref caller 共用这一个值；当前只保护一个分支）",
-            })
+            el("p", { class: "small", text: "后续只有合并到该分支的 PR 才经过准入检查。" }),
+            el("p", {}, el("code", { text: protectedBranch }))
           )
         ),
         drawerSection(
-          "将写入",
-          files.length
-            ? el("div", {}, ...files.map((file) => el("p", { class: "small" }, el("code", { text: file }))))
-            : el("p", { text: "没有需要写入的文件。" })
+          "将生成",
+          el(
+            "div",
+            {},
+            el("p", { class: "small", text: "只生成 PPTForge 的接入配置文件，不会修改业务代码。" }),
+            ...groupedFiles.map(([label, matched]) =>
+              el("p", { class: "small" }, el("strong", { text: "✓ " }), label, el("span", { class: "muted", text: `（${matched.length} 个文件）` }))
+            ),
+            files.length
+              ? el("details", { class: "setup-files-details" },
+                  el("summary", { text: `查看 ${files.length} 个文件` }),
+                  el("div", { class: "mt" }, ...files.map((file) => el("p", { class: "small" }, el("code", { text: file }))))
+                )
+              : el("p", { text: "没有需要生成的配置。" })
+          )
         ),
         drawerSection(
           "不会做",
-          el("p", { text: "不会创建 App、不会上传密钥、不会生成 root 密钥、不会修改 GitHub 设置。" })
+          el("div", {},
+            el("p", { class: "small", text: "✗ 不修改业务代码" }),
+            el("p", { class: "small", text: "✗ 不提交或推送 GitHub" }),
+            el("p", { class: "small", text: "✗ 不创建 App、root 密钥或任何密钥" }),
+            el("p", { class: "small", text: "✗ 不启用分支保护，不会阻断合并" })
+          )
         ),
         drawerSection(
-          "确认",
-          el("p", {
-            class: "small",
-            text: `确认令牌只对这次预览的写入有效，截止 ${formatTime(document.preview_expires_at)}。`,
+          "后续还需要",
+          el("p", { class: "small", text: "绑定 CI/runner → 配置 reviewer → root 签名 → ruleset/canary。" })
+        ),
+        el("p", { class: "muted small", text: "确认只对本次预览有效；返回修改后需要重新预览。" }),
+        el("div", { class: "actions" },
+          el("button", {
+            class: "btn btn-ghost",
+            type: "button",
+            text: "返回修改",
+            onclick: () => closeDrawer(),
+          }),
+          el("button", {
+            class: "btn btn-primary",
+            type: "button",
+            text: "确认生成接入配置",
+            onclick: () => applyScaffold(repoId, previewToken, protectedBranch),
           })
         ),
-        el("button", {
-          class: "btn btn-primary",
-          type: "button",
-          text: "确认写入",
-          onclick: () => applyScaffold(repoId, previewToken, protectedBranch),
-        }),
       ]
     );
   }
@@ -3856,7 +3887,7 @@
         }),
       });
       closeDrawer();
-      toast("本地脚手架已写入；保护尚未生效，保护分支以预览中的值为准。");
+      toast("接入配置已生成；保护尚未生效，保护分支以预览中的值为准。");
       await refreshCurrent();
     } catch (error) {
       state.previewToken = null;
@@ -4876,7 +4907,7 @@
             ["网络", meta.api?.network ? "已启用" : "关闭"],
             ["浏览器接收密钥", meta.security?.secrets_in_browser ? "是" : "否"],
             ["仓库写入", meta.security?.writes_repository === "explicit-preview" ? "仅显式预览确认" : meta.security?.writes_repository],
-            ["本地脚手架", meta.capabilities?.actions ? "可用" : "不可用"],
+            ["接入配置生成", meta.capabilities?.actions ? "可用" : "不可用"],
           ])
     );
 
@@ -4939,7 +4970,7 @@
           ["API", meta.api?.base],
           ["绑定", meta.security?.bind],
           ["令牌", meta.security?.token_required ? "需要；通过 URL 片段传入并保存在浏览器 sessionStorage" : "不需要"],
-          ["仓库写入", "默认只读；安全的本地脚手架需预览确认"],
+          ["仓库写入", "默认只读；接入配置生成需预览确认"],
           ["网络", "关闭"],
           ["保护快照", "本地观测缓存，不是签名授权；真正保护由 GitHub check/root/ledger 执行"],
         ])

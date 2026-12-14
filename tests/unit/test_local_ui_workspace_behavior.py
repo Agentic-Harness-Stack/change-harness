@@ -97,7 +97,12 @@ class WorkspaceBehaviorTests(unittest.TestCase):
         self.assertEqual(entry.added_at, NOW)
         self.assertEqual(entry.last_opened_at, LATER)
         self.assertEqual(entry.aliases, ("one", "2"))
-        expected = dict(document, aliases=["one", "2"])
+        expected = dict(
+            document,
+            aliases=["one", "2"],
+            display_path="one",
+            remote_url=None,
+        )
         self.assertEqual(entry.to_document(), expected)
 
     def test_entry_defaults_for_a_minimal_mapping(self) -> None:
@@ -179,6 +184,8 @@ class WorkspaceBehaviorTests(unittest.TestCase):
                     "added_at": "",
                     "last_opened_at": None,
                     "aliases": [],
+                    "display_path": "one",
+                    "remote_url": None,
                 }
             ],
         )

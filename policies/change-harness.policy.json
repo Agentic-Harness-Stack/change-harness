@@ -123,6 +123,7 @@
     "src/change_harness/review_policy.py",
     "src/change_harness/reviewer_config.py",
     "src/change_harness/reviewers.py",
+    "src/change_harness/runner_capability.py",
     "src/change_harness/roles.py",
     "src/change_harness/root_approval.py",
     "src/change_harness/root_approval_upload.py",

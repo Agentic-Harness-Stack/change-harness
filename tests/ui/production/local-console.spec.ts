@@ -180,7 +180,7 @@ test.describe("real local console", () => {
       }
     });
 
-    await page.getByRole("button", { name: "预览并写入", exact: true }).first().click();
+    await page.getByRole("button", { name: "预览并生成接入配置", exact: true }).first().click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expect(page.locator("#drawer")).toContainText("保护分支");
     await expect(page.locator("#drawer")).toContainText("release/2.0");

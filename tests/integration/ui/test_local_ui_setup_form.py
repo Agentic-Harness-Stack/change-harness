@@ -254,7 +254,7 @@ class SetupFormAssetContractTests(unittest.TestCase):
             "审阅并开 PR（评审交接）",
             "git status --short",
             "sed -n '1,160p' SETUP.md",
-            "继续写入本地脚手架",
+            "继续生成接入配置",
             "重新检查状态",
         ):
             with self.subTest(needle=needle):

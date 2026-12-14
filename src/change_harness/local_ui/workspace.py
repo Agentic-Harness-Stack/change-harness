@@ -91,10 +91,10 @@ def _remote_url(path: str) -> str | None:
             parsed = urlsplit(value)
         except ValueError:
             return None
-        host = parsed.hostname
-        if not host:
+        ssh_host = parsed.hostname
+        if not ssh_host:
             return None
-        value = f"https://{host}{parsed.path}"
+        value = f"https://{ssh_host}{parsed.path}"
     try:
         parsed = urlsplit(value)
     except ValueError:
