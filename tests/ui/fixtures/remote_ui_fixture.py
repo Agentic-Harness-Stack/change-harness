@@ -16,10 +16,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import secrets
 import signal
 import socket
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -199,6 +202,35 @@ def build_ui(scenario: str = "default") -> tuple[object, str]:
     return ui, token
 
 
+def tls_files() -> tuple[Path, Path]:
+    directory = Path(tempfile.mkdtemp(prefix="ui-remote-tls-"))
+    key = directory / "key.pem"
+    cert = directory / "cert.pem"
+    subprocess.run(
+        (
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+            "-keyout",
+            str(key),
+            "-out",
+            str(cert),
+        ),
+        check=True,
+        capture_output=True,
+    )
+    return cert, key
+
+
 def free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -219,6 +251,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     application = app_module.create_app(config, ui=ui)
     port = free_port()
+    scheme = "http"
+    tls: dict[str, str] = {}
+    if os.environ.get("CH_UI_TEST_TLS") == "1":
+        cert, key = tls_files()
+        tls = {"ssl_certfile": str(cert), "ssl_keyfile": str(key)}
+        scheme = "https"
     server = uvicorn.Server(
         uvicorn.Config(
             application,
@@ -226,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
             port=port,
             log_level="warning",
             access_log=False,
+            **tls,
         )
     )
     server.install_signal_handlers = lambda: None  # handled below
@@ -242,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
         "READY "
         + json.dumps(
             {
-                "url": f"http://127.0.0.1:{port}",
+                "url": f"{scheme}://127.0.0.1:{port}",
                 "session": {
                     "name": web.SESSION_COOKIE_NAME,
                     "value": session_token,

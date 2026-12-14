@@ -265,6 +265,44 @@ jobs:
         working-directory: tests/ui
         run: npm test
 
+  ui-cross-browser:
+    # Firefox/WebKit production smoke gate over a local TLS fixture so the
+    # production __Host- Secure session cookie is exercised. Deliberately
+    # non-required; Chromium remains the merge-blocking browser gate.
+    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    env:
+      CH_UI_TEST_TLS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24.13.1"
+          cache: npm
+          cache-dependency-path: tests/ui/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            services/control-plane/pyproject.toml
+      - name: Install Python runtime dependencies
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet -e .
+          python3 -m pip install --quiet -e 'services/control-plane[server]'
+      - name: Install test dependencies
+        working-directory: tests/ui
+        run: npm ci
+      - name: Install Firefox and WebKit with system dependencies
+        working-directory: tests/ui
+        run: npx playwright install --with-deps firefox webkit
+      - name: Cross-browser production suite
+        working-directory: tests/ui
+        run: npm run test:cross-browser
+
   quality:
     timeout-minutes: 20
     runs-on: ubuntu-latest
