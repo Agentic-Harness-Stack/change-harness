@@ -1,15 +1,19 @@
-# Bounded mutation audit: `local_ui/workspace.py`
+# Bounded mutation audit: workspace and C0 approval
 
 Status: reproducible bounded audit. This is **not** a whole-project mutation
 score and it does not gate CI.
 
-- Date: 2026-12-11
-- Tool: mutmut 3.10.0, Python 3.12.13
-- Module: `src/change_harness/local_ui/workspace.py`
+- Date: 2026-12-14
+- Tool: mutmut 3.10.0, Python 3.12
+- Modules:
+  - `src/change_harness/local_ui/workspace.py`
+  - `src/change_harness/root/c0_approval.py`
 - Selected tests: `tests/unit/test_mutation_import_provenance.py`,
   `tests/unit/test_local_ui_workspace.py`,
-  `tests/unit/test_local_ui_workspace_behavior.py`
-- Production source, workflows, pins and existing tests are unchanged.
+  `tests/unit/test_local_ui_workspace_behavior.py`,
+  `tests/unit/root/test_c0_approval.py`
+- Production source, workflows and pins are unchanged. The C0 approval test
+  file was extended for the rejection paths described below.
 
 ## Why this audit exists
 
@@ -18,14 +22,14 @@ selected tests passed against the checkout. That is the classic mutation-audit
 trust failure: the tests exercised the repository (or an installed wheel), not
 the generated `mutants/` tree, so every mutant looked alive.
 
-This proof closes that gap for one small module before any survivor is read:
+This proof closes that gap before any survivor is read:
 
 1. mutmut copies the package and `tests/` into `mutants/` and runs pytest with
    its working directory there.
-2. `tests/unit/test_mutation_import_provenance.py` asserts that
-   `change_harness.local_ui.workspace.__file__` is the source beside the copied
-   test file, and that it is inside `CHANGE_HARNESS_MUTATION_ROOT` when that
-   variable is set. A checkout or installed-package import fails the guard.
+2. `tests/unit/test_mutation_import_provenance.py` asserts that both selected
+   modules are imported from the source beside the copied test file, and that
+   they are inside `CHANGE_HARNESS_MUTATION_ROOT` when that variable is set. A
+   checkout or installed-package import fails the guard.
 3. A known-behavior mutant is killed before the survivor list is considered.
 
 Mutation stays optional: `pyproject.toml` declares a `mutation` extra and the
@@ -50,16 +54,20 @@ CHANGE_HARNESS_MUTATION_ROOT="$PWD/mutants" \
 .mutation-venv/bin/mutmut show 'change_harness.local_ui.workspace.x__now__mutmut_9'
 ```
 
-The selected tests and the mutated source are pinned in `pyproject.toml`:
+The selected tests and the mutated sources are pinned in `pyproject.toml`:
 
 ```toml
 [tool.mutmut]
 source_paths = ["src/change_harness"]
-only_mutate = ["src/change_harness/local_ui/workspace.py"]
+only_mutate = [
+  "src/change_harness/local_ui/workspace.py",
+  "src/change_harness/root/c0_approval.py",
+]
 pytest_add_cli_args_test_selection = [
   "tests/unit/test_mutation_import_provenance.py",
   "tests/unit/test_local_ui_workspace.py",
   "tests/unit/test_local_ui_workspace_behavior.py",
+  "tests/unit/root/test_c0_approval.py",
 ]
 ```
 
@@ -78,28 +86,34 @@ mutants before any survivor is reported.
 
 ## Results
 
-Final bounded run:
+Combined bounded run:
 
 | Status | Count |
 |---|---:|
-| Generated mutants | 594 |
-| Killed | **546** |
-| Survived | **48** |
+| Generated mutants | 767 |
+| Killed | **715** |
+| Survived | **52** |
 | No tests | 0 |
 | Timeouts | 0 |
 | Suspicious | 0 |
 
-Bounded kill ratio: 546 / 594 = **91.9%** for this module and test selection.
-Do not read this as a repository mutation score; the scope is one module and a
-focused test selection.
+Per-module results:
 
-The first run in this audit killed 252 / 594 with 311 survivors and 31 no-test
-mutants. Adding the behavior tests below moved the same configuration to
-546 / 594, with no no-test mutants left. That change is measured after the
-provenance guard passed, so it is a test-strength change, not an import-path
-artifact.
+| Module | Generated | Killed | Survived | Kill ratio |
+|---|---:|---:|---:|---:|
+| `local_ui/workspace.py` | 594 | 546 | 48 | 91.9% |
+| `root/c0_approval.py` | 173 | 169 | 4 | 97.7% |
+| **Combined** | **767** | **715** | **52** | **93.2%** |
+
+The workspace first run killed 252 / 594 with 311 survivors and 31 no-test
+mutants; adding the behavior tests moved it to 546 / 594 with no no-test
+mutants. The C0 extension moved from 108 / 173 killed with 65 survivors to
+169 / 173 killed. Both improvements are measured after the provenance guard
+passed, so they are test-strength changes, not import-path artifacts.
 
 ## Survivor triage
+
+### `local_ui/workspace.py` (48)
 
 The 48 survivors were reviewed from the generated mutant bodies. They fall into
 four categories, all equivalent or unreachable on the covered paths:
@@ -125,9 +139,24 @@ No survivor demonstrates a behavior defect on the exercised path. The report
 does not claim that the remaining mutants are proven equivalent for all inputs,
 only that the bounded audit found no actionable test gap.
 
+### `root/c0_approval.py` (4)
+
+The four survivors are all the same no-op normalization mutation in the
+`expires_at` and `issued_at` parsing:
+
+- `x_verify_c0_approval__mutmut_43`, `44` (`expires_at`);
+- `x_verify_c0_approval__mutmut_55`, `56` (`issued_at`).
+
+The mutants replace `"Z"` with a non-matching token. Python 3.12
+`datetime.fromisoformat` already accepts a trailing `Z`, so the mutant and the
+original parse the same bytes. `test_zulu_timestamps_are_accepted` covers the
+original behavior; the mutants are equivalent on this interpreter. The module
+is an unwired verifier primitive, so this audit does not claim live admission
+coverage.
+
 ## Surviving mutant ids
 
-All ids use the prefix `change_harness.local_ui.workspace.` and the suffix
+Workspace ids use the prefix `change_harness.local_ui.workspace.` and the suffix
 `__mutmut_<n>`:
 
 ```text
@@ -145,10 +174,16 @@ xǁWorkspaceǁprune_missing: 13, 15, 18, 23, 25, 28
 xǁWorkspaceǁsummary: 8, 9, 11, 12, 13, 14, 15, 24, 26
 ```
 
+C0 approval ids use the prefix `change_harness.root.c0_approval.`:
+
+```text
+x_verify_c0_approval: 43, 44, 55, 56
+```
+
 ## Tests added for real survivors
 
 `tests/unit/test_local_ui_workspace_behavior.py` adds the ordinary suite tests
-that the audit needed; no existing test was edited.
+that the workspace audit needed; no production source was edited.
 
 - Optional `RepoEntry` fields, aliases, path redaction and empty identities.
 - `default_workspace_path()` fallback and no-argument environment behavior.
@@ -162,9 +197,21 @@ that the audit needed; no existing test was edited.
 - Update-path persistence of `repos` and `active_repo_id`, plus the existing
   entry's display name after re-add.
 
+`tests/unit/root/test_c0_approval.py` adds the C0 rejection paths the audit
+needed:
+
+- exact compact, key-sorted canonical bytes;
+- every missing payload field is named;
+- invalid timestamps and expiry/issued boundary rules, including `Z` inputs;
+- unknown proof roles and root/seat thresholds;
+- duplicate root key ids/public keys, duplicate seat key ids/public keys/ids/
+  principals, and a seat proof lacking seat/principal;
+- a nonce store bound to the payload nonce, so two different approvals can both
+  be consumed and a replay is still rejected.
+
 `tests/unit/test_mutation_import_provenance.py` is the trust guard described
-above and also stays in the normal suite, where it pins that the checkout's own
-`src/` module is imported.
+above and also stays in the normal suite, where it pins that both checkout
+modules are imported.
 
 ## Tool blocker
 

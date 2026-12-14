@@ -17,29 +17,33 @@ import unittest
 from pathlib import Path
 
 from change_harness.local_ui import workspace
+from change_harness.root import c0_approval
 
 MUTATION_ROOT_ENV = "CHANGE_HARNESS_MUTATION_ROOT"
 WORKSPACE_MODULE = Path("src/change_harness/local_ui/workspace.py")
+C0_APPROVAL_MODULE = Path("src/change_harness/root/c0_approval.py")
 
 
 class MutationImportProvenanceTests(unittest.TestCase):
     def test_selected_module_imports_from_the_mutated_tree(self) -> None:
-        expected = Path(__file__).resolve().parents[2] / WORKSPACE_MODULE
-        imported = Path(workspace.__file__).resolve()
-
         declared_root = os.environ.get(MUTATION_ROOT_ENV)
-        if declared_root:
-            self.assertTrue(
-                imported.is_relative_to(Path(declared_root).resolve()),
-                f"{imported} is outside the declared mutation root {declared_root}",
+        for module, relative in (
+            (workspace, WORKSPACE_MODULE),
+            (c0_approval, C0_APPROVAL_MODULE),
+        ):
+            expected = Path(__file__).resolve().parents[2] / relative
+            imported = Path(module.__file__).resolve()
+            if declared_root:
+                self.assertTrue(
+                    imported.is_relative_to(Path(declared_root).resolve()),
+                    f"{imported} is outside the declared mutation root {declared_root}",
+                )
+            self.assertEqual(
+                imported,
+                expected,
+                f"{relative} tests must import the source beside the test file "
+                f"({expected}), not {imported}",
             )
-
-        self.assertEqual(
-            imported,
-            expected,
-            "workspace tests must import the source beside the test file "
-            f"({expected}), not {imported}",
-        )
 
 
 if __name__ == "__main__":
