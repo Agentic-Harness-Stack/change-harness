@@ -124,6 +124,69 @@ class SetupTests(unittest.TestCase):
             with self.assertRaises(SetupError):
                 build_setup(plan(required_checks=["quality (3.11)"]), root=tmp)
 
+    def test_adjudicator_app_id_binds_ruleset_and_config(self) -> None:
+        apps = {
+            "adjudicator": {"app_id": 101, "installation_id": 201},
+            "merger": {"app_id": 102, "installation_id": 202},
+        }
+        checks = [
+            "quality (3.11)",
+            "base-ref",
+            "change-harness/verdict",
+            "change-harness/root-approval",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            build_setup(plan(required_checks=checks, apps=apps), root=tmp, write=True)
+            ruleset = json.loads((Path(tmp) / "ruleset.candidate.json").read_text())
+            status = next(
+                rule
+                for rule in ruleset["rules"]
+                if rule["type"] == "required_status_checks"
+            )
+            entries = {
+                entry["context"]: entry
+                for entry in status["parameters"]["required_status_checks"]
+            }
+            self.assertEqual(entries["change-harness/verdict"]["integration_id"], 101)
+            self.assertEqual(
+                entries["change-harness/root-approval"]["integration_id"], 101
+            )
+            self.assertNotIn("integration_id", entries["quality (3.11)"])
+            manifest = (Path(tmp) / "SETUP.md").read_text()
+            self.assertIn("adjudicator App", manifest)
+            self.assertIn("integration_id: 101", manifest)
+            self.assertNotIn("REPLACE_WITH", manifest)
+
+    def test_setup_warns_when_app_id_is_not_supplied(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            build_setup(plan(), root=tmp, write=True)
+            ruleset = json.loads((Path(tmp) / "ruleset.candidate.json").read_text())
+            status = next(
+                rule
+                for rule in ruleset["rules"]
+                if rule["type"] == "required_status_checks"
+            )
+            entries = {
+                entry["context"]: entry
+                for entry in status["parameters"]["required_status_checks"]
+            }
+            self.assertNotIn("integration_id", entries["change-harness/verdict"])
+            manifest = (Path(tmp) / "SETUP.md").read_text()
+            self.assertIn("apps.adjudicator.app_id", manifest)
+            self.assertIn("context-only", manifest)
+            config = (Path(tmp) / "change-harness.candidate.yaml").read_text()
+            self.assertIn("app.app_id", config)
+
+    def test_app_id_placeholder_value_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for apps in (
+                {"adjudicator": {"app_id": 0}},
+                {"adjudicator": {"app_id": "REPLACE_WITH_APP_ID"}},
+                {"adjudicator": {}},
+            ):
+                with self.subTest(apps=apps), self.assertRaises(SetupError):
+                    build_setup(plan(apps=apps), root=tmp)
+
     def test_duplicate_seat_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bad = plan()

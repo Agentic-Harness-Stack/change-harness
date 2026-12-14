@@ -26,7 +26,17 @@ existing files unless `--force` is given):
 Do not copy a private key, token, password, or App private key into
 `setup-plan.json`. The command rejects those fields. A complete plan needs the
 three reviewer seats, a 40-character release commit SHA for the base-ref
-caller, and the root principal:
+caller, and the root principal.
+
+`change-harness/verdict` must be bound to the adjudicator App, not merely
+carried as a context name. Supply the non-secret App identity in the optional
+`apps` object (`{"adjudicator": {"app_id": 101, "installation_id": 201}}`); the
+generated `ruleset.candidate.json` then writes `integration_id: 101` on the
+verdict and root-approval entries, and the candidate config records the same
+`app.app_id`. Without `apps.adjudicator.app_id`, the ruleset candidate stays
+unbound and `SETUP.md` says so: bind the check in GitHub before applying, or add
+the App ID and regenerate. Never write a placeholder App ID, an App private
+key, or a token into the plan or the candidate files.
 
 ```json
 {
@@ -39,6 +49,7 @@ caller, and the root principal:
   "base_ref_check": "base-ref",
   "required_checks": ["quality (3.11)", "quality (3.12)", "quality (3.13)",
                       "base-ref", "change-harness/verdict", "change-harness/root-approval"],
+  "apps": {"adjudicator": {"app_id": 101, "installation_id": 201}},
   "test_command": "python -m pytest",
   "reviewers": [
     {"seat": "primary_reviewer", "owner": "owner-a", "agent": "primary",
@@ -68,4 +79,7 @@ Review the candidates before committing. `change-harness.candidate.yaml` and
 `base-ref-caller.candidate.yml` are not live paths; the final names and pins are
 chosen during the root/App/ruleset handoff. The generated `SETUP.md` lists the
 five actions that remain human-owned: root key custody, three reviewer public
-keys, App installation, root signatures, and ruleset application.
+keys, App installation, root signatures, and ruleset application. The ruleset
+application action must bind `change-harness/verdict` and
+`change-harness/root-approval` to the adjudicator App's `integration_id`; a
+context-only or merger-App-bound verdict is not a valid result.
