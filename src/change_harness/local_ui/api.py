@@ -1514,7 +1514,7 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
             "确认验证命令",
             "确认 static/tests 命令和风险映射；不确认就不写入。",
             "done" if profile_path.is_file() else "doing",
-            {"kind": "local", "label": "预览并写入", "action": "scaffold"},
+            {"kind": "none", "label": "随脚手架自动生成" if not profile_path.is_file() else "已完成"},
             detail=profile_display,
         ),
         _phase_task(
