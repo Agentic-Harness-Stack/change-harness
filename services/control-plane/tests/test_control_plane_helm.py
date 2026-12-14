@@ -99,8 +99,8 @@ class HelmChartTests(unittest.TestCase):
         self.assertEqual(chart["apiVersion"], "v2")
         self.assertEqual(chart["name"], "change-harness-control-plane")
         self.assertEqual(chart["type"], "application")
-        self.assertEqual(chart["version"], "0.3.1")
-        self.assertEqual(chart["appVersion"], "0.3.1")
+        self.assertEqual(chart["version"], "0.3.2")
+        self.assertEqual(chart["appVersion"], "0.3.2")
         self.assertEqual(chart["kubeVersion"], ">=1.27.0-0")
         self.assertEqual(
             values["image"]["repository"], IMAGE_REPOSITORY
@@ -384,7 +384,7 @@ class HelmChartTests(unittest.TestCase):
         deployment = document_of(documents, "Deployment")
         self.assertEqual(
             deployment["spec"]["template"]["spec"]["containers"][0]["image"],
-            f"{IMAGE_REPOSITORY}:0.3.1",
+            f"{IMAGE_REPOSITORY}:0.3.2",
         )
 
     def test_helm_template_uses_an_existing_claim_without_creating_a_pvc(

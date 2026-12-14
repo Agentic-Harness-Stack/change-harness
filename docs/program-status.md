@@ -1,6 +1,6 @@
 # Program Status
 
-> 2026-12-13: `v0.3.1` is published as a **consumer setup preview**, not a true
+> 2026-12-13: `v0.3.2` is published as a **consumer setup preview**, not a true
 > release. The release gate is a live PPTForge deployment with root, three
 > reviewer keys/runners, both Apps, an applied ruleset, and protection evidence;
 > see [the v0.3 release gate](releases/v0.3.md) and `releases/status.json`.
