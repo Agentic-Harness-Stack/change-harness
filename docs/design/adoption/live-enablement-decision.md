@@ -1,8 +1,9 @@
 # Live enablement decision
 
-Status: **decision brief**, 2026-12-13. This page prepares a root/product
-decision; it does not authorize live enforcement, a root ceremony, or an
-external claim.
+Status: **decision recorded: B**, 2026-12-14. This authorizes planning a single
+R1 design-partner deployment; it does not authorize live enforcement, a root
+ceremony, or an external claim. Execution follows
+[the R1 plan](../../operations/root/r1-design-partner-plan.md).
 
 Related: [design contract](../design-contract.md),
 [adoption experience](adoption-experience.md),
