@@ -31,6 +31,7 @@ from .. import setup as _core
 from ..setup import PLAN_SCHEMA, SETUP_SCHEMA, SetupError
 from ..cli.audit import AuditError, observe_repo
 from ..policy import PolicyError
+from . import detection as detection_module
 from . import workspace as workspace_module
 
 STATUS_SCHEMA = "change-harness/ui-status/v0.1"
@@ -43,6 +44,15 @@ DEFAULT_TOKEN_SOURCE = (
 )
 PREVIEW_TOKEN_TTL_SECONDS = 600
 PREVIEW_TOKEN_VERSION = 1
+PROTECTED_BRANCH_ERROR = (
+    "保护分支无效：只能包含字母、数字、点、下划线、连字符和斜杠；"
+    "不能以 -、/、. 开头或以 /、. 结尾，不能包含空格、.. 或 //。"
+)
+PROTECTED_BRANCH_CONFLICT = (
+    "保护分支冲突：现有 change-harness.yaml 已声明 {declared}，"
+    "与本次选择的 {selected} 不一致；预览不会静默改写保护分支。"
+    "请先在终端修正配置，再重新预览。"
+)
 
 
 @dataclass(frozen=True)
@@ -1316,7 +1326,7 @@ def _setup_plan_defaults(context: UiContext) -> dict[str, Any]:
         "repo": context.repo,
         "root_principal": f"human:{owner}",
         "harness_sha": "",
-        "branch": config.branch if config is not None else "main",
+        "branch": detection_module.protected_branch(context),
         "profile": config.profile if config is not None else "consumer-r2",
         "base_ref_check": "base-ref",
         "required_checks": checks,
@@ -1331,6 +1341,17 @@ def _setup_plan(context: UiContext, raw: Any) -> dict[str, Any]:
     plan = dict(raw)
     plan["schema"] = PLAN_SCHEMA
     plan["repo"] = context.repo
+    branch = plan.get("branch")
+    if isinstance(branch, str) and not branch.strip():
+        branch = None
+    try:
+        plan["branch"] = _core.branch_name(
+            branch, default=detection_module.protected_branch(context)
+        )
+    except _core.SetupError as exc:
+        raise SetupActionError(
+            "ui.setup.invalid_branch", PROTECTED_BRANCH_ERROR
+        ) from exc
     return plan
 
 
@@ -1518,7 +1539,7 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
         check_task(
             "environment",
             "创建 admission 环境与密钥",
-            "环境限制 main，且管理员不能绕过；密钥值只在终端处理。",
+            "环境限制保护分支，且管理员不能绕过；密钥值只在终端处理。",
             "environment",
             docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/bootstrap.md",
             local_present=setup_ready,
@@ -1920,6 +1941,7 @@ class PreviewPlan:
 
     writes: tuple[PreviewWrite, ...]
     digest: str
+    branch: str = ""
 
     @property
     def would_write(self) -> tuple[str, ...]:
@@ -1993,10 +2015,27 @@ def _relative_target(root: Path, target: Path) -> str:
         ) from exc
 
 
-def build_preview_plan(entry: workspace_module.RepoEntry) -> PreviewPlan:
-    """Render the exact bytes the scaffold would write, refusing unsafe paths."""
+def build_preview_plan(
+    entry: workspace_module.RepoEntry, *, branch: Any = None
+) -> PreviewPlan:
+    """Render the exact bytes the scaffold would write, refusing unsafe paths.
+
+    ``branch`` is the single protected branch. An omitted value follows the
+    configured branch, then the detected default branch, then ``main``. A
+    branch that contradicts an explicit ``change-harness.yaml`` value is
+    refused instead of silently overwriting the protection target.
+    """
 
     root = Path(entry.path).resolve()
+    context = build_context(root, entry.full_name)
+    try:
+        selected_branch = _core.branch_name(
+            branch, default=detection_module.protected_branch(context)
+        )
+    except SetupError as exc:
+        raise PreviewTokenError(
+            "ui.action.invalid_branch", PROTECTED_BRANCH_ERROR
+        ) from exc
     layout = onboard_module.detect_layout(root)
     module = onboard_module._load_script("init_consumer_root")
     planned = module.plan_files(root, layout)
@@ -2059,24 +2098,75 @@ def build_preview_plan(entry: workspace_module.RepoEntry) -> PreviewPlan:
             None,
         )
 
+    config_relative = onboard_module.CONFIG_FILE
+    config_target = _write_target(root, config_relative)
+    existing_text = ""
+    config_base: str | None = None
+    if config_target.exists():
+        config_base = _base_digest(config_target)
+        existing_text = config_target.read_text(encoding="utf-8-sig")
+    document: Any = {}
+    if existing_text.strip():
+        try:
+            document = consumer_config.parse_yaml(existing_text)
+        except consumer_config.ConsumerConfigError:
+            document = None
+    declared: str | None = None
+    deployment: str | None = None
+    if isinstance(document, Mapping):
+        if "branch" in document:
+            raw_branch = document.get("branch")
+            declared = (
+                raw_branch.strip()
+                if isinstance(raw_branch, str) and raw_branch.strip()
+                else str(raw_branch)
+            )
+        environment = document.get("environment")
+        if isinstance(environment, Mapping) and "deployment_branch" in environment:
+            raw_deployment = environment.get("deployment_branch")
+            deployment = (
+                raw_deployment.strip()
+                if isinstance(raw_deployment, str) and raw_deployment.strip()
+                else str(raw_deployment)
+            )
+    for declared_branch in (declared, deployment):
+        if declared_branch is not None and declared_branch != selected_branch:
+            raise PreviewTokenError(
+                "ui.action.branch_conflict",
+                PROTECTED_BRANCH_CONFLICT.format(
+                    declared=declared_branch, selected=selected_branch
+                ),
+            )
+    additions: list[str] = []
     if onboard_module.recorded_layout(root) is None:
-        config_relative = onboard_module.CONFIG_FILE
-        config_target = _write_target(root, config_relative)
-        existing_text = ""
-        config_base: str | None = None
-        if config_target.exists():
-            config_base = _base_digest(config_target)
-            existing_text = config_target.read_text(encoding="utf-8-sig")
-        if existing_text and not existing_text.endswith("\n"):
-            existing_text += "\n"
+        additions.append(f"layout: {layout}\n")
+    if declared is None:
+        additions.append(f"branch: {selected_branch}\n")
+        if not isinstance(document, Mapping) or "environment" not in document:
+            additions.extend(
+                [
+                    "environment:\n",
+                    "  name: admission\n",
+                    f"  deployment_branch: {selected_branch}\n",
+                    "  can_admins_bypass: false\n",
+                ]
+            )
+    if additions:
+        prefix = existing_text
+        if prefix and not prefix.endswith("\n"):
+            prefix += "\n"
         stage(
             config_relative,
-            (existing_text + f"layout: {layout}\n").encode("utf-8"),
+            (prefix + "".join(additions)).encode("utf-8"),
             config_base,
         )
 
     ordered = tuple(writes[key] for key in sorted(writes))
-    return PreviewPlan(writes=ordered, digest=preview_plan_digest(ordered))
+    return PreviewPlan(
+        writes=ordered,
+        digest=preview_plan_digest(ordered),
+        branch=selected_branch,
+    )
 
 
 def _atomic_write(target: Path, root: Path, payload: bytes) -> None:

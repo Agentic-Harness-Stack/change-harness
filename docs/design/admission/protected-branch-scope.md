@@ -6,13 +6,21 @@ Status: current single-branch scope; multi-branch is a future extension.
 
 - A repository has **one protected branch** in the current product.
 - The default is the repository's detected default branch, shown as `main` for
-  PPTForge. The setup UI pre-fills the detected value; the operator may edit it.
-- The protected branch is the base for the ruleset, base-ref caller, admission
-  environment deployment branch, merge queue, required checks, permits, and
-  protection evidence.
-- Empty UI input falls back to the detected/default branch. The UI does not
-  require a separate confirmation when detection succeeds; it shows the value
-  and allows editing.
+  PPTForge. The primary Prepare page pre-fills an explicit
+  `branch:` from `change-harness.yaml`, else the detected branch, else `main`;
+  the operator may edit it.
+- The primary Prepare page owns one editable “保护分支（base branch）” input.
+  The optional setup-candidate section consumes that same draft value and does
+  not render a second branch control.
+- The protected branch is the base for the generated
+  `change-harness.yaml` `branch`/`environment.deployment_branch`, the ruleset,
+  base-ref caller, admission environment deployment branch, merge queue,
+  required checks, permits, and protection evidence. The verification profile
+  carries no branch key, so it cannot become a second source.
+- An omitted or empty input falls back to the configured/detected/default
+  branch. A malformed value fails closed. A value that contradicts an explicit
+  existing `change-harness.yaml` branch fails closed instead of silently
+  rewriting the protection target.
 
 ## Why not all branches
 

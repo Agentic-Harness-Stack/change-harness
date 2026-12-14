@@ -73,9 +73,11 @@ def prepare_checkout(root: Path, scenario: str) -> str:
         )
         git(root, "add", ".")
         git(root, "commit", "-qm", "fixture checkout")
+        git(root, "branch", "-m", "main")
         return "acme/demo"
     # Empty repository: a valid checkout with no consumer config and no
     # commits. The console must render its real unconfigured state.
+    git(root, "symbolic-ref", "HEAD", "refs/heads/main")
     return "local/empty-repo"
 
 

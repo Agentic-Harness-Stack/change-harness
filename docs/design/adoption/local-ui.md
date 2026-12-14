@@ -31,7 +31,12 @@ URL 不做浏览器端 GitHub token 处理；私有仓库使用本机 git creden
 
 本地代码如果检测到 `origin`，提示可绑定托管平台；没有 remote 时显示“本地未托管”，不能据此声称已有远程保护。
 
-保护分支在接入表单中显示为单个“保护分支（base branch）”字段，默认使用仓库默认分支；当前版本只保护一个分支，修改后 ruleset、base-ref、环境部署分支和 caller 使用同一个值。多分支是后续独立保护单元，不能用通配符假装支持。
+保护分支在“接入 → 准备”页显示为唯一的“保护分支（base branch）”输入，默认取
+`change-harness.yaml` 的显式 `branch`，否则取检测到的默认分支，再否则取 `main`；
+操作员可以编辑。可选候选生成区不提供第二个分支输入，而是显示并消费同一个草稿值。
+脚手架生成的 `change-harness.yaml`（`branch` 与 `environment.deployment_branch`）、
+候选 `ruleset` 和 `base-ref` caller 都使用这个值；无效值或与已有配置冲突时失败关闭。
+当前版本只保护一个分支，多分支是后续独立保护单元，不能用通配符假装支持。
 
 ## 2. 四状态
 

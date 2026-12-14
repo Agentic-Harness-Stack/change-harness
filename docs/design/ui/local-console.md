@@ -276,10 +276,11 @@ fixture 仓库与临时 workspace registry，只用于观察布局与真实文�
 2. Repo head + 状态徽章 + classification 徽章。
 3. 安全边界 notice（info）：明确 UI 可写/不可写。
 4. `已有配置`（可选）：复用 / 需修复 / 需人工。
-5. `四阶段`：四个可折叠 section；每个 phase 头部有编号、标题、状态；body 内是 task。
-6. `Reviewer 三席` 卡片：只读状态 + 交接命令。
-7. `R3 就绪` 卡片：离线预检 blockers + fix。
-8. `采纳计划` 卡片：required check 的 adopt/keep/advisory 冲突。
+5. `保护分支`（准备阶段可写时）：唯一“保护分支（base branch）”输入；预填配置/检测/default；可选候选区只显示同一个值。
+6. `四阶段`：四个可折叠 section；每个 phase 头部有编号、标题、状态；body 内是 task。
+7. `Reviewer 三席` 卡片：只读状态 + 交接命令。
+8. `R3 就绪` 卡片：离线预检 blockers + fix。
+9. `采纳计划` 卡片：required check 的 adopt/keep/advisory 冲突。
 
 ### 3.4 首屏优先级
 
@@ -302,6 +303,9 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 
 其余 task 动作降级为 `btn-ghost`；同一 phase 不得出现两个 primary。实现中若
 `profile` 与 `scaffold` 同时可写，应先只亮 `scaffold`，`profile` 显示“已完成/待确认”。
+
+保护分支不是第二个主行动：它是准备阶段的一个共享输入。脚手架预览和可选候选预览
+都必须提交同一个值；页面不得出现两个 branch 输入。
 
 ### 3.6 全部状态
 
@@ -327,6 +331,9 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 | 已有配置 | `老仓库先复用能复用的，不覆盖已有 App、密钥、root 或规则。` | 复用 |
 | 阶段标题 | `准备` / `身份与访问` / `Root 与密钥` / `验证` | 四阶段 |
 | 准备任务 | `检测仓库` / `确认验证命令` / `写入本地脚手架` | — |
+| 保护分支 | `保护分支（base branch）` / `默认来自仓库检测或 change-harness.yaml；当前版本只保护一个分支。` | 唯一输入；候选区只读显示同值 |
+| 保护分支错误 | `保护分支无效：只能包含字母、数字、点、下划线、连字符和斜杠；不能以 -、/、. 开头或以 /、. 结尾，不能包含空格、.. 或 //。` | 失败关闭，不预览/不写入 |
+| 保护分支冲突 | `保护分支冲突：现有 change-harness.yaml 已声明 {declared}，与本次选择的 {selected} 不一致；预览不会静默改写保护分支。` | 失败关闭 |
 | 身份任务 | `安装两个 App` / `创建 admission 环境与密钥` / Reviewer 三席 | 文档 handoff |
 | Root 任务 | `完成 root 签名与验证` | 离线 ceremony |
 | 验证任务 | `启用 required check` / `正 canary 合并` / `反 canary 拒绝` / `生成保护快照` | — |
@@ -355,7 +362,8 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 | `reviewers` | object | `ui-reviewers/v0.1`；`seats[3]`、`overall_state`、`plan_present` |
 | `protection` | object | `protection/v0.1` |
 | `refresh_command` | string | `ch protection refresh` |
-| `safe_actions` | string[] | 仅 `scaffold` |
+| `safe_actions` | string[] | 仅 `scaffold`/`setup`；均在消费侧预览后写入 |
+| `plan_defaults.branch` | string | 配置显式 `branch` → 检测默认分支 → `main`；候选表单与脚手架共用 |
 | `read_only` | bool | true |
 
 Task 形状：`{id,title,why,status,action:{kind,label,command?,docs?,action?},detail}`；

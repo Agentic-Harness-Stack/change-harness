@@ -156,30 +156,67 @@ class LocalMetadataTests(unittest.TestCase):
         )
         self.assertEqual(detection._visibility(SimpleNamespace(config=None)), "unknown")
 
-    def test_configured_branch_prefers_config(self) -> None:
-        config = SimpleNamespace(branch="release")
-        self.assertEqual(
-            detection._configured_branch(
-                SimpleNamespace(config=config), state(default_branch="main")
-            ),
-            "release",
-        )
-        self.assertEqual(
-            detection._configured_branch(
-                SimpleNamespace(config=None), state(default_branch="main")
-            ),
-            "main",
-        )
-        self.assertEqual(
-            detection._configured_branch(
-                SimpleNamespace(config=None), state(current_branch="develop")
-            ),
-            "develop",
-        )
-        self.assertEqual(
-            detection._configured_branch(SimpleNamespace(config=None), state()),
-            "main",
-        )
+    def test_configured_branch_prefers_an_explicit_config_value(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "change-harness.yaml").write_text(
+                "schema: change-harness/consumer/v0.1\n"
+                "branch: release\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                detection._configured_branch(
+                    SimpleNamespace(root=root, config=None),
+                    state(default_branch="main"),
+                ),
+                "release",
+            )
+
+    def test_absent_config_branch_follows_detected_then_main(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "change-harness.yaml").write_text(
+                "schema: change-harness/consumer/v0.1\n", encoding="utf-8"
+            )
+            self.assertEqual(
+                detection._configured_branch(
+                    SimpleNamespace(root=root, config=None),
+                    state(default_branch="main"),
+                ),
+                "main",
+            )
+            self.assertEqual(
+                detection._configured_branch(
+                    SimpleNamespace(root=root, config=None),
+                    state(current_branch="develop"),
+                ),
+                "develop",
+            )
+            self.assertEqual(
+                detection._configured_branch(
+                    SimpleNamespace(root=root, config=None), state()
+                ),
+                "main",
+            )
+
+    def test_protected_branch_reads_refs_without_running_git(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            git_dir = root / ".git"
+            (git_dir / "refs" / "heads").mkdir(parents=True)
+            (git_dir / "HEAD").write_text(
+                "ref: refs/heads/trunk\n", encoding="utf-8"
+            )
+            self.assertEqual(
+                detection.protected_branch(SimpleNamespace(root=root)), "trunk"
+            )
+            (git_dir / "refs" / "remotes" / "origin").mkdir(parents=True)
+            (git_dir / "refs" / "remotes" / "origin" / "HEAD").write_text(
+                "ref: refs/remotes/origin/release\n", encoding="utf-8"
+            )
+            self.assertEqual(
+                detection.protected_branch(SimpleNamespace(root=root)), "release"
+            )
 
     def test_repository_full_name_falls_back_to_the_checkout(self) -> None:
         entry = SimpleNamespace(full_name="local/demo", path="/tmp/demo")

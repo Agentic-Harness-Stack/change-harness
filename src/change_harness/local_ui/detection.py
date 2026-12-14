@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping
 from urllib.parse import urlsplit
 
 from ..cli import adoption as adoption_module
+from ..hosts import consumer_config
 
 if TYPE_CHECKING:
     from .api import UiContext
@@ -518,12 +519,165 @@ def _reviewer_count(context: UiContext) -> int:
     return len(config.reviewers)
 
 
+def _git_dirs(root: Path) -> tuple[Path | None, Path | None]:
+    """Return ``(worktree_git_dir, common_git_dir)`` without running git."""
+
+    dotgit = root / ".git"
+    git_dir: Path | None = None
+    if dotgit.is_dir():
+        git_dir = dotgit
+    elif dotgit.is_file():
+        try:
+            text = dotgit.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            text = ""
+        if text.startswith("gitdir:"):
+            target = Path(text[len("gitdir:"):].strip())
+            if not target.is_absolute():
+                target = root / target
+            try:
+                resolved = target.resolve()
+            except OSError:
+                resolved = None
+            if resolved is not None and resolved.is_dir():
+                git_dir = resolved
+    if git_dir is None:
+        return None, None
+    common_dir = git_dir
+    commondir = git_dir / "commondir"
+    if commondir.is_file():
+        try:
+            text = commondir.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            text = ""
+        if text:
+            target = Path(text)
+            if not target.is_absolute():
+                target = git_dir / target
+            try:
+                resolved = target.resolve()
+            except OSError:
+                resolved = None
+            if resolved is not None and resolved.is_dir():
+                common_dir = resolved
+    return git_dir, common_dir
+
+
+def _loose_ref(base: Path, ref: str) -> str | None:
+    try:
+        value = (base / ref).read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    return value or None
+
+
+def _symbolic_target(git_dir: Path, common_dir: Path, ref: str) -> str | None:
+    for base in (git_dir, common_dir):
+        value = _loose_ref(base, ref)
+        if value is not None and value.startswith("ref: "):
+            return value[len("ref: "):].strip()
+    return None
+
+
+def _packed_refs(common_dir: Path) -> set[str]:
+    try:
+        text = (common_dir / "packed-refs").read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        return set()
+    refs: set[str] = set()
+    for line in text.splitlines():
+        if not line or line.startswith(("#", "^")):
+            continue
+        parts = line.split()
+        if len(parts) >= 2:
+            refs.add(parts[1])
+    return refs
+
+
+def _native_local_branches(git_dir: Path, common_dir: Path) -> list[str]:
+    refs = set(_packed_refs(common_dir))
+    heads = common_dir / "refs" / "heads"
+    if heads.is_dir():
+        try:
+            refs.update(
+                path.relative_to(common_dir).as_posix()
+                for path in heads.rglob("*")
+                if path.is_file()
+            )
+        except OSError:
+            pass
+    names = [
+        _branch_name(ref[len("refs/heads/"):])
+        for ref in refs
+        if ref.startswith("refs/heads/")
+    ]
+    return [name for name in names if name is not None]
+
+
+def _native_detected_branch(root: Path) -> str | None:
+    """The default/then-current branch read from local ref files only.
+
+    The setup action must not run any process, so this mirrors
+    ``_default_branch``/``_current_branch`` without git. Detection's own
+    document still uses git, which is the richer source.
+    """
+
+    git_dir, common_dir = _git_dirs(root)
+    if git_dir is None or common_dir is None:
+        return None
+    target = _symbolic_target(
+        git_dir, common_dir, "refs/remotes/origin/HEAD"
+    )
+    if target is not None and target.startswith("refs/remotes/origin/"):
+        branch = _branch_name(target[len("refs/remotes/origin/"):])
+        if branch is not None:
+            return branch
+    branches = _native_local_branches(git_dir, common_dir)
+    if len(branches) == 1:
+        return branches[0]
+    head = _loose_ref(git_dir, "HEAD")
+    if head is not None and head.startswith("ref: refs/heads/"):
+        return _branch_name(head[len("ref: refs/heads/"):])
+    return None
+
+
+def _explicit_config_branch(root: Path) -> str | None:
+    path = root / "change-harness.yaml"
+    if not path.is_file():
+        return None
+    try:
+        document = consumer_config.load_document(path)
+    except consumer_config.ConsumerConfigError:
+        return None
+    if not isinstance(document, Mapping):
+        return None
+    return _branch_name(document.get("branch"))
+
+
 def _configured_branch(context: UiContext, state: _GitState) -> str:
-    config = context.config
-    configured = _branch_name(getattr(config, "branch", None))
+    """The protected branch: an explicit config value, then the detected one.
+
+    ``ConsumerConfig.branch`` defaults to ``main`` whether or not the document
+    said so, so it cannot distinguish "the adopter chose main" from "the key is
+    absent". The raw document is consulted for the explicit key; an absent key
+    follows the detected default branch and only then ``main``.
+    """
+
+    configured = _explicit_config_branch(context.root)
     if configured is not None:
         return configured
     return state.default_branch or state.current_branch or "main"
+
+
+def protected_branch(context: UiContext) -> str:
+    """The one protected branch the console should pre-fill without writing."""
+
+    configured = _explicit_config_branch(context.root)
+    if configured is not None:
+        return configured
+    return _native_detected_branch(context.root) or "main"
 
 
 def _repository_full_name(
@@ -581,4 +735,4 @@ def build_detection(context: UiContext, entry: RepoEntry) -> dict[str, Any]:
     }
 
 
-__all__ = ["DETECTION_SCHEMA", "build_detection"]
+__all__ = ["DETECTION_SCHEMA", "build_detection", "protected_branch"]

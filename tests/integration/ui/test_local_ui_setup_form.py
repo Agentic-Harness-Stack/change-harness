@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import http.client
 import json
+import re
 import subprocess
 import tempfile
 import threading
@@ -102,6 +103,7 @@ class SetupFormAssetContractTests(unittest.TestCase):
         for field_id in (
             "setup-root-principal",
             "setup-harness-sha",
+            "setup-branch",
             "setup-profile",
             "setup-base-ref",
             "setup-test-command",
@@ -221,12 +223,29 @@ class SetupFormAssetContractTests(unittest.TestCase):
     def test_form_is_optional_and_scoped_to_step_one(self) -> None:
         self.assertIn("可选候选生成", self.script)
         self.assertIn("可选：生成接入候选文件", self.script)
-        self.assertIn("与上方第 1 步脚手架相互独立", self.script)
+        self.assertIn("保护分支沿用上方步骤 1 的同一个输入", self.script)
         self.assertIn(
             'selected.id === "prepare" && array(document.safe_actions).includes("setup")',
             self.script,
         )
         self.assertNotIn("? setupFormPanel(document) : null,\n      el(", self.script)
+
+    def test_protected_branch_has_one_primary_control(self) -> None:
+        self.assertIn("function prepareBranchPanel", self.script)
+        self.assertIn("function protectedBranchError", self.script)
+        self.assertIn("function normalizedDraftBranch", self.script)
+        self.assertIn("branch_default", self.script)
+        self.assertIn('id: "prepare-branch-error"', self.script)
+        self.assertIn('syncSharedBranchValue(draft.branch)', self.script)
+        self.assertIn('id: "setup-branch-shared-value"', self.script)
+        self.assertEqual(
+            len(re.findall(r'setupTextField\(\s*"setup-branch"', self.script)), 1
+        )
+        self.assertIn("PROTECTED_BRANCH_ERROR", self.script)
+        self.assertIn("保护分支无效", self.script)
+        self.assertIn(
+            'array(document.safe_actions).includes("scaffold")', self.script
+        )
 
     def test_successful_write_shows_persistent_next_actions(self) -> None:
         for needle in (
