@@ -79,6 +79,7 @@ class ValueCleaningTests(unittest.TestCase):
             "x/",
             "x.",
             "bad branch",
+            "REPLACE_WITH_BRANCH",
             "x" * 201,
         ):
             with self.subTest(value=value):
@@ -97,6 +98,7 @@ class ValueCleaningTests(unittest.TestCase):
             "acme/..",
             "acme/-demo",
             "acme/demo\n",
+            "REPLACE_WITH_OWNER/REPLACE_WITH_REPO",
             "a" * 300 + "/b",
         ):
             with self.subTest(value=value):
@@ -120,10 +122,18 @@ class ValueCleaningTests(unittest.TestCase):
             "pytest\nrm -rf /",
             "/usr/bin/python -m pytest",
             "pytest --token=SECRET",
+            "REPLACE_WITH_TEST_COMMAND",
+            "REPLACE_WITH",
             "x" * 300,
         ):
             with self.subTest(value=value):
                 self.assertIsNone(detection._safe_command(value))
+        self.assertEqual(
+            detection._safe_command(
+                "pptforge build examples/sample_spec.yaml -o /tmp/sample.pptx"
+            ),
+            "pptforge build examples/sample_spec.yaml",
+        )
 
     def test_check_names(self) -> None:
         self.assertEqual(detection._safe_check_name(" quality (3.12) "), "quality (3.12)")
@@ -133,6 +143,7 @@ class ValueCleaningTests(unittest.TestCase):
             "${{ matrix.python }}",
             "/absolute/check",
             "pytest --token=SECRET",
+            "REPLACE_WITH_CHECK",
             "x" * 201,
         ):
             with self.subTest(value=value):
@@ -323,6 +334,22 @@ class FileDetectionTests(unittest.TestCase):
         self.write("root/lightweight-policy.json", "{}")
         self.assertTrue(detection._root_present(self.root))
 
+    def test_placeholder_apps_and_root_policy_are_not_valid(self) -> None:
+        self.write(
+            "root/apps.yaml",
+            "apps:\n"
+            "  - slug: REPLACE_WITH_YOUR_ADJUDICATOR_SLUG\n"
+            "    app_id: 0\n"
+            "  - slug: REPLACE_WITH_YOUR_MERGER_SLUG\n"
+            "    app_id: 0\n",
+        )
+        self.assertEqual(detection._apps(self.root), [])
+        self.write(
+            "root/lightweight-policy.json",
+            json.dumps({"root_fingerprint": "REPLACE_WITH_ROOT_FINGERPRINT"}),
+        )
+        self.assertFalse(detection._root_present(self.root))
+
     def test_profile_test_command_is_bounded_and_root_relative(self) -> None:
         context = SimpleNamespace(
             root=self.root,
@@ -336,6 +363,11 @@ class FileDetectionTests(unittest.TestCase):
         self.assertEqual(
             detection._profile_test_command(context), "python -m pytest"
         )
+        self.write(
+            "profiles/change-harness.json",
+            json.dumps({"phases": {"tests": {"command": "REPLACE_WITH_TEST_COMMAND"}}}),
+        )
+        self.assertIsNone(detection._profile_test_command(context))
 
         escaped = SimpleNamespace(
             root=self.root,
@@ -505,6 +537,417 @@ class VerificationRequirementTests(unittest.TestCase):
         self.assertNotIn("/usr/bin/python", text)
         self.assertNotIn("SECRET-CI-TOKEN", text)
         self.assertNotIn(str(self.root), text)
+
+    def context(self) -> SimpleNamespace:
+        config = SimpleNamespace(
+            profile="profiles/change-harness.json",
+            required_checks=(),
+            reviewers=(),
+            repository=None,
+            detected=None,
+            policy=None,
+            overlay=None,
+            ownership=None,
+        )
+        return SimpleNamespace(root=self.root, config=config, warnings=[])
+
+    def write_placeholder_setup(self) -> None:
+        self.write(
+            "change-harness.yaml",
+            "schema: change-harness/consumer/v0.1\n"
+            "repo: acme/pptforge\n"
+            "mode: shadow\n"
+            "layout: lightweight\n"
+            "autonomy: R0\n"
+            "profile: profiles/change-harness.json\n",
+        )
+        self.write(
+            "profiles/change-harness.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "project": "pptforge",
+                    "phases": {
+                        "static": {
+                            "command": "REPLACE_WITH_STATIC_COMMAND",
+                            "timeout": 300,
+                        },
+                        "tests": {
+                            "command": "REPLACE_WITH_TEST_COMMAND",
+                            "timeout": 900,
+                        },
+                    },
+                    "cadences": {
+                        "verify": ["static", "tests"],
+                        "merge": ["static", "tests"],
+                    },
+                    "risks": {"R0": ["static"], "R1": ["static", "tests"]},
+                    "capability": {},
+                    "autonomy_ceiling": "R0",
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        self.write(
+            "root/lightweight-policy.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/lightweight-policy/v0.1",
+                    "root_fingerprint": "REPLACE_WITH_ROOT_FINGERPRINT",
+                    "valid_from": "REPLACE_WITH_ISO8601_TIMESTAMP",
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        self.write(
+            "root/apps.yaml",
+            "schema: change-harness/apps/v0.1\n"
+            "apps:\n"
+            "  - slug: REPLACE_WITH_YOUR_ADJUDICATOR_SLUG\n"
+            "    app_id: 0\n"
+            "    client_id: REPLACE_WITH_YOUR_CLIENT_ID\n"
+            "  - slug: REPLACE_WITH_YOUR_MERGER_SLUG\n"
+            "    app_id: 0\n"
+            "    client_id: REPLACE_WITH_YOUR_CLIENT_ID\n",
+        )
+        self.write(
+            "root/authority.yaml",
+            "seats:\n"
+            "  author:\n"
+            "    principals: [agent:REPLACE_WITH_YOUR_AUTHOR]\n",
+        )
+        self.write(
+            "root/trustees.yaml",
+            "trustees:\n"
+            "  - id: REPLACE_WITH_YOUR_TRUSTEE_ID\n"
+            "    key_id: REPLACE_WITH_YOUR_KEY_ID\n",
+        )
+
+    def write_pptforge_ci(self) -> None:
+        self.write(
+            "pyproject.toml",
+            "[project]\n"
+            'name = "pptforge"\n'
+            'requires-python = ">=3.11"\n'
+            "[tool.pytest.ini_options]\n"
+            'testpaths = ["tests"]\n',
+        )
+        self.write("src/pptforge/__init__.py", "VERSION = '0.1.0'\n")
+        self.write("tests/test_sample.py", "def test_sample():\n    assert True\n")
+        self.write("examples/sample_spec.yaml", "pages: []\n")
+        self.write(
+            ".github/workflows/ci.yml",
+            "name: CI\n"
+            "on:\n"
+            "  pull_request:\n"
+            "jobs:\n"
+            "  quality:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    strategy:\n"
+            "      fail-fast: false\n"
+            "      matrix:\n"
+            '        python-version: ["3.11", "3.12", "3.13"]\n'
+            "    steps:\n"
+            "      - run: python -m ruff check src tests\n"
+            "      - run: python -m mypy src\n"
+            "      - run: python -m pytest\n"
+            "      - run: pptforge build examples/sample_spec.yaml -o /tmp/sample.pptx\n"
+            "      - run: /usr/bin/python -m pytest\n"
+            "      - run: python -m pytest --token=SECRET-PPTFORGE-TOKEN\n",
+        )
+
+    def test_placeholder_profile_root_apps_are_reported_not_ready(self) -> None:
+        self.write_placeholder_setup()
+        self.write("main.py", "print('fixture')\n")
+        context = self.context()
+        entry = SimpleNamespace(
+            repo_id="r1", full_name="acme/pptforge", path=str(self.root)
+        )
+
+        document = detection.build_detection(context, entry)
+
+        change_harness = document["change_harness"]
+        self.assertFalse(change_harness["configured"])
+        self.assertFalse(change_harness["root"])
+        self.assertEqual(change_harness["apps"], [])
+        issues = change_harness["template_issues"]
+        issue_paths = {issue["path"] for issue in issues}
+        self.assertTrue(
+            {
+                "profiles/change-harness.json",
+                "root/lightweight-policy.json",
+                "root/apps.yaml",
+                "root/authority.yaml",
+                "root/trustees.yaml",
+            }
+            <= issue_paths
+        )
+        profile_issue = next(
+            issue
+            for issue in issues
+            if issue["path"] == "profiles/change-harness.json"
+        )
+        self.assertEqual(
+            profile_issue["tokens"],
+            ["REPLACE_WITH_STATIC_COMMAND", "REPLACE_WITH_TEST_COMMAND"],
+        )
+        self.assertEqual(document["next_action"], "start_setup")
+        self.assertIsNone(document["test_command"])
+
+        verification = document["verification"]
+        self.assertFalse(verification["ready"])
+        self.assertEqual(
+            verification["commands"],
+            {"test": None, "build": None, "static": None},
+        )
+        missing_pairs = {
+            (entry["code"], entry["field"]) for entry in verification["missing"]
+        }
+        self.assertIn(("placeholder_command", "commands.static"), missing_pairs)
+        self.assertIn(("placeholder_command", "commands.test"), missing_pairs)
+        self.assertIn(
+            ("template_placeholder", "root/apps.yaml"), missing_pairs
+        )
+        self.assertIn(
+            ("template_placeholder", "profiles/change-harness.json"),
+            missing_pairs,
+        )
+        self.assertIn(
+            ("runner_requirements_unresolved", "runtime"), missing_pairs
+        )
+        self.assertIn(("missing_test_command", "commands.test"), missing_pairs)
+        self.assertTrue(verification["reason"])
+        self.assertIn("placeholder", verification["reason"])
+        self.assertNotIn(str(self.root), json.dumps(document))
+
+    def test_pptforge_ci_provides_suggestions_without_absolute_paths(self) -> None:
+        self.write_placeholder_setup()
+        self.write_pptforge_ci()
+        context = self.context()
+        entry = SimpleNamespace(
+            repo_id="r1", full_name="acme/pptforge", path=str(self.root)
+        )
+
+        document = detection.build_detection(context, entry)
+
+        verification = document["verification"]
+        self.assertFalse(verification["ready"])
+        self.assertEqual(verification["commands"]["test"], "python -m pytest")
+        self.assertEqual(
+            verification["commands"]["static"],
+            "python -m ruff check src tests",
+        )
+        self.assertEqual(
+            verification["commands"]["build"],
+            "pptforge build examples/sample_spec.yaml",
+        )
+        suggestions = verification["suggestions"]
+        self.assertEqual(
+            suggestions["static"],
+            [
+                "python -m ruff check src tests",
+                "python -m mypy src",
+            ],
+        )
+        self.assertEqual(suggestions["test"], ["python -m pytest"])
+        self.assertEqual(
+            suggestions["build"],
+            ["pptforge build examples/sample_spec.yaml"],
+        )
+        self.assertIn("src", suggestions["source"])
+        self.assertIn("tests", suggestions["source"])
+        missing_pairs = {
+            (entry["code"], entry["field"]) for entry in verification["missing"]
+        }
+        self.assertIn(("placeholder_command", "commands.static"), missing_pairs)
+        self.assertIn(("placeholder_command", "commands.test"), missing_pairs)
+        self.assertFalse(document["change_harness"]["configured"])
+        self.assertEqual(document["change_harness"]["apps"], [])
+        self.assertFalse(document["change_harness"]["root"])
+
+        text = json.dumps(document)
+        self.assertNotIn("/tmp/sample.pptx", text)
+        self.assertNotIn("/usr/bin/python", text)
+        self.assertNotIn("SECRET-PPTFORGE-TOKEN", text)
+        self.assertNotIn(str(self.root), text)
+        self.assertNotIn(str(Path.home()), text)
+
+    def test_valid_setup_without_placeholders_is_clean(self) -> None:
+        self.write(
+            "change-harness.yaml",
+            "schema: change-harness/consumer/v0.1\n"
+            "repo: acme/pptforge\n"
+            "mode: shadow\n"
+            "layout: lightweight\n"
+            "autonomy: R0\n"
+            "profile: profiles/change-harness.json\n",
+        )
+        self.write(
+            "profiles/change-harness.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "project": "pptforge",
+                    "phases": {
+                        "static": {
+                            "command": "python -m ruff check src tests",
+                            "timeout": 300,
+                        },
+                        "tests": {
+                            "command": "python -m pytest",
+                            "timeout": 900,
+                        },
+                        "build": {
+                            "command": "pptforge build examples/sample_spec.yaml",
+                            "timeout": 900,
+                        },
+                    },
+                    "cadences": {
+                        "verify": ["static", "tests"],
+                        "merge": ["static", "tests", "build"],
+                    },
+                    "risks": {
+                        "R0": ["static"],
+                        "R1": ["static", "tests"],
+                        "R2": ["static", "tests", "build"],
+                    },
+                    "capability": {},
+                    "autonomy_ceiling": "R2",
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        self.write(
+            "root/lightweight-policy.json",
+            json.dumps({"schema": "change-harness/lightweight-policy/v0.1", "epoch": 1})
+            + "\n",
+        )
+        self.write(
+            "root/apps.yaml",
+            "apps:\n"
+            "  - slug: adjudicator\n"
+            "    app_id: 101\n"
+            "  - slug: merger\n"
+            "    app_id: 202\n",
+        )
+        self.write_pptforge_ci()
+        context = self.context()
+        entry = SimpleNamespace(
+            repo_id="r1", full_name="acme/pptforge", path=str(self.root)
+        )
+
+        document = detection.build_detection(context, entry)
+
+        change_harness = document["change_harness"]
+        self.assertEqual(change_harness["template_issues"], [])
+        self.assertTrue(change_harness["configured"])
+        self.assertTrue(change_harness["root"])
+        self.assertEqual(change_harness["apps"], ["adjudicator", "merger"])
+        verification = document["verification"]
+        self.assertTrue(verification["ready"])
+        self.assertIsNone(verification["reason"])
+        self.assertEqual(verification["missing"], [])
+
+    def test_no_ci_reports_missing_guidance(self) -> None:
+        self.write(
+            "pyproject.toml",
+            '[project]\nrequires-python = ">=3.11"\n',
+        )
+        self.write("src/app.py", "VALUE = 1\n")
+        context = SimpleNamespace(root=self.root, config=None)
+
+        document = detection._verification_requirements(
+            self.root, context, "Python", None
+        )
+
+        self.assertFalse(document["ready"])
+        self.assertIn("test command", document["reason"])
+        self.assertEqual(
+            document["suggestions"],
+            {"static": [], "test": [], "build": [], "source": []},
+        )
+        missing = {entry["code"]: entry for entry in document["missing"]}
+        self.assertIn("missing_test_command", missing)
+        self.assertIn("missing_build_command", missing)
+        self.assertIn("no_ci_commands", missing)
+        self.assertIn("warning", missing["missing_build_command"]["message"])
+        self.assertIn(".github/workflows", missing["no_ci_commands"]["message"])
+
+    def test_config_linked_file_placeholders_are_scanned(self) -> None:
+        self.write(
+            "policies/consumer.policy.json",
+            json.dumps({"profile": "REPLACE_WITH_PROFILE"}),
+        )
+        config = SimpleNamespace(
+            profile="profiles/change-harness.json",
+            required_checks=(),
+            reviewers=(),
+            repository=None,
+            detected=None,
+            policy=None,
+            overlay="policies/consumer.policy.json",
+            ownership=None,
+        )
+        context = SimpleNamespace(root=self.root, config=config)
+
+        issues = detection._template_issues(self.root, context)
+
+        linked = [issue for issue in issues if issue["path"] == "policies/consumer.policy.json"]
+        self.assertEqual(len(linked), 1)
+        self.assertEqual(linked[0]["tokens"], ["REPLACE_WITH_PROFILE"])
+
+    def test_config_identity_placeholders_are_not_claimed(self) -> None:
+        self.write(
+            "change-harness.yaml",
+            "schema: change-harness/consumer/v0.1\n"
+            "repo: REPLACE_WITH_OWNER/REPLACE_WITH_REPO\n"
+            "branch: REPLACE_WITH_BRANCH\n"
+            "profile: profiles/change-harness.json\n"
+            "required_checks:\n"
+            "  - REPLACE_WITH_CHECK\n"
+            "  - quality\n",
+        )
+        self.write(
+            "profiles/change-harness.json",
+            json.dumps(
+                {
+                    "phases": {
+                        "static": {"command": "python -m ruff check ."},
+                        "tests": {"command": "python -m pytest"},
+                    }
+                }
+            ),
+        )
+        self.write("main.py", "print('fixture')\n")
+        config = SimpleNamespace(
+            profile="profiles/change-harness.json",
+            required_checks=("REPLACE_WITH_CHECK", "quality"),
+            reviewers=(),
+            repository="REPLACE_WITH_OWNER/REPLACE_WITH_REPO",
+            detected=None,
+            policy=None,
+            overlay=None,
+            ownership=None,
+        )
+        context = SimpleNamespace(root=self.root, config=config)
+        entry = SimpleNamespace(
+            repo_id="r1", full_name="acme/pptforge", path=str(self.root)
+        )
+
+        document = detection.build_detection(context, entry)
+
+        self.assertEqual(document["repo"]["full_name"], "acme/pptforge")
+        self.assertNotIn("REPLACE_WITH", document["change_harness"]["protected_branch"])
+        self.assertFalse(document["change_harness"]["configured"])
+        issue_paths = {
+            issue["path"] for issue in document["change_harness"]["template_issues"]
+        }
+        self.assertIn("change-harness.yaml", issue_paths)
+        self.assertNotIn("REPLACE_WITH_CHECK", document["ci_checks"])
+        self.assertIn("quality", document["ci_checks"])
 
 
 if __name__ == "__main__":
