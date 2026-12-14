@@ -9,7 +9,7 @@
     "test": "npm run test:prototype && npm run test:production",
     "test:prototype": "playwright test --config playwright.config.ts",
     "test:production": "playwright test --config playwright.production.config.ts",
-    "test:local": "playwright test --config playwright.production.config.ts production/local-console.spec.ts production/local-empty.spec.ts",
+    "test:local": "playwright test --config playwright.production.config.ts production/local-console.spec.ts production/local-empty.spec.ts production/local-detection.spec.ts",
     "test:remote": "playwright test --config playwright.production.config.ts production/remote-console.spec.ts",
     "test:headed": "playwright test --config playwright.config.ts --headed",
     "test:production:headed": "playwright test --config playwright.production.config.ts --headed",
