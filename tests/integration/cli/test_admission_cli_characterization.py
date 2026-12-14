@@ -423,6 +423,8 @@ class VerifyRunCharacterizationTests(AdmissionRunTestCase):
                 "live_bindings": {},
                 "expected_workflow_path": ".github/workflows/verdict.yml",
                 "epoch_floor": 0,
+                "expected_app_id": None,
+                "expected_installation_id": None,
             },
         )
         self.assertEqual(
@@ -697,6 +699,8 @@ class ConsumeRunCharacterizationTests(AdmissionRunTestCase):
                 "live_bindings": {},
                 "expected_workflow_path": ".github/workflows/verdict.yml",
                 "epoch_floor": 0,
+                "expected_app_id": None,
+                "expected_installation_id": None,
             },
         )
 

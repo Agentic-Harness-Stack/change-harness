@@ -28,6 +28,7 @@ import {
   validatePreMerge,
   validatePullState,
   validateReportAndPermit,
+  verifySignedAuthorization,
 } from "../merge_pr.mjs";
 
 const REPO = "Agentic-Harness-Stack/change-harness";
@@ -40,6 +41,8 @@ const RESULT_TREE = "d".repeat(40);
 const OTHER_TREE = "e".repeat(40);
 const EVIDENCE_DIGEST = "sha256:" + "1".repeat(64);
 const POLICY_DIGEST = "sha256:" + "2".repeat(64);
+const APP_ID = 4242;
+const INSTALLATION_ID = 99;
 
 function makeReport(overrides = {}) {
   return {
@@ -60,6 +63,8 @@ function makeReport(overrides = {}) {
       result_tree_sha: RESULT_TREE,
       evidence_bundle_digest: EVIDENCE_DIGEST,
       policy_digest: POLICY_DIGEST,
+      app_id: APP_ID,
+      installation_id: INSTALLATION_ID,
     },
     ...overrides,
   };
@@ -80,6 +85,8 @@ function makePermit(overrides = {}) {
     risk_class: "R0",
     issued_at: new Date(issuedAt).toISOString(),
     expires_at: new Date(issuedAt + 9 * 60 * 1000).toISOString(),
+    app_id: APP_ID,
+    installation_id: INSTALLATION_ID,
     ...overrides,
   };
 }
@@ -126,6 +133,107 @@ function expectRefusal(action, pattern) {
 
 test("accepts a consistent report and permit", () => {
   assert.doesNotThrow(() => validateReportAndPermit(makeReport(), makePermit(), { repo: REPO, pr: PR }));
+});
+
+test("accepts a report and permit bound to the configured adjudicator App", () => {
+  const validated = validateReportAndPermit(makeReport(), makePermit(), {
+    repo: REPO,
+    pr: PR,
+    expectedAppId: APP_ID,
+    expectedInstallationId: INSTALLATION_ID,
+  });
+  assert.equal(validated.head, HEAD);
+});
+
+test("rejects a missing expected adjudicator App id", () => {
+  expectRefusal(
+    () =>
+      validateReportAndPermit(makeReport(), makePermit(), {
+        repo: REPO,
+        pr: PR,
+        expectedAppId: undefined,
+        expectedInstallationId: INSTALLATION_ID,
+      }),
+    /expected adjudicator app id/,
+  );
+  expectRefusal(
+    () =>
+      selectVerdictCheck({
+        checkRuns: [],
+        expectedAppId: undefined,
+        externalId: "chv1:test",
+      }),
+    /expected adjudicator app id must be a positive integer/,
+  );
+});
+
+test("rejects a permit or report without adjudicator app identity", () => {
+  expectRefusal(
+    () =>
+      validateReportAndPermit(makeReport(), makePermit({ app_id: undefined }), {
+        repo: REPO,
+        pr: PR,
+        expectedAppId: APP_ID,
+        expectedInstallationId: INSTALLATION_ID,
+      }),
+    /permit adjudicator app id must be a positive integer/,
+  );
+  expectRefusal(
+    () =>
+      validateReportAndPermit(
+        makeReport({ inputs: { ...makeReport().inputs, app_id: undefined } }),
+        makePermit(),
+        {
+          repo: REPO,
+          pr: PR,
+          expectedAppId: APP_ID,
+          expectedInstallationId: INSTALLATION_ID,
+        },
+      ),
+    /report adjudicator app id must be a positive integer/,
+  );
+});
+
+test("rejects a wrong adjudicator app or installation", () => {
+  expectRefusal(
+    () =>
+      validateReportAndPermit(makeReport(), makePermit({ app_id: 1234 }), {
+        repo: REPO,
+        pr: PR,
+        expectedAppId: APP_ID,
+      }),
+    /permit app_id does not match the configured adjudicator App/,
+  );
+  expectRefusal(
+    () =>
+      validateReportAndPermit(
+        makeReport(),
+        makePermit({ installation_id: 1234 }),
+        {
+          repo: REPO,
+          pr: PR,
+          expectedAppId: APP_ID,
+          expectedInstallationId: INSTALLATION_ID,
+        },
+      ),
+    /permit installation_id does not match the configured adjudicator installation/,
+  );
+  expectRefusal(
+    () =>
+      validateReportAndPermit(
+        makeReport({
+          inputs: { ...makeReport().inputs, installation_id: 1234 },
+        }),
+        makePermit(),
+        {
+          repo: REPO,
+          pr: PR,
+          expectedAppId: APP_ID,
+          expectedInstallationId: INSTALLATION_ID,
+        },
+      ),
+    /report installation_id does not match the configured adjudicator installation/,
+  );
 });
 
 test("rejects a permit whose TTL exceeds the policy maximum", () => {
@@ -332,6 +440,20 @@ test("risk class is required, normalized, and preserved by validation", () => {
     { repo: REPO, pr: PR },
   );
   assert.equal(validated.riskClass, "R1");
+});
+
+test("signed authorization refuses a missing permit signature bundle", () => {
+  const { reportPath, permitPath } = writeMergeFixtures();
+  expectRefusal(
+    () =>
+      verifySignedAuthorization({
+        reportPath,
+        permitPath,
+        permitBundlePath: path.join(path.dirname(permitPath), "missing.bundle"),
+        reportBundlePath: path.join(path.dirname(reportPath), "missing.bundle"),
+      }),
+    /permit signature bundle is missing/,
+  );
 });
 
 test("R1 permits require a candidate tree check by default", () => {
@@ -624,6 +746,125 @@ test("verdict selection requires the App-owned check for the report", () => {
           checkRuns: [run],
           expectedAppId: 4242,
           externalId: "chv1:test",
+        }),
+      /no successful App-owned verdict/,
+    );
+  }
+});
+
+test("verdict selection rejects a check run with no App identity", () => {
+  const run = {
+    id: 9001,
+    name: "change-harness/verdict",
+    conclusion: "success",
+    external_id: "chv1:test",
+  };
+  expectRefusal(
+    () =>
+      selectVerdictCheck({
+        checkRuns: [run],
+        expectedAppId: 4242,
+        externalId: "chv1:test",
+      }),
+    /no adjudicator App identity/,
+  );
+});
+
+test("verdict selection rejects a context-only check and a wrong installation", () => {
+  const contextOnly = {
+    id: 9001,
+    name: "change-harness/verdict",
+    app: { id: 4242 },
+    conclusion: "success",
+  };
+  expectRefusal(
+    () =>
+      selectVerdictCheck({
+        checkRuns: [contextOnly],
+        expectedAppId: 4242,
+        externalId: "chv1:test",
+      }),
+    /external_id does not bind the signed/,
+  );
+  const wrongInstallation = {
+    id: 9001,
+    name: "change-harness/verdict",
+    app: { id: 4242, installation_id: 100 },
+    conclusion: "success",
+    external_id: "chv1:test",
+  };
+  expectRefusal(
+    () =>
+      selectVerdictCheck({
+        checkRuns: [wrongInstallation],
+        expectedAppId: 4242,
+        expectedInstallationId: 99,
+        externalId: "chv1:test",
+      }),
+    /different adjudicator installation/,
+  );
+});
+
+test("verdict selection binds repo, head, report digest, and decision", () => {
+  const output = {
+    report_digest: "sha256:" + "3".repeat(64),
+    repo: REPO,
+    head_sha: HEAD,
+    decision: "PASS",
+    app_id: APP_ID,
+    installation_id: INSTALLATION_ID,
+    authorizes_merge: false,
+  };
+  const run = {
+    id: 9001,
+    name: "change-harness/verdict",
+    app: { id: APP_ID },
+    head_sha: HEAD,
+    repository: { full_name: REPO },
+    conclusion: "success",
+    external_id: "chv1:test",
+    output: { text: JSON.stringify(output) },
+  };
+  assert.equal(
+    selectVerdictCheck({
+      checkRuns: [run],
+      expectedAppId: APP_ID,
+      expectedInstallationId: INSTALLATION_ID,
+      externalId: "chv1:test",
+      expectedHead: HEAD,
+      expectedRepo: REPO,
+      expectedReportDigest: output.report_digest,
+      expectedDecision: "PASS",
+    }),
+    run,
+  );
+  for (const changed of [
+    { ...run, repository: { full_name: "other/repo" } },
+    { ...run, head_sha: OTHER_TREE },
+    {
+      ...run,
+      output: {
+        text: JSON.stringify({ ...output, authorizes_merge: true }),
+      },
+    },
+    {
+      ...run,
+      output: {
+        text: JSON.stringify({ ...output, decision: "FAIL" }),
+      },
+    },
+  ]) {
+    expectRefusal(
+      () =>
+        selectVerdictCheck({
+          checkRuns: [changed],
+          expectedAppId: APP_ID,
+          expectedInstallationId: INSTALLATION_ID,
+          externalId: "chv1:test",
+          expectedHead: HEAD,
+          expectedRepo: REPO,
+          expectedReportDigest: output.report_digest,
+          expectedDecision: "PASS",
         }),
       /no successful App-owned verdict/,
     );

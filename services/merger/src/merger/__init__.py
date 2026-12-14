@@ -49,6 +49,18 @@ def _digest(value: object, name: str) -> str:
     return text
 
 
+def _positive_id(value: object, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise MergerError(f"{name} must be a positive integer")
+    return value
+
+
+def _non_negative_id(value: object, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise MergerError(f"{name} must be a non-negative integer")
+    return value
+
+
 def _timestamp(value: object, name: str) -> datetime:
     if isinstance(value, str):
         try:
@@ -135,6 +147,10 @@ class PermitState:
     expires_at: datetime | str
     permit_digest: str
     permit_id: str = ""
+    app_id: int = 0
+    installation_id: int = 0
+    verdict_check_run_id: int = 0
+    signature_verified: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.consumed, bool):
@@ -171,6 +187,23 @@ class PermitState:
             object.__setattr__(
                 self, "permit_id", _text(self.permit_id, "permit_id", 200)
             )
+        object.__setattr__(
+            self, "app_id", _non_negative_id(self.app_id, "app_id")
+        )
+        object.__setattr__(
+            self,
+            "installation_id",
+            _non_negative_id(self.installation_id, "installation_id"),
+        )
+        object.__setattr__(
+            self,
+            "verdict_check_run_id",
+            _non_negative_id(
+                self.verdict_check_run_id, "verdict_check_run_id"
+            ),
+        )
+        if not isinstance(self.signature_verified, bool):
+            raise MergerError("signature_verified must be a bool")
 
 
 @dataclass(frozen=True)
@@ -178,10 +211,18 @@ class MergeRequest:
     target: MergeTarget
     permit: object
     now: datetime | str | None = None
+    expected_app_id: int | None = None
+    expected_installation_id: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.target, MergeTarget):
             raise MergerError("target must be a MergeTarget")
+        if self.expected_app_id is not None:
+            _positive_id(self.expected_app_id, "expected_app_id")
+        if self.expected_installation_id is not None:
+            _positive_id(
+                self.expected_installation_id, "expected_installation_id"
+            )
 
 
 @dataclass(frozen=True)
@@ -236,6 +277,75 @@ class AuditSink(Protocol):
     def record(self, event: Mapping[str, Any]) -> None: ...
 
 
+def merge_precondition_errors(
+    target: MergeTarget,
+    state: PermitState,
+    *,
+    expected_app_id: int | None,
+    expected_installation_id: int | None = None,
+    require_signed_permit: bool = True,
+) -> list[tuple[str, str]]:
+    """Return ``(error, reason)`` pairs for missing/untrusted permit provenance.
+
+    The permit verifier is the only component allowed to return ``PermitState``;
+    this check makes its trust claims explicit so a fake or context-only success
+    cannot reach the host merge call.
+    """
+
+    failures: list[tuple[str, str]] = []
+    if require_signed_permit and not state.signature_verified:
+        failures.append(
+            ("permit_signature_not_verified", "permit signature is not verified")
+        )
+    if target.provider != "github":
+        failures.append(
+            (
+                "adjudicator_app_binding_unsupported",
+                f"adjudicator App provenance is unsupported for {target.provider}",
+            )
+        )
+        return failures
+    if expected_app_id is None:
+        failures.append(
+            (
+                "adjudicator_app_id_missing",
+                "configured adjudicator app id is required",
+            )
+        )
+    elif _positive_id(expected_app_id, "expected_app_id") != state.app_id:
+        if state.app_id <= 0:
+            failures.append(
+                ("permit_app_id_missing", "permit is missing adjudicator app id")
+            )
+        else:
+            failures.append(
+                (
+                    "permit_app_id_mismatch",
+                    "permit app id does not match the configured adjudicator App",
+                )
+            )
+    if expected_installation_id is not None:
+        expected = _positive_id(
+            expected_installation_id, "expected_installation_id"
+        )
+        if state.installation_id <= 0:
+            failures.append(
+                (
+                    "permit_installation_id_missing",
+                    "permit is missing adjudicator installation id",
+                )
+            )
+        elif state.installation_id != expected:
+            failures.append(
+                (
+                    "permit_installation_id_mismatch",
+                    "permit installation id does not match the configured "
+                    "adjudicator installation",
+                )
+            )
+    return failures
+
+
 class Merger:
     """Merge only a consumed permit bound to the exact host change."""
 
@@ -246,6 +356,9 @@ class Merger:
         *,
         audit: AuditSink | None = None,
         clock: Callable[[], datetime] | None = None,
+        expected_app_id: int | None = None,
+        expected_installation_id: int | None = None,
+        require_signed_permit: bool = True,
     ) -> None:
         if not callable(getattr(host, "current_change", None)) or not callable(
             getattr(host, "merge", None)
@@ -253,10 +366,56 @@ class Merger:
             raise MergerError("host must provide current_change() and merge()")
         if not callable(getattr(verifier, "verify", None)):
             raise MergerError("verifier must provide verify()")
+        if expected_app_id is not None:
+            _positive_id(expected_app_id, "expected_app_id")
+        if expected_installation_id is not None:
+            _positive_id(expected_installation_id, "expected_installation_id")
         self._host = host
         self._verifier = verifier
         self._audit = audit
         self._clock = clock or (lambda: datetime.now(tz=UTC))
+        self._expected_app_id = expected_app_id
+        self._expected_installation_id = expected_installation_id
+        self._require_signed_permit = require_signed_permit
+
+    def _identity(self, request: MergeRequest) -> tuple[int | None, int | None]:
+        expected_app = (
+            request.expected_app_id
+            if request.expected_app_id is not None
+            else self._expected_app_id
+        )
+        expected_installation = (
+            request.expected_installation_id
+            if request.expected_installation_id is not None
+            else self._expected_installation_id
+        )
+        return expected_app, expected_installation
+
+    def _record_refusal(
+        self,
+        target: MergeTarget,
+        reason: str,
+        error: str,
+        state: PermitState | None = None,
+    ) -> None:
+        if self._audit is None:
+            return
+        event: dict[str, Any] = {
+            "action": "merge_refused",
+            "target": target.to_dict(),
+            "reason": reason,
+            "error": error,
+        }
+        if state is not None:
+            event["permit_digest"] = state.permit_digest
+            event["permit_id"] = state.permit_id
+            event["app_id"] = state.app_id
+            event["installation_id"] = state.installation_id
+        try:
+            self._audit.record(event)
+        except Exception:
+            # The refusal stands even when the audit sink is down.
+            pass
 
     def verify_only(self, request: MergeRequest) -> PermitState:
         if not isinstance(request, MergeRequest):
@@ -290,20 +449,47 @@ class Merger:
                 error="permit_verification_failed",
             )
 
+        expected_app, expected_installation = self._identity(request)
+        provenance_failures = merge_precondition_errors(
+            target,
+            state,
+            expected_app_id=expected_app,
+            expected_installation_id=expected_installation,
+            require_signed_permit=self._require_signed_permit,
+        )
+        if provenance_failures:
+            error, reason = provenance_failures[0]
+            self._record_refusal(target, reason, error, state)
+            return MergeOutcome(
+                merged=False,
+                reasons=(reason,),
+                error=error,
+            )
+
         reasons = ["consumed permit verified"]
         if not state.consumed:
+            self._record_refusal(
+                target, "permit is not consumed", "permit_not_consumed", state
+            )
             return MergeOutcome(
                 merged=False,
                 reasons=("permit is not consumed",),
                 error="permit_not_consumed",
             )
         if state.verdict != "PASS":
+            reason = f"permit verdict is {state.verdict}"
+            self._record_refusal(
+                target, reason, "permit_not_pass", state
+            )
             return MergeOutcome(
                 merged=False,
-                reasons=(f"permit verdict is {state.verdict}",),
+                reasons=(reason,),
                 error="permit_not_pass",
             )
         if state.expires_at <= now:
+            self._record_refusal(
+                target, "permit is expired", "permit_expired", state
+            )
             return MergeOutcome(
                 merged=False,
                 reasons=("permit is expired",),
@@ -317,6 +503,12 @@ class Merger:
             or state.result_tree_sha != target.tree_sha
             or state.policy_digest != target.policy_digest
         ):
+            self._record_refusal(
+                target,
+                "consumed permit does not match the host target",
+                "permit_binding_mismatch",
+                state,
+            )
             return MergeOutcome(
                 merged=False,
                 reasons=("consumed permit does not match the host target",),
@@ -409,4 +601,5 @@ __all__ = [
     "MergerError",
     "PermitState",
     "PermitVerifier",
+    "merge_precondition_errors",
 ]

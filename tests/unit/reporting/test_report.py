@@ -79,6 +79,46 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(first["external_id"], second["external_id"])
         self.assertNotEqual(first["report_id"], second["report_id"])
 
+    def test_external_id_binds_decision_and_adjudicator_identity(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        passing = build_report(
+            bundle,
+            permit,
+            [],
+            consumption={"checked": True, "state": "CONSUMED", "consumed": True},
+            signatures_verified=True,
+            now=NOW,
+        )
+        self.assertEqual(passing["verdict"], "PASS")
+        self.assertEqual(passing["inputs"]["verdict"], "PASS")
+        self.assertEqual(passing["inputs"]["app_id"], permit["app_id"])
+        self.assertEqual(
+            passing["inputs"]["installation_id"],
+            permit["installation_id"],
+        )
+        failing = build_report(
+            bundle,
+            permit,
+            ["policy failed"],
+            consumption={"checked": True, "state": "CONSUMED", "consumed": True},
+            signatures_verified=True,
+            now=NOW,
+        )
+        self.assertEqual(failing["verdict"], "FAIL")
+        self.assertNotEqual(failing["external_id"], passing["external_id"])
+        other_identity = dict(permit)
+        other_identity["app_id"] = int(permit["app_id"]) + 1
+        moved = build_report(
+            bundle,
+            other_identity,
+            [],
+            consumption={"checked": True, "state": "CONSUMED", "consumed": True},
+            signatures_verified=True,
+            now=NOW,
+        )
+        self.assertNotEqual(moved["external_id"], passing["external_id"])
+
 
 if __name__ == "__main__":
     unittest.main()

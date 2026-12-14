@@ -35,6 +35,8 @@ CHECK = "change-harness/verdict"
 REPO = "owner/repo"
 CHANGE = "pr-7"
 NOW = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+APP_ID = 4242
+INSTALLATION_ID = 99
 
 BUNDLE = {
     "schema": "change-harness/evidence-bundle/v0.1",
@@ -254,6 +256,9 @@ def permit_state(**overrides: object) -> object:
         "expires_at": NOW + timedelta(hours=1),
         "permit_digest": PERMIT_DIGEST,
         "permit_id": "permit-1",
+        "app_id": APP_ID,
+        "installation_id": INSTALLATION_ID,
+        "signature_verified": True,
     }
     values.update(overrides)
     return merger.PermitState(**values)
@@ -267,7 +272,12 @@ def merger_wire(
 ) -> tuple[object, FakeMergeHost, FakeMergeVerifier]:
     chosen_host = host or FakeMergeHost()
     chosen_verifier = verifier or FakeMergeVerifier(state)
-    role = merger.Merger(chosen_host, chosen_verifier)
+    role = merger.Merger(
+        chosen_host,
+        chosen_verifier,
+        expected_app_id=APP_ID,
+        expected_installation_id=INSTALLATION_ID,
+    )
     return wire.MergerWire(role), chosen_host, chosen_verifier
 
 

@@ -146,6 +146,30 @@ def document_digest(document: Mapping[str, Any]) -> str:
     return body_digest(canonical_bytes(dict(document)))
 
 
+def decision_external_id(event: "HostEvent", decision: "Decision") -> str:
+    """Bind a published status to the exact change and decision.
+
+    The id is not authority by itself; it is the stable string a consumer can
+    compare against the signed report/permit after the host has authenticated
+    the writer. GitHub carries it as ``external_id``; GitLab/Gerrit include it
+    in the status/label text because those APIs have no equivalent field.
+    """
+
+    material = "|".join(
+        (
+            event.repo,
+            event.base_sha,
+            event.head_sha,
+            decision.tree_sha,
+            decision.check_name,
+            decision.verdict,
+            decision.risk,
+            ",".join(decision.evidence_digests),
+        )
+    )
+    return "chd1:" + hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
 @dataclass(frozen=True)
 class HostEvent:
     """One normalized change observation from a host webhook."""
@@ -183,10 +207,13 @@ class Decision:
     reasons: tuple[str, ...] = ()
     evidence_digests: tuple[str, ...] = ()
     check_name: str = CHECK_NAME
+    tree_sha: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "verdict", _verdict(self.verdict))
         object.__setattr__(self, "risk", _risk(self.risk))
+        if self.tree_sha:
+            object.__setattr__(self, "tree_sha", _sha(self.tree_sha, "tree_sha"))
         reasons: list[str] = []
         for index, item in enumerate(self.reasons):
             reason = _text(item, f"reasons[{index}]", max_length=1000)
@@ -212,5 +239,6 @@ __all__ = [
     "VERDICTS",
     "body_digest",
     "canonical_bytes",
+    "decision_external_id",
     "document_digest",
 ]

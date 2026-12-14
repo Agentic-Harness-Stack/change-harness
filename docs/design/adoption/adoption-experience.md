@@ -101,7 +101,7 @@ R0 在这里表示 **current v0.1 preview（Tier 3）**，不是 Design Contract
 | 没有 `ch demo` | `cli.py` 的子命令表：`verify/why/observe/self-review/runtime/profile/verify-profile/consume/consumer-apply/bootstrap/plan/apply/doctor/onboard/version/root`（`src/change_harness/cli/main.py`） | 没有“先看见再决定”的入口 |
 | `ch observe` 只给风险摘要 | `src/change_harness/cli/audit.py`；在本仓库输出 `BLOCKED` + `risk C0` | 不知道 permits/ledger 长什么样 |
 | 离线回执需要 checkout + cosign + 手拼 digest | `examples/offline-receipt/README.md` 第 8–13、20–30 行 | 试用门槛高于理解收益 |
-| 现有 shadow 发布的是 `change-harness/verdict` success | `.github/workflows/change-harness-verdict.yml` 第 195–207 行 | 容易被误读为“已经批准” |
+| shadow check 已改为 `change-harness/shadow` / `neutral`（2026-12-14） | `.github/workflows/change-harness-verdict.yml` 的 shadow 步骤 | 不再冒充 verdict；App 绑定的 `change-harness/verdict` 仍只由 adjudicator 发布 |
 | shadow 只跑 preflight，不展示风险 | `.github/workflows/change-harness-pr.yml` 的 shadow 分支 | 看不到真正有价值的分类结果 |
 
 ### 1.3 接入
@@ -370,10 +370,12 @@ devcontainer/Codespaces 的 `postCreateCommand` 也应先跑 `ch demo`，让用�
   `change-harness/shadow`，结论是 `neutral` 或 `action_required`，且在
   summary 里写 “not a merge decision”。
 
-当前 `.github/workflows/change-harness-pr.yml` 的 shadow 分支只跑 preflight，
-`.github/workflows/change-harness-verdict.yml` 却以 `success` 发布
-`change-harness/verdict`。这是 Tier 2 必须修掉的误导：**shadow 永远不能占用
-verdict 这个名字，也不能给出 success。**
+当前 `.github/workflows/change-harness-pr.yml` 的 shadow 分支只跑 preflight。
+`.github/workflows/change-harness-verdict.yml` 的 shadow 模式已改为发布
+`change-harness/shadow` / `neutral`（2026-12-14），summary 明确写
+“Not a merge decision”。**shadow 永远不能占用 verdict 这个名字，也不能给出
+success；`change-harness/verdict` 只由配置的 adjudicator App 发布，并由 merger
+按 App identity、external_id 和签名 permit/report 验证。**
 
 ### 6.3 输出契约
 
