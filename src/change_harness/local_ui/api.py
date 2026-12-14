@@ -1133,7 +1133,7 @@ def build_overview(entry: workspace_module.RepoEntry) -> dict[str, Any]:
         ]
     else:
         steps = [
-            {"title": "完成准备", "detail": "确认配置和验证命令，写入本地脚手架。"},
+            {"title": "完成准备", "detail": "确认配置和验证命令，生成接入配置。"},
             {"title": "完成身份与根信任", "detail": "安装 App、创建环境与密钥，并完成 root 签名。"},
             {"title": "完成验证", "detail": "启用 required check，跑正/反 canary，生成保护快照。"},
         ]
@@ -1514,16 +1514,16 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
             "确认验证命令",
             "确认 static/tests 命令和风险映射；不确认就不写入。",
             "done" if profile_path.is_file() else "doing",
-            {"kind": "none", "label": "随脚手架自动生成" if not profile_path.is_file() else "已完成"},
+            {"kind": "none", "label": "随接入配置自动生成" if not profile_path.is_file() else "已完成"},
             detail=profile_display,
         ),
         _phase_task(
             "scaffold",
-            "写入本地脚手架",
-            "写出配置、验证配置、策略和 workflow；不创建 App、密钥或 root。",
+            "生成接入配置",
+            "生成项目接入、验证、策略和角色模板配置；不创建 App、密钥或 root。",
             "done" if not would_write else "doing",
-            {"kind": "local", "label": "预览并写入", "action": "scaffold"},
-            detail=f"{len(would_write)} 个文件待写入",
+            {"kind": "local", "label": "预览并生成", "action": "scaffold"},
+            detail=f"{len(would_write)} 个配置文件待生成",
         ),
     ]
 
