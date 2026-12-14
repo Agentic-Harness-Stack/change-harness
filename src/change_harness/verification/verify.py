@@ -1528,7 +1528,15 @@ def verify_documents(
                 # mean "a grant was evaluated and passed". Without a policy no
                 # grant was evaluated, so nothing admits this change, and the
                 # root-approval reasons below are the whole verdict.
-                if isinstance(delegation_policy, dict):
+                if isinstance(delegation_policy, dict) and "c0_approval" in delegation_policy:
+                    delegation_errors = _c0_per_change_errors(
+                        delegation_policy,
+                        live_bindings,
+                        now=current,
+                        permit=permit,
+                    )
+                    admitted_by_grant = not delegation_errors
+                elif isinstance(delegation_policy, dict):
                     delegation_errors = _c0_delegation_errors(
                         bundle,
                         permit,
@@ -1772,6 +1780,58 @@ def _c0_approval_errors(
     # the primary path: a standing grant must never override a failed root
     # signature, so the delegation path is not consulted here.
     return [C0_APPROVAL_ERROR, *specific]
+
+
+def _c0_per_change_errors(
+    base_policy: dict[str, Any] | None,
+    live_bindings: dict[str, Any] | None,
+    *,
+    now: datetime,
+    permit: dict[str, Any],
+) -> list[str]:
+    """Verify the target per-change C0Approval from a verified live binding.
+
+    Policy declares only thresholds. The payload, proofs, nonce store and
+    signature verifier are supplied by the live binding; policy JSON never
+    carries a boolean signature claim.
+    """
+    from ..root import c0_approval as c0_module
+
+    config = base_policy.get("c0_approval") if isinstance(base_policy, dict) else None
+    if not isinstance(config, dict):
+        return [C0_APPROVAL_ERROR, "C0 approval is not declared by policy"]
+    binding = (live_bindings or {}).get("c0_approval")
+    if not isinstance(binding, dict):
+        return [C0_APPROVAL_ERROR, "C0 approval has no verified live binding"]
+    payload = binding.get("payload")
+    proofs = binding.get("proofs")
+    verifier = binding.get("verify_signature")
+    if not isinstance(payload, dict):
+        return [C0_APPROVAL_ERROR, "C0 approval payload is missing"]
+    if not isinstance(proofs, list) or not all(isinstance(item, c0_module.C0Proof) for item in proofs):
+        return [C0_APPROVAL_ERROR, "C0 approval proofs are malformed"]
+    if not callable(verifier):
+        return [C0_APPROVAL_ERROR, "C0 approval has no signature verifier"]
+    errors = c0_module.verify_c0_approval(
+        payload,
+        proofs,
+        verifier,
+        root_threshold=int(config.get("root_threshold", 2)),
+        seat_threshold=int(config.get("seat_threshold", 2)),
+        now=now,
+        nonce_store=binding.get("nonce_store"),
+    )
+    if errors:
+        return [C0_APPROVAL_ERROR, *errors]
+    permit.setdefault("c0_approval", {}).update(
+        {
+            "path": "per-change-root-plus-seats",
+            "root_threshold": int(config.get("root_threshold", 2)),
+            "seat_threshold": int(config.get("seat_threshold", 2)),
+            "payload_digest": hashlib.sha256(c0_module.canonical_payload(payload)).hexdigest(),
+        }
+    )
+    return []
 
 
 def _c0_delegation_errors(
