@@ -127,6 +127,8 @@ GATE_SCRIPT_FILES = (
     "gate/github/tests/verify_oidc.test.mjs",
     "gate/github/verify_oidc.mjs",
     "gate/admission-tests/test_invariants.py",
+    "tests/__init__.py",
+    "tests/coverage_ratchet.py",
     "gate/admission-tests/test_r1_guards.py",
     "src/change_harness/verification/admission.py",
     "src/change_harness/canonical.py",
@@ -305,6 +307,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/verify_profile.py",
     "src/change_harness/local_ui/__init__.py",
     "src/change_harness/local_ui/api.py",
+    "src/change_harness/local_ui/repo_source.py",
     "src/change_harness/local_ui/server.py",
     "src/change_harness/local_ui/workspace.py",
 )
