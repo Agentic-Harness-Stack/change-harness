@@ -71,6 +71,35 @@ class SetupTests(unittest.TestCase):
                 build_setup(plan(), root=tmp, write=True)
             build_setup(plan(), root=tmp, write=True, force=True)
 
+    def test_protected_branch_defaults_to_main_and_can_be_changed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            build_setup(plan(), root=tmp, write=True)
+            config = (Path(tmp) / "change-harness.candidate.yaml").read_text()
+            ruleset = json.loads((Path(tmp) / "ruleset.candidate.json").read_text())
+            caller = (Path(tmp) / "base-ref-caller.candidate.yml").read_text()
+            self.assertIn("deployment_branch: main", config)
+            self.assertEqual(ruleset["conditions"]["ref_name"]["include"], ["refs/heads/main"])
+            self.assertIn("branches: [\"main\"]", caller)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            build_setup(plan(branch="release/1.0"), root=tmp, write=True)
+            config = (Path(tmp) / "change-harness.candidate.yaml").read_text()
+            ruleset = json.loads((Path(tmp) / "ruleset.candidate.json").read_text())
+            caller = (Path(tmp) / "base-ref-caller.candidate.yml").read_text()
+            self.assertIn("deployment_branch: release/1.0", config)
+            self.assertEqual(ruleset["name"], "release/1.0 protection")
+            self.assertEqual(
+                ruleset["conditions"]["ref_name"]["include"],
+                ["refs/heads/release/1.0"],
+            )
+            self.assertIn("branches: [\"release/1.0\"]", caller)
+
+    def test_invalid_protected_branch_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for branch in ("", "../main", "release//1.0", "release 1.0"):
+                with self.subTest(branch=branch), self.assertRaises(SetupError):
+                    build_setup(plan(branch=branch), root=tmp)
+
     def test_secret_and_invalid_sha_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(SetupError):

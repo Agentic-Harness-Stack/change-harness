@@ -1316,6 +1316,7 @@ def _setup_plan_defaults(context: UiContext) -> dict[str, Any]:
         "repo": context.repo,
         "root_principal": f"human:{owner}",
         "harness_sha": "",
+        "branch": config.branch if config is not None else "main",
         "profile": config.profile if config is not None else "consumer-r2",
         "base_ref_check": "base-ref",
         "required_checks": checks,
