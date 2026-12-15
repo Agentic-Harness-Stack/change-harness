@@ -313,6 +313,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/local_ui/__init__.py",
     "src/change_harness/local_ui/api.py",
     "src/change_harness/local_ui/ci_guidance.py",
+    "src/change_harness/local_ui/identity_provisioner.py",
     "src/change_harness/runner_capability.py",
     "src/change_harness/local_ui/detection.py",
     "src/change_harness/local_ui/repo_source.py",
