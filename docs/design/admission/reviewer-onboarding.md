@@ -427,7 +427,9 @@ API; the new commands are orchestration on top.
 
 ## 8. UI surface
 
-The local console’s “接入 → 身份与访问” step shows the seat cards required by the selected risk profile (one for R1, two distinct for R2, owner + independent/security for R3, two C0-scoped plus root for C0).
+The local console’s “接入 → 身份与凭据” Step 2 shows the three seat cards (`primary_reviewer`, `adversarial_reviewer`, `contracts_reviewer`) with public-key state (`公钥已导入` / `公钥未导入`), reviewer state, owner/principal, and copyable invite/import commands. The page never accepts a private key or token. Current UI limitation: it always requires 3 independent seats; dual (2-seat) support is not implemented, and the UI states this limitation explicitly alongside the cards. Risk-profile-specific seat counts in the plan contract remain a backend/future target until the UI learns them.
+
+The local console flow is `ch reviewer setup --plan reviewer-plan.json` followed by per-seat `ch reviewer add --root . --public-key ./handoff/<agent>.pub`; the page shows each seat’s public-key state and command handoff, not a key input.
 
 ```text
 adversarial_reviewer                          [需处理]

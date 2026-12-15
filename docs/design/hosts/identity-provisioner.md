@@ -1,15 +1,21 @@
 # Host Identity Provisioner
 
 Status: current. GitHub App Manifest provisioning is implemented offline;
-GitLab is contract-only; Gerrit is unsupported. Backend/domain only: the local
-console identity wizard is not changed by this design.
+GitLab is contract-only; Gerrit is unsupported. The local console Step 2
+“身份与凭据” wizard consumes this boundary through a loopback callback and a
+local `SecretStore`; it never asks the browser for App IDs, installation IDs,
+permissions, private keys, or tokens.
 
 > Decision record: [ADR 0051](../../adr/0051-host-identity-provisioner.md).
 > Code: `src/change_harness/hosts/identity.py`,
-> `github_identity.py`, `gitlab_identity.py`, `gerrit_identity.py`.
+> `github_identity.py`, `gitlab_identity.py`, `gerrit_identity.py`;
+> local console: `src/change_harness/local_ui/identity_provisioner.py`,
+> `api.py`, `server.py`, `assets/app.js`.
 > Tests: `tests/unit/hosts/test_identity_provisioner.py`,
 > `test_github_identity_provisioner.py`,
-> `test_gitlab_gerrit_identity_contracts.py`.
+> `test_gitlab_gerrit_identity_contracts.py`,
+> `tests/integration/ui/test_ui_identity_provisioning.py`,
+> `tests/ui/production/identity-wizard.spec.ts`.
 
 ## Why
 
@@ -138,3 +144,45 @@ so every operation returns an unsupported blocker instead of a fake flow.
   manual GitHub settings action.
 - GitLab and Gerrit are contracts, not live implementations, and are marked as
   such in `HostCapabilities.live_support`.
+
+
+## Local console integration
+
+The local console Step 2 renders only two primary identity actions:
+`创建准入身份` (adjudicator) and `创建合并身份` (merger). Permissions, secret
+names, and the host contract are read-only; the page has no App ID,
+installation ID, permission-table, private-key, or token inputs.
+
+| Step | Local console behavior |
+|---|---|
+| Host detection | Classify the checkout remote as `github`, `gitlab`, `gerrit`, or `unknown`. GitLab and Gerrit render adapter guidance, not a fake GitHub App/install button. |
+| Begin | `POST /api/v1/repos/{repo_id}/identity/begin` with `{"role": "adjudicator"|"merger"}` calls the host-neutral provisioner and returns the GitHub Manifest create URL. Only `role`, `owner_kind`, and `owner` are accepted; secret fields are rejected. |
+| Callback | `GET /identity/callback` on loopback consumes the one-time state bound to the local transaction, exchanges the manifest code through the injected `HttpTransport`, stores credentials through the local `SecretStore`, and redirects back to Step 2. Wrong, duplicate, or replayed states return `400`. |
+| Auto-record | On `created`/`installed` callbacks the server atomically records non-secret slug/App ID/installation ID into `root/apps.yaml`; placeholders and `installation_id: 0` are never counted as installed. |
+| Installation | The `created` result carries the GitHub install URL and a blocker; the UI turns it into `打开 GitHub 完成安装`. The human Install click is explicit because GitHub has no install API. |
+| Verification | Without an injected signer/installation-token inspector, install callback stops at `installed` with a blocker. The UI shows `已安装，未验证权限` and never `已验证` or `已受保护`. |
+| Non-secret state | `LocalIdentityService` persists only `IdentityResult` documents under the per-user state directory. Pending consent transactions and S256 verifiers stay process-local; a restart invalidates in-flight callbacks and the UI asks the user to recreate the identity. |
+| Secret storage | `LocalSecretStore` writes credential material outside the checkout under the state directory with `0600` files, keyed by hashed reference names. Responses, state files, and `root/apps.yaml` carry references only; tests assert marker strings never leak. |
+
+Local-only limitation: this HEAD has no OS keychain/vault integration in the
+local console. `LocalSecretStore` is a local file-backed `SecretStore` fallback;
+production/remote deployment should inject a keychain, vault, or signer-backed
+store. The remaining platform actions are explicit: click Install on GitHub,
+copy/import the private key into the `admission` environment secret (never the
+browser), configure the environment branch/bypass/secrets, and import reviewer
+public keys. `ch protection refresh` is only a secondary recheck after those
+actions and is never presented as an install/registration action.
+
+Host guidance in Step 2:
+
+- **GitLab**: independent bot/service account per role, `api` access token,
+  protected variable/secret manager, merge-request webhook, and protected
+  branch/commit-status separation; no GitHub App URL or install button.
+- **Gerrit**: unsupported; service account + HTTP credentials, `Verified` vs
+  `Submit` separation, and no manifest or install flow.
+- **Unknown remote**: explicit blocker to configure a GitHub/GitLab/Gerrit
+  remote; no fabricated flow.
+
+The admitted scope is honest: the local UI does not claim installed or verified
+until the matching callback succeeds, does not count placeholders, and does not
+claim protection from identity metadata alone.
