@@ -211,10 +211,15 @@ consumer-apply: error: configuration not found: change-harness.yaml          (ru
 consumer-apply: error: missing GitHub token: set environment variable GITHUB_TOKEN   (run without the token)
 ```
 
-With both present it plans the `change-harness-gate` ruleset, the required
-`change-harness/verdict` check, and the `admission` environment with a custom
-`main` branch policy and admin bypass disabled. Exit 0 means the live repository
-already matches; exit 1 means there is drift to apply in step 3.
+`change-harness.yaml` must record the adjudicator App non-secret identity in
+`app.app_id` (copy it from `root/apps.yaml`; the merger App ID is wrong). With
+that present it plans the `change-harness-gate` ruleset, the required
+`change-harness/verdict` check bound to that App through the ruleset
+`integration_id`, and the `admission` environment with a custom `main` branch
+policy and admin bypass disabled. A context-only verdict rule, a rule bound to
+another App, or a config without `app.app_id` is reported as drift or blocked,
+not as compliant. Exit 0 means the live repository already matches; exit 1 means
+there is drift to apply in step 3.
 
 **Requires:** a token with `Administration: repository rulesets` write and
 `Environments: write` on the target repository.
@@ -387,6 +392,7 @@ step is not part of the first bootstrap.
 | `onboard` exits 2 with `REFUSED: root/self-hosted.json ... kind='self-hosting'` | The tree is a deployment instance (change-harness itself), not a consumer tree. Run `ch onboard` on the adopted consumer repository instead; there is nothing to onboard on the harness repository. |
 | `onboard` lists many `REPLACE_WITH_*` | Fill each one in `root/`; the list is the audit, not an error. Sign `root/lightweight-policy.json` with the deployment root key offline. |
 | `consumer-apply plan` reports an App installation check | Finish the one App install/consent step for the chosen root option, then rerun plan. |
+| `consumer-apply plan` reports `app.app_id` missing or blocked | Copy the adjudicator (not merger) `app_id` from `root/apps.yaml` into `change-harness.yaml`, then rerun plan. The verdict check is not considered App-bound without it. |
 | `consumer-apply ...` exits 2 with `configuration not found` | Run it from the consumer root, or pass `--config <path>`. |
 | `consumer-apply ...` exits 2 with `missing GitHub token` | Set `GITHUB_TOKEN` in the same shell (setup block). |
 | `doctor` exits 2 with `no repository root found` | Run it inside the consumer checkout and pass `--repo .`. |

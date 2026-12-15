@@ -18,6 +18,13 @@ from .review import reviewer_onboarding
 
 SETUP_SCHEMA = "change-harness/setup/v0.1"
 PLAN_SCHEMA = "change-harness/setup-plan/v0.1"
+APP_BOUND_CHECKS = frozenset(
+    {
+        "change-harness/verdict",
+        "change-harness/root-approval",
+        "root-approval",
+    }
+)
 _REQUIRED_PLAN_KEYS = frozenset(
     {"schema", "repo", "root_principal", "reviewers", "harness_sha"}
 )
@@ -167,6 +174,43 @@ def _branch(plan: Mapping[str, Any]) -> str:
     return branch_name(plan.get("branch"))
 
 
+def _positive_app_id(value: Any, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        _fail(f"{label} must be a positive integer")
+    return value
+
+
+def _adjudicator_app_id(plan: Mapping[str, Any]) -> int | None:
+    apps = plan.get("apps")
+    if apps is None:
+        return None
+    if isinstance(apps, Mapping):
+        if "adjudicator_app_id" in apps:
+            return _positive_app_id(
+                apps.get("adjudicator_app_id"), "apps.adjudicator_app_id"
+            )
+        if "adjudicator" not in apps:
+            _fail("apps must define the adjudicator app_id")
+        value = apps.get("adjudicator")
+        if isinstance(value, Mapping):
+            if "app_id" not in value:
+                _fail("apps.adjudicator.app_id must be a positive integer")
+            return _positive_app_id(
+                value.get("app_id"), "apps.adjudicator.app_id"
+            )
+        return _positive_app_id(value, "apps.adjudicator")
+    if isinstance(apps, list):
+        for index, item in enumerate(apps):
+            if not isinstance(item, Mapping):
+                _fail(f"apps[{index}] must be an object")
+            if item.get("role") == "adjudicator":
+                return _positive_app_id(
+                    item.get("app_id"), f"apps[{index}].app_id"
+                )
+        _fail("apps must include an adjudicator entry")
+    _fail("apps must be an object or a list")
+
+
 def _required_checks(plan: Mapping[str, Any]) -> list[str]:
     raw = plan.get("required_checks")
     if raw is None:
@@ -185,6 +229,7 @@ def _config(plan: Mapping[str, Any], reviewer_plan: Mapping[str, Any]) -> str:
     test_command = _text(plan.get("test_command", "python -m pytest"), "test_command")
     checks = _required_checks(plan)
     branch = _branch(plan)
+    app_id = _adjudicator_app_id(plan)
     lines = [
         "schema: change-harness/consumer/v0.1",
         f"repo: {repo}",
@@ -192,8 +237,21 @@ def _config(plan: Mapping[str, Any], reviewer_plan: Mapping[str, Any]) -> str:
         "autonomy: R2",
         f"branch: {branch}",
         "profile: profiles/r2.json",
-        "reviewers:",
     ]
+    if app_id is not None:
+        lines.extend(
+            [
+                "app:",
+                "  mode: existing",
+                f"  app_id: {app_id}",
+            ]
+        )
+    else:
+        lines.append(
+            "# Set app.app_id to the adjudicator App ID before consumer-apply; "
+            "the verdict binding is required."
+        )
+    lines.append("reviewers:")
     for seat in reviewer_plan["seats"]:
         lines.append(f"  {seat['seat']}:")
         lines.append(f"    principal: {seat['principal']}")
@@ -222,15 +280,20 @@ def _config(plan: Mapping[str, Any], reviewer_plan: Mapping[str, Any]) -> str:
 def _ruleset(plan: Mapping[str, Any]) -> dict[str, Any]:
     checks = _required_checks(plan)
     branch = _branch(plan)
+    app_id = _adjudicator_app_id(plan)
+    entries: list[dict[str, Any]] = []
+    for check in checks:
+        entry: dict[str, Any] = {"context": check}
+        if app_id is not None and check in APP_BOUND_CHECKS:
+            entry["integration_id"] = app_id
+        entries.append(entry)
     return {
         "name": f"{branch} protection",
         "target": "branch",
         "enforcement": "active",
         "conditions": {"ref_name": {"include": [f"refs/heads/{branch}"], "exclude": []}},
         "rules": [
-            {"type": "required_checks", "parameters": {"required_status_checks": [
-                *[{"context": check} for check in checks],
-            ], "strict_required_status_checks_policy": True, "do_not_enforce_on_create": False}},
+            {"type": "required_status_checks", "parameters": {"required_status_checks": entries, "strict_required_status_checks_policy": True, "do_not_enforce_on_create": False}},
             {"type": "pull_request", "parameters": {"required_approving_review_count": 0, "dismiss_stale_reviews_on_push": True, "require_last_push_approval": True, "required_review_thread_resolution": True}},
             {"type": "merge_queue", "parameters": {"check_response_timeout_minutes": 60, "grouping_strategy": "ALLGREEN", "max_entries_to_build": 5, "max_entries_to_merge": 5, "merge_method": "SQUASH", "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 0}},
             {"type": "required_linear_history"},
@@ -262,6 +325,12 @@ jobs:
 def _setup_markdown(plan: Mapping[str, Any]) -> str:
     repo = _text(plan.get("repo"), "repo")
     root_principal = _text(plan.get("root_principal"), "root_principal")
+    app_id = _adjudicator_app_id(plan)
+    binding = (
+        f"the adjudicator App (`integration_id: {app_id}`)"
+        if app_id is not None
+        else "the adjudicator App ID (set `apps.adjudicator.app_id` and regenerate)"
+    )
     return f"""# Change Harness setup handoff
 
 Repository: `{repo}`
@@ -285,7 +354,9 @@ Generated by `ch setup`. This is a **candidate** handoff, not live enforcement.
 2. Reviewer owners: each returns only a public key and runner command.
 3. Install the adjudicator and merger Apps.
 4. Root owner: sign the seat registry and standing grant offline.
-5. Apply the ruleset with root/C0 approval.
+5. Apply the ruleset with root/C0 approval. Bind `change-harness/verdict` and
+   `change-harness/root-approval` to {binding}; never apply a context-only or
+   merger-App-bound verdict check.
 
 ## Remaining commands
 
@@ -379,7 +450,8 @@ def build_setup(
             "three reviewer public keys and runner owners",
             "adjudicator/merger App installation",
             "root signature on registry and grant",
-            "ruleset apply with root C0 approval",
+            "ruleset apply with root C0 approval and the verdict bound to the "
+            "adjudicator App integration_id",
         ],
     }
 

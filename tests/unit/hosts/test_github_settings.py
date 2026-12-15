@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from change_harness.cli import main as cli_main
 from change_harness.github_settings import (
+    APP_BOUND_CHECKS,
     DEFAULT_API_BASE,
     MANAGED_RULESET_NAME,
     REQUIRED_CHECK,
@@ -19,6 +20,7 @@ from change_harness.github_settings import (
     GitHubSettingsClient,
     GitHubSettingsError,
     HttpResponse,
+    SettingsConfig,
     load_config,
     main,
     parse_yaml,
@@ -58,12 +60,18 @@ def base_config(
     )
 
 
-def status_rule(contexts: list[str]) -> dict:
+def status_rule(contexts: list[str], app_id: int = 123) -> dict:
+    entries = []
+    for context in contexts:
+        entry = {"context": context}
+        if context in APP_BOUND_CHECKS:
+            entry["integration_id"] = app_id
+        entries.append(entry)
     return {
         "type": "required_status_checks",
         "parameters": {
             "strict_required_status_checks_policy": False,
-            "required_status_checks": [{"context": context} for context in contexts],
+            "required_status_checks": entries,
         },
     }
 
@@ -324,6 +332,164 @@ class ConfigTests(SettingsTestBase):
         self.assertIn("configuration not found", str(caught.exception))
 
 
+class AppBindingTests(SettingsTestBase):
+    def test_desired_payload_binds_app_owned_checks_to_integration_id(self) -> None:
+        text = base_config(
+            required_checks=(
+                "  - change-harness/verdict\n"
+                "  - change-harness/root-approval\n"
+                "  - quality (3.12)\n"
+            )
+        )
+        plan = self.client(FakeGitHub(), text).plan()
+        create = next(action for action in plan.actions if action.kind == "create-ruleset")
+        assert create.payload is not None
+        status = next(
+            rule
+            for rule in create.payload["rules"]
+            if rule["type"] == "required_status_checks"
+        )
+        entries = {
+            entry["context"]: entry
+            for entry in status["parameters"]["required_status_checks"]
+        }
+        self.assertEqual(entries[REQUIRED_CHECK]["integration_id"], 123)
+        self.assertEqual(
+            entries["change-harness/root-approval"]["integration_id"], 123
+        )
+        self.assertNotIn("integration_id", entries["quality (3.12)"])
+
+    def test_matching_readback_with_integration_id_is_compliant(self) -> None:
+        fake = FakeGitHub().ready()
+        fake.add_ruleset(ruleset(1))
+        plan = self.client(fake).plan()
+        self.assertTrue(plan.ok, plan)
+
+    def test_wrong_readback_integration_id_is_drift(self) -> None:
+        fake = FakeGitHub().ready()
+        fake.add_ruleset(
+            ruleset(1, rules=[status_rule([REQUIRED_CHECK], app_id=999)])
+        )
+        plan = self.client(fake).plan()
+        self.assertFalse(plan.ok)
+        update = next(action for action in plan.actions if action.kind == "update-ruleset")
+        assert update.payload is not None
+        status = next(
+            rule
+            for rule in update.payload["rules"]
+            if rule["type"] == "required_status_checks"
+        )
+        entry = next(
+            entry
+            for entry in status["parameters"]["required_status_checks"]
+            if entry["context"] == REQUIRED_CHECK
+        )
+        self.assertEqual(entry["integration_id"], 123)
+
+    def test_context_only_readback_is_drift(self) -> None:
+        fake = FakeGitHub().ready()
+        fake.add_ruleset(
+            ruleset(
+                1,
+                rules=[
+                    {
+                        "type": "required_status_checks",
+                        "parameters": {
+                            "strict_required_status_checks_policy": False,
+                            "required_status_checks": [{"context": REQUIRED_CHECK}],
+                        },
+                    },
+                    {"type": "non_fast_forward"},
+                    {"type": "deletion"},
+                    {"type": "required_linear_history"},
+                ],
+            )
+        )
+        plan = self.client(fake).plan()
+        self.assertFalse(plan.ok)
+        self.assertIn(
+            "update-ruleset", [action.kind for action in plan.actions]
+        )
+
+    def test_custom_context_only_readback_does_not_count_as_compliant(self) -> None:
+        fake = FakeGitHub().ready()
+        fake.add_ruleset(
+            ruleset(
+                7,
+                name="custom-rules",
+                rules=[
+                    {
+                        "type": "required_status_checks",
+                        "parameters": {
+                            "strict_required_status_checks_policy": False,
+                            "required_status_checks": [{"context": REQUIRED_CHECK}],
+                        },
+                    },
+                    {"type": "non_fast_forward"},
+                    {"type": "deletion"},
+                    {"type": "required_linear_history"},
+                ],
+            )
+        )
+        plan = self.client(fake).plan()
+        self.assertFalse(plan.ok)
+        self.assertIn("create-ruleset", [action.kind for action in plan.actions])
+
+    def test_existing_non_app_binding_is_preserved_on_merge(self) -> None:
+        fake = FakeGitHub().ready()
+        rules = [
+            {
+                "type": "required_status_checks",
+                "parameters": {
+                    "strict_required_status_checks_policy": False,
+                    "required_status_checks": [
+                        {"context": "quality (3.12)", "integration_id": 15368},
+                        {"context": REQUIRED_CHECK},
+                    ],
+                },
+            },
+            {"type": "non_fast_forward"},
+            {"type": "deletion"},
+            {"type": "required_linear_history"},
+        ]
+        fake.add_ruleset(ruleset(1, rules=rules))
+        plan = self.client(fake).plan()
+        update = next(action for action in plan.actions if action.kind == "update-ruleset")
+        assert update.payload is not None
+        status = next(
+            rule
+            for rule in update.payload["rules"]
+            if rule["type"] == "required_status_checks"
+        )
+        entries = {
+            entry["context"]: entry
+            for entry in status["parameters"]["required_status_checks"]
+        }
+        self.assertEqual(entries["quality (3.12)"]["integration_id"], 15368)
+        self.assertEqual(entries[REQUIRED_CHECK]["integration_id"], 123)
+
+    def test_config_without_app_id_fails_closed_before_any_write(self) -> None:
+        missing_app = (
+            "schema: change-harness/consumer/v1\n"
+            f"repository: {REPO}\n"
+            "required_checks:\n"
+            "  - change-harness/verdict\n"
+        )
+        path = self.write_config(missing_app)
+        with self.assertRaises(ConfigError) as caught:
+            load_config(path)
+        self.assertIn("app.app_id", str(caught.exception))
+
+        fake = FakeGitHub()
+        client = GitHubSettingsClient(fake, SettingsConfig(repository=REPO), TOKEN)
+        plan = client.plan()
+        self.assertFalse(plan.ok)
+        self.assertTrue(any("app.app_id" in blocker for blocker in plan.blockers))
+        with self.assertRaises(GitHubSettingsError):
+            client.apply(plan)
+        self.assertEqual(fake.calls, [])
+
+
 class PlanTests(SettingsTestBase):
     def test_plan_creates_environment_and_ruleset_without_writes(self) -> None:
         fake = FakeGitHub()
@@ -473,7 +639,8 @@ class ApplyTests(SettingsTestBase):
         self.assertEqual(fake.writes(), [])
 
     def test_apply_blocks_when_app_is_not_installed(self) -> None:
-        fake = FakeGitHub(); fake.app = None
+        fake = FakeGitHub()
+        fake.app = None
         plan = self.client(fake).plan()
 
         self.assertTrue(any("is not installed" in blocker for blocker in plan.blockers))
