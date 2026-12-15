@@ -1,4 +1,4 @@
-"""Prove the selected module is imported from the tree under test.
+"""Prove the selected modules are imported from the tree under test.
 
 A mutation run is worthless when the tests exercise the checkout (or an
 installed wheel) instead of the generated ``mutants/`` tree: every mutant then
@@ -18,10 +18,12 @@ from pathlib import Path
 
 from change_harness.local_ui import workspace
 from change_harness.root import c0_approval
+from change_harness.verification import permit as permit_module
 
 MUTATION_ROOT_ENV = "CHANGE_HARNESS_MUTATION_ROOT"
 WORKSPACE_MODULE = Path("src/change_harness/local_ui/workspace.py")
 C0_APPROVAL_MODULE = Path("src/change_harness/root/c0_approval.py")
+PERMIT_MODULE = Path("src/change_harness/verification/permit.py")
 
 
 class MutationImportProvenanceTests(unittest.TestCase):
@@ -30,6 +32,7 @@ class MutationImportProvenanceTests(unittest.TestCase):
         for module, relative in (
             (workspace, WORKSPACE_MODULE),
             (c0_approval, C0_APPROVAL_MODULE),
+            (permit_module, PERMIT_MODULE),
         ):
             expected = Path(__file__).resolve().parents[2] / relative
             imported = Path(module.__file__).resolve()

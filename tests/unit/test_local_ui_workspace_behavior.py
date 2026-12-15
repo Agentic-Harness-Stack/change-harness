@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -505,6 +506,102 @@ class WorkspaceBehaviorTests(unittest.TestCase):
         self.assertEqual(workspace.entries(), [])
         self.assertIsNone(workspace.document["active_repo_id"])
 
+
+    def _remote_value(self, *, stdout: str = "", returncode: int = 0, side_effect=None):
+        completed = subprocess.CompletedProcess([], returncode, stdout=stdout, stderr="")
+        with mock.patch.object(
+            workspace_module.subprocess,
+            "run",
+            side_effect=side_effect,
+            return_value=completed,
+        ) as run:
+            value = workspace_module._remote_url("/repo")
+        return value, run
+
+    def test_remote_url_normalizes_http_ssh_and_scp_forms(self) -> None:
+        cases = (
+            ("https://github.com/org/repo.git/\n\x00", "https://github.com/org/repo"),
+            ("https://github.com/org/repo", "https://github.com/org/repo"),
+            ("git@github.com:org/repo.git", "https://github.com/org/repo"),
+            ("git@github.com:/org/repo.git", "https://github.com/org/repo"),
+            ("git@github.com:org/repo:extra", "https://github.com/org/repo:extra"),
+            ("ssh://git@github.com:2222/org/repo.git", "https://github.com/org/repo"),
+            ("ssh://git@github.com/org/repo", "https://github.com/org/repo"),
+            ("http://github.com/org/repo", "https://github.com/org/repo"),
+            ("https://github.com/org/repoX", "https://github.com/org/repoX"),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                value, run = self._remote_value(stdout=raw)
+                self.assertEqual(value, expected)
+                args, kwargs = run.call_args
+                self.assertEqual(
+                    args[0],
+                    [
+                        "git",
+                        "-c",
+                        "core.fsmonitor=false",
+                        "-C",
+                        "/repo",
+                        "config",
+                        "--get",
+                        "remote.origin.url",
+                    ],
+                )
+                self.assertEqual(
+                    kwargs,
+                    {
+                        "capture_output": True,
+                        "text": True,
+                        "encoding": "utf-8",
+                        "errors": "replace",
+                        "timeout": 2,
+                        "check": False,
+                    },
+                )
+
+    def test_remote_url_rejects_unsafe_or_incomplete_values(self) -> None:
+        rejected = (
+            "",
+            "   \r\n\x00",
+            "file:///tmp/repo",
+            "ftp://github.com/org/repo",
+            "https://github.com",
+            "https://github.com/",
+            "https://github.com/org/repo?x=1",
+            "https://github.com/org/repo#frag",
+            "https://user:pass@github.com/org/repo",
+            "https://user@github.com/org/repo",
+            "ssh:///org/repo",
+            "git@github.com:",
+            "https://github.com/" + "a" * 2049,
+        )
+        for raw in rejected:
+            with self.subTest(raw=raw[:80]):
+                value, _ = self._remote_value(stdout=raw)
+                self.assertIsNone(value)
+
+    def test_remote_url_rejects_failed_command_and_length_boundary(self) -> None:
+        value, _ = self._remote_value(stdout="https://github.com/org/repo", returncode=1)
+        self.assertIsNone(value)
+        exact = "https://github.com/" + "a" * 2029
+        self.assertEqual(len(exact), 2048)
+        value, _ = self._remote_value(stdout=exact)
+        self.assertEqual(value, exact)
+        too_long = exact + "b"
+        value, _ = self._remote_value(stdout=too_long)
+        self.assertIsNone(value)
+        for exc in (OSError("no git"), ValueError("bad"), subprocess.TimeoutExpired("git", 2)):
+            with self.subTest(exc=type(exc).__name__):
+                value, _ = self._remote_value(side_effect=exc)
+                self.assertIsNone(value)
+
+    def test_display_path_under_home_uses_tilde_form(self) -> None:
+        with mock.patch.object(workspace_module.Path, "home", return_value=self.root):
+            self.assertEqual(
+                workspace_module._display_path(str(self.root / "sub" / "repo")),
+                "~/sub/repo",
+            )
 
 if __name__ == "__main__":
     unittest.main()

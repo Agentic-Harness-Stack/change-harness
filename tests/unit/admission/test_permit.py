@@ -8,6 +8,7 @@ except ImportError:
 import json
 import sys
 import unittest
+import uuid
 from datetime import UTC, datetime
 
 from change_harness.verification.permit import build_permit
@@ -422,6 +423,202 @@ class PermitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_permit(bundle, now=NOW)
 
+
+    def test_permit_identity_and_wire_fields_are_exact(self) -> None:
+        bundle = make_bundle()
+        bundle["test_set_digest"] = "sha256:" + "e" * 64
+        permit = build_permit(bundle, now=NOW)
+        self.assertEqual(permit["phase"], "consumption")
+        self.assertEqual(permit["issued_at"], "2026-11-22T00:00:00Z")
+        self.assertEqual(permit["test_set_digest"], "sha256:" + "e" * 64)
+        self.assertEqual(permit["check_run_id"], 0)
+        self.assertEqual(len(permit["nonce"]), 32)
+        self.assertEqual(len(permit["consumption_slot"]), 32)
+        uuid.UUID(permit["permit_id"])
+        default = build_permit(make_bundle(), now=NOW)
+        self.assertEqual(default["test_set_digest"], "")
+
+    def test_audit_missing_fields_message_and_exact_identity_errors(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^non-R0 permits require explicit app_id, installation_id, gate_digest, epoch$",
+        ):
+            build_permit(make_bundle(), now=NOW, audit_required=True)
+        with self.assertRaisesRegex(ValueError, r"^app_id must be a non-negative integer$"):
+            build_permit(make_bundle(), now=NOW, app_id=-1)
+        with self.assertRaisesRegex(
+            ValueError, r"^installation_id must be a non-negative integer$"
+        ):
+            build_permit(make_bundle(), now=NOW, installation_id=-1)
+        with self.assertRaisesRegex(ValueError, r"^epoch must be a non-negative integer$"):
+            build_permit(make_bundle(), now=NOW, epoch=-1)
+        with self.assertRaisesRegex(
+            ValueError, r"^ledger_seq must be a non-negative integer$"
+        ):
+            build_permit(make_bundle(), now=NOW, ledger_seq=-1)
+
+    def test_zero_audit_epoch_and_ledger_values_are_accepted(self) -> None:
+        permit = build_permit(
+            make_bundle(),
+            now=NOW,
+            app_id=0,
+            installation_id=0,
+            epoch=0,
+            ledger_seq=0,
+            audit_required=True,
+            gate_digest="sha256:" + "f" * 64,
+        )
+        self.assertEqual(permit["app_id"], 0)
+        self.assertEqual(permit["installation_id"], 0)
+        self.assertEqual(permit["epoch"], 0)
+        self.assertEqual(permit["ledger_seq"], 0)
+
+    def test_ttl_boundaries_and_max_type_validation(self) -> None:
+        permit = build_permit(make_bundle(), now=NOW, ttl_seconds=1, max_ttl_seconds=1)
+        self.assertEqual(permit["expires_at"], "2026-11-22T00:00:01Z")
+        for max_ttl in (True, "600", 1.5, None):
+            with self.subTest(max_ttl=max_ttl):
+                with self.assertRaisesRegex(
+                    ValueError, r"^max_ttl_seconds must be a positive int$"
+                ):
+                    build_permit(make_bundle(), now=NOW, max_ttl_seconds=max_ttl)
+        with self.assertRaisesRegex(ValueError, r"^ttl_seconds must be an int$"):
+            build_permit(make_bundle(), now=NOW, ttl_seconds=True)
+
+    def test_validation_error_messages_are_specific(self) -> None:
+        bundle = make_bundle()
+        bundle["root_key_id"] = 123
+        with self.assertRaisesRegex(
+            ValueError, r"^root_key_id must be a string or None$"
+        ):
+            build_permit(bundle, now=NOW)
+        with self.assertRaisesRegex(
+            ValueError, r"^candidate_tree_sha is required for this permit$"
+        ):
+            build_permit(make_bundle(), now=NOW, require_candidate_tree=True)
+        with self.assertRaisesRegex(
+            ValueError, r"^candidate_tree_sha must be 40 lowercase hex characters$"
+        ):
+            build_permit(
+                make_bundle(),
+                now=NOW,
+                candidate_tree_sha="sha256:" + "a" * 64,
+            )
+        with self.assertRaisesRegex(
+            ValueError, r"^authority_set_hash must be sha256:<64 lowercase hex>$"
+        ):
+            build_permit(make_bundle(), now=NOW, authority_set_hash="bad")
+
+    def test_admission_authority_defaults_and_error_messages(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"].pop("authority_set_hash")
+        permit = build_permit(bundle, now=NOW)
+        self.assertEqual(
+            permit["authority_set_hash"],
+            digest({"seats": ["author", "reviewer", "verifier"]}),
+        )
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"]["authority_set_hash"] = 123
+        with self.assertRaisesRegex(
+            ValueError, r"^bundle admission authority_set_hash must be a string$"
+        ):
+            build_permit(bundle, now=NOW)
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"]["authority_set_hash"] = "bad"
+        with self.assertRaisesRegex(
+            ValueError, r"^bundle admission authority_set_hash must be sha256:<64 lowercase hex>$"
+        ):
+            build_permit(bundle, now=NOW)
+
+    def test_authority_mismatch_and_invalid_authority_messages(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"]["authority_set_hash"] = "sha256:" + "a" * 64
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^authority_set_hash does not match bundle admission authority_set_hash$",
+        ):
+            build_permit(bundle, now=NOW, authority_set_hash="sha256:" + "b" * 64)
+        with self.assertRaisesRegex(
+            ValueError, r"^authority_set_hash must be sha256:<64 lowercase hex>$"
+        ):
+            build_permit(make_bundle(), now=NOW, authority_set_hash="sha256:" + "A" * 64)
+
+    def test_digest_mismatch_messages_and_r0_bypass(self) -> None:
+        bundle = make_bundle()
+        bundle["verification"] = {
+            "report_digest": "sha256:" + "7" * 64,
+            "artifact_digest": "sha256:" + "8" * 64,
+        }
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^verification_digest does not match bundle verification verification_digest$",
+        ):
+            build_permit(bundle, now=NOW, verification_digest="sha256:" + "9" * 64)
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^artifact_digest does not match bundle verification artifact_digest$",
+        ):
+            build_permit(bundle, now=NOW, artifact_digest="sha256:" + "9" * 64)
+
+        r0 = make_bundle()
+        r0["policy"]["risk_class"] = "R0"
+        r0["verification"] = {"report_digest": "not-a-digest", "artifact_digest": "not-a-digest"}
+        permit = build_permit(r0, now=NOW)
+        self.assertEqual(permit["verification_digest"], "not-a-digest")
+        self.assertEqual(permit["artifact_digest"], "not-a-digest")
+        r1 = make_bundle()
+        r1["policy"]["risk_class"] = "R1"
+        r1["verification"] = r0["verification"]
+        with self.assertRaisesRegex(
+            ValueError, r"^verification_digest must be sha256:<64 lowercase hex>$"
+        ):
+            build_permit(r1, now=NOW)
+
+    def test_bundle_section_errors_are_specific(self) -> None:
+        for key, message in (
+            ("verification", r"^bundle verification must be an object$"),
+            ("admission", r"^bundle admission must be an object$"),
+            ("admission_quorum", r"^bundle admission_quorum must be an object$"),
+        ):
+            with self.subTest(key=key):
+                bundle = make_bundle()
+                bundle[key] = "not-an-object"
+                with self.assertRaisesRegex(ValueError, message):
+                    build_permit(bundle, now=NOW)
+
+
+
+    def test_provided_authority_is_validated_when_admission_has_one(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"]["authority_set_hash"] = "sha256:" + "a" * 64
+        with self.assertRaisesRegex(
+            ValueError, r"^authority_set_hash must be sha256:<64 lowercase hex>$"
+        ):
+            build_permit(bundle, now=NOW, authority_set_hash="bad")
+
+    def test_invalid_artifact_digest_is_named_on_r1(self) -> None:
+        bundle = make_bundle()
+        bundle["verification"] = {
+            "report_digest": "sha256:" + "7" * 64,
+            "artifact_digest": "not-a-digest",
+        }
+        with self.assertRaisesRegex(
+            ValueError, r"^artifact_digest must be sha256:<64 lowercase hex>$"
+        ):
+            build_permit(bundle, now=NOW)
+
+    def test_default_now_emits_utc_zulu_timestamps(self) -> None:
+        permit = build_permit(make_bundle())
+        self.assertTrue(permit["issued_at"].endswith("Z"))
+        self.assertTrue(permit["expires_at"].endswith("Z"))
+        self.assertEqual(permit["issued_at"].count("+00:00"), 0)
+        datetime.fromisoformat(permit["issued_at"])
+        datetime.fromisoformat(permit["expires_at"])
 
 if __name__ == "__main__":
     unittest.main()
