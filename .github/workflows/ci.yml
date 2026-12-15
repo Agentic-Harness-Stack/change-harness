@@ -258,9 +258,12 @@ jobs:
       - name: Install Python runtime dependencies
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet --upgrade pip
-          python3 -m pip install --quiet -e .
-          python3 -m pip install --quiet -e 'services/control-plane[server]'
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet -e . -e 'services/control-plane[server]'
+          rm -rf change_harness.egg-info src/change_harness.egg-info \
+            services/control-plane/src/*.egg-info
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Install test dependencies
         working-directory: tests/ui
         run: npm ci
@@ -299,9 +302,12 @@ jobs:
       - name: Install Python runtime dependencies
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet --upgrade pip
-          python3 -m pip install --quiet -e .
-          python3 -m pip install --quiet -e 'services/control-plane[server]'
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet -e . -e 'services/control-plane[server]'
+          rm -rf change_harness.egg-info src/change_harness.egg-info \
+            services/control-plane/src/*.egg-info
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Install test dependencies
         working-directory: tests/ui
         run: npm ci
