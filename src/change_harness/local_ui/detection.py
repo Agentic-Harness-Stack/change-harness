@@ -7,14 +7,18 @@ Harness setup state.
 
 ``verification`` describes what a runner would need for this project: the
 runtime language and versions, dependency manager, lockfile digests, candidate
-test/build/static commands, CI matrices and expanded check names. It follows
+test/build/static commands, evidence-based suggestions, structured missing
+requirements, CI matrices and expanded check names. It follows
 ``change-harness/verification-requirements/v0.1`` and is built only from
 repository files (``pyproject.toml``, ``.python-version``, CI workflow YAML,
 lockfiles, and the local Change Harness profile/config). It never executes
 project code, installs dependencies, or fetches the network, and it never
-assumes the local UI host is the runner. ``verification.ready`` means the
-detected requirements are sufficient to choose a runner, not that tests passed;
-``verification.reason`` names the unknown or missing fields otherwise.
+assumes the local UI host is the runner. Placeholder values such as
+``REPLACE_WITH_*`` are reported in ``change_harness.template_issues`` and
+``verification.missing``, never treated as configured commands, Apps, root
+policy, or identity. ``verification.ready`` means the detected requirements are
+sufficient to choose a runner, not that tests passed; ``verification.reason``
+names the unknown, missing, or placeholder fields otherwise.
 
 Safety rules:
 
@@ -25,12 +29,13 @@ Safety rules:
 * the response carries the repository basename, never an absolute checkout
   path, a remote credential, or secret material;
 * verification stores only root-relative lockfile paths and content digests,
-  and every reported command/check is screened for absolute paths and secrets.
+  and every reported command, suggestion, source path, and check is screened
+  for absolute paths and secrets.
 
-``next_action`` is ``start_setup`` until the local config and a parsed root
-policy exist, then ``view_status``. ``change_harness.protected_branch`` is the
-locally configured target branch; it is not a claim that the branch is
-protected on the host.
+``next_action`` is ``start_setup`` until the local config has no unresolved
+template placeholders and a parsed root policy exists, then ``view_status``.
+``change_harness.protected_branch`` is the locally configured target branch; it
+is not a claim that the branch is protected on the host.
 """
 
 from __future__ import annotations
@@ -39,6 +44,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import tomllib
 from dataclasses import dataclass
@@ -66,6 +72,18 @@ _MAX_NAME = 100
 _MAX_VERSIONS = 20
 _MAX_LOCKFILE_BYTES = 64 * 1024 * 1024
 _MAX_REASON = 500
+_MAX_TEMPLATE_ISSUES = 100
+_MAX_SUGGESTIONS = 20
+_MAX_SOURCE_PATHS = 30
+_ROOT_TEMPLATE_FILES = (
+    "root/lightweight-policy.json",
+    "root/trust-policy.json",
+    "root/gates.lock",
+    "root/apps.yaml",
+    "root/authority.yaml",
+    "root/trustees.yaml",
+)
+_CONFIG_LINKED_FIELDS = ("policy", "overlay", "ownership")
 _PYTHON_MATRIX_KEYS = ("python", "python-version", "python_version")
 _LOCKFILES = (
     ("uv.lock", "uv"),
@@ -90,6 +108,10 @@ _SECRET_LIKE = re.compile(
     r"(?:password|passwd|token|secret|api[_-]?key)\s*[:=]\s*\S+)",
     re.IGNORECASE,
 )
+_PLACEHOLDER = re.compile(
+    r"(?<![A-Za-z0-9_])REPLACE_WITH(?:_[A-Za-z0-9_]*)?(?![A-Za-z0-9_])",
+    re.IGNORECASE,
+)
 
 # Verification requirements are inferred from files only. These patterns pick
 # a command out of a human-written profile or CI run block; they never execute
@@ -108,6 +130,7 @@ _TEST_COMMAND = re.compile(
 )
 _BUILD_COMMAND = re.compile(
     r"python[0-9.]*\s+-m\s+build\b|"
+    r"\b(?:pptforge)\s+build\b|"
     r"\b(?:npm|yarn|pnpm)\s+run\s+build\b|"
     r"\bgo\s+build\b|\bcargo\s+build\b|\bdotnet\s+build\b|"
     r"\bmvn\s+(?:package|install)\b|\bgradle\w*\s+(?:build|assemble)\b|"
@@ -189,6 +212,8 @@ def _branch_name(value: Any) -> str | None:
         return None
     if ".." in text or text.startswith(("/", "-")) or text.endswith(("/", ".")):
         return None
+    if _has_placeholder(text):
+        return None
     return text
 
 
@@ -208,7 +233,7 @@ def _clean_full_name(value: Any) -> str | None:
     if any(char in value for char in "\r\n\0"):
         return None
     text = value.strip().rstrip("/")
-    if not text or len(text) > 300:
+    if not text or len(text) > 300 or _has_placeholder(text):
         return None
     parts = text.split("/")
     if len(parts) < 2:
@@ -425,6 +450,64 @@ def _pytest_evidence(root: Path) -> bool:
     )
 
 
+def _placeholder_tokens(value: Any) -> list[str]:
+    if not isinstance(value, str):
+        return []
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for match in _PLACEHOLDER.finditer(value):
+        token = match.group(0)
+        if token not in seen:
+            seen.add(token)
+            tokens.append(token)
+    return tokens
+
+
+def _has_placeholder(value: Any) -> bool:
+    return bool(_placeholder_tokens(value))
+
+
+def _value_has_placeholder(value: Any) -> bool:
+    if isinstance(value, str):
+        return _has_placeholder(value)
+    if isinstance(value, Mapping):
+        return any(
+            _value_has_placeholder(key) or _value_has_placeholder(item)
+            for key, item in value.items()
+        )
+    if isinstance(value, (list, tuple)):
+        return any(_value_has_placeholder(item) for item in value)
+    return False
+
+
+def _sanitize_command_paths(text: str) -> str | None:
+    try:
+        tokens = shlex.split(text)
+    except ValueError:
+        return None
+    if not tokens:
+        return None
+    kept: list[str] = []
+    for index, token in enumerate(tokens):
+        if not _ABSOLUTE_PATH.search(token):
+            kept.append(token)
+            continue
+        if index == 0:
+            return None
+        if kept and kept[-1].startswith("-") and "=" not in kept[-1]:
+            kept.pop()
+    if not kept or _ABSOLUTE_PATH.search(kept[0]):
+        return None
+    result = shlex.join(kept)
+    if (
+        len(result) > _MAX_TEST_COMMAND
+        or _SECRET_LIKE.search(result)
+        or _has_placeholder(result)
+    ):
+        return None
+    return result
+
+
 def _safe_command(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
@@ -433,8 +516,10 @@ def _safe_command(value: Any) -> str | None:
         return None
     if any(char in text for char in "\r\n\0"):
         return None
-    if _ABSOLUTE_PATH.search(text) or _SECRET_LIKE.search(text):
+    if _SECRET_LIKE.search(text) or _has_placeholder(text):
         return None
+    if _ABSOLUTE_PATH.search(text):
+        return _sanitize_command_paths(text)
     return text
 
 
@@ -452,18 +537,29 @@ def _profile_path(context: UiContext) -> Path | None:
     return path
 
 
-def _profile_command(context: UiContext, phase: str) -> str | None:
+def _profile_document(
+    context: UiContext,
+) -> tuple[str | None, Mapping[str, Any] | None]:
     path = _profile_path(context)
     if path is None:
-        return None
+        return None, None
+    try:
+        relative = path.resolve().relative_to(context.root.resolve()).as_posix()
+    except (OSError, RuntimeError, ValueError):
+        return None, None
     text = _read_text(path, _MAX_PROFILE_BYTES)
     if text is None:
-        return None
+        return relative, None
     try:
         document = json.loads(text)
     except json.JSONDecodeError:
-        return None
-    if not isinstance(document, Mapping):
+        return relative, None
+    return relative, document if isinstance(document, Mapping) else None
+
+
+def _profile_command(context: UiContext, phase: str) -> str | None:
+    _relative, document = _profile_document(context)
+    if document is None:
         return None
     phases = document.get("phases")
     if not isinstance(phases, Mapping):
@@ -476,6 +572,105 @@ def _profile_command(context: UiContext, phase: str) -> str | None:
 
 def _profile_test_command(context: UiContext) -> str | None:
     return _profile_command(context, "tests")
+
+
+def _safe_config_relative(root: Path, value: Any) -> Path | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or _has_placeholder(text) or any(char in text for char in "\r\n\0"):
+        return None
+    if text.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:[\\/]", text):
+        return None
+    parts = [part for part in text.replace("\\", "/").split("/") if part not in ("", ".")]
+    if not parts or any(part == ".." for part in parts):
+        return None
+    candidate = root.joinpath(*parts)
+    try:
+        candidate.resolve().relative_to(root.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return candidate
+
+
+def _template_scan_paths(root: Path, context: UiContext) -> list[tuple[str, Path]]:
+    candidates: list[tuple[str, Path]] = []
+
+    def add_relative(relative: str) -> None:
+        path = root / relative
+        candidates.append((relative, path))
+
+    add_relative("change-harness.yaml")
+    profile_path = _profile_path(context)
+    if profile_path is not None:
+        try:
+            relative = profile_path.resolve().relative_to(root.resolve()).as_posix()
+        except (OSError, RuntimeError, ValueError):
+            relative = ""
+        if relative:
+            candidates.append((relative, profile_path))
+    config = context.config
+    if config is not None:
+        for field_name in _CONFIG_LINKED_FIELDS:
+            linked = _safe_config_relative(root, getattr(config, field_name, None))
+            if linked is None:
+                continue
+            try:
+                relative = linked.resolve().relative_to(root.resolve()).as_posix()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            candidates.append((relative, linked))
+    for relative in _ROOT_TEMPLATE_FILES:
+        add_relative(relative)
+    root_dir = root / "root"
+    if root_dir.is_dir():
+        self_hosted = (root_dir / "self-hosted.json").is_file()
+        try:
+            entries = sorted(root_dir.iterdir(), key=lambda item: item.name)
+        except OSError:
+            entries = []
+        for entry in entries[:200]:
+            if entry.suffix.lower() not in {".yaml", ".yml", ".json"}:
+                continue
+            if self_hosted and ".example." in entry.name:
+                continue
+            if not entry.is_file():
+                continue
+            candidates.append((f"root/{entry.name}", entry))
+    unique: list[tuple[str, Path]] = []
+    seen: set[str] = set()
+    for relative, path in candidates:
+        if relative in seen:
+            continue
+        seen.add(relative)
+        unique.append((relative, path))
+    return unique
+
+
+def _template_issues(root: Path, context: UiContext) -> list[dict[str, Any]]:
+    issues: list[dict[str, Any]] = []
+    for relative, path in _template_scan_paths(root, context):
+        text = _read_text(path)
+        if text is None:
+            continue
+        tokens = _placeholder_tokens(text)
+        if not tokens:
+            continue
+        shown = ", ".join(tokens[:10])
+        if len(tokens) > 10:
+            shown += ", ..."
+        issues.append(
+            {
+                "path": relative,
+                "tokens": tokens[:50],
+                "message": (
+                    f"{relative} still contains REPLACE_WITH placeholders: {shown}"
+                ),
+            }
+        )
+        if len(issues) >= _MAX_TEMPLATE_ISSUES:
+            break
+    return issues
 
 
 def _test_command(
@@ -506,7 +701,12 @@ def _safe_check_name(value: Any) -> str | None:
         return None
     if any(char in text for char in "\r\n\0"):
         return None
-    if "${{" in text or _ABSOLUTE_PATH.search(text) or _SECRET_LIKE.search(text):
+    if (
+        "${{" in text
+        or _has_placeholder(text)
+        or _ABSOLUTE_PATH.search(text)
+        or _SECRET_LIKE.search(text)
+    ):
         return None
     return text
 
@@ -949,8 +1149,11 @@ def _project_test_command(
     return None
 
 
-def _workflow_commands(facts: Iterable[_WorkflowFacts]) -> dict[str, str | None]:
-    selected: dict[str, str | None] = {"test": None, "build": None, "static": None}
+def _workflow_command_lists(
+    facts: Iterable[_WorkflowFacts],
+) -> dict[str, list[str]]:
+    selected: dict[str, list[str]] = {"test": [], "build": [], "static": []}
+    seen: set[tuple[str, str]] = set()
     patterns = (
         ("test", _TEST_COMMAND),
         ("build", _BUILD_COMMAND),
@@ -964,9 +1167,73 @@ def _workflow_commands(facts: Iterable[_WorkflowFacts]) -> dict[str, str | None]
             if command is None:
                 continue
             for name, pattern in patterns:
-                if selected[name] is None and pattern.search(command):
-                    selected[name] = command
+                if not pattern.search(command):
+                    continue
+                key = (name, command)
+                if key in seen:
+                    continue
+                seen.add(key)
+                if len(selected[name]) < _MAX_SUGGESTIONS:
+                    selected[name].append(command)
     return selected
+
+
+def _workflow_commands(facts: Iterable[_WorkflowFacts]) -> dict[str, str | None]:
+    lists = _workflow_command_lists(facts)
+    return {
+        name: (commands[0] if commands else None)
+        for name, commands in lists.items()
+    }
+
+
+def _source_paths_from_commands(
+    root: Path, commands: Iterable[str]
+) -> list[str]:
+    paths: list[str] = []
+    seen: set[str] = set()
+    try:
+        root_resolved = root.resolve()
+    except OSError:
+        return paths
+    for command in commands:
+        try:
+            tokens = shlex.split(command)
+        except ValueError:
+            continue
+        for raw_token in tokens:
+            token = raw_token.strip("'\"")
+            if (
+                not token
+                or token.startswith("-")
+                or "=" in token
+                or _ABSOLUTE_PATH.search(token)
+                or _SECRET_LIKE.search(token)
+            ):
+                continue
+            if any(char in token for char in "\r\n\0:*?[]{}<>|;&$`"):
+                continue
+            normalized = token.replace("\\", "/").rstrip("/")
+            if normalized in {"", ".", "./"} or normalized.startswith(("~", "/")):
+                continue
+            parts = [part for part in normalized.split("/") if part not in ("", ".")]
+            if not parts or any(part == ".." for part in parts):
+                continue
+            candidate = root.joinpath(*parts)
+            try:
+                if candidate.is_symlink():
+                    continue
+                if not (candidate.is_file() or candidate.is_dir()):
+                    continue
+                relative = candidate.resolve().relative_to(root_resolved).as_posix()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if relative in {"", "."} or relative in seen:
+                continue
+            seen.add(relative)
+            paths.append(relative)
+            if len(paths) >= _MAX_SOURCE_PATHS:
+                return paths
+    return paths
 
 
 def _verification_ci_checks(
@@ -999,6 +1266,8 @@ def _verification_requirements(
     context: UiContext,
     language: str | None,
     package: Mapping[str, Any] | None,
+    *,
+    template_issues: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     pyproject = _pyproject_document(root)
     facts = _workflow_facts(root)
@@ -1007,33 +1276,216 @@ def _verification_requirements(
     )
     runtime = _verification_runtime(root, language, pyproject, matrix_versions)
     lockfiles = _lockfiles(root)
-    commands: dict[str, str | None] = {
-        "test": _profile_command(context, "tests"),
-        "build": _profile_command(context, "build"),
-        "static": _profile_command(context, "static"),
+
+    _profile_rel, profile_document = _profile_document(context)
+    profile_commands: dict[str, str | None] = {
+        "test": None,
+        "build": None,
+        "static": None,
     }
-    for name, command in _workflow_commands(facts).items():
-        if commands[name] is None:
-            commands[name] = command
+    profile_placeholder_phases: list[tuple[str, str, list[str]]] = []
+    profile_invalid_phases: list[tuple[str, str, str]] = []
+    profile_declared_phases: set[str] = set()
+    if profile_document is not None:
+        phases = profile_document.get("phases")
+        if isinstance(phases, Mapping):
+            for raw_phase, raw_value in phases.items():
+                if not isinstance(raw_phase, str) or not isinstance(raw_value, Mapping):
+                    continue
+                profile_declared_phases.add(raw_phase)
+                command_value = raw_value.get("command")
+                tokens = _placeholder_tokens(command_value)
+                target = {
+                    "tests": "test",
+                    "test": "test",
+                    "static": "static",
+                    "build": "build",
+                }.get(raw_phase)
+                field = (
+                    f"commands.{target}"
+                    if target is not None
+                    else f"phases.{raw_phase}.command"
+                )
+                if tokens:
+                    profile_placeholder_phases.append((raw_phase, field, tokens))
+                    continue
+                safe = _safe_command(command_value)
+                if safe is None:
+                    kind = (
+                        "missing"
+                        if not isinstance(command_value, str)
+                        or not command_value.strip()
+                        else "invalid"
+                    )
+                    profile_invalid_phases.append((raw_phase, field, kind))
+                    continue
+                if target is not None and profile_commands[target] is None:
+                    profile_commands[target] = safe
+
+    ci_lists = _workflow_command_lists(facts)
+    commands = dict(profile_commands)
+    for name in ("test", "build", "static"):
+        if commands[name] is None and ci_lists[name]:
+            commands[name] = ci_lists[name][0]
     if commands["test"] is None:
         commands["test"] = _project_test_command(root, language, package)
 
+    issues = (
+        template_issues
+        if template_issues is not None
+        else _template_issues(root, context)
+    )
+    missing: list[dict[str, str]] = []
+    blocking_missing: list[dict[str, str]] = []
     reasons: list[str] = []
+
+    def add_reason(message: str) -> None:
+        if message and message not in reasons:
+            reasons.append(message)
+
+    def add_missing(
+        code: str, field: str, message: str, *, blocking: bool
+    ) -> None:
+        entry = {"code": code, "field": field, "message": message}
+        if blocking:
+            blocking_missing.append(entry)
+        else:
+            missing.append(entry)
+
+    for issue in issues:
+        add_missing(
+            "template_placeholder",
+            str(issue.get("path", "")),
+            str(issue.get("message", "template placeholders remain")),
+            blocking=False,
+        )
+    for phase_key, field, tokens in profile_placeholder_phases:
+        message = (
+            f"profile {phase_key} command is still a placeholder: "
+            + ", ".join(tokens)
+        )
+        add_missing("placeholder_command", field, message, blocking=True)
+        add_reason(f"profile {phase_key} command is still a placeholder")
+    for phase_key, field, kind in profile_invalid_phases:
+        if kind == "missing":
+            message = f"profile {phase_key} phase has no command"
+            code = "missing_profile_command"
+        else:
+            message = f"profile {phase_key} command is unsafe or invalid"
+            code = "invalid_profile_command"
+        add_missing(code, field, message, blocking=True)
+        add_reason(message)
+
+    runtime_reason: str | None = None
     if runtime["language"] == "unknown":
-        reasons.append("unknown project language")
+        runtime_reason = "unknown project language"
+        add_missing(
+            "unknown_language",
+            "runtime.language",
+            runtime_reason,
+            blocking=True,
+        )
     elif runtime["language"] == "python" and not runtime["versions"]:
-        reasons.append(
+        runtime_reason = (
             "Python version not found in pyproject.toml, .python-version, or CI matrix"
         )
+        add_missing(
+            "missing_runtime_version",
+            "runtime.versions",
+            runtime_reason,
+            blocking=True,
+        )
     elif runtime["source"] == "unknown":
-        reasons.append("runtime version not found in project files")
-    if commands["test"] is None:
-        reasons.append(
-            "no test command found in config, CI workflows, or project files"
+        runtime_reason = "runtime version not found in project files"
+        add_missing(
+            "missing_runtime_version",
+            "runtime.versions",
+            runtime_reason,
+            blocking=True,
+        )
+    if runtime_reason is not None:
+        add_reason(runtime_reason)
+        add_missing(
+            "runner_requirements_unresolved",
+            "runtime",
+            f"runner runtime requirements are unresolved: {runtime_reason}",
+            blocking=True,
         )
 
+    if commands["test"] is None:
+        message = (
+            "no test command found in config, CI workflows, or project files"
+        )
+        add_reason(message)
+        add_missing("missing_test_command", "commands.test", message, blocking=True)
+    if "static" in profile_declared_phases and commands["static"] is None:
+        message = "profile declares a static phase but no usable static command was found"
+        add_reason(message)
+        add_missing(
+            "missing_static_command", "commands.static", message, blocking=True
+        )
+
+    ci_build_evidence = any(
+        not _INSTALL_COMMAND.search(raw)
+        and not _has_placeholder(raw)
+        and _BUILD_COMMAND.search(raw)
+        for fact in facts
+        for raw in fact.commands
+    )
+    if commands["build"] is None:
+        if "build" in profile_declared_phases or ci_build_evidence:
+            message = (
+                "build command is required by the verification profile or "
+                "project CI but no usable command was found"
+            )
+            add_reason(message)
+            add_missing(
+                "missing_build_command",
+                "commands.build",
+                message,
+                blocking=True,
+            )
+        else:
+            add_missing(
+                "missing_build_command",
+                "commands.build",
+                "warning: no build command detected; build is optional unless "
+                "the project defines one",
+                blocking=False,
+            )
+    if not any(ci_lists.values()):
+        add_missing(
+            "no_ci_commands",
+            "ci_workflows",
+            "no CI verification commands found in .github/workflows; "
+            "define commands in the profile or project CI",
+            blocking=False,
+        )
+
+    suggestion_lists = {
+        name: list(values) for name, values in ci_lists.items()
+    }
+    for name in ("test", "static", "build"):
+        command = commands[name]
+        if not suggestion_lists[name] and command is not None:
+            suggestion_lists[name].append(command)
+        deduped: list[str] = []
+        seen_commands: set[str] = set()
+        for command in suggestion_lists[name]:
+            if command in seen_commands:
+                continue
+            seen_commands.add(command)
+            deduped.append(command)
+        suggestion_lists[name] = deduped[:_MAX_SUGGESTIONS]
+    source_commands: list[str] = []
+    for name in ("static", "test", "build"):
+        source_commands.extend(suggestion_lists[name])
+        source_commands.extend(ci_lists[name])
+    source_paths = _source_paths_from_commands(root, source_commands)
+
     ready = (
-        runtime["language"] != "unknown"
+        not blocking_missing
+        and runtime["language"] != "unknown"
         and runtime["source"] != "unknown"
         and commands["test"] is not None
     )
@@ -1043,6 +1495,13 @@ def _verification_requirements(
         "dependency_manager": _dependency_manager(root, pyproject, lockfiles),
         "lockfiles": lockfiles,
         "commands": commands,
+        "missing": [*blocking_missing, *missing],
+        "suggestions": {
+            "static": suggestion_lists["static"],
+            "test": suggestion_lists["test"],
+            "build": suggestion_lists["build"],
+            "source": source_paths[:_MAX_SOURCE_PATHS],
+        },
         "matrix": [{"python": version} for version in matrix_versions],
         "ci_checks": _verification_ci_checks(context, facts),
         "ready": ready,
@@ -1059,7 +1518,7 @@ def _root_present(root: Path) -> bool:
             document = json.loads(text)
         except json.JSONDecodeError:
             continue
-        if isinstance(document, Mapping):
+        if isinstance(document, Mapping) and not _value_has_placeholder(document):
             return True
     return False
 
@@ -1070,19 +1529,47 @@ def _apps(root: Path) -> list[str]:
         return []
     apps: list[str] = []
     seen: set[str] = set()
+    current_slug: str | None = None
+    current_block = False
+    current_invalid = False
+
+    def flush() -> None:
+        nonlocal current_slug, current_block, current_invalid
+        if (
+            current_block
+            and current_slug is not None
+            and not current_invalid
+            and current_slug not in seen
+            and len(apps) < _MAX_APPS
+        ):
+            seen.add(current_slug)
+            apps.append(current_slug)
+        current_slug = None
+        current_block = False
+        current_invalid = False
+
     for raw in text.splitlines():
-        line = raw.strip()
-        if line.startswith("-"):
-            line = line[1:].strip()
-        if not line.startswith("slug:"):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
             continue
-        value = line.split(":", 1)[1].strip().strip("'\"")
-        if _APP_SLUG.fullmatch(value) is None or value in seen:
+        if stripped.startswith("-"):
+            flush()
+            current_block = True
+            body = stripped[1:].strip()
+        elif current_block:
+            body = stripped
+        else:
             continue
-        seen.add(value)
-        apps.append(value)
-        if len(apps) >= _MAX_APPS:
-            break
+        if _has_placeholder(body):
+            current_invalid = True
+        if body.startswith("slug:"):
+            value = body.split(":", 1)[1].strip().strip("'\"")
+            if _APP_SLUG.fullmatch(value) is None or _has_placeholder(value):
+                current_slug = None
+                current_invalid = True
+            else:
+                current_slug = value
+    flush()
     return apps
 
 
@@ -1155,7 +1642,24 @@ def _reviewer_count(context: UiContext) -> int:
     config = context.config
     if config is None:
         return 0
-    return len(config.reviewers)
+    count = 0
+    for reviewer in config.reviewers:
+        fields = (
+            getattr(reviewer, "seat", None),
+            getattr(reviewer, "principal", None),
+            getattr(reviewer, "adapter", None),
+            getattr(reviewer, "vendor", None),
+            getattr(reviewer, "model_family", None),
+            getattr(reviewer, "framework", None),
+            getattr(reviewer, "context", None),
+        )
+        commands = getattr(reviewer, "command", ()) or ()
+        if any(_has_placeholder(value) for value in fields):
+            continue
+        if any(_has_placeholder(value) for value in commands):
+            continue
+        count += 1
+    return count
 
 
 def _git_dirs(root: Path) -> tuple[Path | None, Path | None]:
@@ -1343,8 +1847,9 @@ def build_detection(context: UiContext, entry: RepoEntry) -> dict[str, Any]:
     full_name = _repository_full_name(context, entry, state)
     package = _package_document(root)
     language = _detect_language(root, package)
+    template_issues = _template_issues(root, context)
     root_present = _root_present(root)
-    configured = context.config is not None
+    configured = context.config is not None and not template_issues
     return {
         "schema": DETECTION_SCHEMA,
         "repo": {
@@ -1360,7 +1865,13 @@ def build_detection(context: UiContext, entry: RepoEntry) -> dict[str, Any]:
         "dirty": state.dirty,
         "language": language,
         "test_command": _test_command(root, context, language, package),
-        "verification": _verification_requirements(root, context, language, package),
+        "verification": _verification_requirements(
+            root,
+            context,
+            language,
+            package,
+            template_issues=template_issues,
+        ),
         "ci_checks": _ci_checks(context, root),
         "change_harness": {
             "configured": configured,
@@ -1368,6 +1879,7 @@ def build_detection(context: UiContext, entry: RepoEntry) -> dict[str, Any]:
             "reviewer_count": _reviewer_count(context),
             "apps": _apps(root),
             "protected_branch": _configured_branch(context, state),
+            "template_issues": template_issues,
         },
         "next_action": (
             "view_status" if configured and root_present else "start_setup"

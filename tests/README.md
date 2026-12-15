@@ -115,16 +115,18 @@ When any of these lands, add a tiered test under `tests/unit`, `tests/contract`
 or `tests/integration` and remove its row. Do not add a passing test for absent
 behavior.
 
-Mutation status: the bounded `local_ui/workspace.py` mutmut audit is now
-reproducible and trusted for that module. The focused run proves the tests
-import the generated `mutants/` tree (`test_mutation_import_provenance`), kills a
-known UTC mutant, and reports **546 killed / 48 survived / 0 no-tests** out of
-594 generated mutants. The survivors are triaged as equivalent or unreachable on
-the covered paths. Commands, the proof mutant and the full survivor triage are
-in `tests/mutation/README.md`. This is a bounded module audit, not a
-whole-project mutation score. Mutation stays an optional extra
-(`pip install "mutmut>=3.10,<4"`; see the `mutation` extra) and is never a normal
-test dependency.
+Mutation status: the bounded `local_ui/workspace.py` and
+`root/c0_approval.py` mutmut audit is reproducible and trusted for those
+modules. The focused run proves the tests import the generated `mutants/` tree
+(`test_mutation_import_provenance`), kills a known UTC mutant, and reports
+**715 killed / 52 survived / 0 no-tests** out of 767 generated mutants
+(workspace: 546/48; C0 approval: 169/4). The workspace survivors are triaged as
+equivalent or unreachable on the covered paths; the four C0 survivors are
+equivalent `Z`-normalization mutants on Python 3.12. Commands, proof mutants and
+the full survivor triage are in `tests/mutation/README.md`. This remains a
+bounded module audit, not a whole-project mutation score. Mutation stays an
+optional extra (`pip install "mutmut>=3.10,<4"`; see the `mutation` extra) and is
+never a normal test dependency.
 
 ## Release matrix
 

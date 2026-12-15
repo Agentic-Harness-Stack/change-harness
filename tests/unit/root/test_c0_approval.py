@@ -133,6 +133,228 @@ class C0ApprovalTests(unittest.TestCase):
         errors = verify_c0_approval(self.payload, self.proofs, _verify, nonce_store=store)
         self.assertTrue(any("nonce" in error for error in errors))
 
+    def _proofs_for(self, payload: dict) -> list[C0Proof]:
+        data = canonical_payload(payload)
+        return [
+            C0Proof("root", "root1", self.public["root1"], _sign(self.private["root1"], data)),
+            C0Proof("root", "root2", self.public["root2"], _sign(self.private["root2"], data)),
+            C0Proof(
+                "c0-seat",
+                "seat1-key",
+                self.public["seat1"],
+                _sign(self.private["seat1"], data),
+                "seat1",
+                "principal1",
+            ),
+            C0Proof(
+                "c0-seat",
+                "seat2-key",
+                self.public["seat2"],
+                _sign(self.private["seat2"], data),
+                "seat2",
+                "principal2",
+            ),
+        ]
+
+    def test_canonical_payload_is_compact_and_key_sorted(self) -> None:
+        self.assertEqual(
+            canonical_payload({"b": 1, "a": {"d": 2, "c": 3}}),
+            b'{"a":{"c":3,"d":2},"b":1}',
+        )
+
+    def test_each_missing_payload_field_is_named(self) -> None:
+        for field in (
+            "repo",
+            "base_sha",
+            "head_sha",
+            "candidate_tree",
+            "policy_digest",
+            "epoch",
+            "c0_paths_digest",
+            "evidence_collection_digest",
+            "evidence_summary_digest",
+            "nonce",
+            "issued_at",
+            "expires_at",
+        ):
+            payload = dict(self.payload)
+            payload.pop(field)
+            self.assertEqual(
+                verify_c0_approval(payload, [], _verify),
+                [f"missing payload field: {field}"],
+            )
+
+    def test_zulu_timestamps_are_accepted(self) -> None:
+        now = datetime.now(timezone.utc)
+        payload = dict(self.payload)
+        payload["issued_at"] = (now - timedelta(minutes=1)).isoformat().replace("+00:00", "Z")
+        payload["expires_at"] = (now + timedelta(minutes=1)).isoformat().replace("+00:00", "Z")
+        self.assertEqual(
+            verify_c0_approval(payload, self._proofs_for(payload), _verify, now=now),
+            [],
+        )
+
+    def test_timestamp_parse_and_boundary_rules(self) -> None:
+        invalid = dict(self.payload)
+        invalid["issued_at"] = "not-a-date"
+        self.assertEqual(
+            verify_c0_approval(invalid, self.proofs, _verify),
+            ["issued_at/expires_at are not ISO-8601"],
+        )
+
+        now = datetime.now(timezone.utc)
+        expired = dict(self.payload)
+        expired["issued_at"] = (now - timedelta(minutes=2)).isoformat()
+        expired["expires_at"] = now.isoformat()
+        self.assertEqual(
+            verify_c0_approval(expired, self._proofs_for(expired), _verify, now=now),
+            ["C0 approval is expired"],
+        )
+
+        equal_issued = dict(self.payload)
+        equal_issued["issued_at"] = now.isoformat()
+        equal_issued["expires_at"] = (now + timedelta(minutes=1)).isoformat()
+        self.assertEqual(
+            verify_c0_approval(
+                equal_issued, self._proofs_for(equal_issued), _verify, now=now
+            ),
+            [],
+        )
+
+        equal_expiry = dict(self.payload)
+        equal_expiry["issued_at"] = (now + timedelta(seconds=1)).isoformat()
+        equal_expiry["expires_at"] = (now + timedelta(seconds=1)).isoformat()
+        errors = verify_c0_approval(
+            equal_expiry, self._proofs_for(equal_expiry), _verify, now=now
+        )
+        self.assertIn("C0 approval is not yet valid", errors)
+        self.assertIn("expires_at must be after issued_at", errors)
+
+    def test_unknown_role_and_threshold_errors_are_specific(self) -> None:
+        unknown = [
+            *self.proofs,
+            C0Proof(
+                "other",
+                "other-key",
+                self.public["root1"],
+                self.proofs[0].signature,
+            ),
+        ]
+        self.assertIn("unknown proof role", verify_c0_approval(self.payload, unknown, _verify))
+        self.assertIn(
+            "root threshold not met",
+            verify_c0_approval(self.payload, self.proofs[:1] + self.proofs[2:], _verify),
+        )
+        self.assertIn(
+            "C0 seat threshold not met",
+            verify_c0_approval(self.payload, self.proofs[:2] + self.proofs[2:3], _verify),
+        )
+
+    def test_duplicate_identities_are_specific(self) -> None:
+        one_root, second_root, first_seat, second_seat = self.proofs
+        duplicate_root_key = C0Proof(
+            "root", "root1", second_root.public_key, second_root.signature
+        )
+        self.assertIn(
+            "root key ids are not distinct",
+            verify_c0_approval(
+                self.payload, [one_root, duplicate_root_key, first_seat, second_seat], _verify
+            ),
+        )
+        duplicate_root_public = C0Proof(
+            "root", "root2", one_root.public_key, second_root.signature
+        )
+        self.assertIn(
+            "root public keys are not distinct",
+            verify_c0_approval(
+                self.payload, [one_root, duplicate_root_public, first_seat, second_seat], _verify
+            ),
+        )
+        duplicate_seat_key = C0Proof(
+            "c0-seat",
+            "seat1-key",
+            second_seat.public_key,
+            second_seat.signature,
+            "seat2",
+            "principal2",
+        )
+        self.assertIn(
+            "C0 seat key ids are not distinct",
+            verify_c0_approval(
+                self.payload, [one_root, second_root, first_seat, duplicate_seat_key], _verify
+            ),
+        )
+        duplicate_seat_public = C0Proof(
+            "c0-seat",
+            "seat2-key",
+            first_seat.public_key,
+            second_seat.signature,
+            "seat2",
+            "principal2",
+        )
+        self.assertIn(
+            "C0 seat public keys are not distinct",
+            verify_c0_approval(
+                self.payload, [one_root, second_root, first_seat, duplicate_seat_public], _verify
+            ),
+        )
+        duplicate_seat_id = C0Proof(
+            "c0-seat",
+            "seat2-key",
+            second_seat.public_key,
+            second_seat.signature,
+            "seat1",
+            "principal2",
+        )
+        self.assertIn(
+            "C0 seat ids are not distinct",
+            verify_c0_approval(
+                self.payload, [one_root, second_root, first_seat, duplicate_seat_id], _verify
+            ),
+        )
+        duplicate_principal = C0Proof(
+            "c0-seat",
+            "seat2-key",
+            second_seat.public_key,
+            second_seat.signature,
+            "seat2",
+            "principal1",
+        )
+        self.assertIn(
+            "C0 seat principals are not distinct",
+            verify_c0_approval(
+                self.payload, [one_root, second_root, first_seat, duplicate_principal], _verify
+            ),
+        )
+        missing_seat = C0Proof(
+            "c0-seat",
+            "seat2-key",
+            second_seat.public_key,
+            second_seat.signature,
+            None,
+            "principal2",
+        )
+        self.assertIn(
+            "C0 seat proof lacks seat/principal",
+            verify_c0_approval(
+                self.payload, [one_root, second_root, first_seat, missing_seat], _verify
+            ),
+        )
+
+    def test_nonce_store_is_bound_to_the_payload_nonce(self) -> None:
+        second = dict(self.payload)
+        second["nonce"] = "nonce-2"
+        second_proofs = self._proofs_for(second)
+        store = InMemoryNonceStore()
+        self.assertEqual(
+            verify_c0_approval(self.payload, self.proofs, _verify, nonce_store=store), []
+        )
+        self.assertEqual(
+            verify_c0_approval(second, second_proofs, _verify, nonce_store=store), []
+        )
+        errors = verify_c0_approval(second, second_proofs, _verify, nonce_store=store)
+        self.assertEqual(errors, ["C0 approval nonce was already consumed"])
+
 
 if __name__ == "__main__":
     unittest.main()

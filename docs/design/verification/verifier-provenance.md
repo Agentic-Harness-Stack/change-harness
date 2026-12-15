@@ -250,9 +250,13 @@ after the v0 loop works.
 
 ## 10. Current / target boundary
 
-- **Current**: trusted main workflow + App-owned check, but no verifier-run
-  provenance, builder pin, runner digest, or invocation binding. Do not call the
-  current workflow "proven verifier".
+- **Current**: trusted main workflow + App-owned check. The merge path now
+  requires the configured adjudicator App id/installation, a same-head
+  `change-harness/verdict` whose `external_id` matches the signed report, the
+  signed report/permit bundles, and the candidate head/tree binding. Shadow mode
+  publishes only `change-harness/shadow`/`neutral`. There is still no
+  verifier-run provenance, builder pin, runner digest, or invocation binding, so
+  do not call the current workflow "proven verifier".
 - **Target**: observer-signed provenance required for enforce; pinned builder/
   runner; signature/storage; coverage; binding into DecisionReceipt/Permit/
   ledger.

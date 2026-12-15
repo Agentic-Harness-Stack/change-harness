@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -25,6 +25,40 @@ import urllib.request
 REPO = "Agentic-Harness-Stack/change-harness"
 API = "https://api.github.com/repos/" + REPO
 PASSING = {"success", "skipped", "neutral"}
+VERDICT_CHECK = "change-harness/verdict"
+
+
+def verdict_provenance_error(run: dict, expected_app_id: int | None) -> str | None:
+    """Refuse a verdict check that is only a matching context name.
+
+    The check-runs API exposes the authoring App. An operator merge must not
+    accept `change-harness/verdict` merely because that string is present; the
+    App id and a non-empty external binding are the minimum provenance a client
+    can see without the signed report/permit pairing used by the gate merger.
+    """
+
+    if run.get("name") != VERDICT_CHECK:
+        return None
+    app = run.get("app")
+    if not isinstance(app, dict):
+        return "verdict check has no adjudicator App identity"
+    app_id = app.get("id")
+    if isinstance(app_id, bool) or not isinstance(app_id, int) or app_id <= 0:
+        return "verdict check has no valid adjudicator App id"
+    if expected_app_id is None:
+        return (
+            "CHANGE_HARNESS_ADJUDICATOR_APP_ID is required when a "
+            "change-harness/verdict check is present"
+        )
+    if app_id != expected_app_id:
+        return (
+            "verdict check was authored by App %s, not the configured "
+            "adjudicator App %s" % (app_id, expected_app_id)
+        )
+    external_id = run.get("external_id")
+    if not isinstance(external_id, str) or not external_id.strip():
+        return "verdict check has no external_id binding to a signed report/permit"
+    return None
 
 
 def _token() -> str:
@@ -98,6 +132,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
+        "--expected-verdict-app-id",
+        type=int,
+        default=(
+            int(os.environ["CHANGE_HARNESS_ADJUDICATOR_APP_ID"])
+            if os.environ.get("CHANGE_HARNESS_ADJUDICATOR_APP_ID", "").isdigit()
+            else None
+        ),
+        help=(
+            "App id allowed to author change-harness/verdict; defaults to "
+            "CHANGE_HARNESS_ADJUDICATOR_APP_ID"
+        ),
+    )
+    parser.add_argument(
         "--accept-unstarted",
         action="store_true",
         help=(
@@ -120,7 +167,6 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         runs = _checks(token, pr["head"]["sha"])
         unfinished = [r for r in runs if r.get("status") != "completed"]
-        failed = [r for r in runs if r.get("conclusion") not in PASSING]
         if not unfinished:
             break
         print("waiting: %d/%d checks unfinished" % (len(unfinished), len(runs)), flush=True)
@@ -132,6 +178,12 @@ def main(argv: list[str] | None = None) -> int:
 
     for run in runs:
         print("  %-34s %-10s %s" % (run.get("name"), run.get("status"), run.get("conclusion")))
+
+    for run in runs:
+        reason = verdict_provenance_error(run, args.expected_verdict_app_id)
+        if reason is not None:
+            print("REFUSING: %s" % reason)
+            return 1
 
     unfinished = [r["name"] for r in runs if r.get("status") != "completed"]
     if unfinished:

@@ -1590,6 +1590,144 @@ td code {
   overflow-wrap: anywhere;
 }
 
+.verification-command-placeholder {
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.configuration-check {
+  min-width: 0;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.configuration-check-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.configuration-check-head h5 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 680;
+}
+
+.configuration-check-list {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.configuration-check-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.configuration-check-mark {
+  flex: 0 0 auto;
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.configuration-check-ok {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.configuration-check-optional {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.configuration-check-optional > p {
+  margin-bottom: 6px;
+  color: var(--faint-ink);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.configuration-optional-list {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.configuration-optional-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.configuration-suggestions,
+.configuration-suggestions-empty {
+  margin-top: 10px;
+}
+
+.configuration-suggestions {
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+
+.configuration-suggestions > p {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.configuration-suggestions ul {
+  display: grid;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.configuration-suggestions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.configuration-suggestions code {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.configuration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .input,
 .select {
   height: 36px;

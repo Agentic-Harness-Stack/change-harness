@@ -27,7 +27,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -39,8 +39,19 @@ DEFAULT_TOKEN_ENV = "GITHUB_TOKEN"
 DEFAULT_BRANCH = "main"
 DEFAULT_ENVIRONMENT = "admission"
 REQUIRED_CHECK = "change-harness/verdict"
+APP_BOUND_CHECKS = frozenset(
+    {
+        REQUIRED_CHECK,
+        "change-harness/root-approval",
+        "root-approval",
+    }
+)
 MANAGED_RULESET_NAME = "change-harness-gate"
 SCHEMA = "change-harness/github-settings/v0.1"
+MISSING_APP_ID_BLOCKER = (
+    "app.app_id is required so required checks are bound to the adjudicator App; "
+    "set app.app_id in change-harness.yaml (GitHub ruleset integration_id)"
+)
 
 
 class GitHubSettingsError(RuntimeError):
@@ -165,6 +176,13 @@ def load_config(path: Path | str) -> SettingsConfig:
         raise ConfigError(str(exc)) from None
     if config.repository is None:
         raise ConfigError("repository is required")
+    if config.app.app_id is None:
+        raise ConfigError(MISSING_APP_ID_BLOCKER)
+    if config.app.app_id <= 0:
+        raise ConfigError(
+            "app.app_id must be a positive integer to bind required checks "
+            "to the adjudicator App"
+        )
     return SettingsConfig(
         repository=config.repository,
         branch=config.branch,
@@ -221,6 +239,7 @@ class SettingsPlan:
 @dataclass
 class _CurrentSettings:
     checks: set[str]
+    check_apps: dict[str, int | None] = field(default_factory=dict)
     non_fast_forward: bool = False
     deletion: bool = False
     linear_history: bool = False
@@ -254,6 +273,119 @@ def _check_contexts(parameters: Any) -> set[str]:
     return contexts
 
 
+def _validated_app_id(value: Any, label: str = "app.app_id") -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise GitHubSettingsError(
+            f"{label} must be a positive integer to bind required checks to an App"
+        )
+    return value
+
+
+def _config_app_id(config: SettingsConfig) -> int:
+    if config.app_id is None:
+        raise GitHubSettingsError(MISSING_APP_ID_BLOCKER)
+    return _validated_app_id(config.app_id)
+
+
+def _record_check(
+    current: _CurrentSettings, context: str, app_id: int | None
+) -> None:
+    if context in current.check_apps and current.check_apps[context] != app_id:
+        raise GitHubSettingsError(
+            f"required check {context!r} has conflicting app bindings; "
+            "repair the ruleset manually"
+        )
+    current.checks.add(context)
+    current.check_apps[context] = app_id
+
+
+def _ruleset_check_bindings(parameters: Any) -> dict[str, int | None]:
+    if not isinstance(parameters, Mapping):
+        return {}
+    values = parameters.get("required_status_checks")
+    if not isinstance(values, list):
+        return {}
+    bindings: dict[str, int | None] = {}
+    for item in values:
+        if not isinstance(item, Mapping):
+            continue
+        context = item.get("context")
+        if not isinstance(context, str):
+            continue
+        integration_id = item.get("integration_id")
+        if integration_id is not None:
+            try:
+                app_id = _validated_app_id(
+                    integration_id,
+                    f"required check {context!r} integration_id",
+                )
+            except GitHubSettingsError:
+                raise GitHubSettingsError(
+                    f"required check {context!r} has an invalid integration_id; "
+                    "repair the ruleset manually"
+                ) from None
+        else:
+            app_id = None
+        if context in bindings and bindings[context] != app_id:
+            raise GitHubSettingsError(
+                f"required check {context!r} has conflicting app bindings; "
+                "repair the ruleset manually"
+            )
+        bindings[context] = app_id
+    return bindings
+
+
+def _branch_protection_check_bindings(
+    status: Mapping[str, Any],
+) -> dict[str, int | None]:
+    bindings: dict[str, int | None] = {}
+    contexts = status.get("contexts")
+    if isinstance(contexts, list):
+        for item in contexts:
+            if isinstance(item, str):
+                bindings.setdefault(item, None)
+    explicit: dict[str, int | None] = {}
+    checks = status.get("checks")
+    if isinstance(checks, list):
+        for item in checks:
+            if not isinstance(item, Mapping):
+                continue
+            context = item.get("context")
+            if not isinstance(context, str):
+                continue
+            app_id = item.get("app_id")
+            if app_id == -1:
+                app_id = None
+            elif app_id is not None:
+                try:
+                    app_id = _validated_app_id(
+                        app_id, f"required check {context!r} app_id"
+                    )
+                except GitHubSettingsError:
+                    raise GitHubSettingsError(
+                        f"branch protection required check {context!r} has an "
+                        "invalid app_id; repair it manually"
+                    ) from None
+            if context in explicit and explicit[context] != app_id:
+                raise GitHubSettingsError(
+                    f"branch protection required check {context!r} has conflicting "
+                    "app bindings; repair it manually"
+                )
+            explicit[context] = app_id
+            bindings[context] = app_id
+    return bindings
+
+
+def _check_satisfied(
+    current: _CurrentSettings, context: str, app_id: int
+) -> bool:
+    if context not in current.checks:
+        return False
+    if context in APP_BOUND_CHECKS:
+        return current.check_apps.get(context) == app_id
+    return True
+
+
 def _ruleset_targets_branch(detail: Mapping[str, Any], branch: str) -> bool:
     conditions = detail.get("conditions")
     if not isinstance(conditions, Mapping):
@@ -280,7 +412,8 @@ def _apply_ruleset(current: _CurrentSettings, detail: Mapping[str, Any], branch:
         rule_type = _rule_type(rule)
         parameters = rule.get("parameters") if isinstance(rule, Mapping) else None
         if rule_type == "required_status_checks":
-            current.checks.update(_check_contexts(parameters))
+            for context, app_id in _ruleset_check_bindings(parameters).items():
+                _record_check(current, context, app_id)
         elif rule_type == "non_fast_forward":
             current.non_fast_forward = True
         elif rule_type == "deletion":
@@ -298,14 +431,8 @@ def _apply_ruleset(current: _CurrentSettings, detail: Mapping[str, Any], branch:
 def _apply_branch_protection(current: _CurrentSettings, body: Mapping[str, Any]) -> None:
     status = body.get("required_status_checks")
     if isinstance(status, Mapping):
-        contexts = status.get("contexts")
-        if isinstance(contexts, list):
-            current.checks.update(item for item in contexts if isinstance(item, str))
-        checks = status.get("checks")
-        if isinstance(checks, list):
-            for item in checks:
-                if isinstance(item, Mapping) and isinstance(item.get("context"), str):
-                    current.checks.add(item["context"])
+        for context, app_id in _branch_protection_check_bindings(status).items():
+            _record_check(current, context, app_id)
     allow_force = body.get("allow_force_pushes")
     if isinstance(allow_force, Mapping) and allow_force.get("enabled") is False:
         current.non_fast_forward = True
@@ -317,18 +444,28 @@ def _apply_branch_protection(current: _CurrentSettings, body: Mapping[str, Any])
         current.linear_history = True
 
 
-def _status_rule(contexts: Sequence[str]) -> dict[str, Any]:
+def _status_rule(
+    contexts: Sequence[str], app_id: int
+) -> dict[str, Any]:
+    app_id = _validated_app_id(app_id)
+    entries: list[dict[str, Any]] = []
+    for context in contexts:
+        entry: dict[str, Any] = {"context": context}
+        if context in APP_BOUND_CHECKS:
+            entry["integration_id"] = app_id
+        entries.append(entry)
     return {
         "type": "required_status_checks",
         "parameters": {
             "strict_required_status_checks_policy": False,
-            "required_status_checks": [{"context": context} for context in contexts],
+            "required_status_checks": entries,
         },
     }
 
 
 def _desired_rules(config: SettingsConfig) -> list[dict[str, Any]]:
-    rules: list[dict[str, Any]] = [_status_rule(config.required_checks)]
+    app_id = _config_app_id(config)
+    rules: list[dict[str, Any]] = [_status_rule(config.required_checks, app_id)]
     if config.block_force_push:
         rules.append({"type": "non_fast_forward"})
     if config.block_deletion:
@@ -377,6 +514,7 @@ def _writable_ruleset(detail: Mapping[str, Any]) -> dict[str, Any]:
 def _merge_ruleset_payload(
     detail: Mapping[str, Any], config: SettingsConfig
 ) -> dict[str, Any]:
+    app_id = _config_app_id(config)
     result = _writable_ruleset(detail)
     result["name"] = MANAGED_RULESET_NAME
     result["target"] = "branch"
@@ -421,7 +559,7 @@ def _merge_ruleset_payload(
         None,
     )
     if status_index is None:
-        rules.append(_status_rule(config.required_checks))
+        rules.append(_status_rule(config.required_checks, app_id))
     else:
         rule = rules[status_index]
         parameters = rule.get("parameters")
@@ -429,12 +567,48 @@ def _merge_ruleset_payload(
             raise GitHubSettingsError(
                 "managed ruleset required_status_checks parameters are malformed; repair it manually"
             )
-        contexts = _check_contexts(parameters)
+        raw_entries = parameters.get("required_status_checks", [])
+        if raw_entries is None:
+            raw_entries = []
+        if not isinstance(raw_entries, list):
+            raise GitHubSettingsError(
+                "managed ruleset required_status_checks entries are malformed; "
+                "repair it manually"
+            )
+        existing_entries: dict[str, dict[str, Any]] = {}
+        for raw_entry in raw_entries:
+            if not isinstance(raw_entry, Mapping):
+                raise GitHubSettingsError(
+                    "managed ruleset required_status_checks entries are malformed; "
+                    "repair it manually"
+                )
+            context = raw_entry.get("context")
+            if not isinstance(context, str):
+                raise GitHubSettingsError(
+                    "managed ruleset required_status_checks entries are malformed; "
+                    "repair it manually"
+                )
+            if context in existing_entries:
+                raise GitHubSettingsError(
+                    f"managed ruleset required check {context!r} appears more than "
+                    "once; repair it manually"
+                )
+            existing_entries[context] = copy.deepcopy(dict(raw_entry))
+        contexts = set(existing_entries)
         for context in config.required_checks:
             contexts.add(context)
-        parameters["required_status_checks"] = [
-            {"context": context} for context in sorted(contexts)
-        ]
+        merged_entries: list[dict[str, Any]] = []
+        for context in sorted(contexts):
+            existing = existing_entries.get(context)
+            if context in APP_BOUND_CHECKS:
+                merged_entries.append(
+                    {"context": context, "integration_id": app_id}
+                )
+            elif existing is not None:
+                merged_entries.append(existing)
+            else:
+                merged_entries.append({"context": context})
+        parameters["required_status_checks"] = merged_entries
         parameters.setdefault("strict_required_status_checks_policy", False)
 
     present = {_rule_type(rule) for rule in rules}
@@ -486,6 +660,18 @@ class GitHubSettingsClient:
         blockers: list[str] = []
         warnings: list[str] = []
         checks: list[SettingsCheck] = []
+        if self._config.app_id is None:
+            return SettingsPlan(
+                blockers=(MISSING_APP_ID_BLOCKER,),
+                checks=(
+                    SettingsCheck(
+                        "required-check-app-binding",
+                        False,
+                        "app.app_id is missing; required checks cannot be App-bound",
+                    ),
+                ),
+            )
+        _config_app_id(self._config)
         self._require_repository()
         self._plan_app(actions, blockers, checks)
         self._plan_environment(actions, blockers, checks)
@@ -827,6 +1013,17 @@ class GitHubSettingsClient:
         warnings: list[str],
         checks: list[SettingsCheck],
     ) -> None:
+        if self._config.app_id is None:
+            blockers.append(MISSING_APP_ID_BLOCKER)
+            checks.append(
+                SettingsCheck(
+                    "required-check-app-binding",
+                    False,
+                    "app.app_id is missing; required checks cannot be App-bound",
+                )
+            )
+            return
+        app_id = _config_app_id(self._config)
         entries, rulesets_available = self._load_ruleset_entries(warnings)
 
         managed_detail: Mapping[str, Any] | None = None
@@ -881,7 +1078,9 @@ class GitHubSettingsClient:
             )
 
         missing_checks = [
-            check for check in self._config.required_checks if check not in current.checks
+            check
+            for check in self._config.required_checks
+            if not _check_satisfied(current, check, app_id)
         ]
         missing_rules: list[str] = []
         if self._config.block_force_push and not current.non_fast_forward:

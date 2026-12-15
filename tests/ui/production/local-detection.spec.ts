@@ -9,8 +9,12 @@ import {
   type StartedFixture
 } from "../fixtures/production";
 import {
+  PPT_FORGE_PLACEHOLDER_DETECTION,
+  ROOT_APPS_PLACEHOLDER_DETECTION,
+  VERIFICATION_CLEAN_CONFIG,
   VERIFICATION_DETECTION,
   VERIFICATION_LOCAL_UNHOSTED,
+  VERIFICATION_MISSING_SUGGESTIONS,
   VERIFICATION_MISSING_TEST,
   VERIFICATION_NOT_READY,
   VERIFICATION_RUNNER_INCOMPATIBLE
@@ -298,13 +302,13 @@ test.describe("verification configuration card", () => {
     await expect(advanced).toHaveAttribute("open");
     await expect(advanced).toContainText("sha256:0123456789abcdef");
 
-    await expect(block.locator("input, textarea, select, button")).toHaveCount(0);
+    await expect(block.locator("input, textarea, select")).toHaveCount(0);
     await expect(page.locator("#view").getByText("保护已生效", { exact: true })).toHaveCount(0);
     await expectNoHorizontalScroll(page, "verification configuration card");
     await expectNoSeriousAxeViolations(page, "verification configuration card");
   });
 
-  test("shows 验证要求待补充 and the R0/shadow guidance when fields are absent", async ({ page }) => {
+  test("shows 配置检查 with concrete missing items when verification fields are absent", async ({ page }) => {
     await page.route(DETECTION_GLOB, (route) =>
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(DETECTED) })
     );
@@ -312,18 +316,24 @@ test.describe("verification configuration card", () => {
 
     const block = page.locator(".verification-config-card");
     await expect(block.getByRole("heading", { name: "验证配置（自动）", exact: true })).toBeVisible();
-    await expect(block.getByText("需补充", { exact: true })).toBeVisible();
-    await expect(block).toContainText("验证要求待补充");
+    await expect(block.getByText("配置未完成", { exact: true })).toBeVisible();
+    await expect(block.getByRole("heading", { name: "配置检查", exact: true })).toBeVisible();
+    await expect(block.getByText("需补充", { exact: true })).toHaveCount(0);
+    await expect(block).toContainText("未读取到验证要求");
     await expect(block).toContainText("不会推测语言、依赖或测试命令");
     await expect(block).toContainText("可先 R0/shadow，R2 不启用");
+    await expect(block.locator(".configuration-check-list")).toContainText("尚未绑定 runner");
     await expect(block).not.toContainText("Python");
     await expect(block).not.toContainText("pytest");
     await expect(block).not.toContainText("uv run pytest");
     await expect(verificationValue(page, "runner")).toContainText("尚未绑定 runner");
-    await expect(block.locator("input, textarea, select, button")).toHaveCount(0);
+    await expect(block.locator("input, textarea, select")).toHaveCount(0);
+    await expect(block.getByRole("button", { name: "使用检测到的 CI 命令", exact: true })).toBeDisabled();
+    await expect(block.getByRole("button", { name: "绑定现有 CI/runner", exact: true })).toBeVisible();
+    await expect(block.getByRole("button", { name: "重新检查", exact: true })).toBeVisible();
   });
 
-  test("shows ready:false as 需补充 with its reason without claiming protection", async ({ page }) => {
+  test("shows ready:false as 配置未完成 with concrete checks without claiming protection", async ({ page }) => {
     await page.route(DETECTION_GLOB, (route) =>
       route.fulfill({
         status: 200,
@@ -334,8 +344,10 @@ test.describe("verification configuration card", () => {
     await openDetectionArea(page);
 
     const block = page.locator(".verification-config-card");
-    await expect(block.getByText("需补充", { exact: true })).toBeVisible();
+    await expect(block.getByText("配置未完成", { exact: true })).toBeVisible();
+    await expect(block.getByText("需补充", { exact: true })).toHaveCount(0);
     await expect(block.getByText("验证要求未就绪", { exact: true })).toBeVisible();
+    await expect(block.locator(".configuration-check-list")).toContainText("未检测到运行时版本");
     await expect(verificationValue(page, "readiness")).toContainText(
       "Python version not found in pyproject.toml, .python-version, or CI matrix"
     );
@@ -353,8 +365,10 @@ test.describe("verification configuration card", () => {
     await openDetectionArea(page);
 
     const block = page.locator(".verification-config-card");
-    await expect(block.getByText("需补充", { exact: true })).toBeVisible();
+    await expect(block.getByText("配置未完成", { exact: true })).toBeVisible();
+    await expect(block.getByText("需补充", { exact: true })).toHaveCount(0);
     await expect(block).toContainText("未检测到测试命令。可先 R0/shadow，R2 不启用。");
+    await expect(block.locator(".configuration-check-list")).toContainText("未检测到测试命令");
     await expect(verificationValue(page, "test")).toHaveText("未检测到");
     await expect(block).not.toContainText("python -m pytest");
   });
@@ -394,5 +408,205 @@ test.describe("verification configuration card", () => {
     await expect(block.getByText("自动检测", { exact: true })).toBeVisible();
     await expect(block.getByText("本地未托管", { exact: true })).toBeVisible();
     await expect(verificationValue(page, "runner")).toContainText("尚未绑定 runner");
+  });
+
+  test("PPTForge placeholder screenshot scenario lists concrete checks, suggestions, and truthful actions", async ({
+    page
+  }) => {
+    let detectionCalls = 0;
+    await page.route(DETECTION_GLOB, (route) => {
+      detectionCalls += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(PPT_FORGE_PLACEHOLDER_DETECTION)
+      });
+    });
+    await openDetectionArea(page);
+
+    const card = page.locator(".detection-card");
+    const block = page.locator(".verification-config-card");
+    await expect(card).not.toContainText("需补充");
+    await expect(block.getByText("配置未完成", { exact: true })).toBeVisible();
+    await expect(block.getByRole("heading", { name: "配置检查", exact: true })).toBeVisible();
+
+    const checks = block.locator(".configuration-check-list");
+    await expect(checks).toContainText("REPLACE_WITH_TEST_COMMAND");
+    await expect(checks).toContainText("REPLACE_WITH_STATIC_COMMAND");
+    await expect(checks).toContainText("root/apps.yaml");
+    await expect(checks).toContainText("模板占位，未验证/未安装");
+    await expect(checks).toContainText("执行环境尚未绑定 runner");
+
+    await expect(verificationValue(page, "test")).toHaveText("模板占位，未验证");
+    await expect(verificationValue(page, "test")).not.toContainText("REPLACE_WITH");
+    await expect(verificationValue(page, "static")).toHaveText("模板占位，未验证");
+    await expect(verificationValue(page, "static")).not.toContainText("REPLACE_WITH");
+    await expect(verificationValue(page, "build")).toHaveText("未检测到");
+    await expect(detectionValue(page, "测试命令")).toHaveText("模板占位，未验证");
+
+    await expect(detectionValue(page, "Change Harness")).toContainText("模板占位，未验证/未安装");
+    await expect(detectionValue(page, "Root")).toHaveText("模板占位，未验证/未安装");
+    await expect(detectionValue(page, "App")).toHaveText("模板占位，未验证/未安装");
+    await expect(card).not.toContainText("2 个 App");
+    await expect(card).not.toContainText("保护已生效");
+
+    const suggestions = block.locator(".configuration-suggestions");
+    await expect(suggestions).toContainText("ruff check src tests && mypy src");
+    await expect(suggestions).toContainText("pytest");
+    await expect(suggestions).toContainText("pptforge build examples/sample_spec.yaml -o build/sample.pptx");
+    await expect(suggestions).not.toContainText("REPLACE_WITH");
+    await expect(block).toContainText("来源：.github/workflows/ci.yml");
+
+    const useCi = block.getByRole("button", { name: "使用检测到的 CI 命令", exact: true });
+    await expect(useCi).toBeEnabled();
+    await useCi.click();
+    const drawer = page.locator("#drawer");
+    await expect(drawer).toBeVisible();
+    await expect(page.locator("#drawer-title")).toHaveText("使用检测到的 CI 命令");
+    await expect(drawer).toContainText("本页不会直接写入仓库");
+    await expect(drawer).toContainText("应用位置：profiles/change-harness.json → phases.static.command");
+    await expect(drawer).toContainText("应用位置：profiles/change-harness.json → phases.tests.command");
+    await expect(drawer).toContainText("ruff check src tests && mypy src");
+    await expect(drawer).toContainText("pytest");
+    await expect(drawer).toContainText("R2/真实保护");
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const copyAll = drawer.getByRole("button", { name: "复制全部建议命令", exact: true });
+    await expect(copyAll).toBeVisible();
+    await copyAll.click();
+    await expect(page.locator("#toast")).toContainText("已复制");
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain("pytest");
+    expect(copied).toContain("ruff check src tests && mypy src");
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+
+    await block.getByRole("button", { name: "绑定现有 CI/runner", exact: true }).click();
+    await expect(page.locator("#drawer-title")).toHaveText("绑定现有 CI/runner");
+    await expect(drawer).toContainText("本页不会直接绑定 runner");
+    await expect(drawer).toContainText("本页不会在浏览器中执行绑定");
+    await expect(drawer).toContainText("ch doctor");
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+
+    const beforeRefresh = detectionCalls;
+    await block.getByRole("button", { name: "重新检查", exact: true }).click();
+    await expect.poll(() => detectionCalls).toBeGreaterThan(beforeRefresh);
+    await expect(block.getByRole("heading", { name: "配置检查", exact: true })).toBeVisible();
+
+    await expect(
+      page.locator(".detection-card input, .detection-card textarea, .detection-card select")
+    ).toHaveCount(0);
+    await expect(page.locator("#view").getByText("保护已生效", { exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 880, height: 900 });
+    await expectNoHorizontalScroll(page, "PPTForge placeholder detection card at 880px");
+    await expectNoSeriousAxeViolations(page, "PPTForge placeholder detection card at 880px");
+  });
+
+  test("real clean configuration has no placeholder issues or false template labels", async ({ page }) => {
+    await page.route(DETECTION_GLOB, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(VERIFICATION_CLEAN_CONFIG)
+      })
+    );
+    await openDetectionArea(page);
+
+    const card = page.locator(".detection-card");
+    const block = page.locator(".verification-config-card");
+    await expect(block.getByText("自动检测", { exact: true })).toBeVisible();
+    await expect(block.locator(".configuration-check")).toHaveAttribute("data-configuration-check", "clean");
+    await expect(block).toContainText("未发现模板占位或缺失项");
+    await expect(block).not.toContainText("需补充");
+    await expect(block).not.toContainText("REPLACE_WITH");
+    await expect(verificationValue(page, "test")).toHaveText("pytest");
+    await expect(verificationValue(page, "build")).toHaveText("python -m build");
+    await expect(verificationValue(page, "static")).toHaveText("ruff check src tests && mypy src");
+    await expect(detectionValue(page, "Root")).toHaveText("已存在（未验证）");
+    await expect(detectionValue(page, "App")).toHaveText("2 个 App");
+    await expect(detectionValue(page, "Change Harness")).toContainText("已配置");
+    await expect(card).not.toContainText("模板占位，未验证/未安装");
+    await expect(block.getByRole("button", { name: "使用检测到的 CI 命令", exact: true })).toBeDisabled();
+    await expect(card).not.toContainText("保护已生效");
+    await expect(page.locator("#view").getByText("保护已生效", { exact: true })).toHaveCount(0);
+  });
+
+  test("missing suggestions keeps concrete gaps and never invents commands", async ({ page }) => {
+    await page.route(DETECTION_GLOB, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(VERIFICATION_MISSING_SUGGESTIONS)
+      })
+    );
+    await openDetectionArea(page);
+
+    const block = page.locator(".verification-config-card");
+    const checks = block.locator(".configuration-check-list");
+    await expect(block.getByText("配置未完成", { exact: true })).toBeVisible();
+    await expect(checks).toContainText("未检测到测试命令");
+    await expect(checks).toContainText("未检测到静态检查命令");
+    await expect(checks).toContainText("执行环境尚未绑定 runner");
+    await expect(block.locator(".configuration-suggestions")).toHaveCount(0);
+    await expect(block).toContainText("未检测到可用的 CI 建议命令；不会自动编造命令");
+    await expect(block.getByRole("button", { name: "使用检测到的 CI 命令", exact: true })).toBeDisabled();
+    await expect(block).not.toContainText("python -m pytest");
+    await expect(block).not.toContainText("pytest");
+    await expect(block).not.toContainText("ruff check");
+    await expect(block).not.toContainText("REPLACE_WITH");
+    await expect(page.locator("#view").getByText("保护已生效", { exact: true })).toHaveCount(0);
+  });
+
+  test("PPTForge placeholder fixture scenario starts from a real placeholder checkout", async ({
+    page
+  }) => {
+    const placeholderFixture = await startPythonFixture("local_ui_fixture.py", [
+      "--scenario",
+      "pptforge-placeholder"
+    ]);
+    try {
+      await page.route(DETECTION_GLOB, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(PPT_FORGE_PLACEHOLDER_DETECTION)
+        })
+      );
+      await gotoLocalConsole(page, placeholderFixture.ready.url);
+      await openLocalArea(page, "detection");
+      await expect(detectionValue(page, "仓库")).toHaveText("ralf003/PPTForge");
+      const card = page.locator(".detection-card");
+      await expect(card).toContainText("模板占位，未验证/未安装");
+      await expect(card).toContainText("配置检查");
+      await expect(card).not.toContainText("保护已生效");
+    } finally {
+      await placeholderFixture.stop();
+    }
+  });
+
+  test("root and apps template placeholder entries are labeled not installed and not valid root", async ({
+    page
+  }) => {
+    await page.route(DETECTION_GLOB, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(ROOT_APPS_PLACEHOLDER_DETECTION)
+      })
+    );
+    await openDetectionArea(page);
+
+    const card = page.locator(".detection-card");
+    await expect(detectionValue(page, "Root")).toHaveText("模板占位，未验证/未安装");
+    await expect(detectionValue(page, "App")).toHaveText("模板占位，未验证/未安装");
+    await expect(detectionValue(page, "Change Harness")).toContainText("模板占位，未验证/未安装");
+    await expect(card).not.toContainText("2 个 App");
+    await expect(card).not.toContainText("已配置");
+    const checks = page.locator(".verification-config-card .configuration-check-list");
+    await expect(checks).toContainText("root/apps.yaml");
+    await expect(checks).toContainText("root 策略模板 root/lightweight-policy.json");
+    await expect(checks).toContainText("模板占位，未验证/未安装");
+    await expect(card).not.toContainText("保护已生效");
+    await expect(page.locator("#view").getByText("保护已生效", { exact: true })).toHaveCount(0);
   });
 });

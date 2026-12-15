@@ -60,6 +60,7 @@ in the ADR index/status JSON.
 | [hosts/README.md](hosts/README.md) | index | Directory/index navigation. |
 | [hosts/gh-aw-integration.md](hosts/gh-aw-integration.md) | target | Target design; not live in v0.1. |
 | [hosts/host-adapters.md](hosts/host-adapters.md) | mixed | Current subset plus target expansion; check the page status. |
+| [hosts/identity-provisioner.md](hosts/identity-provisioner.md) | current | GitHub App Manifest adapter implemented offline; GitLab contract-only; Gerrit unsupported; backend/domain only. |
 | [permits/README.md](permits/README.md) | index | Directory/index navigation. |
 | [permits/ledger.md](permits/ledger.md) | current | Current implementation contract; code/tests win over prose. |
 | [permits/mechanism-token.md](permits/mechanism-token.md) | current | Current implementation contract; code/tests win over prose. |

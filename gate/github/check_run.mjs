@@ -30,6 +30,25 @@ if (!report.report_digest) fail("report has no report_digest");
 const inputs = report.inputs || {};
 if (!inputs.repo || !inputs.head_sha) fail("report has no repo/head binding");
 
+const expectedAppId = Number(process.env.GH_APP_ID || 0);
+const expectedInstallationId = Number(process.env.GH_INSTALLATION_ID || 0);
+if (expectedAppId > 0 || expectedInstallationId > 0) {
+  if (
+    !Number.isSafeInteger(expectedAppId) ||
+    expectedAppId <= 0 ||
+    inputs.app_id !== expectedAppId
+  ) {
+    fail("report is not bound to the configured adjudicator App installation");
+  }
+  if (
+    expectedInstallationId > 0 &&
+    (!Number.isSafeInteger(expectedInstallationId) ||
+      inputs.installation_id !== expectedInstallationId)
+  ) {
+    fail("report is not bound to the configured adjudicator installation id");
+  }
+}
+
 const conclusion = deriveConclusion(report);
 if (report.conclusion !== conclusion) fail(`report conclusion mismatch: ${report.conclusion} != ${conclusion}`);
 
@@ -115,7 +134,15 @@ const body = {
     summary,
     text: JSON.stringify({
       report_digest: report.report_digest,
+      repo,
+      base_sha: inputs.base_sha ?? null,
       head_sha: headSha,
+      head_tree_sha: inputs.head_tree_sha ?? null,
+      result_tree_sha: inputs.result_tree_sha ?? null,
+      decision: report.verdict,
+      verdict: report.verdict,
+      app_id: inputs.app_id ?? null,
+      installation_id: inputs.installation_id ?? null,
       authorizes_merge: false,
       reasons,
     }),
@@ -127,7 +154,15 @@ const body = {
 if (body.output.text.length > CHECK_TEXT_LIMIT) {
   body.output.text = JSON.stringify({
     report_digest: report.report_digest,
+    repo,
+    base_sha: inputs.base_sha ?? null,
     head_sha: headSha,
+    head_tree_sha: inputs.head_tree_sha ?? null,
+    result_tree_sha: inputs.result_tree_sha ?? null,
+    decision: report.verdict,
+    verdict: report.verdict,
+    app_id: inputs.app_id ?? null,
+    installation_id: inputs.installation_id ?? null,
     authorizes_merge: false,
     reasons: ["reasons omitted: report grew past the check text limit"],
   });

@@ -135,18 +135,33 @@ class DetectionCardAssetContractTests(unittest.TestCase):
         for value in ("pyproject", "CI", "config", "默认"):
             with self.subTest(value=value):
                 self.assertIn(f'"{value}"', self.script)
-        for state in ("自动检测", "需补充", "不兼容", "本地未托管"):
+        for state in ("自动检测", "配置未完成", "不兼容", "本地未托管"):
             with self.subTest(state=state):
                 self.assertIn(f'"{state}"', self.script)
+        self.assertNotIn('"需补充"', self.script)
+        for needle in (
+            '"配置检查"',
+            '"使用检测到的 CI 命令"',
+            '"绑定现有 CI/runner"',
+            '"重新检查"',
+            "verification?.missing",
+            "verification.suggestions",
+            "change_harness?.template_issues",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.script)
 
     def test_verification_missing_state_does_not_invent_python_or_pytest(self) -> None:
         block = function_block(self.script, "verificationConfigCard")
-        self.assertIn('"验证要求待补充"', block)
+        model = function_block(self.script, "configurationCheckModel")
+        self.assertIn("configurationCheckSection(document, configuration)", block)
+        self.assertIn("verification_missing", model)
+        self.assertIn("不会推测语言、依赖或测试命令", model)
         self.assertIn("可先 R0/shadow，R2 不启用", block)
-        self.assertIn("不会推测语言、依赖或测试命令", block)
         self.assertIn("不会在本机运行测试", block)
         self.assertNotIn("Python", block)
         self.assertNotIn("pytest", block)
+        self.assertNotIn("验证要求待补充", block)
 
     def test_verification_advanced_details_are_collapsed_and_carry_sources(self) -> None:
         advanced = function_block(self.script, "verificationAdvanced")
@@ -186,15 +201,92 @@ class DetectionCardAssetContractTests(unittest.TestCase):
             'type: "password"',
             "<input",
             "<textarea",
-            "onclick",
             "setup-branch",
             "开始接入",
-            "setup-",
+            "setup-root-principal",
+            "setup-reviewer-",
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, block)
         self.assertIn("本页不会在本机运行测试", block)
         self.assertIn("不代表仓库已受保护", block)
+
+    def test_configuration_check_lists_concrete_issues_and_truthful_actions(self) -> None:
+        section = function_block(self.script, "configurationCheckSection")
+        for needle in (
+            '"配置检查"',
+            '"使用检测到的 CI 命令"',
+            '"绑定现有 CI/runner"',
+            '"重新检查"',
+            "未检测到可用的 CI 建议命令；不会自动编造命令",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, section)
+        for label in ("测试命令仍为模板占位", "静态检查命令仍为模板占位", "执行环境尚未绑定 runner"):
+            with self.subTest(label=label):
+                self.assertIn(label, self.script)
+        suggestions = function_block(self.script, "configurationSuggestionKinds")
+        for needle in ("phases.static.command", "phases.tests.command", "phases.build.command"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, suggestions)
+        drawer = function_block(self.script, "openCiSuggestionsDrawer")
+        for needle in (
+            '"使用检测到的 CI 命令"',
+            "应用位置：",
+            'kind.where',
+            '"复制全部建议命令"',
+            "本页不会直接写入仓库",
+            "R2/真实保护",
+            "模板占位未解决",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, drawer)
+        runner_drawer = function_block(self.script, "openRunnerBindingDrawer")
+        for needle in (
+            '"绑定现有 CI/runner"',
+            "本页不会直接绑定 runner",
+            "本页不会在浏览器中执行绑定",
+            "ch doctor",
+            '"重新检查"',
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, runner_drawer)
+
+    def test_placeholder_commands_never_render_as_valid_commands(self) -> None:
+        command_node = function_block(self.script, "verificationCommandNode")
+        self.assertIn("isPlaceholder(value)", command_node)
+        self.assertIn('"模板占位，未验证"', command_node)
+        test_command = function_block(self.script, "detectionTestCommandNode")
+        self.assertIn("isPlaceholder(value)", test_command)
+        self.assertIn('"模板占位，未验证"', test_command)
+        safe = function_block(self.script, "safeSuggestionCommand")
+        self.assertIn("isPlaceholder(command)", safe)
+        self.assertIn("SETUP_SECRET_PATTERNS", safe)
+
+    def test_template_placeholders_are_labeled_not_installed(self) -> None:
+        apps = function_block(self.script, "detectionAppsText")
+        self.assertIn("isPlaceholder", apps)
+        self.assertIn("templateIssuesFor", apps)
+        self.assertIn('"模板占位，未验证/未安装"', apps)
+        root = function_block(self.script, "detectionRootText")
+        self.assertIn("hasRootTemplateIssue", root)
+        self.assertIn('"模板占位，未验证/未安装"', root)
+        card = function_block(self.script, "detectionCard")
+        self.assertIn("detectionRootText(changeHarness, document)", card)
+        self.assertIn("detectionAppsText(changeHarness.apps, document)", card)
+        self.assertIn('"模板占位，未验证/未安装"', card)
+
+    def test_setup_preview_flow_explains_placeholder_blocking(self) -> None:
+        for needle in (
+            'text: "下一步：预览并生成接入配置"',
+            '"预览并生成接入配置（仍有占位）"',
+            "仍有 ${setupConfiguration.placeholderIssues.length} 项模板占位需要先解决",
+            '"模板占位未解决，仍可预览将生成的配置"',
+            "生成接入配置不会替换 profiles/change-harness.json 或 root/ 中的占位符",
+            "R2/真实保护",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.script)
 
     def test_unavailable_state_is_truthful_and_retryable(self) -> None:
         unavailable = function_block(self.script, "renderDetectionUnavailable")
@@ -218,6 +310,37 @@ class DetectionCardAssetContractTests(unittest.TestCase):
         self.assertIn('aria-busy": "true"', loading)
         self.assertIn("正在检测仓库", loading)
         self.assertIn("检测中", loading)
+
+
+class ConfigurationGuidanceFixtureTests(unittest.TestCase):
+    def test_browser_fixtures_cover_required_configuration_scenarios(self) -> None:
+        repo_root = Path(__file__).resolve().parents[3]
+        fixtures = (repo_root / "tests" / "ui" / "fixtures" / "verification.ts").read_text(
+            encoding="utf-8"
+        )
+        for name in (
+            "PPT_FORGE_PLACEHOLDER_DETECTION",
+            "VERIFICATION_CLEAN_CONFIG",
+            "VERIFICATION_MISSING_SUGGESTIONS",
+            "ROOT_APPS_PLACEHOLDER_DETECTION",
+        ):
+            with self.subTest(name=name):
+                self.assertIn(f"export const {name}", fixtures)
+        for needle in (
+            "REPLACE_WITH_TEST_COMMAND",
+            "REPLACE_WITH_STATIC_COMMAND",
+            "ruff check src tests && mypy src",
+            "template_issues",
+            "missing:",
+            "suggestions:",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, fixtures)
+        local_fixture = (
+            repo_root / "tests" / "ui" / "fixtures" / "local_ui_fixture.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn('"pptforge-placeholder"', local_fixture)
+        self.assertIn("REPLACE_WITH_YOUR_ADJUDICATOR_SLUG", local_fixture)
 
 
 if __name__ == "__main__":

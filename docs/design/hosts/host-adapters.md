@@ -29,6 +29,14 @@ The core never imports a forge SDK. Host adapters normalize a webhook into
 `change_harness.host_contract.HostEvent` and turn a `Decision` into a
 host-specific status payload. The control plane does not merge code.
 
+Identity provisioning is a separate onboarding boundary, not part of webhook
+handling. [identity-provisioner.md](identity-provisioner.md) defines the
+host-neutral `HostIdentityProvisioner` and result schema. The GitHub adapter
+performs the App Manifest exchange through an injected HTTP transport and an
+injected secret store; the install click remains manual. GitLab is contract-only
+and Gerrit is unsupported. None of those adapters is a required check or a merge
+authority.
+
 ## Host mapping
 
 | Host | Event | Verdict surface | Merge execution |
@@ -39,6 +47,17 @@ host-specific status payload. The control plane does not merge code.
 
 GitHub/GitLab webhook secrets are verified with constant-time comparisons.
 Adapters build request bodies but do not perform network writes yet.
+
+Every status payload includes a `decision_external_id` binding over
+repo/base/head/head tree (when supplied)/check name/verdict/risk/evidence
+digests. GitHub carries it as `external_id` and its check run is accepted only
+when authored by the configured adjudicator App/installation, matching the
+signed report and candidate head. GitLab and Gerrit have no equivalent
+authenticated App identity in their status/label API, so their payloads carry
+the binding string for audit only and are explicitly unsupported for App-bound
+verdict acceptance by the merger until an equivalent author identity exists.
+The PR-controlled shadow workflow publishes only `change-harness/shadow` with
+`neutral`; it never emits the verdict context.
 
 ## Base-ref verification
 

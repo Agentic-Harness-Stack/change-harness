@@ -166,6 +166,8 @@ class PublisherVerificationTests(unittest.TestCase):
         trust_policy_doc: object = None,
         trust_policy_loader: object = None,
         tenant: object = None,
+        expected_app_id: int | None = None,
+        expected_installation_id: int | None = None,
     ) -> PublisherResult:
         arguments = scope(self.bundle)
         if extra:
@@ -180,6 +182,8 @@ class PublisherVerificationTests(unittest.TestCase):
             trust_policy=trust_policy_doc,
             trust_policy_loader=trust_policy_loader,
             tenant=tenant,
+            expected_app_id=expected_app_id,
+            expected_installation_id=expected_installation_id,
             **arguments,
         )
 
@@ -200,6 +204,60 @@ class PublisherVerificationTests(unittest.TestCase):
         self.assertFalse(document["authorizes_merge"])
         self.assertEqual(document["policy_decision"], "not_evaluated")
         self.assertEqual(document["merge"], "not_performed")
+
+    def test_adjudicator_identity_binding(self) -> None:
+        permit = dict(self.permit)
+        permit["app_id"] = 7
+        permit["installation_id"] = 8
+        result = self.verify(
+            permit=permit,
+            expected_app_id=7,
+            expected_installation_id=8,
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.status, "success")
+
+        missing = dict(permit)
+        missing.pop("app_id")
+        result = self.verify(
+            permit=missing,
+            expected_app_id=7,
+            expected_installation_id=8,
+        )
+        self.assertFalse(result.ok)
+        self.assertTrue(
+            any("adjudicator app_id" in reason for reason in result.reasons),
+            result.reasons,
+        )
+
+        wrong = dict(permit)
+        wrong["app_id"] = 9
+        result = self.verify(
+            permit=wrong,
+            expected_app_id=7,
+            expected_installation_id=8,
+        )
+        self.assertFalse(result.ok)
+        self.assertTrue(
+            any("configured adjudicator App" in reason for reason in result.reasons),
+            result.reasons,
+        )
+
+        wrong_installation = dict(permit)
+        wrong_installation["installation_id"] = 9
+        result = self.verify(
+            permit=wrong_installation,
+            expected_app_id=7,
+            expected_installation_id=8,
+        )
+        self.assertFalse(result.ok)
+        self.assertTrue(
+            any(
+                "configured adjudicator installation" in reason
+                for reason in result.reasons
+            ),
+            result.reasons,
+        )
 
     def test_repo_mismatch_is_action_required(self) -> None:
         result = self.verify(extra={"repo": "other/repo"})

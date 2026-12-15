@@ -26,6 +26,7 @@ import copy
 import unittest
 
 from change_harness.github_settings import (
+    APP_BOUND_CHECKS,
     DEFAULT_API_BASE,
     MANAGED_RULESET_NAME,
     REQUIRED_CHECK,
@@ -58,12 +59,18 @@ RULESETS_URL = f"{REPO_URL}/rulesets?per_page=100"
 PROTECTION_URL = f"{REPO_URL}/branches/main/protection"
 
 
-def status_rule(contexts: list[str]) -> dict:
+def status_rule(contexts: list[str], app_id: int = 123) -> dict:
+    entries = []
+    for context in contexts:
+        entry = {"context": context}
+        if context in APP_BOUND_CHECKS:
+            entry["integration_id"] = app_id
+        entries.append(entry)
     return {
         "type": "required_status_checks",
         "parameters": {
             "strict_required_status_checks_policy": False,
-            "required_status_checks": [{"context": context} for context in contexts],
+            "required_status_checks": entries,
         },
     }
 
@@ -150,7 +157,7 @@ class RulesetsTransport:
 
 
 def config(**overrides: object) -> SettingsConfig:
-    values: dict[str, object] = {"repository": REPO}
+    values: dict[str, object] = {"repository": REPO, "app_id": 123}
     values.update(overrides)
     return SettingsConfig(**values)  # type: ignore[arg-type]
 
@@ -370,7 +377,10 @@ class RulesetListShapeTests(RulesetPlanTestCase):
         self.fake.protection = HttpResponse(
             200,
             {
-                "required_status_checks": {"contexts": [REQUIRED_CHECK]},
+                "required_status_checks": {
+                    "contexts": [REQUIRED_CHECK],
+                    "checks": [{"context": REQUIRED_CHECK, "app_id": 123}],
+                },
                 "allow_force_pushes": {"enabled": False},
                 "allow_deletions": {"enabled": False},
                 "required_linear_history": {"enabled": True},
@@ -383,6 +393,26 @@ class RulesetListShapeTests(RulesetPlanTestCase):
         self.assertIn("HTTP 404", result["warnings"][0])
         self.assertIn("classic branch protection", result["warnings"][0])
         self.assertIn("main-ruleset", [check.name for check in result["checks"]])
+
+    def test_404_rulesets_with_context_only_classic_check_blocks(self) -> None:
+        self.override_rulesets(404, {"message": "Not Found"})
+        self.fake.protection = HttpResponse(
+            200,
+            {
+                "required_status_checks": {"contexts": [REQUIRED_CHECK]},
+                "allow_force_pushes": {"enabled": False},
+                "allow_deletions": {"enabled": False},
+                "required_linear_history": {"enabled": True},
+            },
+        )
+        result = self.plan_rulesets()
+        self.assertEqual(result["actions"], [])
+        self.assertTrue(
+            any("rulesets are unavailable" in item for item in result["blockers"])
+        )
+        self.assertTrue(
+            any(REQUIRED_CHECK in item for item in result["blockers"])
+        )
 
     def test_404_rulesets_without_protection_blocks_creation(self) -> None:
         self.override_rulesets(404, {"message": "Not Found"})

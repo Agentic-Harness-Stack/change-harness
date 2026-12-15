@@ -13,7 +13,7 @@ import {
   test,
   type StartedFixture
 } from "../fixtures/production";
-import { VERIFICATION_DETECTION } from "../fixtures/verification";
+import { PPT_FORGE_PLACEHOLDER_DETECTION, VERIFICATION_DETECTION } from "../fixtures/verification";
 import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -235,12 +235,63 @@ test.describe("real local console", () => {
     ).toBeVisible();
     await expect(card.getByText("自动检测", { exact: true })).toBeVisible();
     await expect(card).toContainText("尚未绑定 runner");
-    await expect(card.locator("input, textarea, select, button")).toHaveCount(0);
+    await expect(card.locator("input, textarea, select")).toHaveCount(0);
     await expect(page.locator("#setup-branch")).toHaveCount(1);
     await expect(page.locator('input[id*="branch"], select[id*="branch"]')).toHaveCount(1);
     await expect(card.locator("details.verification-advanced")).not.toHaveAttribute("open");
     await expectNoHorizontalScroll(page, "Prepare verification configuration card");
     await expectNoSeriousAxeViolations(page, "Prepare verification configuration card");
+  });
+
+  test("Prepare keeps preview flow but labels placeholder issues truthfully", async ({ page }) => {
+    await page.route("**/api/v1/repos/*/detection", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(PPT_FORGE_PLACEHOLDER_DETECTION)
+      })
+    );
+    await gotoLocalConsole(page, fixture.ready.url);
+    await openLocalArea(page, "setup");
+    await page.locator(".stepper .step").first().click();
+
+    const card = page.locator(".verification-config-card");
+    await expect(card.getByRole("heading", { name: "配置检查", exact: true })).toBeVisible();
+    await expect(card.locator(".configuration-check-list")).toContainText("REPLACE_WITH_TEST_COMMAND");
+    await expect(card.locator(".configuration-check-list")).toContainText("模板占位，未验证/未安装");
+    await expect(card.getByText("配置未完成", { exact: true })).toBeVisible();
+
+    const nextAction = page.locator(".callout.next-action");
+    await expect(nextAction).toContainText("下一步：预览并生成接入配置");
+    await expect(nextAction).toContainText("仍有模板占位或配置检查未通过");
+    await expect(nextAction).toContainText("R2/真实保护");
+    const previewButton = nextAction.getByRole("button", {
+      name: "预览并生成接入配置（仍有占位）",
+      exact: true
+    });
+    await expect(previewButton).toBeVisible();
+
+    const scaffoldBodies: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().includes("/actions/scaffold")) {
+        scaffoldBodies.push(request.postData() ?? "");
+      }
+    });
+    await previewButton.click();
+    await expect(page.locator("#drawer")).toBeVisible();
+    await expect(page.locator("#drawer-title")).toHaveText("确认接入配置");
+    const drawer = page.locator("#drawer");
+    await expect(drawer).toContainText("模板占位未解决，仍可预览将生成的配置");
+    await expect(drawer).toContainText("生成接入配置不会替换");
+    await expect(drawer).toContainText("R2/真实保护");
+    await expect(drawer).toContainText("仍待解决（占位）");
+    await expect(drawer).toContainText("REPLACE_WITH_TEST_COMMAND");
+    expect(scaffoldBodies).toHaveLength(1);
+    expect(JSON.parse(scaffoldBodies[0]).preview).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await expectNoHorizontalScroll(page, "Prepare placeholder configuration check");
+    await expectNoSeriousAxeViolations(page, "Prepare placeholder configuration check");
   });
 
   test("setup form has no overflow or serious axe violations in light and dark at 1280 and 1440", async ({

@@ -24,6 +24,7 @@ from .host_contract import (
     Decision,
     HostEvent,
     body_digest,
+    decision_external_id,
     document_digest,
 )
 
@@ -146,7 +147,7 @@ def _verified_label_payload(
     _require_types(event, decision, GerritHostAdapter.provider)
     return {
         "labels": {label: _LABEL_VALUES.get(decision.verdict, "0")},
-        "message": _message(decision),
+        "message": _message(event, decision),
         "tag": REVIEW_TAG,
     }
 
@@ -322,10 +323,16 @@ def _labels(
     return tuple(labels)
 
 
-def _message(decision: Decision) -> str:
+def _message(event: HostEvent, decision: Decision) -> str:
     lines = [
-        f"{decision.check_name}: {decision.verdict} ({decision.risk})"
+        f"{decision.check_name}: {decision.verdict} ({decision.risk})",
+        f"repo: {event.repo}",
+        f"base: {event.base_sha}",
+        f"head: {event.head_sha}",
     ]
+    if decision.tree_sha:
+        lines.append(f"tree: {decision.tree_sha}")
+    lines.append(f"binding: {decision_external_id(event, decision)}")
     if decision.reasons:
         lines.append("reasons: " + " | ".join(decision.reasons))
     if decision.evidence_digests:

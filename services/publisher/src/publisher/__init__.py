@@ -132,6 +132,8 @@ class PublicationRequest:
     evidence: object
     delivery_id: str | None = None
     now: datetime | str | None = None
+    expected_app_id: int | None = None
+    expected_installation_id: int | None = None
     verifier: object | None = None
     public_key: object | None = None
     trust_policy: object | None = None
@@ -286,6 +288,8 @@ class Publisher:
             tree_sha=target.tree_sha,
             policy_digest=target.policy_digest,
             check_name=target.check_name,
+            expected_app_id=request.expected_app_id,
+            expected_installation_id=request.expected_installation_id,
             now=request.now if request.now is not None else _now(None),
             delivery_id=request.delivery_id,
             verifier=request.verifier,

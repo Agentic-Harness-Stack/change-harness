@@ -33,30 +33,67 @@ The private key is stored only in Actions secrets and the offline key directory;
 
 `gate/github/merge_pr.mjs` requires:
 
-1. a verify report with `verdict: ALLOW` (legacy `PASS` maps to ALLOW);
+1. a verify report with `verdict: PASS`, `conclusion: success`, and
+   `verification.signatures_verified: true`; legacy `ALLOW`-style prose is not
+   accepted as a substitute for the signed report fields;
 2. an active, unexpired `LEASE_ACQUIRED` for this landing object and attempt
    (not `consumption.consumed`; `CONSUMED` is written after forge confirmation);
 3. report head equal to the current PR head;
-4. a successful `change-harness/verdict` check produced by the configured
-   adjudicator App (`CHANGE_HARNESS_ADJUDICATOR_APP_ID`); when the permit carries
-   a non-zero `check_run_id`, it must name that same check-run;
-5. for non-R0 permits, a pre-merge predicted-tree check whose base is the
+4. the report and permit name the configured adjudicator App identity
+   (`app_id`, and `installation_id` when configured), and the report's
+   `external_id` binds repo/base/head/head tree/result tree/decision/permit;
+5. a successful `change-harness/verdict` check whose `app.id` is exactly the
+   configured adjudicator App id (`CHANGE_HARNESS_ADJUDICATOR_APP_ID`), whose
+   `head_sha`/repository bind the candidate, whose `external_id` equals the
+   signed report's `external_id`, and whose output (when present) names the same
+   report digest and decision; when the permit carries a non-zero
+   `check_run_id`, it must name that same check-run. A same-named check owned by
+   another App, a missing App id, an installation mismatch, or an
+   `external_id` that does not match fails closed. There is no context-name-only
+   fallback;
+6. the detached permit and verdict-report signature bundles verify with the
+   pinned evidence/permit public keys and digests; the merger repeats
+   `cosign verify-blob` itself, so a direct non-dry-run invocation cannot merge
+   an unsigned or wrong-key file;
+7. for non-R0 permits, a pre-merge predicted-tree check whose base is the
    current main, whose head is the authorized head, and whose predicted and
    authorized trees equal `result_tree_sha`; a missing, malformed, stale, or
    mismatched check refuses before the lease/merge;
-6. the current `(attempt, fencing_token)` from the ledger/queue equals the
+8. the current `(attempt, fencing_token)` from the ledger/queue equals the
    attempt/fence the merger holds, and the host refuses a stale fence; if the
    host cannot enforce a fence, the receipt records weaker coverage and must
    not claim exact-tree fencing;
-7. merge with the expected head SHA.
+9. merge with the expected head SHA.
 
-R0 permits keep the legacy direct path (items 1-4 and 7; no fence claim).
+R0 permits keep the legacy direct path (items 1-5 and 9; no fence claim), but
+still require the App-owned signed verdict. The shadow workflow publishes only
+`change-harness/shadow` with a non-success conclusion; it cannot mint the
+accepted verdict context.
 
 It does not create checks, edit rulesets, or bypass the required check.
 
+## Hosted merger service
+
+`services/merger.Merger` has the same rule at the service boundary. Its
+`PermitState` must report `signature_verified: true` and the expected positive
+`app_id` (and `installation_id` when one is configured). A state with no App id,
+a different App/installation, or an unverified signature is refused with
+`permit_signature_not_verified`, `permit_app_id_missing`,
+`permit_app_id_mismatch`, `permit_installation_id_missing`, or
+`permit_installation_id_mismatch`. Refusals are written to the injected audit
+sink as `merge_refused` events with the target, reason, error, and permit
+identity.
+
+The App-binding check is defined for GitHub. GitLab and Gerrit adapters publish
+a neutral status/label binding, but their webhook/token model has no equivalent
+GitHub App identity; the hosted merger therefore refuses to treat those
+providers as App-bound (`adjudicator_app_binding_unsupported`) rather than
+silently accepting a weaker provenance story.
+
 ## Residual limits
 
-- The verify report is signed with the evidence key and verified before merge.
+- The verify report and permit are signed with pinned keys; the merger verifies
+  both detached bundles itself before any merge call.
 - A ledger receipt is not yet attached to the report.
 - The merger performs a direct squash merge with the expected head; repository auto-merge and merge queue are target and currently refused. `LocalLedger` is per-run, while the gate/merge path uses the shared `ledger` branch (known gap).
 - The candidate-tree check is not atomic with the merge API call and there is

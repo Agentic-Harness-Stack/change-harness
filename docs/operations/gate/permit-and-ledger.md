@@ -7,7 +7,7 @@ records what each audit field means so a reader does not have to infer it.
 
 | Field | Source | Meaning |
 |---|---|---|
-| `app_id`, `installation_id` | workflow secrets for R1+; `0` for R0 | which adjudicator identity issued the decision |
+| `app_id`, `installation_id` | workflow secrets for R1+; `0` for R0 | which adjudicator identity issued the decision; the gate merger refuses a verdict check or permit whose identity is missing or does not match the configured adjudicator App/installation |
 | `epoch` | `root/gates.lock` | gate epoch the permit was issued under |
 | `gate_digest` | sha256 of `root/gates.lock` bytes | exact gate state |
 | `revocation_digest` | canonical digest of `root/revocations.json` | revocation list the issuer saw |
@@ -20,6 +20,33 @@ records what each audit field means so a reader does not have to infer it.
 
 A non-R0 permit that lacks `app_id`, `installation_id`, `gate_digest`, `epoch`,
 or a validated revocation list is refused at issue time.
+
+## Verdict provenance boundary
+
+Only the configured adjudicator GitHub App/installation may author the accepted
+`change-harness/verdict`. Reading a check run or status means checking all of:
+
+- the check/status name is exactly `change-harness/verdict`;
+- the authoring `app.id` is the positive configured adjudicator App id and, when
+  configured, the installation id matches;
+- the check is on the candidate head and repository;
+- its `external_id` equals the signed report's external id, which hashes
+  repo/base/head/head tree/result tree/decision/permit/bundle/app/installation;
+- its output (when present) names the same report digest, decision, App, and
+  installation and never claims merge authority;
+- the detached report and permit bundles verify with the pinned keys.
+
+Missing, malformed, mismatched, or unsigned provenance is a refusal with a
+named reason. A same-named check from another App, or from a PR-controlled
+`GITHUB_TOKEN` workflow, is not a verdict. The reusable shadow workflow publishes
+`change-harness/shadow` with `neutral`, never the verdict context and never
+`success`.
+
+GitLab commit statuses and Gerrit labels include the same repo/base/head/tree
+and decision binding string, but neither provider offers a GitHub App identity.
+They are explicitly unsupported for App-bound verdict acceptance; a future
+adapter must supply an equivalent authenticated author identity before it can be
+accepted by the hosted merger.
 
 ## Sequence assignment
 

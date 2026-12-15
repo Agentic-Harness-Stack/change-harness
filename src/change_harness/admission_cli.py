@@ -617,6 +617,16 @@ def _add_verify_parser(sub: argparse._SubParsersAction) -> None:
     verify.add_argument(
         "--expected-workflow-path", default=".github/workflows/verdict.yml"
     )
+    verify.add_argument(
+        "--expected-app-id",
+        type=int,
+        help="configured adjudicator GitHub App id the permit must name",
+    )
+    verify.add_argument(
+        "--expected-installation-id",
+        type=int,
+        help="configured adjudicator GitHub App installation id the permit must name",
+    )
     _add_root_approval_arguments(verify)
 
 def _add_consume_parser(sub: argparse._SubParsersAction) -> None:
@@ -656,6 +666,16 @@ def _add_consume_parser(sub: argparse._SubParsersAction) -> None:
     consume.add_argument(
         "--expected-workflow-path", default=".github/workflows/verdict.yml"
     )
+    consume.add_argument(
+        "--expected-app-id",
+        type=int,
+        help="configured adjudicator GitHub App id the permit must name",
+    )
+    consume.add_argument(
+        "--expected-installation-id",
+        type=int,
+        help="configured adjudicator GitHub App installation id the permit must name",
+    )
     _add_root_approval_arguments(consume)
 
 def build_parser() -> argparse.ArgumentParser:
@@ -687,6 +707,8 @@ def _run_verify(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
         live_bindings=bindings,
         expected_workflow_path=args.expected_workflow_path,
         epoch_floor=ledger_floor,
+        expected_app_id=args.expected_app_id,
+        expected_installation_id=args.expected_installation_id,
         **_root_approval_inputs(args, permit),
     )
     errors.extend(binding_errors)
@@ -770,6 +792,8 @@ def _run_consume(args: argparse.Namespace) -> int:
         live_bindings=bindings,
         expected_workflow_path=args.expected_workflow_path,
         epoch_floor=ledger_floor,
+        expected_app_id=args.expected_app_id,
+        expected_installation_id=args.expected_installation_id,
         **_root_approval_inputs(args, permit),
     )
     errors.extend(binding_errors)

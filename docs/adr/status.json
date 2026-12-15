@@ -581,6 +581,24 @@
       "implementation": "none",
       "note": "Target: separate deployment owner key and release manifest; bootstrap verifier for pin moves without the old gate; root recovery stays under ADR 0046; no consumer data in the product. Changes nothing in v0.1 until owner acceptance.",
       "scope": "target"
+    },
+    {
+      "file": "0050-verdict-provenance-and-merger-authorization.md",
+      "id": "0050",
+      "title": "Verdict checks are App-bound and merge needs a signed permit",
+      "status": "Accepted",
+      "implementation": "shipped",
+      "note": "Current: the accepted change-harness/verdict check requires the configured adjudicator App/installation, candidate head/repo, external_id, and decision binding; the gate and hosted merger verify signed report/permit bundles, and shadow publishes change-harness/shadow neutral. GitLab/Gerrit are explicitly unsupported for the App binding until an equivalent author identity exists.",
+      "scope": "current"
+    },
+    {
+      "file": "0051-host-identity-provisioner.md",
+      "id": "0051",
+      "title": "Host-neutral identity provisioning for onboarding",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "GitHub App Manifest adapter implemented offline; installation remains a human click; GitLab is contract-only; Gerrit is unsupported; IdentityResult carries secret references only, never raw keys or tokens.",
+      "scope": "current"
     }
   ],
   "scope_values": [

@@ -72,11 +72,15 @@ ch = "change_harness.cli:main"
 # test fails if the selected module is imported from anywhere else.
 [tool.mutmut]
 source_paths = ["src/change_harness"]
-only_mutate = ["src/change_harness/local_ui/workspace.py"]
+only_mutate = [
+  "src/change_harness/local_ui/workspace.py",
+  "src/change_harness/root/c0_approval.py",
+]
 pytest_add_cli_args_test_selection = [
   "tests/unit/test_mutation_import_provenance.py",
   "tests/unit/test_local_ui_workspace.py",
   "tests/unit/test_local_ui_workspace_behavior.py",
+  "tests/unit/root/test_c0_approval.py",
 ]
 
 [project.urls]

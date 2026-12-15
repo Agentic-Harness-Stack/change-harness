@@ -644,6 +644,7 @@ def validate_admission_inputs(
     change_id: str,
     base: str,
     head: str,
+    tree: str | None = None,
 ) -> list[str]:
     """Validate a quorum verdict produced by ``scripts/check_admission_inputs.py``."""
 
@@ -662,6 +663,10 @@ def validate_admission_inputs(
             errors.append("admission inputs change_id mismatch")
         if subject.get("base_sha") != base or subject.get("head_sha") != head:
             errors.append("admission inputs base/head mismatch")
+        if tree is not None and subject.get("tree_sha") != tree:
+            errors.append("admission inputs tree mismatch")
+        if document.get("decision") not in (None, "PASS"):
+            errors.append("admission inputs decision is not PASS")
     if document.get("ok") is not True:
         errors.append("admission inputs did not pass")
     if document.get("missing_seats") != 0:
@@ -717,6 +722,7 @@ def load_admission_inputs(
     change_id: str,
     base: str,
     head: str,
+    tree: str | None = None,
     required: bool = False,
 ) -> tuple[list[str], dict | None]:
     """Load the quorum verdict and fail closed when a quorum-bearing risk needs it."""
@@ -735,6 +741,7 @@ def load_admission_inputs(
         change_id=change_id,
         base=base,
         head=head,
+        tree=tree,
     )
     if errors:
         return errors, None
@@ -1544,6 +1551,7 @@ def main() -> int:
         change_id=args.pr,
         base=args.base,
         head=args.head,
+        tree=actual_tree or None,
         required=False,
     )
     errors.extend(quorum_errors)
