@@ -1,141 +1,407 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "commitRef": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+          "type": "string"
+        },
+        "tree": {
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commit",
+        "tree"
+      ],
+      "type": "object"
+    },
+    "coverage": {
+      "additionalProperties": false,
+      "properties": {
+        "executed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "observed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unobserved": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "executed",
+        "observed",
+        "unobserved",
+        "reasons"
+      ],
+      "type": "object"
+    },
+    "digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "evidenceItem": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage": {
+          "$ref": "#/$defs/coverage"
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "epoch": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "issued_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "verifier",
+            "test",
+            "policy",
+            "scan",
+            "review",
+            "agent-trace",
+            "receipt",
+            "sbom",
+            "aibom",
+            "license",
+            "other"
+          ]
+        },
+        "nonce": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "payload_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "signer": {
+          "additionalProperties": false,
+          "properties": {
+            "identity": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "key_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "key",
+                "certificate",
+                "workload",
+                "seat"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "identity",
+            "key_id"
+          ],
+          "type": "object"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "type": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "type",
+        "digest",
+        "payload_digest",
+        "signer",
+        "subject",
+        "coverage",
+        "expires_at",
+        "nonce",
+        "epoch",
+        "issued_at"
+      ],
+      "type": "object"
+    },
+    "subject": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+          "type": "string"
+        },
+        "candidate_tree": {
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+          "type": "string"
+        },
+        "diff_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "head": {
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+          "type": "string"
+        },
+        "head_tree": {
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+          "type": "string"
+        },
+        "policy_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "repo": {
+          "minLength": 3,
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "base",
+        "head",
+        "head_tree",
+        "candidate_tree",
+        "diff_digest",
+        "policy_digest"
+      ],
+      "type": "object"
+    }
+  },
   "$id": "https://changeharness.dev/spec/public/v1/evidence-collection.schema.json",
-  "title": "Change Harness EvidenceCollection v1 (public draft)",
-  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "required": [
-    "schema", "repo", "change_ref", "base", "head", "candidate_tree",
-    "diff_digest", "policy", "root_manifest_digest", "epoch",
-    "root_checkpoint_seq", "root_checkpoint_digest", "root_checkpoint_state",
-    "freeze_seq", "freeze_record_digest", "ledger_checkpoint_seq",
-    "ledger_checkpoint_digest", "seat_registry_digest", "seat_registry_version",
-    "seat_registry_epoch", "coverage", "items", "conflicts", "collection_digest"
-  ],
   "properties": {
-    "schema": {"const": "change-harness/evidence-collection/v1"},
-    "repo": {"type": "string", "minLength": 3},
-    "change_ref": {"type": "string", "minLength": 1},
-    "base": {"$ref": "#/$defs/commitRef"},
-    "head": {"$ref": "#/$defs/commitRef"},
+    "base": {
+      "$ref": "#/$defs/commitRef"
+    },
     "candidate_tree": {
       "oneOf": [
-        {"type": "null"},
         {
-          "type": "object",
+          "type": "null"
+        },
+        {
           "additionalProperties": false,
-          "required": ["tree", "strategy"],
           "properties": {
-            "tree": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
-            "strategy": {"enum": ["merge", "squash", "rebase", "batch"]}
-          }
+            "strategy": {
+              "enum": [
+                "merge",
+                "squash",
+                "rebase",
+                "batch"
+              ]
+            },
+            "tree": {
+              "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "tree",
+            "strategy"
+          ],
+          "type": "object"
         }
       ]
     },
-    "diff_digest": {"$ref": "#/$defs/digest"},
-    "policy": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "version", "digest", "engine", "epoch"],
-      "properties": {
-        "id": {"type": "string", "minLength": 1},
-        "version": {"type": "integer", "minimum": 1},
-        "digest": {"$ref": "#/$defs/digest"},
-        "engine": {"type": "string", "minLength": 1},
-        "epoch": {"type": "integer", "minimum": 0}
-      }
+    "change_ref": {
+      "minLength": 1,
+      "type": "string"
     },
-    "root_manifest_digest": {"$ref": "#/$defs/digest"},
-    "epoch": {"type": "integer", "minimum": 0},
-    "root_checkpoint_seq": {"type": "integer", "minimum": 0},
-    "root_checkpoint_digest": {"$ref": "#/$defs/digest"},
-    "root_checkpoint_state": {"enum": ["active", "frozen", "recovering"]},
-    "freeze_seq": {"type": "integer", "minimum": 0},
-    "freeze_record_digest": {"$ref": "#/$defs/digest"},
-    "ledger_checkpoint_seq": {"type": "integer", "minimum": 0},
-    "ledger_checkpoint_digest": {"$ref": "#/$defs/digest"},
-    "seat_registry_digest": {"$ref": "#/$defs/digest"},
-    "seat_registry_version": {"type": "integer", "minimum": 1},
-    "seat_registry_epoch": {"type": "integer", "minimum": 0},
-    "coverage": {"$ref": "#/$defs/coverage"},
-    "items": {"type": "array", "items": {"$ref": "#/$defs/evidenceItem"}},
+    "collection_digest": {
+      "$ref": "#/$defs/digest"
+    },
     "conflicts": {
-      "type": "array",
       "items": {
-        "type": "object",
         "additionalProperties": false,
-        "required": ["kind", "type", "digests", "reason"],
         "properties": {
-          "kind": {"type": "string"},
-          "type": {"type": "string"},
-          "digests": {"type": "array", "items": {"$ref": "#/$defs/digest"}, "minItems": 2},
-          "reason": {"enum": ["duplicate", "contradiction", "functionary_mismatch", "subject_mismatch"]}
-        }
-      }
-    },
-    "collection_digest": {"$ref": "#/$defs/digest"}
-  },
-  "$defs": {
-    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
-    "commitRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["commit", "tree"],
-      "properties": {
-        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
-        "tree": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"}
-      }
-    },
-    "coverage": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["executed", "observed", "unobserved", "reasons"],
-      "properties": {
-        "executed": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
-        "observed": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
-        "unobserved": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
-        "reasons": {"type": "array", "items": {"type": "string"}}
-      }
-    },
-    "subject": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["repo", "base", "head", "head_tree", "candidate_tree", "diff_digest", "policy_digest"],
-      "properties": {
-        "repo": {"type": "string", "minLength": 3},
-        "base": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
-        "head": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
-        "head_tree": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
-        "candidate_tree": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
-        "diff_digest": {"$ref": "#/$defs/digest"},
-        "policy_digest": {"$ref": "#/$defs/digest"}
-      }
-    },
-    "evidenceItem": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "type", "digest", "payload_digest", "signer", "subject", "coverage", "expires_at", "nonce", "epoch"],
-      "properties": {
-        "kind": {"enum": ["verifier", "test", "policy", "scan", "review", "agent-trace", "receipt", "sbom", "aibom", "license", "other"]},
-        "type": {"type": "string", "minLength": 1},
-        "digest": {"$ref": "#/$defs/digest"},
-        "payload_digest": {"$ref": "#/$defs/digest"},
-        "signer": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["kind", "identity", "key_id"],
-          "properties": {
-            "kind": {"enum": ["key", "certificate", "workload", "seat"]},
-            "identity": {"type": "string", "minLength": 1},
-            "key_id": {"type": "string", "minLength": 1}
+          "digests": {
+            "items": {
+              "$ref": "#/$defs/digest"
+            },
+            "minItems": 2,
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "duplicate",
+              "contradiction",
+              "functionary_mismatch",
+              "subject_mismatch"
+            ]
+          },
+          "type": {
+            "type": "string"
           }
         },
-        "subject": {"$ref": "#/$defs/subject"},
-        "coverage": {"$ref": "#/$defs/coverage"},
-        "expires_at": {"type": "string", "format": "date-time"},
-        "nonce": {"type": "string", "minLength": 1},
-        "epoch": {"type": "integer", "minimum": 0}
-      }
+        "required": [
+          "kind",
+          "type",
+          "digests",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "coverage": {
+      "$ref": "#/$defs/coverage"
+    },
+    "diff_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "epoch": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "freeze_record_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "freeze_seq": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "head": {
+      "$ref": "#/$defs/commitRef"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/evidenceItem"
+      },
+      "type": "array"
+    },
+    "ledger_checkpoint_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "ledger_checkpoint_seq": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "policy": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "engine": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "epoch": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "digest",
+        "engine",
+        "epoch"
+      ],
+      "type": "object"
+    },
+    "repo": {
+      "minLength": 3,
+      "type": "string"
+    },
+    "root_checkpoint_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "root_checkpoint_seq": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "root_checkpoint_state": {
+      "enum": [
+        "active",
+        "frozen",
+        "recovering"
+      ]
+    },
+    "root_manifest_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "schema": {
+      "const": "change-harness/evidence-collection/v1"
+    },
+    "seat_registry_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "seat_registry_epoch": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seat_registry_version": {
+      "minimum": 1,
+      "type": "integer"
     }
-  }
+  },
+  "required": [
+    "schema",
+    "repo",
+    "change_ref",
+    "base",
+    "head",
+    "candidate_tree",
+    "diff_digest",
+    "policy",
+    "root_manifest_digest",
+    "epoch",
+    "root_checkpoint_seq",
+    "root_checkpoint_digest",
+    "root_checkpoint_state",
+    "freeze_seq",
+    "freeze_record_digest",
+    "ledger_checkpoint_seq",
+    "ledger_checkpoint_digest",
+    "seat_registry_digest",
+    "seat_registry_version",
+    "seat_registry_epoch",
+    "coverage",
+    "items",
+    "conflicts",
+    "collection_digest"
+  ],
+  "title": "Change Harness EvidenceCollection v1 (public draft)",
+  "type": "object"
 }

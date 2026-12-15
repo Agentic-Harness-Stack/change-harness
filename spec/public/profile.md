@@ -1,10 +1,11 @@
 # Public evidence profile v1
 
-Status: **published public draft v1**, 2026-12-13. C0 publication is authorized
-by the root principal; this is not a conformance certificate, a stable
-interoperability guarantee, or a claim that an external implementation exists.
-The six public object schemas are published under [`schemas/`](schemas/);
-they remain v1 drafts, not conformance certificates.
+Status: **published public draft v1**, 2026-12-14. Owner-bootstrap publication
+was authorized in session; this is **not** a root-signed C0 approval and does
+not authorize live C0. A Standard 2-of-3 root ceremony is still required before
+C0/live use. This is not a conformance certificate, a stable interoperability
+guarantee, or a claim that an external implementation exists. Published v1
+schemas cover the six wire objects listed below; ACA schema is planned.
 
 The neutral namespace/home (D6) is still open. `changeharness.dev` IDs in this
 v1 are versioned publication IDs; a future neutral home adds a new version or
@@ -48,15 +49,20 @@ landing object authorizes.
 
 ## 2. Envelope and canonicalization
 
-Every public object is a DSSE v1 envelope:
+Every public object is carried in a DSSE v1 envelope. The object schemas under
+`schemas/` validate the **payload**; the
+[`dsse-envelope.schema.json`](schemas/dsse-envelope.schema.json) validates the
+wrapper:
 
 - `payloadType` is unique per object type;
 - signatures are over DSSE PAE (`PAE(type, payload)`) and the `signatures` field
   is excluded from the signed payload;
-- the payload is UTF-8 JSON canonicalized with JCS (RFC 8785), unless the
-  underlying predicate (e.g. in-toto Statement) defines its own canonical form.
-  The current design fixtures use an ASCII/integer subset; full RFC 8785
-  boundary vectors are a conformance gate before publishing the schema;
+- `payload` is base64 of UTF-8 JSON canonicalized with JCS (RFC 8785), unless
+  the underlying predicate (e.g. in-toto Statement) defines its own canonical
+  form. The current design fixtures use an ASCII/integer subset; full RFC 8785
+  boundary vectors remain a conformance gate;
+- `item.digest` is `sha256(JCS(dsseEnvelope))`; `item.payload_digest` is
+  `sha256(JCS(payload))`;
 - a detached Sigstore/DSSE bundle may carry the signatures/transparency
   material; a bare `messageSignature` is not the v1 interoperability profile;
 - no private envelope is introduced where in-toto/DSSE/Sigstore already exists.
@@ -65,7 +71,7 @@ Payload types (v1 draft; public schemas published under `schemas/`):
 
 | Object | `payloadType` | Role | Public |
 |---|---|---|---|
-| ACA | `application/vnd.change-harness.aca.v1+json` | observation predicate | draft |
+| ACA | `application/vnd.change-harness.aca.v1+json` | observation predicate | draft; schema planned |
 | EvidenceCollection | `application/vnd.change-harness.evidence-collection.v1+json` | evidence set | draft |
 | EvidencePolicy | `application/vnd.change-harness.evidence-policy.v1+json` | requirements | draft |
 | EvidenceSummary | `application/vnd.change-harness.evidence-summary.v1+json` | verification result | draft |
@@ -74,12 +80,11 @@ Payload types (v1 draft; public schemas published under `schemas/`):
 | Permit | internal | sole authorization | internal |
 | RootManifest / RootCheckpoint | internal | trust anchor/freshness | internal |
 
-A **design draft** of the EvidenceCollection schema is
-[schemas/evidence-collection.schema.json](schemas/evidence-collection.schema.json);
-it is not a published C0 schema. Schema `$id`s are immutable and versioned by path. The published
-EvidenceCollection schema uses
-`https://changeharness.dev/spec/public/v1/evidence-collection.schema.json`;
-incompatible changes add a v2 path and never edit v1.
+Published payload schemas are under [`schemas/`](schemas/). Schema `$id`s are
+immutable and versioned by path; the EvidenceCollection schema uses
+`https://changeharness.dev/spec/public/v1/evidence-collection.schema.json`.
+Incompatible changes add a v2 path and never edit v1. D6 neutral namespace is
+still open; these are publication IDs, not a neutral-home claim.
 
 ## 3. Subject and evidence item fields
 
@@ -96,7 +101,7 @@ subject: {
   diff_digest, policy_digest
 }
 coverage: {executed[], observed[], unobserved[], reasons[]}
-expires_at, nonce, epoch
+issued_at, expires_at, nonce, epoch
 ```
 
 `epoch` is item-level, not part of the signed subject object. Every item binds
@@ -171,8 +176,9 @@ Mapping to the gate verdict:
 - `BLOCKED` → `DENY`;
 - `INCOMPLETE` → `INCOMPLETE`.
 
-The summary must carry per-item `raw|claimed|verified`, activity/independence
-coverage, reasons, collection digest, and verifier signature. `PASS` is not a
+The summary must carry per-item `raw|claimed|verified`, activity/authority
+coverage, reasons, collection digest, and verifier signature; independence is a
+separate `independence_class` on receipts. `PASS` is not a
 permit and never authorizes.
 
 ## 6. Receipts
@@ -184,14 +190,14 @@ time:
 id, landing object/candidate tree, policy/epoch, evidence collection/summary/
 provenance digests, root manifest/checkpoint, freeze record, ledger checkpoint
 seq+digest, seat registry digest/version/epoch, `independence_class`
-(`claimed|verified`), verdict/coverage, optional `aca_digest`, and a DSSE
-signature. It does not bind a permit digest; the permit envelope binds
+(`claimed|verified`), verdict/coverage, optional `aca_digest`, issued_at,
+expires_at, nonce, and a DSSE signature. It does not bind a permit digest; the permit envelope binds
 `decision_receipt_digest`. It does not contain a landed tree or consumption seq; ACA is
 observation-only and not an enforce requirement.
 
-**LandingReceipt** (post-landing): decision receipt digest, permit digest,
-landed tree, landed member set, consumption seq, ledger checkpoint seq+digest,
-and a DSSE signature. It states what is not proven via coverage/unobserved; it
+**LandingReceipt** (post-landing): receipt id, decision receipt digest, permit
+digest, landed tree, landed member set, consumption seq, ledger checkpoint
+seq+digest, coverage, issued_at, nonce, and a DSSE signature. It states what is not proven via coverage/unobserved; it
 does not imply global completeness.
 
 `RECEIPT_PENDING` is an operational state; a missing receipt is not a successful
@@ -228,9 +234,10 @@ Required sets:
 
 - `decision`: root_manifest, root_checkpoint, freeze_record, revocations,
   seat_registry, policy, evidence_collection, evidence_summary, landing_object,
-  ledger_checkpoint, decision_receipt, keys/certificates. `aca` is optional.
-- `landing`: all decision-required objects plus consumption_proof,
-  decision_receipt (if not already carried), and landing_receipt.
+  ledger_checkpoint, decision_receipt, keys/certificates. `aca` and `permit` are
+  optional/null at this stage; landing-only fields are null.
+- `landing`: all decision-required objects plus permit, consumption_proof,
+  decision_receipt, and landing_receipt; `keys` must be non-empty.
 
 A digest-only field means the consumer must fetch the object from a pinned
 channel; if it cannot, the result is `INCOMPLETE`/`FROZEN`, never `PASS`. No
