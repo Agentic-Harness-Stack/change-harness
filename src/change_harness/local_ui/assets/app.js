@@ -755,7 +755,6 @@
           dataset: { repoId: repo.repo_id },
           title: `${repo.full_name} · ${locationText} · ${statusText}`,
           attrs: {
-            "aria-label": `${repo.full_name}，${statusText}`,
             "aria-current": isActive ? "page" : null,
           },
         },
@@ -1313,16 +1312,128 @@
     return "未知";
   }
 
-  function detectionReviewerText(value) {
+  function placeholderTokens(value) {
+    const tokens = [];
+    const raw = String(value || "");
+    const pattern = /REPLACE_WITH(?:_[A-Z0-9_]+)?/gi;
+    let match = pattern.exec(raw);
+    while (match) {
+      const token = match[0].toUpperCase();
+      if (!tokens.includes(token)) tokens.push(token);
+      if (tokens.length >= 4) break;
+      match = pattern.exec(raw);
+    }
+    return tokens;
+  }
+
+  function placeholderToken(value) {
+    return placeholderTokens(value)[0] || null;
+  }
+
+  function isPlaceholderApp(app) {
+    if (app && typeof app === "object" && !Array.isArray(app)) {
+      return ["slug", "name", "app_id", "installation_id", "role"].some(
+        (key) => app[key] !== null && app[key] !== undefined && isPlaceholder(app[key])
+      );
+    }
+    return isPlaceholder(app);
+  }
+
+  function safeConfigurationField(value) {
+    if (typeof value !== "string") return "";
+    const raw = value.trim();
+    if (!raw || raw.length > 160 || /[\r\n\0]/.test(raw)) return "";
+    if (/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(raw)) return "";
+    if (isPlaceholder(raw)) return "";
+    return raw.replace(/^\.\//, "");
+  }
+
+  function templateIssueEntries(document) {
+    const raw = document?.change_harness?.template_issues;
+    return array(raw)
+      .map((item) => {
+        if (typeof item === "string" && item.trim()) return { field: "", message: item.trim() };
+        if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+        const field = typeof item.field === "string" ? item.field.trim() : "";
+        const message = typeof item.message === "string" ? item.message.trim() : "";
+        if (!field && !message) return null;
+        return { field, message };
+      })
+      .filter(Boolean);
+  }
+
+  function templateIssueArea(issue) {
+    const value = `${issue?.field || ""} ${issue?.message || ""}`.toLowerCase();
+    if (/trustees|reviewer|seat/.test(value)) return "trustees";
+    if (/apps\.ya?ml|change_harness\.apps|\bapps?\b|adjudicator|merger|slug/.test(value)) return "apps";
+    if (/authority/.test(value)) return "authority";
+    if (/lightweight-policy|trust-policy|\bpolicy\b/.test(value)) return "policy";
+    if (/profile|verification|\bcommand\b/.test(value)) return "profile";
+    if (/\broot\b|root\//.test(value)) return "root";
+    return "config";
+  }
+
+  function templateIssueLabel(issue) {
+    const field = safeConfigurationField(issue?.field) || "配置文件";
+    const tokens = [
+      ...new Set([...placeholderTokens(issue?.message), ...placeholderTokens(issue?.field)]),
+    ];
+    const tokenSuffix = tokens.length ? `（${tokens.join("、")}）` : "";
+    const area = templateIssueArea(issue);
+    if (area === "apps") return `${field} 中的 App 条目仍是模板占位，未验证/未安装${tokenSuffix}`;
+    if (area === "trustees") return `${field} 中的评审/信任人条目仍是模板占位，未验证/未安装${tokenSuffix}`;
+    if (area === "policy") return `root 策略模板 ${field} 仍是模板占位，未验证/未安装${tokenSuffix}`;
+    if (area === "authority") return `root 权限模板 ${field} 仍是模板占位，未验证/未安装${tokenSuffix}`;
+    if (area === "root") return `root 模板 ${field} 仍是模板占位，未验证/未安装${tokenSuffix}`;
+    if (area === "profile") return `验证配置模板 ${field} 仍是模板占位，未验证${tokenSuffix}`;
+    return `配置模板 ${field} 仍是模板占位，未验证${tokenSuffix}`;
+  }
+
+  function templateIssuesFor(document, area) {
+    return templateIssueEntries(document).filter((issue) => templateIssueArea(issue) === area);
+  }
+
+  function hasRootTemplateIssue(document) {
+    return templateIssueEntries(document).some((issue) =>
+      ["apps", "trustees", "policy", "authority", "root"].includes(templateIssueArea(issue))
+    );
+  }
+
+  function detectionReviewerText(value, document) {
+    if (document && templateIssuesFor(document, "trustees").length) {
+      return "模板占位，未验证/未安装";
+    }
     if (value === null || value === undefined || value === "") return "未知";
     const count = Number(value);
     if (!Number.isFinite(count) || count < 0) return "未知";
     return `${count} 个席位`;
   }
 
-  function detectionAppsText(value) {
+  function detectionAppsText(value, document) {
     const apps = array(value);
+    if (
+      apps.some(isPlaceholderApp) ||
+      (document && templateIssuesFor(document, "apps").length)
+    ) {
+      return "模板占位，未验证/未安装";
+    }
     return apps.length ? `${apps.length} 个 App` : "未发现";
+  }
+
+  function detectionRootText(changeHarness, document) {
+    if (
+      document &&
+      (hasRootTemplateIssue(document) || array(document?.change_harness?.apps).some(isPlaceholderApp))
+    ) {
+      return "模板占位，未验证/未安装";
+    }
+    return changeHarness?.root ? "已存在（未验证）" : "未检测到";
+  }
+
+  function detectionTestCommandNode(value) {
+    if (!value) return "未检测到";
+    if (isPlaceholder(value)) return el("span", { class: "muted", text: "模板占位，未验证" });
+    return el("code", { text: String(value) });
   }
 
   function detectionCheckLabel(check) {
@@ -1415,7 +1526,11 @@
   }
 
   function verificationCommandNode(value) {
-    return value ? el("code", { text: String(value) }) : el("span", { class: "muted", text: "未检测到" });
+    if (!value) return el("span", { class: "muted", text: "未检测到" });
+    if (isPlaceholder(value)) {
+      return el("span", { class: "verification-command-placeholder", text: "模板占位，未验证" });
+    }
+    return el("code", { text: String(value) });
   }
 
   function verificationLockfileEntries(value) {
@@ -1472,6 +1587,335 @@
     return el("div", { class: "chip-row" }, ...checks.map((check) => badge(check, "info")));
   }
 
+  function safeSuggestionCommand(value) {
+    if (typeof value !== "string") return null;
+    const command = value.trim();
+    if (!command || command.length > 256 || /[\r\n\0]/.test(command)) return null;
+    if (isPlaceholder(command)) return null;
+    if (/(?:^|\s)\/[^\s'"]+/.test(command) || /[A-Za-z]:[\\/]/.test(command)) return null;
+    if (SETUP_SECRET_PATTERNS.some((pattern) => pattern.test(command))) return null;
+    return command;
+  }
+
+  function suggestionCommandList(value) {
+    if (Array.isArray(value)) return value.flatMap(suggestionCommandList);
+    if (typeof value === "string") {
+      const command = safeSuggestionCommand(value);
+      return command ? [command] : [];
+    }
+    if (value && typeof value === "object" && typeof value.command === "string") {
+      const command = safeSuggestionCommand(value.command);
+      return command ? [command] : [];
+    }
+    return [];
+  }
+
+  function suggestionSourceList(value) {
+    const sources = [];
+    const add = (item) => {
+      if (typeof item === "string") {
+        const safe = safeConfigurationField(item);
+        if (safe && !sources.includes(safe)) sources.push(safe);
+        return;
+      }
+      if (Array.isArray(item)) {
+        for (const nested of item) add(nested);
+        return;
+      }
+      if (item && typeof item === "object") {
+        for (const nested of Object.values(item)) add(nested);
+      }
+    };
+    add(value);
+    return sources.slice(0, 5);
+  }
+
+  function verificationSuggestions(verification) {
+    const raw =
+      verification &&
+      verification.suggestions &&
+      typeof verification.suggestions === "object" &&
+      !Array.isArray(verification.suggestions)
+        ? verification.suggestions
+        : {};
+    return {
+      static: suggestionCommandList(raw.static),
+      test: suggestionCommandList(raw.test ?? raw.tests),
+      build: suggestionCommandList(raw.build),
+      source: suggestionSourceList(raw.source ?? raw.sources),
+    };
+  }
+
+  function configurationMissingEntries(verification) {
+    return array(verification?.missing)
+      .map((item) => {
+        if (typeof item === "string" && item.trim()) {
+          return { code: "", field: "", message: item.trim() };
+        }
+        if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+        const code = typeof item.code === "string" ? item.code.trim() : "";
+        const field = typeof item.field === "string" ? item.field.trim() : "";
+        const message = typeof item.message === "string" ? item.message.trim() : "";
+        if (!code && !field && !message) return null;
+        return { code, field, message };
+      })
+      .filter(Boolean);
+  }
+
+  function runnerCheckLabel(runner) {
+    if (runner.status === "incompatible") {
+      const reason =
+        runner.reason && hasCjk(runner.reason) && !unsafeDiagnostic(runner.reason)
+          ? `：${runner.reason}`
+          : "";
+      return `执行环境 runner 不兼容${reason}`;
+    }
+    if (runner.status === "unknown") return "执行环境 runner 状态未知";
+    return "执行环境尚未绑定 runner";
+  }
+
+  function commandCheckLabel(kind, token) {
+    const suffix = token ? `（${token}）` : "";
+    if (kind === "test") return `测试命令仍为模板占位${suffix}，未验证`;
+    if (kind === "static") return `静态检查命令仍为模板占位${suffix}，未验证`;
+    return `构建命令仍为模板占位${suffix}，未验证`;
+  }
+
+  function configurationMissingEntryItem(entry, runner) {
+    const haystack = `${entry.code} ${entry.field} ${entry.message}`.toLowerCase();
+    const token = placeholderToken(entry.message) || placeholderToken(entry.field);
+    const field = safeConfigurationField(entry.field);
+    if (/\btests?\b|test_command|pytest/.test(haystack)) {
+      if (token || /placeholder/.test(haystack)) {
+        return { key: "test_placeholder", label: commandCheckLabel("test", token), placeholder: true };
+      }
+      return { key: "test_missing", label: "未检测到测试命令", placeholder: false };
+    }
+    if (/\bstatic\b|\blint\b|ruff|mypy|typecheck/.test(haystack)) {
+      if (token || /placeholder/.test(haystack)) {
+        return { key: "static_placeholder", label: commandCheckLabel("static", token), placeholder: true };
+      }
+      return { key: "static_missing", label: "未检测到静态检查命令", placeholder: false };
+    }
+    if (/\bbuild\b/.test(haystack)) {
+      if (token || /placeholder/.test(haystack)) {
+        return { key: "build_placeholder", label: commandCheckLabel("build", token), placeholder: true };
+      }
+      return {
+        key: "build_missing",
+        label: "构建命令未检测到（可选）",
+        placeholder: false,
+        optional: true,
+      };
+    }
+    if (/\brunner\b|execution|environment/.test(haystack)) {
+      return { key: "runner", label: runnerCheckLabel(runner), placeholder: false };
+    }
+    if (/root|apps|template/.test(haystack)) {
+      const area = templateIssueArea({ field: entry.field, message: entry.message });
+      const syntheticField =
+        field ||
+        (area === "apps"
+          ? "root/apps.yaml"
+          : area === "policy"
+            ? "root/lightweight-policy.json"
+            : area === "trustees"
+              ? "root/trustees.yaml"
+              : area === "authority"
+                ? "root/authority.yaml"
+                : "root");
+      return {
+        key: `template:${area}:${syntheticField}`,
+        label: templateIssueLabel({ field: syntheticField, message: entry.message }),
+        placeholder: true,
+      };
+    }
+    if (/runtime|python|language|version/.test(haystack)) {
+      return {
+        key: "runtime_missing",
+        label: "未检测到运行时版本（pyproject.toml / .python-version / CI 矩阵）",
+        placeholder: false,
+      };
+    }
+    if (token && /TEST/i.test(token)) {
+      return { key: "test_placeholder", label: commandCheckLabel("test", token), placeholder: true };
+    }
+    if (token && /STATIC|LINT|MYPY/i.test(token)) {
+      return { key: "static_placeholder", label: commandCheckLabel("static", token), placeholder: true };
+    }
+    if (token && /BUILD/i.test(token)) {
+      return { key: "build_placeholder", label: commandCheckLabel("build", token), placeholder: true };
+    }
+    if (token) {
+      return {
+        key: `placeholder:${field || token}`,
+        label: `配置项 ${field || "配置"} 仍为模板占位（${token}），未验证`,
+        placeholder: true,
+      };
+    }
+    if (field) {
+      return { key: `missing:${field}`, label: `配置项 ${field} 未完成`, placeholder: false };
+    }
+    if (hasCjk(entry.message) && !unsafeDiagnostic(entry.message)) {
+      return { key: `missing:${entry.code || entry.message}`, label: entry.message, placeholder: false };
+    }
+    return {
+      key: `missing:${entry.code || "verification"}`,
+      label: `配置检查项未完成${entry.code ? `（${entry.code}）` : ""}`,
+      placeholder: false,
+    };
+  }
+
+  function configurationCommandItems(verification) {
+    const commands = verificationCommands(verification);
+    const items = [];
+    for (const [kind, missingKey, missingLabel] of [
+      ["test", "test_missing", "未检测到测试命令"],
+      ["static", "static_missing", "未检测到静态检查命令"],
+    ]) {
+      const value = commands[kind];
+      if (isPlaceholder(value)) {
+        items.push({
+          key: `${kind}_placeholder`,
+          label: commandCheckLabel(kind, placeholderToken(value)),
+          placeholder: true,
+        });
+      } else if (!value) {
+        items.push({ key: missingKey, label: missingLabel, placeholder: false });
+      }
+    }
+    const build = commands.build;
+    if (isPlaceholder(build)) {
+      items.push({
+        key: "build_placeholder",
+        label: commandCheckLabel("build", placeholderToken(build)),
+        placeholder: true,
+      });
+    } else if (!build) {
+      items.push({
+        key: "build_missing",
+        label: "构建命令未检测到（可选）",
+        placeholder: false,
+        optional: true,
+      });
+    }
+    return items;
+  }
+
+  function configurationReasonItems(verification) {
+    if (!verification || verification.ready === true) return [];
+    const reason = typeof verification.reason === "string" ? verification.reason.trim() : "";
+    if (!reason) {
+      return [
+        {
+          key: "readiness",
+          label:
+            verification.ready === false
+              ? "验证要求未就绪；请查看检测说明"
+              : "验证要求状态未声明；请检查运行时与命令来源",
+          placeholder: false,
+        },
+      ];
+    }
+    const lower = reason.toLowerCase();
+    if (lower.includes("placeholder") || lower.includes("replace_with")) return [];
+    if (lower.includes("test command")) {
+      return [{ key: "test_missing", label: "未检测到测试命令", placeholder: false }];
+    }
+    if (
+      lower.includes("python version") ||
+      lower.includes("runtime version") ||
+      lower.includes("version not found")
+    ) {
+      return [
+        {
+          key: "runtime_missing",
+          label: "未检测到运行时版本（pyproject.toml / .python-version / CI 矩阵）",
+          placeholder: false,
+        },
+      ];
+    }
+    if (lower.includes("project language") || lower.includes("language")) {
+      return [
+        {
+          key: "language_missing",
+          label: "未识别项目语言，无法推断运行时与命令",
+          placeholder: false,
+        },
+      ];
+    }
+    if (hasCjk(reason) && !unsafeDiagnostic(reason)) {
+      return [{ key: "readiness", label: reason, placeholder: false }];
+    }
+    return [{ key: "readiness", label: "验证要求未就绪；请查看下方检测说明。", placeholder: false }];
+  }
+
+  function configurationCheckModel(document) {
+    const verification = verificationDocument(document);
+    const runner = verificationRunner(document);
+    const templateIssues = templateIssueEntries(document);
+    const rawItems = [];
+    if (!verification) {
+      rawItems.push({
+        key: "verification_missing",
+        label: "未读取到验证要求（缺少运行时、依赖和命令）；不会推测语言、依赖或测试命令",
+        placeholder: false,
+      });
+    } else {
+      for (const entry of configurationMissingEntries(verification)) {
+        rawItems.push(configurationMissingEntryItem(entry, runner));
+      }
+      rawItems.push(...configurationCommandItems(verification));
+      rawItems.push(...configurationReasonItems(verification));
+    }
+    for (const issue of templateIssues) {
+      const field = safeConfigurationField(issue.field) || templateIssueArea(issue);
+      rawItems.push({
+        key: `template:${templateIssueArea(issue)}:${field}`,
+        label: templateIssueLabel(issue),
+        placeholder: true,
+      });
+    }
+    const apps = array(document?.change_harness?.apps);
+    if (apps.some(isPlaceholderApp)) {
+      rawItems.push({
+        key: "template:apps:root/apps.yaml",
+        label: "root/apps.yaml 中的 App 条目仍是模板占位，未验证/未安装",
+        placeholder: true,
+      });
+    }
+    if (runner.status !== "compatible") {
+      rawItems.push({ key: "runner", label: runnerCheckLabel(runner), placeholder: false });
+    }
+    const seen = new Set();
+    const blocking = [];
+    const optional = [];
+    for (const item of rawItems) {
+      if (!item || seen.has(item.key)) continue;
+      seen.add(item.key);
+      if (item.optional) optional.push(item);
+      else blocking.push(item);
+    }
+    const suggestions = verificationSuggestions(verification);
+    const hasSuggestions = Boolean(
+      suggestions.static.length || suggestions.test.length || suggestions.build.length
+    );
+    const placeholderIssues = blocking.filter(
+      (item) => item.placeholder || item.key.startsWith("template:")
+    );
+    return {
+      verification,
+      runner,
+      templateIssues,
+      blocking,
+      optional,
+      suggestions,
+      hasSuggestions,
+      placeholderIssues,
+      hasPlaceholderIssues: placeholderIssues.length > 0,
+    };
+  }
+
   function verificationReadiness(verification) {
     if (!verification || typeof verification.ready !== "boolean") {
       return { label: "要求状态未声明", tone: "skip", detail: null };
@@ -1484,17 +1928,34 @@
     return { label: "验证要求未就绪", tone: "warn", detail: reason || "未提供原因" };
   }
 
-  function verificationState(document, verification, runner) {
+  function verificationState(document, verification, runner, configuration) {
     if (runner.status === "incompatible") return { label: "不兼容", tone: "fail" };
-    if (!verification) return { label: "需补充", tone: "warn" };
+    if (!verification) return { label: "配置未完成", tone: "warn" };
     const commands = verificationCommands(verification);
+    const model = configuration || configurationCheckModel(document);
+    const nonRunnerBlocking = model.blocking.filter((item) => item.key !== "runner");
     if (
       !commands.test ||
-      !commands.build ||
+      ["test", "static", "build"].some((kind) => isPlaceholder(commands[kind])) ||
       verification.ready !== true ||
-      runner.status === "unknown"
+      runner.status === "unknown" ||
+      model.templateIssues.length > 0 ||
+      nonRunnerBlocking.some(
+        (item) =>
+          item.placeholder ||
+          item.key.startsWith("template:") ||
+          [
+            "test_placeholder",
+            "static_placeholder",
+            "build_placeholder",
+            "test_missing",
+            "static_missing",
+            "runtime_missing",
+            "language_missing",
+          ].includes(item.key)
+      )
     ) {
-      return { label: "需补充", tone: "warn" };
+      return { label: "配置未完成", tone: "warn" };
     }
     return { label: "自动检测", tone: "info" };
   }
@@ -1577,10 +2038,263 @@
     );
   }
 
+  function configurationSuggestionKinds(suggestions) {
+    return [
+      {
+        key: "static",
+        label: "静态检查",
+        where: "profiles/change-harness.json → phases.static.command",
+        commands: array(suggestions.static),
+      },
+      {
+        key: "test",
+        label: "测试",
+        where: "profiles/change-harness.json → phases.tests.command",
+        commands: array(suggestions.test),
+      },
+      {
+        key: "build",
+        label: "构建（可选）",
+        where: "profiles/change-harness.json → phases.build.command",
+        commands: array(suggestions.build),
+      },
+    ];
+  }
+
+  function configurationSuggestionNodes(suggestions) {
+    const kinds = configurationSuggestionKinds(suggestions).filter((kind) => kind.commands.length);
+    if (!kinds.length) return null;
+    return el(
+      "div",
+      { class: "configuration-suggestions" },
+      el(
+        "p",
+        { class: "small" },
+        el("strong", { text: "检测到的建议命令" }),
+        array(suggestions.source).length
+          ? el("span", { class: "muted", text: ` · 来源：${suggestions.source.join("、")}` })
+          : null
+      ),
+      el(
+        "ul",
+        {},
+        ...kinds.flatMap((kind) =>
+          kind.commands.map((command) =>
+            el(
+              "li",
+              {},
+              el("span", { class: "muted", text: `${kind.label}：` }),
+              el("code", { text: command })
+            )
+          )
+        )
+      )
+    );
+  }
+
+  function configurationCheckSection(document, configuration) {
+    const items = configuration.blocking;
+    const optional = configuration.optional;
+    const suggestionsNode = configurationSuggestionNodes(configuration.suggestions);
+    const ciButton = el("button", {
+      class: "btn btn-secondary btn-small",
+      type: "button",
+      text: "使用检测到的 CI 命令",
+      disabled: configuration.hasSuggestions ? null : "disabled",
+      attrs: { "aria-disabled": configuration.hasSuggestions ? "false" : "true" },
+      onclick: configuration.hasSuggestions
+        ? () => openCiSuggestionsDrawer(configuration)
+        : null,
+    });
+    return el(
+      "section",
+      {
+        class: "configuration-check",
+        attrs: { "aria-labelledby": "configuration-check-title" },
+        dataset: { configurationCheck: items.length ? "issues" : "clean" },
+      },
+      el(
+        "div",
+        { class: "configuration-check-head" },
+        el("h5", { id: "configuration-check-title", text: "配置检查" }),
+        badge(items.length ? `需要处理 ${items.length} 项` : "未发现阻塞项", items.length ? "warn" : "skip")
+      ),
+      items.length
+        ? el(
+            "ul",
+            { class: "configuration-check-list" },
+            ...items.map((item) =>
+              el(
+                "li",
+                { dataset: { configurationCheckItem: item.key } },
+                el("span", {
+                  class: "configuration-check-mark",
+                  attrs: { "aria-hidden": "true" },
+                  text: "✗",
+                }),
+                el("span", { text: item.label })
+              )
+            )
+          )
+        : el("p", {
+            class: "configuration-check-ok",
+            text: "未发现模板占位或缺失项；仍需完成外部步骤后才可能受保护。",
+          }),
+      optional.length
+        ? el(
+            "div",
+            { class: "configuration-check-optional" },
+            el("p", { text: "可选" }),
+            el(
+              "ul",
+              { class: "configuration-optional-list" },
+              ...optional.map((item) =>
+                el(
+                  "li",
+                  { dataset: { configurationCheckItem: item.key } },
+                  el("span", {
+                    class: "configuration-check-mark",
+                    attrs: { "aria-hidden": "true" },
+                    text: "·",
+                  }),
+                  el("span", { text: item.label })
+                )
+              )
+            )
+          )
+        : null,
+      suggestionsNode,
+      suggestionsNode
+        ? null
+        : el("p", {
+            class: "muted small configuration-suggestions-empty",
+            text: "未检测到可用的 CI 建议命令；不会自动编造命令。请绑定现有 CI/runner 或按配置检查项修改。",
+          }),
+      el(
+        "div",
+        { class: "configuration-actions" },
+        ciButton,
+        el("button", {
+          class: "btn btn-ghost btn-small",
+          type: "button",
+          text: "绑定现有 CI/runner",
+          onclick: () => openRunnerBindingDrawer(document),
+        }),
+        el("button", {
+          class: "btn btn-ghost btn-small",
+          type: "button",
+          text: "重新检查",
+          onclick: () => refreshCurrent(),
+        })
+      )
+    );
+  }
+
+  function openCiSuggestionsDrawer(configuration) {
+    const kinds = configurationSuggestionKinds(configuration.suggestions).filter(
+      (kind) => kind.commands.length
+    );
+    const commands = kinds.flatMap((kind) => kind.commands);
+    const copyAll = el("button", {
+      class: "btn btn-secondary btn-small",
+      type: "button",
+      text: "复制全部建议命令",
+    });
+    copyAll.addEventListener("click", () => copyText(commands.join("\n"), copyAll));
+    const placeholderWarning = configuration.hasPlaceholderIssues
+      ? el(
+          "div",
+          { class: "notice notice-warn", attrs: { role: "note" } },
+          el("strong", { text: "模板占位未解决" }),
+          el("div", {
+            text:
+              "生成接入配置不会替换 profiles/change-harness.json 或 root/ 中的占位符；" +
+              "必须先应用真实命令并解决模板占位、绑定 CI/runner，之后才会进入 R2/真实保护。",
+          })
+        )
+      : el("p", {
+          class: "muted small",
+          text: "应用建议命令后，请回到本页点击“重新检查”确认状态；本页不会在本机运行测试或命令。",
+        });
+    openDrawer("使用检测到的 CI 命令", [
+      el("p", {
+        class: "small",
+        text: "以下命令来自检测结果中的 CI 建议；本页不会直接写入仓库或修改业务代码。",
+      }),
+      array(configuration.suggestions.source).length
+        ? el("p", {
+            class: "small muted",
+            text: `建议来源：${configuration.suggestions.source.join("、")}`,
+          })
+        : null,
+      ...kinds.flatMap((kind) => [
+        drawerSection(
+          kind.label,
+          el("p", { class: "small muted", text: `应用位置：${kind.where}` }),
+          ...kind.commands.map((command) => commandBlock(command))
+        ),
+      ]),
+      commands.length
+        ? el("div", { class: "actions" }, copyAll)
+        : el("p", { class: "muted small", text: "未检测到可用的建议命令。" }),
+      placeholderWarning,
+    ]);
+  }
+
+  function openRunnerBindingDrawer(document) {
+    const runner = verificationRunner(document);
+    const runnerNote =
+      runner.status === "incompatible"
+        ? "现有 runner 不满足检测到的运行时要求；请更换或修正 runner 后重新检查。"
+        : runner.status === "compatible"
+          ? "已检测到兼容的执行环境；实际绑定仍以仓库 CI/runner 配置为准，本页不会修改。"
+          : "执行环境尚未完成绑定。本页不会直接绑定 runner，也不读取令牌或调用 GitHub。";
+    openDrawer("绑定现有 CI/runner", [
+      drawerSection(
+        "当前状态",
+        el("div", {}, verificationRunnerNode(document), el("p", { class: "small", text: runnerNote }))
+      ),
+      drawerSection(
+        "如何绑定",
+        el(
+          "div",
+          {},
+          el("p", {
+            class: "small",
+            text: "1. 保留或配置仓库现有 CI workflow（例如 .github/workflows/ci.yml），并确保 runner 的运行时版本满足检测要求。",
+          }),
+          el("p", {
+            class: "small",
+            text: "2. 在终端或 CI 侧完成 Change Harness 的 CI/runner 绑定；本页不会在浏览器中执行绑定。",
+          }),
+          el("p", {
+            class: "small",
+            text: "3. 完成后回到本页点击“重新检查”，状态会重新从本地检测结果读取。",
+          })
+        )
+      ),
+      drawerSection("本地只读检查", commandBlock("ch doctor")),
+      el(
+        "div",
+        { class: "actions" },
+        el("button", {
+          class: "btn btn-primary btn-small",
+          type: "button",
+          text: "重新检查",
+          onclick: () => {
+            closeDrawer();
+            refreshCurrent();
+          },
+        })
+      ),
+    ]);
+  }
+
   function verificationConfigCard(document) {
     const verification = verificationDocument(document);
     const runner = verificationRunner(document);
-    const state = verificationState(document, verification, runner);
+    const configuration = configurationCheckModel(document);
+    const state = verificationState(document, verification, runner, configuration);
     const readOnlyNote = "只读取检测结果；本页不会在本机运行测试或执行验证命令。";
     const headBadges = [badge(state.label, state.tone)];
     if (document?.repo?.source === "local") headBadges.push(badge("本地未托管", "skip"));
@@ -1599,8 +2313,11 @@
           dataset: { verificationState: state.label },
         },
         head,
-        el("p", { class: "muted small", text: readOnlyNote }),
-        el("p", { class: "verification-missing", text: "验证要求待补充" }),
+        el("p", {
+          class: "muted small",
+          text: `${readOnlyNote}要求就绪不代表仓库已受保护。`,
+        }),
+        configurationCheckSection(document, configuration),
         el("p", {
           class: "muted small",
           text: "未读取到验证要求；不会推测语言、依赖或测试命令。",
@@ -1701,12 +2418,13 @@
         value: verificationRunnerNode(document),
       },
     ];
-    const testNote = !commands.test
-      ? el("p", {
-          class: "verification-note",
-          text: "未检测到测试命令。可先 R0/shadow，R2 不启用。",
-        })
-      : null;
+    const testNote =
+      !commands.test || isPlaceholder(commands.test)
+        ? el("p", {
+            class: "verification-note",
+            text: "未检测到测试命令。可先 R0/shadow，R2 不启用。",
+          })
+        : null;
     return el(
       "section",
       {
@@ -1719,6 +2437,7 @@
         class: "muted small",
         text: `${readOnlyNote}要求就绪不代表仓库已受保护。`,
       }),
+      configurationCheckSection(document, configuration),
       verificationRows(rows),
       testNote,
       verificationAdvanced(verification, runner)
@@ -1731,14 +2450,23 @@
     const head = detectionHeadRepo(document, fallbackRepo);
     const checks = array(document?.ci_checks);
     const protectedBranch = detectionProtectedBranch(document);
-    const configuredNode = changeHarness.configured
+    const templateIssues = templateIssueEntries(document);
+    const placeholderApps = array(changeHarness.apps).some(isPlaceholderApp);
+    const configuredNode = templateIssues.length || placeholderApps
       ? el(
           "span",
           {},
-          badge("已配置", "info"),
+          badge("模板占位，未验证/未安装", "warn"),
           el("span", { class: "muted small", text: " 保护状态需另行确认" })
         )
-      : badge("未配置", "skip");
+      : changeHarness.configured
+        ? el(
+            "span",
+            {},
+            badge("已配置", "info"),
+            el("span", { class: "muted small", text: " 保护状态需另行确认" })
+          )
+        : badge("未配置", "skip");
     const checksNode = checks.length
       ? el("div", { class: "chip-row" }, ...checks.map((check) => badge(detectionCheckLabel(check), "info")))
       : el("span", { class: "muted", text: "未检测到 CI 检查" });
@@ -1766,12 +2494,12 @@
         ["当前分支", detectionField(document?.current_branch)],
         ["工作区", detectionDirtyLabel(document?.dirty)],
         ["语言", detectionField(document?.language)],
-        ["测试命令", document?.test_command ? el("code", { text: String(document.test_command) }) : "未检测到"],
+        ["测试命令", detectionTestCommandNode(document?.test_command)],
         ["CI 检查", checksNode],
         ["Change Harness", configuredNode],
-        ["Root", changeHarness.root ? "已存在（未验证）" : "未检测到"],
-        ["评审席位", detectionReviewerText(changeHarness.reviewer_count)],
-        ["App", detectionAppsText(changeHarness.apps)],
+        ["Root", detectionRootText(changeHarness, document)],
+        ["评审席位", detectionReviewerText(changeHarness.reviewer_count, document)],
+        ["App", detectionAppsText(changeHarness.apps, document)],
         [
           "保护分支",
           el(
@@ -3537,20 +4265,29 @@
               task.action?.action === "scaffold"
           )
         : null;
+    const setupConfiguration = configurationCheckModel(setupVerificationDocument(document));
+    const placeholderPending = setupConfiguration.hasPlaceholderIssues;
     const nextActionPanel = nextScaffoldTask
       ? el(
           "div",
           { class: "callout next-action", attrs: { role: "note" } },
           el("strong", { text: "下一步：预览并生成接入配置" }),
           el("p", {
-            text:
-              "先确认上方保护分支和自动验证配置；预览不会写入文件，确认后才生成接入配置。" +
-              "下方“可选候选生成”不是当前步骤，可以先忽略。",
+            text: placeholderPending
+              ? "仍有模板占位或配置检查未通过：预览仍会展示将生成的接入配置，但生成不会替换占位符。必须先按上方“配置检查”处理占位并绑定 CI/runner，之后才会进入 R2/真实保护。"
+              : "先确认上方保护分支和自动验证配置；预览不会写入文件，确认后才生成接入配置。" +
+                "下方“可选候选生成”不是当前步骤，可以先忽略。",
           }),
+          placeholderPending
+            ? el("p", {
+                class: "small",
+                text: `仍有 ${setupConfiguration.placeholderIssues.length} 项模板占位需要先解决；当前预览仅用于确认将生成什么。`,
+              })
+            : null,
           el("button", {
             class: "btn btn-primary",
             type: "button",
-            text: "预览并生成接入配置",
+            text: placeholderPending ? "预览并生成接入配置（仍有占位）" : "预览并生成接入配置",
             onclick: () => previewScaffold(repo.repo_id),
           })
         )
@@ -3801,9 +4538,39 @@
     const groupedFiles = groups
       .map(([label, matches]) => [label, files.filter(matches)])
       .filter(([, matched]) => matched.length);
+    const previewConfiguration = configurationCheckModel(setupVerificationDocument(null));
+    const placeholderWarning = previewConfiguration.hasPlaceholderIssues
+      ? [
+          notice(
+            "模板占位未解决，仍可预览将生成的配置",
+            "生成接入配置不会替换 profiles/change-harness.json 或 root/ 中的占位符；必须在 R2/真实保护前按“配置检查”解决模板占位并绑定 CI/runner。",
+            "warn"
+          ),
+          drawerSection(
+            "仍待解决（占位）",
+            el(
+              "ul",
+              { class: "configuration-check-list" },
+              ...previewConfiguration.placeholderIssues.map((item) =>
+                el(
+                  "li",
+                  {},
+                  el("span", {
+                    class: "configuration-check-mark",
+                    attrs: { "aria-hidden": "true" },
+                    text: "✗",
+                  }),
+                  el("span", { text: item.label })
+                )
+              )
+            )
+          ),
+        ]
+      : [];
     openDrawer(
       "确认接入配置",
       [
+        ...placeholderWarning,
         drawerSection(
           "保护分支",
           el(

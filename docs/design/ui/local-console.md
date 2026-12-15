@@ -281,7 +281,7 @@ fixture 仓库与临时 workspace registry，只用于观察布局与真实文�
 3. 安全边界 notice（info）：明确 UI 可写/不可写。
 4. `已有配置`（可选）：复用 / 需修复 / 需人工。
 5. `保护分支`（准备阶段可写时）：唯一“保护分支（base branch）”输入；预填配置/检测/default；可选候选区只显示同一个值。
-6. `验证配置（自动）`：只读自动摘要；显示运行时/版本、依赖管理与锁文件、test/build/static 命令、CI 矩阵/检查、要求状态与“执行环境：尚未绑定 runner”；行内标注已知来源（pyproject / CI / config / 默认），来源与 digest 收进默认折叠的“高级详情”。
+6. `验证配置（自动）`：只读自动摘要；显示运行时/版本、依赖管理与锁文件、test/build/static 命令、CI 矩阵/检查、要求状态与“执行环境：尚未绑定 runner”；行内标注已知来源（pyproject / CI / config / 默认），来源与 digest 收进默认折叠的“高级详情”。卡片内始终展示“配置检查”区：逐条列出 `verification.missing`、占位命令、`change_harness.template_issues` 与未绑定 runner，并提供“使用检测到的 CI 命令”（预览/复制建议并说明应用位置，不写仓库）、“绑定现有 CI/runner”、“重新检查”。
 7. `四阶段`：四个可折叠 section；每个 phase 头部有编号、标题、状态；body 内是 task。
 8. `Reviewer 三席` 卡片：只读状态 + 交接命令。
 9. `R3 就绪` 卡片：离线预检 blockers + fix。
@@ -319,7 +319,7 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 | classification | `new` / `partial` / `shadow` / `enforce` / `self-hosted` | repo head 徽章；self-hosted 不提供接入 |
 | phase | `done` 折叠；`doing` 展开；`todo` 折叠；`blocked` 展开且标红；`pending_verification` 展开并转“验证”阶段 |
 | task | `done` / `doing` / `todo` / `needs_operator` / `blocked` / `pending_verification` | 胶囊标签 + 动作 |
-| 验证配置 | `自动检测` / `需补充` / `不兼容` / `本地未托管` | 自动检测为正常，需补充表示缺 test/build/runner 信息，不兼容表示 runner 不匹配，本地未托管表示无 remote；均不声称保护 |
+| 验证配置 | `自动检测` / `配置未完成` / `不兼容` / `本地未托管` | 自动检测为命令已识别；配置未完成表示“配置检查”存在具体阻塞项（占位命令、模板占位或未绑定 runner）；不兼容表示 runner 不匹配；本地未托管表示无 remote；均不声称保护 |
 | scaffold | 预览成功 / 预览失败 / 确认成功 / token 过期 / 无 token / 写失败 | 预览列表 + 二次确认；错误内联 |
 | reviewer | `identity_pending` / `test_pending` / `test_failed` / `registry_pending` / `canary_pending` / `canary_failed` / `blocked` / `ready` | 三席卡片 + 交接命令 |
 | R3 | ready / blocked / error | 阻塞列表；不声称上线 |
@@ -341,10 +341,15 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 | 保护分支错误 | `保护分支无效：只能包含字母、数字、点、下划线、连字符和斜杠；不能以 -、/、. 开头或以 /、. 结尾，不能包含空格、.. 或 //。` | 失败关闭，不预览/不写入 |
 | 保护分支冲突 | `保护分支冲突：现有 change-harness.yaml 已声明 {declared}，与本次选择的 {selected} 不一致；预览不会静默改写保护分支。` | 失败关闭 |
 | 验证配置标题 | `验证配置（自动）`；只读说明 `只读取检测结果；本页不会在本机运行测试或执行验证命令。` | 自动摘要，不是表单 |
-| 验证配置状态 | `自动检测` / `需补充` / `不兼容` / `本地未托管` | 文本徽章；不声称保护 |
+| 验证配置状态 | `自动检测` / `配置未完成` / `不兼容` / `本地未托管` | 文本徽章；不再使用含糊的“需补充” |
 | 验证配置行 | `运行时` / `依赖管理` / `锁文件` / `测试` / `构建` / `静态检查` / `CI 矩阵` / `CI 检查` / `要求状态` / `执行环境` | 已知来源徽章：`pyproject` / `CI` / `config` / `默认` |
 | 执行环境 | `执行环境：尚未绑定 runner`；未来 `runner 兼容` / `runner 不兼容` + reason | 不暗示测试已在本机运行 |
-| 验证缺失 | `验证要求待补充`；`未检测到测试命令。可先 R0/shadow，R2 不启用。` | 不推测 Python/pytest |
+| 配置检查 | `配置检查` / `需要处理 {n} 项` / `未发现阻塞项` | 逐条列出具体阻塞项；不用含糊徽章代替说明 |
+| 配置检查项 | `测试命令仍为模板占位（REPLACE_WITH_...），未验证` / `静态检查命令仍为模板占位（...），未验证` / `root/apps.yaml 中的 App 条目仍是模板占位，未验证/未安装` / `执行环境尚未绑定 runner` | 中文；占位值不得作为有效命令展示 |
+| 配置检查建议 | `检测到的建议命令` / 来源路径 / `使用检测到的 CI 命令` | 预览/复制建议命令，并说明写入 `profiles/change-harness.json` 的哪个 phase；不直接写仓库 |
+| 模板占位 | `模板占位，未验证/未安装` | Root / App / Change Harness 行；不得当作有效 root、已安装 App 或保护 |
+| 预览占位 | `预览并生成接入配置（仍有占位）` / `模板占位未解决，仍可预览将生成的配置` | 预览可查看将生成内容；生成不会替换占位，R2/真实保护前必须解决 |
+| 验证缺失 | `配置检查` 中列出 `未读取到验证要求（缺少运行时、依赖和命令）；不会推测语言、依赖或测试命令`；`未检测到测试命令。可先 R0/shadow，R2 不启用。` | 不推测 Python/pytest |
 | 高级详情 | `高级详情：来源与 digest` | 默认折叠；仅只读来源/命令/矩阵/检查/digest |
 | 身份任务 | `安装两个 App` / `创建 admission 环境与密钥` / Reviewer 三席 | 文档 handoff |
 | Root 任务 | `完成 root 签名与验证` | 离线 ceremony |
@@ -376,13 +381,14 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 | `refresh_command` | string | `ch protection refresh` |
 | `safe_actions` | string[] | 仅 `scaffold`/`setup`；均在消费侧预览后写入 |
 | `plan_defaults.branch` | string | 配置显式 `branch` → 检测默认分支 → `main`；候选表单与脚手架共用 |
-| `detection.verification` | object? | 准备阶段只读复用的自动检测摘要；字段缺失时显示“验证要求待补充” |
+| `detection.verification` | object? | 准备阶段只读复用的自动检测摘要；新增 `missing[{code,field,message}]` 与 `suggestions{static,test,build,source}`；字段缺失时逐条列出“配置检查”项，不推测语言或测试命令 |
+| `detection.change_harness.template_issues` | array? | 新增 `[{field,message}]`；模板根/Apps/验证配置占位不得显示为有效 root、已安装 App 或保护 |
 | `detection.runner` | object? | 可选执行目标状态 `unbound/compatible/incompatible/unknown`；不暗示本机执行 |
 | `read_only` | bool | true |
 
 准备阶段渲染“验证配置（自动）”时，前端额外只读请求
 `GET /api/v1/repos/{id}/detection`，复用 `verification` 与可选 `runner`；该请求
-失败或字段缺失不阻断 Setup 主流程，卡片显示“需补充”，不推测语言或测试命令。
+失败或字段缺失不阻断 Setup 主流程，卡片显示“配置检查”和具体缺失项，不推测语言或测试命令。仍有模板占位时保留“下一步：预览并生成接入配置”，但按钮标注“（仍有占位）”，预览内说明生成不会替换占位、R2/真实保护前必须先解决。
 
 Task 形状：`{id,title,why,status,action:{kind,label,command?,docs?,action?},detail}`；
 `kind` ∈ `none/docs/terminal/local`。

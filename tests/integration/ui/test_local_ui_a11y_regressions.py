@@ -166,8 +166,9 @@ class CollapsedSidebarRegressionTests(unittest.TestCase):
         script = read("app.js")
         for label in ("添加仓库", "全部仓库", "帮助与术语"):
             self.assertIn(f'aria-label="{label}"', html)
-        self.assertIn('title: `${repo.full_name} · ${statusText}`', script)
-        self.assertIn('"aria-label": `${repo.full_name}，${statusText}`', script)
+        self.assertIn('title: `${repo.full_name} · ${locationText} · ${statusText}`', script)
+        self.assertIn('el("strong", { text: repo.full_name })', script)
+        self.assertIn('el("small", { text: `${locationText} · ${statusText}` })', script)
         self.assertIn('"aria-current": isActive ? "page" : null', script)
 
     def test_collapsed_state_visually_hides_without_removing_names(self) -> None:
