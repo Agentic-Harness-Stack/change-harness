@@ -18,7 +18,6 @@ import argparse
 import json
 import os
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -168,7 +167,6 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         runs = _checks(token, pr["head"]["sha"])
         unfinished = [r for r in runs if r.get("status") != "completed"]
-        failed = [r for r in runs if r.get("conclusion") not in PASSING]
         if not unfinished:
             break
         print("waiting: %d/%d checks unfinished" % (len(unfinished), len(runs)), flush=True)
