@@ -1447,7 +1447,7 @@ def _setup_action_document(
     files = list(result.get("files") or [])
     document = {
         "schema": "change-harness/ui-setup-action/v0.1",
-        "repo": entry.to_document(redact_path=True),
+        "repo": entry.to_document(redact_path=True, include_remote=False),
         "preview": preview,
         "writes_repository": not preview,
         "force": force,
