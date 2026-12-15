@@ -31,6 +31,7 @@ from .. import setup as _core
 from ..setup import PLAN_SCHEMA, SETUP_SCHEMA, SetupError
 from ..cli.audit import AuditError, observe_repo
 from ..policy import PolicyError
+from . import ci_guidance as ci_guidance_module
 from . import detection as detection_module
 from . import workspace as workspace_module
 
@@ -963,6 +964,17 @@ def build_admission(context: UiContext, seq: str) -> dict[str, Any] | None:
                 "read_only": True,
             }
     return None
+
+
+def build_ci_guidance(entry: workspace_module.RepoEntry) -> dict[str, Any]:
+    """Read-only CI guidance derived from the selected repository only."""
+
+    root = Path(entry.path)
+    try:
+        context = build_context(root, entry.full_name)
+        return ci_guidance_module.build_ci_guidance(context, entry)
+    except Exception as exc:  # noqa: BLE001 - the endpoint returns an error document
+        return _error("ui.ci_guidance.failed", _redact(exc, root))
 
 
 def build_repo_home(entry: workspace_module.RepoEntry) -> dict[str, Any]:
