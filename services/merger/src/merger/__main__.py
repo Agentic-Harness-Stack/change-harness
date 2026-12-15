@@ -12,10 +12,16 @@ from . import (
     MergerError,
     PermitState,
     _timestamp,
+    merge_precondition_errors,
 )
 
 
-def _verify_state(path: Path) -> int:
+def _verify_state(
+    path: Path,
+    *,
+    expected_app_id: int | None = None,
+    expected_installation_id: int | None = None,
+) -> int:
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
@@ -55,7 +61,15 @@ def _verify_state(path: Path) -> int:
         )
         return 2
     reasons = ["consumed permit verified"]
-    if not state.consumed:
+    provenance_failures = merge_precondition_errors(
+        target,
+        state,
+        expected_app_id=expected_app_id,
+        expected_installation_id=expected_installation_id,
+    )
+    if provenance_failures:
+        reasons = [reason for _error, reason in provenance_failures]
+    elif not state.consumed:
         reasons = ["permit is not consumed"]
     elif state.verdict != "PASS":
         reasons = [f"permit verdict is {state.verdict}"]
@@ -102,6 +116,18 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help="validate a permit-state document without a host write",
     )
+    parser.add_argument(
+        "--expected-app-id",
+        type=int,
+        default=None,
+        help="configured adjudicator GitHub App id the permit state must name",
+    )
+    parser.add_argument(
+        "--expected-installation-id",
+        type=int,
+        default=None,
+        help="configured adjudicator GitHub App installation id the state must name",
+    )
     args = parser.parse_args(argv)
     if args.check:
         print(
@@ -117,7 +143,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
     if args.verify_state is not None:
-        return _verify_state(args.verify_state)
+        return _verify_state(
+            args.verify_state,
+            expected_app_id=args.expected_app_id,
+            expected_installation_id=args.expected_installation_id,
+        )
     parser.error("one of --check or --verify-state is required")
     return 2
 

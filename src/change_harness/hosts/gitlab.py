@@ -19,6 +19,7 @@ from .host_contract import (
     Decision,
     HostEvent,
     body_digest,
+    decision_external_id,
 )
 
 from .webhook import (
@@ -201,7 +202,7 @@ def _commit_status_payload(
             if target_url is None
             else _target_url(target_url)
         ),
-        "description": _description(decision),
+        "description": _description(event, decision),
     }
 
 
@@ -361,8 +362,11 @@ def _check_last_commit(value: object, head_sha: str) -> None:
         )
 
 
-def _description(decision: Decision) -> str:
-    text = f"{decision.verdict} ({decision.risk})"
+def _description(event: HostEvent, decision: Decision) -> str:
+    text = (
+        f"{decision.verdict} ({decision.risk}) "
+        f"{decision_external_id(event, decision)}"
+    )
     if decision.reasons:
         text += ": " + "; ".join(decision.reasons)
     return text[:255]

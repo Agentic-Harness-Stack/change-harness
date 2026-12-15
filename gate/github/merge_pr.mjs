@@ -6,6 +6,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
+const VERDICT_CHECK_NAME = "change-harness/verdict";
+const SHA256_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 
 // Must equal MAX_PERMIT_TTL_SECONDS in scripts/check_trust_policy.py and
 // constraints.max_permit_ttl_seconds in root/trust-policy.json. The trust
@@ -61,29 +63,203 @@ export function requiresCandidateTree(riskClass) {
   return riskClass !== RISK_CLASS_R0;
 }
 
+function positiveId(value, label, code = "adjudicator-identity-missing") {
+  const parsed =
+    typeof value === "string" && /^[0-9]+$/.test(value) ? Number(value) : value;
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    refuse(`${label} must be a positive integer`, code);
+  }
+  return parsed;
+}
+
+function checkRunInstallationId(run) {
+  return (
+    run?.installation_id ??
+    run?.installation?.id ??
+    run?.app?.installation_id ??
+    run?.check_suite?.app?.installation_id ??
+    null
+  );
+}
+
+function checkRunRepository(run) {
+  return (
+    run?.repository?.full_name ??
+    run?.repo?.full_name ??
+    run?.check_suite?.repository?.full_name ??
+    null
+  );
+}
+
+function checkRunOutput(run) {
+  const text = run?.output?.text;
+  if (typeof text !== "string" || text.trim() === "") return null;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function checkRunOutputErrors(run, {
+  expectedHead = null,
+  expectedReportDigest = null,
+  expectedDecision = null,
+  expectedAppId = null,
+  expectedInstallationId = null,
+} = {}) {
+  const output = checkRunOutput(run);
+  if (output === null) return [];
+  const errors = [];
+  if (output.authorizes_merge !== undefined && output.authorizes_merge !== false) {
+    errors.push("verdict output claims merge authority");
+  }
+  if (expectedHead !== null && output.head_sha !== undefined && output.head_sha !== expectedHead) {
+    errors.push("verdict output head_sha does not match the candidate head");
+  }
+  const reportDigest = output.report_digest ?? output.reportDigest;
+  if (
+    expectedReportDigest !== null &&
+    reportDigest !== undefined &&
+    reportDigest !== expectedReportDigest
+  ) {
+    errors.push("verdict output report_digest does not match the signed report");
+  }
+  const decision = output.decision ?? output.verdict;
+  if (expectedDecision !== null && decision !== undefined && decision !== expectedDecision) {
+    errors.push("verdict output decision does not match the signed report");
+  }
+  if (expectedAppId !== null && output.app_id !== undefined && output.app_id !== expectedAppId) {
+    errors.push("verdict output app_id does not match the adjudicator App");
+  }
+  if (
+    expectedInstallationId !== null &&
+    output.installation_id !== undefined &&
+    output.installation_id !== expectedInstallationId
+  ) {
+    errors.push("verdict output installation_id does not match the adjudicator installation");
+  }
+  return errors;
+}
+
 export function selectVerdictCheck({
   checkRuns,
   expectedAppId,
+  expectedInstallationId = null,
   externalId,
   permitCheckRunId = 0,
+  expectedHead = null,
+  expectedRepo = null,
+  expectedReportDigest = null,
+  expectedDecision = null,
 }) {
-  const verdict = (checkRuns || []).find(
-    (run) =>
-      run.name === "change-harness/verdict" &&
-      run.app?.id === expectedAppId &&
-      run.conclusion === "success" &&
-      run.external_id === externalId,
+  const expectedApp = positiveId(
+    expectedAppId,
+    "expected adjudicator app id",
+    "adjudicator-app-id-missing",
   );
-  if (!verdict) refuse("no successful App-owned verdict for the current head");
-  // A permit issued before the field existed carries 0. A permit that names a
-  // check-run must name the exact App-owned verdict being merged.
-  if (permitCheckRunId && verdict.id !== permitCheckRunId) {
+  const expectedInstallation =
+    expectedInstallationId === null || expectedInstallationId === undefined
+      ? null
+      : positiveId(
+          expectedInstallationId,
+          "expected adjudicator installation id",
+          "adjudicator-installation-id-missing",
+        );
+  if (typeof externalId !== "string" || externalId.trim() === "") {
     refuse(
-      "permit check_run_id does not match the published verdict",
-      "permit-check-run-mismatch",
+      "verdict selection requires a non-empty signed external_id binding",
+      "verdict-external-id-missing",
     );
   }
-  return verdict;
+  if (expectedHead !== null) requireSha(expectedHead, "expected verdict head");
+  if (expectedRepo !== null && (typeof expectedRepo !== "string" || expectedRepo === "")) {
+    refuse("expected verdict repository is malformed", "verdict-repo-missing");
+  }
+
+  const candidates = Array.isArray(checkRuns)
+    ? checkRuns.filter((run) => run?.name === VERDICT_CHECK_NAME)
+    : [];
+  if (candidates.length === 0) {
+    refuse(
+      `no successful App-owned verdict for the current head: no ${VERDICT_CHECK_NAME} check run`,
+    );
+  }
+
+  const reasons = [];
+  for (const run of candidates) {
+    if (run.app === null || typeof run.app !== "object" || run.app.id === undefined) {
+      reasons.push("the verdict check run has no adjudicator App identity");
+      continue;
+    }
+    if (run.app.id !== expectedApp) {
+      reasons.push(
+        `the verdict check run was authored by App ${run.app.id}, not the configured adjudicator App ${expectedApp}`,
+      );
+      continue;
+    }
+    const installationId = checkRunInstallationId(run);
+    if (
+      expectedInstallation !== null &&
+      installationId !== null &&
+      installationId !== expectedInstallation
+    ) {
+      reasons.push(
+        "the verdict check run belongs to a different adjudicator installation",
+      );
+      continue;
+    }
+    if (expectedHead !== null && run.head_sha !== expectedHead) {
+      reasons.push("the verdict check run is not bound to the candidate head");
+      continue;
+    }
+    const repository = checkRunRepository(run);
+    if (
+      expectedRepo !== null &&
+      repository !== null &&
+      repository.toLowerCase() !== expectedRepo.toLowerCase()
+    ) {
+      reasons.push("the verdict check run is not bound to the candidate repository");
+      continue;
+    }
+    if (run.conclusion !== "success") {
+      reasons.push("the verdict check run is not successful");
+      continue;
+    }
+    if (run.external_id !== externalId) {
+      reasons.push(
+        "the verdict check run external_id does not bind the signed report/permit",
+      );
+      continue;
+    }
+    const outputErrors = checkRunOutputErrors(run, {
+      expectedHead,
+      expectedReportDigest,
+      expectedDecision,
+      expectedAppId: expectedApp,
+      expectedInstallationId: expectedInstallation,
+    });
+    if (outputErrors.length > 0) {
+      reasons.push(...outputErrors);
+      continue;
+    }
+    // A permit issued before the field existed carries 0. A permit that names a
+    // check-run must name the exact App-owned verdict being merged.
+    if (permitCheckRunId && run.id !== permitCheckRunId) {
+      refuse(
+        "permit check_run_id does not match the published verdict",
+        "permit-check-run-mismatch",
+      );
+    }
+    return run;
+  }
+
+  refuse(
+    `no successful App-owned verdict for the current head: ${reasons[0] || "no matching check run"}`,
+  );
 }
 
 function canonicalJson(value) {
@@ -297,6 +473,30 @@ export function parseArgs(argv, env = process.env) {
     reportPath: value("--report"),
     permitPath: value("--permit"),
     candidateCheckPath: value("--candidate-check") ?? value("--candidate-report"),
+    permitBundlePath:
+      value("--permit-bundle") ?? env.CHANGE_HARNESS_PERMIT_BUNDLE ?? null,
+    reportBundlePath:
+      value("--report-bundle") ?? env.CHANGE_HARNESS_REPORT_BUNDLE ?? null,
+    evidenceBundlePath:
+      value("--evidence-bundle") ?? env.CHANGE_HARNESS_EVIDENCE_BUNDLE ?? null,
+    permitPublicKeyPath:
+      value("--permit-public-key") ??
+      env.CHANGE_HARNESS_PERMIT_PUBLIC_KEY ??
+      null,
+    reportPublicKeyPath:
+      value("--report-public-key") ??
+      env.CHANGE_HARNESS_EVIDENCE_PUBLIC_KEY ??
+      null,
+    permitPublicKeyDigest:
+      value("--permit-public-key-digest") ??
+      env.CHANGE_HARNESS_PERMIT_PUBLIC_KEY_DIGEST ??
+      null,
+    reportPublicKeyDigest:
+      value("--report-public-key-digest") ??
+      env.CHANGE_HARNESS_EVIDENCE_PUBLIC_KEY_DIGEST ??
+      null,
+    cosign:
+      value("--cosign") ?? env.CHANGE_HARNESS_COSIGN ?? "cosign",
     dryRun: args.includes("--dry-run"),
     strategy: resolveStrategy({ args, env }),
   };
@@ -318,7 +518,16 @@ export function assertDirectMergeAllowed(strategy) {
   }
 }
 
-export function validateReportAndPermit(report, permit, { repo, pr }) {
+export function validateReportAndPermit(
+  report,
+  permit,
+  {
+    repo,
+    pr,
+    expectedAppId = null,
+    expectedInstallationId = null,
+  },
+) {
   if (report?.verdict !== "PASS") refuse("verify report is not PASS");
   if (report.conclusion !== "success") refuse("verify report conclusion is not success");
   if (report.verification?.signatures_verified !== true) refuse("signatures are not verified");
@@ -342,6 +551,104 @@ export function validateReportAndPermit(report, permit, { repo, pr }) {
   if (permit.head_tree_sha !== report.inputs?.head_tree_sha) refuse("permit head tree does not match report");
   if (permit.evidence_bundle_digest !== report.inputs?.evidence_bundle_digest) refuse("permit evidence digest does not match");
   if (permit.policy_digest !== report.inputs?.policy_digest) refuse("permit policy digest does not match");
+  if (report.inputs?.permit_digest !== undefined) {
+    if (canonicalDocumentDigest(permit) !== report.inputs.permit_digest) {
+      refuse("report permit_digest does not match the signed permit");
+    }
+  }
+  const hasExpectedApp =
+    expectedAppId !== null && expectedAppId !== undefined;
+  const hasExpectedInstallation =
+    expectedInstallationId !== null && expectedInstallationId !== undefined;
+  if (!hasExpectedApp && hasExpectedInstallation) {
+    refuse(
+      "expected adjudicator app id is required when an installation id is configured",
+      "adjudicator-app-id-missing",
+    );
+  }
+  if (hasExpectedApp) {
+    const expectedApp = positiveId(
+      expectedAppId,
+      "expected adjudicator app id",
+      "adjudicator-app-id-missing",
+    );
+    const permitApp = positiveId(
+      permit.app_id,
+      "permit adjudicator app id",
+      "permit-app-id-missing",
+    );
+    if (permitApp !== expectedApp) {
+      refuse(
+        "permit app_id does not match the configured adjudicator App",
+        "permit-app-id-mismatch",
+      );
+    }
+    const reportApp = positiveId(
+      report.inputs?.app_id,
+      "report adjudicator app id",
+      "report-app-id-missing",
+    );
+    if (reportApp !== expectedApp) {
+      refuse(
+        "report app_id does not match the configured adjudicator App",
+        "report-app-id-mismatch",
+      );
+    }
+  } else if (permit.app_id !== undefined || report.inputs?.app_id !== undefined) {
+    if (
+      permit.app_id !== undefined &&
+      report.inputs?.app_id !== undefined &&
+      permit.app_id !== report.inputs.app_id
+    ) {
+      refuse(
+        "report and permit adjudicator app ids do not match",
+        "permit-app-id-mismatch",
+      );
+    }
+  }
+  if (hasExpectedInstallation) {
+    const expectedInstallation = positiveId(
+      expectedInstallationId,
+      "expected adjudicator installation id",
+      "adjudicator-installation-id-missing",
+    );
+    const permitInstallation = positiveId(
+      permit.installation_id,
+      "permit adjudicator installation id",
+      "permit-installation-id-missing",
+    );
+    if (permitInstallation !== expectedInstallation) {
+      refuse(
+        "permit installation_id does not match the configured adjudicator installation",
+        "permit-installation-id-mismatch",
+      );
+    }
+    const reportInstallation = positiveId(
+      report.inputs?.installation_id,
+      "report adjudicator installation id",
+      "report-installation-id-missing",
+    );
+    if (reportInstallation !== expectedInstallation) {
+      refuse(
+        "report installation_id does not match the configured adjudicator installation",
+        "report-installation-id-mismatch",
+      );
+    }
+  } else if (
+    permit.installation_id !== undefined ||
+    report.inputs?.installation_id !== undefined
+  ) {
+    if (
+      permit.installation_id !== undefined &&
+      report.inputs?.installation_id !== undefined &&
+      permit.installation_id !== report.inputs.installation_id
+    ) {
+      refuse(
+        "report and permit adjudicator installation ids do not match",
+        "permit-installation-id-mismatch",
+      );
+    }
+  }
   const issuedAt = Date.parse(permit.issued_at);
   if (!Number.isFinite(issuedAt)) refuse("permit issued_at is invalid");
   const expiresAt = Date.parse(permit.expires_at);
@@ -403,12 +710,198 @@ function readJson(filePath, label) {
   }
 }
 
+function firstExisting(candidates) {
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function defaultBundlePath(payloadPath) {
+  if (typeof payloadPath !== "string") return null;
+  return /\.json$/i.test(payloadPath)
+    ? payloadPath.replace(/\.json$/i, ".bundle")
+    : `${payloadPath}.bundle`;
+}
+
+function readLockedDigest(names) {
+  const locks = ["root/gates.lock", ".change-harness/root/gates.lock"];
+  for (const lock of locks) {
+    if (!fs.existsSync(lock)) continue;
+    const text = fs.readFileSync(lock, "utf8");
+    for (const name of names) {
+      const match = new RegExp(`^\\s*${name}:\\s*(\\S+)\\s*$`, "m").exec(text);
+      if (match) return match[1];
+    }
+  }
+  for (const policyPath of [
+    "root/lightweight-policy.json",
+    ".change-harness/root/lightweight-policy.json",
+  ]) {
+    if (!fs.existsSync(policyPath)) continue;
+    try {
+      const policy = JSON.parse(fs.readFileSync(policyPath, "utf8"));
+      for (const name of names) {
+        const match = /^(evidence|permit)\.digest$/.exec(name);
+        const value = match ? policy?.[match[1]]?.digest : null;
+        if (typeof value === "string" && value !== "") return value;
+      }
+    } catch {
+      // A malformed policy is not a usable pin; the caller still fails closed.
+    }
+  }
+  return null;
+}
+
+function verifyPublicKeyDigest(publicKeyPath, expectedDigest, label) {
+  if (!publicKeyPath) {
+    refuse(`${label} public key path is missing`);
+  }
+  if (!fs.existsSync(publicKeyPath)) {
+    refuse(`${label} public key is missing: ${publicKeyPath}`);
+  }
+  if (typeof expectedDigest !== "string" || !SHA256_DIGEST_PATTERN.test(expectedDigest)) {
+    refuse(`${label} trusted public key digest is required`);
+  }
+  const actual =
+    "sha256:" +
+    crypto.createHash("sha256").update(fs.readFileSync(publicKeyPath)).digest("hex");
+  if (actual !== expectedDigest) {
+    refuse(`${label} public key does not match the trusted digest`);
+  }
+}
+
+function verifySignedBlob({
+  payloadPath,
+  bundlePath,
+  publicKeyPath,
+  publicKeyDigest,
+  cosign,
+  label,
+}) {
+  if (!payloadPath || !fs.existsSync(payloadPath)) {
+    refuse(`${label} payload is missing`);
+  }
+  if (!bundlePath || !fs.existsSync(bundlePath)) {
+    refuse(`${label} signature bundle is missing`);
+  }
+  verifyPublicKeyDigest(publicKeyPath, publicKeyDigest, label);
+  const result = spawnSync(
+    cosign,
+    [
+      "verify-blob",
+      "--key",
+      publicKeyPath,
+      "--bundle",
+      bundlePath,
+      "--insecure-ignore-tlog=true",
+      payloadPath,
+    ],
+    { encoding: "utf8", timeout: 60000, maxBuffer: 1024 * 1024 },
+  );
+  if (result.error) {
+    if (result.error.code === "ENOENT") refuse("cosign is not available");
+    refuse(`${label} signature verification could not run: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const detail = String(result.stderr || result.stdout || "")
+      .trim()
+      .slice(0, 500);
+    refuse(`${label} signature verification failed${detail ? `: ${detail}` : ""}`);
+  }
+}
+
+export function verifySignedAuthorization({
+  reportPath,
+  permitPath,
+  permitBundlePath = null,
+  reportBundlePath = null,
+  permitPublicKeyPath = null,
+  reportPublicKeyPath = null,
+  permitPublicKeyDigest = null,
+  reportPublicKeyDigest = null,
+  cosign = process.env.CHANGE_HARNESS_COSIGN || "cosign",
+} = {}) {
+  const resolvedPermitKey =
+    permitPublicKeyPath ||
+    firstExisting([
+      "root/trusted-permit.pub",
+      ".change-harness/root/trusted-permit.pub",
+    ]);
+  const resolvedReportKey =
+    reportPublicKeyPath ||
+    firstExisting([
+      "root/trusted-evidence.pub",
+      ".change-harness/root/trusted-evidence.pub",
+    ]);
+  const resolvedPermitDigest =
+    permitPublicKeyDigest ||
+    readLockedDigest(["permit_public_key_digest", "permit.digest"]);
+  const resolvedReportDigest =
+    reportPublicKeyDigest ||
+    readLockedDigest(["evidence_public_key_digest", "evidence.digest"]);
+
+  verifySignedBlob({
+    payloadPath: permitPath,
+    bundlePath: permitBundlePath || defaultBundlePath(permitPath),
+    publicKeyPath: resolvedPermitKey,
+    publicKeyDigest: resolvedPermitDigest,
+    cosign,
+    label: "permit",
+  });
+  verifySignedBlob({
+    payloadPath: reportPath,
+    bundlePath: reportBundlePath || defaultBundlePath(reportPath),
+    publicKeyPath: resolvedReportKey,
+    publicKeyDigest: resolvedReportDigest,
+    cosign,
+    label: "verdict report",
+  });
+  return {
+    permit_public_key_digest: resolvedPermitDigest,
+    report_public_key_digest: resolvedReportDigest,
+  };
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  const { repo, pr, reportPath, permitPath, dryRun, strategy, candidateCheckPath } = options;
+  const {
+    repo,
+    pr,
+    reportPath,
+    permitPath,
+    dryRun,
+    strategy,
+    candidateCheckPath,
+    permitBundlePath,
+    reportBundlePath,
+    permitPublicKeyPath,
+    reportPublicKeyPath,
+    permitPublicKeyDigest,
+    reportPublicKeyDigest,
+    cosign,
+  } = options;
   const report = readJson(reportPath, "report");
   const permit = readJson(permitPath, "permit");
-  const validated = validateReportAndPermit(report, permit, { repo, pr });
+  const expectedCheckAppId = Number(
+    process.env.CHANGE_HARNESS_ADJUDICATOR_APP_ID || 0,
+  );
+  const configuredInstallationId = Number(
+    process.env.CHANGE_HARNESS_ADJUDICATOR_INSTALLATION_ID || 0,
+  );
+  const expectedCheckInstallationId =
+    Number.isSafeInteger(configuredInstallationId) && configuredInstallationId > 0
+      ? configuredInstallationId
+      : null;
+  const validated = validateReportAndPermit(report, permit, {
+    repo,
+    pr,
+    expectedAppId:
+      Number.isSafeInteger(expectedCheckAppId) && expectedCheckAppId > 0
+        ? expectedCheckAppId
+        : null,
+    expectedInstallationId: expectedCheckInstallationId,
+  });
   const head = validated.head;
   const riskClass = validated.riskClass;
 
@@ -439,6 +932,28 @@ async function main() {
     }, null, 2));
     return;
   }
+
+  if (!Number.isSafeInteger(expectedCheckAppId) || expectedCheckAppId <= 0) {
+    refuse(
+      "CHANGE_HARNESS_ADJUDICATOR_APP_ID is required to identify the App-owned verdict",
+      "adjudicator-app-id-missing",
+    );
+  }
+
+  // The workflow verifies these bundles before this script runs. Verify them
+  // again here so a direct non-dry-run invocation cannot merge with an unsigned
+  // or wrong-key permit/report just because the files parse.
+  verifySignedAuthorization({
+    reportPath,
+    permitPath,
+    permitBundlePath,
+    reportBundlePath,
+    permitPublicKeyPath,
+    reportPublicKeyPath,
+    permitPublicKeyDigest,
+    reportPublicKeyDigest,
+    cosign,
+  });
 
   const appId = Number(process.env.GH_MERGER_APP_ID);
   const installationId = Number(process.env.GH_MERGER_INSTALLATION_ID);
@@ -606,10 +1121,6 @@ async function main() {
     candidateCheckPath,
   });
 
-  const expectedCheckAppId = Number(process.env.CHANGE_HARNESS_ADJUDICATOR_APP_ID || 0);
-  if (!Number.isSafeInteger(expectedCheckAppId) || expectedCheckAppId <= 0) {
-    refuse("CHANGE_HARNESS_ADJUDICATOR_APP_ID is required to identify the App-owned verdict");
-  }
   const checksResponse = await fetch(
     `${apiBase}/repos/${repo}/commits/${head}/check-runs?check_name=change-harness/verdict&per_page=100`,
     { headers },
@@ -619,8 +1130,13 @@ async function main() {
   const verdict = selectVerdictCheck({
     checkRuns: checks.check_runs,
     expectedAppId: expectedCheckAppId,
+    expectedInstallationId: expectedCheckInstallationId,
     externalId: report.external_id,
     permitCheckRunId: permit.check_run_id,
+    expectedHead: head,
+    expectedRepo: repo,
+    expectedReportDigest: report.report_digest,
+    expectedDecision: report.verdict,
   });
   verdictCheckRunId = verdict.id;
 

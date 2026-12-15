@@ -83,6 +83,8 @@ NOW = datetime(2026, 12, 11, tzinfo=UTC)
 MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 CHECK_ID = "change-harness/verdict"
 REPO = "acme/v02-canary"
+APP_ID = 4242
+INSTALLATION_ID = 99
 CHANGE = "pr-2"
 BASE_SHA = "a" * 40
 HEAD_SHA = "b" * 40
@@ -1251,6 +1253,9 @@ def _permit_state(**overrides: Any) -> Any:
         "expires_at": NOW + timedelta(hours=1),
         "permit_digest": PERMIT_DIGEST,
         "permit_id": "fixture-permit",
+        "app_id": APP_ID,
+        "installation_id": INSTALLATION_ID,
+        "signature_verified": True,
     }
     values.update(overrides)
     return PermitState(**values)
@@ -1306,6 +1311,8 @@ def _merger_case(
         chosen_verifier,
         audit=audit or _AuditSink(),
         clock=lambda: NOW,
+        expected_app_id=APP_ID,
+        expected_installation_id=INSTALLATION_ID,
     )
     request = MergeRequest(
         target=_merge_target(),

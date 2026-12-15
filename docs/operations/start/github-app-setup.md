@@ -98,6 +98,14 @@ The remaining four of the ten secrets (evidence and permit signing keys) are
 generated locally, not by GitHub. `bootstrap.md` lists all ten and is the
 authoritative source.
 
+The merger job receives the adjudicator's `CHANGE_HARNESS_APP_ID` and
+`CHANGE_HARNESS_INSTALLATION_ID` as expected provenance (`app_id`,
+`installation_id`) and refuses a `change-harness/verdict` check owned by any
+other App/installation, a check with no external binding, or an unsigned
+permit/report. Do not substitute the merger App's own id for these values.
+Shadow previews publish `change-harness/shadow` with `neutral`; they are not
+accepted as a verdict.
+
 ## Verify before moving on
 
 There is **no automated check that an App exists, is installed, or carries the

@@ -47,6 +47,57 @@ class VerifyTests(unittest.TestCase):
         permit["authority_set_hash"] = authority
         self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
 
+    def test_adjudicator_identity_is_required_when_configured(self) -> None:
+        bundle = make_bundle()
+        authority = add_complete_admission(bundle)
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
+        self.assertEqual(
+            verify_documents(
+                bundle,
+                permit,
+                now=NOW,
+                expected_app_id=1,
+                expected_installation_id=1,
+            ),
+            [],
+        )
+        permit["app_id"] = 0
+        self.assertIn(
+            "permit is missing a valid adjudicator app_id",
+            verify_documents(
+                bundle,
+                permit,
+                now=NOW,
+                expected_app_id=1,
+                expected_installation_id=1,
+            ),
+        )
+        permit["app_id"] = 2
+        self.assertIn(
+            "permit app_id does not match the configured adjudicator App",
+            verify_documents(
+                bundle,
+                permit,
+                now=NOW,
+                expected_app_id=1,
+                expected_installation_id=1,
+            ),
+        )
+        permit["app_id"] = 1
+        permit["installation_id"] = 2
+        self.assertIn(
+            "permit installation_id does not match the configured "
+            "adjudicator installation",
+            verify_documents(
+                bundle,
+                permit,
+                now=NOW,
+                expected_app_id=1,
+                expected_installation_id=1,
+            ),
+        )
+
     def test_admission_binding_passes(self) -> None:
         bundle = make_bundle()
         bundle["policy"]["risk_class"] = "R0"

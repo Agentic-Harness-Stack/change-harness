@@ -77,6 +77,7 @@ license-gated overlay in the same build system.
 
 
 | [0049](0049-upgrade-bootstrap-independent-of-the-gate.md) | Upgrade bootstrap is independent of the gate it replaces | Proposed | none | Target: deployment owner key + product release manifest + independent bootstrap verifier for pin moves; root recovery stays under ADR 0046; no consumer data in the product. |
+| [0050](0050-verdict-provenance-and-merger-authorization.md) | Verdict checks are App-bound and merge needs a signed permit | Accepted | shipped | Current: accepted verdict requires the configured adjudicator App/installation, candidate binding, matching `external_id`/decision, and signed report/permit bundles; shadow publishes `change-harness/shadow` neutral; GitLab/Gerrit App binding unsupported. |
 
 ## Gaps and aliases
 
