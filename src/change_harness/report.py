@@ -28,6 +28,9 @@ def _external_id(inputs: dict[str, Any]) -> str:
             "permit_id",
             "permit_digest",
             "bundle_digest",
+            "verdict",
+            "app_id",
+            "installation_id",
         )
     )
     return "chv1:" + hashlib.sha256(material.encode("utf-8")).hexdigest()
@@ -67,6 +70,11 @@ def build_report(
         }
     else:
         consumed = bool(consumption.get("consumed", consumed))
+    verdict, conclusion, exit_code = conclusion_for(
+        errors=errors,
+        signatures_verified=signatures_verified,
+        consumed=consumed,
+    )
     inputs = {
         "repo": permit.get("repo"),
         "change_id": permit.get("change_id"),
@@ -87,12 +95,9 @@ def build_report(
         "nonce": permit.get("nonce"),
         "app_id": permit.get("app_id"),
         "installation_id": permit.get("installation_id"),
+        "verdict": verdict,
+        "conclusion": conclusion,
     }
-    verdict, conclusion, exit_code = conclusion_for(
-        errors=errors,
-        signatures_verified=signatures_verified,
-        consumed=consumed,
-    )
     report = {
         "schema": REPORT_SCHEMA,
         "report_id": str(uuid.uuid4()),

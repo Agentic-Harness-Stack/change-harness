@@ -2,9 +2,10 @@
 #
 # The consumer caller triggers this from workflow_run after change-harness-pr
 # succeeds. In shadow mode it publishes an advisory check named
-# change-harness/verdict after verifying the preflight artifact. Enforce is
-# refused: a required verdict must come from the dedicated trusted App wiring,
-# not from the repository GITHUB_TOKEN.
+# change-harness/shadow (not the App-owned change-harness/verdict context)
+# after verifying the preflight artifact. Enforce is refused: a required
+# verdict must come from the dedicated trusted App wiring, not from the
+# repository GITHUB_TOKEN.
 #
 # For autonomy R1 the advisory path also requires the consumer's verification
 # report artifact (default: change-harness-verification). The report must be
@@ -201,8 +202,12 @@ jobs:
           AUTONOMY: ${{ inputs.autonomy }}
         run: |
           set -euo pipefail
+          # Shadow mode never emits the verdict context and never claims success.
+          # The accepted `change-harness/verdict` name is reserved for the
+          # App-owned adjudicator run that the merger verifies by App identity and
+          # signed report/permit binding.
           BODY=$(jq -n --arg head "$HEAD_SHA" --arg pr "$PR" --arg autonomy "$AUTONOMY" \
-            '{name:"change-harness/verdict",head_sha:$head,status:"completed",conclusion:"success",output:{title:"Change Harness shadow preflight",summary:("Advisory only: PR #" + $pr + " passed the change-harness preflight at autonomy " + $autonomy + ".")}}')
+            '{name:"change-harness/shadow",head_sha:$head,status:"completed",conclusion:"neutral",output:{title:"Change Harness shadow preflight",summary:("Not a merge decision. Advisory only: PR #" + $pr + " passed the change-harness preflight at autonomy " + $autonomy + ".")}}')
           curl -fsSL -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/check-runs" -d "$BODY" >/dev/null
-          echo "published advisory change-harness/verdict for PR #$PR at $HEAD_SHA"
+          echo "published advisory change-harness/shadow for PR #$PR at $HEAD_SHA"

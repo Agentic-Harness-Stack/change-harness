@@ -464,7 +464,7 @@ cosign verify-blob --key root/trustees.public.pem \
 
 ## Step 9: rulesets and environment
 
-- Required checks: `change-harness/verdict`; add `test` only if your repository uses it. Onboarding does not create a bypass actor; configure the root principal separately.
+- Required checks: `change-harness/verdict`; add `test` only if your repository uses it. Bind the verdict to the adjudicator App ID (`integration_id` in the ruleset, not only the context name) and record the same non-secret `app.app_id` in `change-harness.yaml`; a context-only check is not App-bound. Onboarding does not create a bypass actor; configure the root principal separately.
 - Required linear history; block force-push and branch deletion.
 - Bypass actor: your root principal only.
 - `delete_branch_on_merge: true`.

@@ -417,6 +417,84 @@ def live_binding_errors(
     return errors
 
 
+def _positive_identity(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
+def adjudicator_identity_errors(
+    permit: dict[str, Any],
+    *,
+    expected_app_id: int | None = None,
+    expected_installation_id: int | None = None,
+    report_inputs: dict[str, Any] | None = None,
+) -> list[str]:
+    """Bind a permit (and optional verdict report inputs) to the adjudicator App.
+
+    The caller supplies the out-of-band configured App/installation identity.
+    A missing, malformed, or different value fails closed; there is no
+    context-name-only fallback.
+    """
+
+    if expected_app_id is None and expected_installation_id is None:
+        return []
+    errors: list[str] = []
+    if expected_app_id is not None:
+        if _positive_identity(expected_app_id) is None:
+            errors.append(
+                "expected adjudicator app_id must be a positive integer"
+            )
+        else:
+            actual = _positive_identity(permit.get("app_id"))
+            if actual is None:
+                errors.append("permit is missing a valid adjudicator app_id")
+            elif actual != expected_app_id:
+                errors.append(
+                    "permit app_id does not match the configured adjudicator App"
+                )
+            if report_inputs is not None:
+                reported = _positive_identity(report_inputs.get("app_id"))
+                if reported is None:
+                    errors.append(
+                        "verdict report is missing a valid adjudicator app_id"
+                    )
+                elif reported != expected_app_id:
+                    errors.append(
+                        "verdict report app_id does not match the configured "
+                        "adjudicator App"
+                    )
+    if expected_installation_id is not None:
+        if _positive_identity(expected_installation_id) is None:
+            errors.append(
+                "expected adjudicator installation_id must be a positive integer"
+            )
+        else:
+            actual = _positive_identity(permit.get("installation_id"))
+            if actual is None:
+                errors.append(
+                    "permit is missing a valid adjudicator installation_id"
+                )
+            elif actual != expected_installation_id:
+                errors.append(
+                    "permit installation_id does not match the configured "
+                    "adjudicator installation"
+                )
+            if report_inputs is not None:
+                reported = _positive_identity(report_inputs.get("installation_id"))
+                if reported is None:
+                    errors.append(
+                        "verdict report is missing a valid adjudicator "
+                        "installation_id"
+                    )
+                elif reported != expected_installation_id:
+                    errors.append(
+                        "verdict report installation_id does not match the "
+                        "configured adjudicator installation"
+                    )
+    return errors
+
+
 def epoch_floor_errors(
     permit: dict[str, Any],
     bindings: dict[str, Any] | None,
@@ -1288,8 +1366,17 @@ def verify_documents(
     root_approval_pr: str | int | None = None,
     root_approval_artifact_pr: str | int | None = None,
     epoch_floor: int | None = None,
+    expected_app_id: int | None = None,
+    expected_installation_id: int | None = None,
 ) -> list[str]:
     errors: list[str] = []
+    errors.extend(
+        adjudicator_identity_errors(
+            permit,
+            expected_app_id=expected_app_id,
+            expected_installation_id=expected_installation_id,
+        )
+    )
     errors.extend(live_binding_errors(permit, live_bindings))
     errors.extend(epoch_floor_errors(permit, live_bindings, epoch_floor))
     current = now or datetime.now(UTC)

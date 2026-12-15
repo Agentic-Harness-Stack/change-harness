@@ -31,6 +31,8 @@ CHECK = "change-harness/verdict"
 REPO = "owner/repo"
 CHANGE = "pr-7"
 NOW = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+APP_ID = 4242
+INSTALLATION_ID = 99
 
 
 def target() -> object:
@@ -59,6 +61,10 @@ def state(**overrides: object) -> object:
         "expires_at": NOW + timedelta(hours=1),
         "permit_digest": PERMIT,
         "permit_id": "permit-1",
+        "app_id": APP_ID,
+        "installation_id": INSTALLATION_ID,
+        "verdict_check_run_id": 123,
+        "signature_verified": True,
     }
     values.update(overrides)
     return merger.PermitState(**values)
@@ -114,11 +120,21 @@ def request(now: object = NOW) -> object:
     return merger.MergeRequest(target=target(), permit={"id": "permit-1"}, now=now)
 
 
+def merger_for(host, verifier, **kwargs):
+    return merger.Merger(
+        host,
+        verifier,
+        expected_app_id=APP_ID,
+        expected_installation_id=INSTALLATION_ID,
+        **kwargs,
+    )
+
+
 class MergerTests(unittest.TestCase):
     def test_merges_a_consumed_permit_for_the_exact_change(self) -> None:
         host = FakeHost()
         audit = FakeAudit()
-        subject = merger.Merger(host, FakeVerifier(), audit=audit)
+        subject = merger_for(host, FakeVerifier(), audit=audit)
         outcome = subject.merge(request())
         self.assertTrue(outcome.merged)
         self.assertEqual(outcome.merge_commit_sha, "d" * 40)
@@ -127,7 +143,7 @@ class MergerTests(unittest.TestCase):
 
     def test_unconsumed_permit_never_reaches_the_host(self) -> None:
         host = FakeHost()
-        subject = merger.Merger(host, FakeVerifier(state(consumed=False)))
+        subject = merger_for(host, FakeVerifier(state(consumed=False)))
         outcome = subject.merge(request())
         self.assertFalse(outcome.merged)
         self.assertEqual(outcome.error, "permit_not_consumed")
@@ -136,7 +152,7 @@ class MergerTests(unittest.TestCase):
 
     def test_non_pass_verdict_refuses(self) -> None:
         host = FakeHost()
-        subject = merger.Merger(host, FakeVerifier(state(verdict="FAIL")))
+        subject = merger_for(host, FakeVerifier(state(verdict="FAIL")))
         outcome = subject.merge(request())
         self.assertFalse(outcome.merged)
         self.assertEqual(outcome.error, "permit_not_pass")
@@ -145,14 +161,14 @@ class MergerTests(unittest.TestCase):
     def test_expired_permit_refuses(self) -> None:
         host = FakeHost()
         expired = state(expires_at=NOW - timedelta(seconds=1))
-        subject = merger.Merger(host, FakeVerifier(expired))
+        subject = merger_for(host, FakeVerifier(expired))
         outcome = subject.merge(request())
         self.assertFalse(outcome.merged)
         self.assertEqual(outcome.error, "permit_expired")
 
     def test_binding_mismatch_refuses(self) -> None:
         host = FakeHost()
-        subject = merger.Merger(
+        subject = merger_for(
             host, FakeVerifier(state(result_tree_sha="9" * 40))
         )
         outcome = subject.merge(request())
@@ -166,7 +182,7 @@ class MergerTests(unittest.TestCase):
                 base_sha=BASE, head_sha="9" * 40, tree_sha=TREE
             )
         )
-        subject = merger.Merger(host, FakeVerifier())
+        subject = merger_for(host, FakeVerifier())
         outcome = subject.merge(request())
         self.assertFalse(outcome.merged)
         self.assertEqual(outcome.error, "host_state_changed")
@@ -174,7 +190,7 @@ class MergerTests(unittest.TestCase):
 
     def test_audit_failure_refuses_before_merge(self) -> None:
         host = FakeHost()
-        subject = merger.Merger(
+        subject = merger_for(
             host, FakeVerifier(), audit=FakeAudit(fail=True)
         )
         outcome = subject.merge(request())
@@ -184,10 +200,93 @@ class MergerTests(unittest.TestCase):
 
     def test_verifier_failure_refuses(self) -> None:
         host = FakeHost()
-        subject = merger.Merger(host, FakeVerifier(fail=True))
+        subject = merger_for(host, FakeVerifier(fail=True))
         outcome = subject.merge(request())
         self.assertFalse(outcome.merged)
         self.assertEqual(outcome.error, "permit_verification_failed")
+        self.assertEqual(host.merges, [])
+
+    def test_unsigned_permit_refuses_before_merge(self) -> None:
+        host = FakeHost()
+        audit = FakeAudit()
+        subject = merger_for(
+            host, FakeVerifier(state(signature_verified=False)), audit=audit
+        )
+        outcome = subject.merge(request())
+        self.assertFalse(outcome.merged)
+        self.assertEqual(outcome.error, "permit_signature_not_verified")
+        self.assertEqual(host.merges, [])
+        self.assertEqual(audit.events[0]["action"], "merge_refused")
+        self.assertEqual(
+            audit.events[0]["error"], "permit_signature_not_verified"
+        )
+
+    def test_refusal_reason_does_not_leak_secret_material(self) -> None:
+        secret = "ghs_super_secret_token_value"
+        host = FakeHost()
+        audit = FakeAudit()
+        request_ = merger.MergeRequest(
+            target=target(),
+            permit={"id": "permit-1", "secret": secret},
+            now=NOW,
+        )
+        outcome = merger_for(
+            host, FakeVerifier(state(signature_verified=False)), audit=audit
+        ).merge(request_)
+        self.assertFalse(outcome.merged)
+        self.assertNotIn(secret, outcome.error or "")
+        self.assertNotIn(secret, " ".join(outcome.reasons))
+        self.assertNotIn(secret, json.dumps(audit.events))
+
+    def test_missing_permit_app_id_refuses(self) -> None:
+        host = FakeHost()
+        outcome = merger_for(host, FakeVerifier(state(app_id=0))).merge(
+            request()
+        )
+        self.assertFalse(outcome.merged)
+        self.assertEqual(outcome.error, "permit_app_id_missing")
+        self.assertEqual(host.merges, [])
+
+    def test_wrong_permit_app_id_refuses(self) -> None:
+        host = FakeHost()
+        outcome = merger_for(host, FakeVerifier(state(app_id=1))).merge(
+            request()
+        )
+        self.assertFalse(outcome.merged)
+        self.assertEqual(outcome.error, "permit_app_id_mismatch")
+        self.assertEqual(host.merges, [])
+
+    def test_wrong_permit_installation_refuses(self) -> None:
+        host = FakeHost()
+        outcome = merger_for(
+            host, FakeVerifier(state(installation_id=1))
+        ).merge(request())
+        self.assertFalse(outcome.merged)
+        self.assertEqual(outcome.error, "permit_installation_id_mismatch")
+        self.assertEqual(host.merges, [])
+
+    def test_missing_configured_adjudicator_app_id_refuses(self) -> None:
+        host = FakeHost()
+        subject = merger.Merger(host, FakeVerifier())
+        outcome = subject.merge(request())
+        self.assertFalse(outcome.merged)
+        self.assertEqual(outcome.error, "adjudicator_app_id_missing")
+        self.assertEqual(host.merges, [])
+
+    def test_non_github_target_has_no_app_binding(self) -> None:
+        host = FakeHost()
+        target_doc = target().to_dict()
+        target_doc["provider"] = "gitlab"
+        request_ = merger.MergeRequest(
+            target=merger.MergeTarget(**target_doc),
+            permit={"id": "permit-1"},
+            now=NOW,
+        )
+        outcome = merger_for(host, FakeVerifier()).merge(request_)
+        self.assertFalse(outcome.merged)
+        self.assertEqual(
+            outcome.error, "adjudicator_app_binding_unsupported"
+        )
         self.assertEqual(host.merges, [])
 
     def test_merger_has_no_check_creation_surface(self) -> None:
@@ -209,17 +308,36 @@ class MergerTests(unittest.TestCase):
                 "expires_at": (NOW + timedelta(hours=1)).isoformat(),
                 "permit_digest": PERMIT,
                 "permit_id": "permit-1",
+                "app_id": APP_ID,
+                "installation_id": INSTALLATION_ID,
+                "signature_verified": True,
             },
             "now": NOW.isoformat(),
         }
         main = importlib.import_module("merger.__main__").main
+        expected = [
+            "--expected-app-id",
+            str(APP_ID),
+            "--expected-installation-id",
+            str(INSTALLATION_ID),
+        ]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "state.json"
             path.write_text(json.dumps(document), encoding="utf-8")
-            self.assertEqual(main(["--verify-state", str(path)]), 0)
+            self.assertEqual(
+                main(["--verify-state", str(path), *expected]), 0
+            )
             document["state"]["consumed"] = False
             path.write_text(json.dumps(document), encoding="utf-8")
-            self.assertEqual(main(["--verify-state", str(path)]), 1)
+            self.assertEqual(
+                main(["--verify-state", str(path), *expected]), 1
+            )
+            document["state"]["consumed"] = True
+            document["state"]["signature_verified"] = False
+            path.write_text(json.dumps(document), encoding="utf-8")
+            self.assertEqual(
+                main(["--verify-state", str(path), *expected]), 1
+            )
 
 
 if __name__ == "__main__":

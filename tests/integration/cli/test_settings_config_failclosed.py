@@ -66,10 +66,25 @@ class SettingsConfigFailClosedTests(unittest.TestCase):
         # Preserve the fallback's legitimate purpose: a minimal config whose
         # only problem is a missing verdict check is still accepted, with the
         # harness check added.
-        config = self._load("repo: owner/name\nrequired_checks:\n  - ci/build\n")
+        config = self._load(
+            "repo: owner/name\n"
+            "app:\n"
+            "  app_id: 123\n"
+            "required_checks:\n"
+            "  - ci/build\n"
+        )
         self.assertEqual(config.repository, "owner/name")
         self.assertIn("ci/build", config.required_checks)
         self.assertIn("change-harness/verdict", config.required_checks)
+
+    def test_missing_app_id_is_refused(self) -> None:
+        with self.assertRaises(ConfigError) as ctx:
+            self._load(
+                "repo: owner/name\n"
+                "required_checks:\n"
+                "  - change-harness/verdict\n"
+            )
+        self.assertIn("app.app_id", str(ctx.exception))
 
     def test_bad_repository_slug_is_refused(self) -> None:
         with self.assertRaises(ConfigError):
@@ -104,6 +119,8 @@ class SettingsConfigFailClosedTests(unittest.TestCase):
         config = self._load(
             "repo: owner/name\n"
             "branch: release\n"
+            "app:\n"
+            "  app_id: 123\n"
             "environment:\n"
             "  name: production\n"
             "  deployment_branch: release\n"

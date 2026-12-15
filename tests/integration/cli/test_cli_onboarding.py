@@ -31,6 +31,7 @@ POLICIES_URL = f"{ENV_URL}/deployment-branch-policies"
 RULESETS_URL = f"{REPO_URL}/rulesets?per_page=100"
 RULESETS_BASE = f"{REPO_URL}/rulesets"
 PROTECTION_URL = f"{REPO_URL}/branches/main/protection"
+INSTALLATION_URL = f"{REPO_URL}/installation"
 TOKEN = "test-token-value"
 VALID_PROFILE = {
     "schema": "change-harness/verification-profile/v0.1",
@@ -65,6 +66,10 @@ def write_consumer_config(root: Path, *, repo: str = REPO_SLUG) -> Path:
         "reviewers: []\n"
         "runner: github-hosted\n"
         "profile: profiles/change-harness.json\n"
+        "app:\n"
+        "  slug: change-harness-app\n"
+        "  app_id: 123\n"
+        "  installation_id: 9001\n"
         "reuse:\n"
         "  repo: Agentic-Harness-Stack/change-harness\n"
         "  ref: 0123456789abcdef0123456789abcdef01234567\n",
@@ -116,6 +121,11 @@ class FakeSettingsServer:
         self.calls.append((method, url, token, payload))
         if method == "GET" and url == REPO_URL:
             return HttpResponse(200, {})
+        if method == "GET" and url == INSTALLATION_URL:
+            return HttpResponse(
+                200,
+                {"id": 9001, "app_id": 123, "app_slug": "change-harness-app"},
+            )
         if method == "GET" and url == ENV_URL:
             if self.environment is None:
                 return HttpResponse(404, None)
@@ -257,6 +267,17 @@ class OnboardingCliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertGreater(len(fake.writes()), before)
         self.assertIn("applied: settings verified", apply_out.getvalue())
+        created = fake.rulesets[1]
+        status = next(
+            rule
+            for rule in created["rules"]
+            if rule["type"] == "required_status_checks"
+        )
+        entries = {
+            entry["context"]: entry
+            for entry in status["parameters"]["required_status_checks"]
+        }
+        self.assertEqual(entries["change-harness/verdict"]["integration_id"], 123)
 
         writes_after_first = fake.writes()
         with mock.patch.dict(os.environ, {"CH_TOKEN": TOKEN}, clear=False):

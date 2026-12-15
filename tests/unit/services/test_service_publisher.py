@@ -109,6 +109,8 @@ def make_request(
     *,
     verified: bool = True,
     verify_result: object | None = None,
+    expected_app_id: int | None = None,
+    expected_installation_id: int | None = None,
 ) -> tuple[object, list[tuple[object, object]]]:
     calls: list[tuple[object, object]] = []
 
@@ -122,6 +124,8 @@ def make_request(
         permit={},
         evidence={},
         delivery_id="delivery-1",
+        expected_app_id=expected_app_id,
+        expected_installation_id=expected_installation_id,
     )
     return request, calls
 
@@ -143,6 +147,23 @@ class PublisherTests(unittest.TestCase):
         self.assertFalse(host.published[0]["authorizes_merge"])
         self.assertEqual(audit.events[0]["action"], "publish_status")
         self.assertEqual(len(calls), 0)
+
+    def test_expected_app_identity_is_forwarded_to_verification(self) -> None:
+        request, _ = make_request(
+            expected_app_id=7, expected_installation_id=8
+        )
+        host = FakeHost()
+        seen: list[dict[str, object]] = []
+
+        def verify(*args, **kwargs):
+            seen.append(kwargs)
+            return result()
+
+        subject = publisher.Publisher(host, audit=FakeAudit(), verify=verify)
+        outcome = subject.publish(request)
+        self.assertTrue(outcome.published)
+        self.assertEqual(seen[0]["expected_app_id"], 7)
+        self.assertEqual(seen[0]["expected_installation_id"], 8)
 
     def test_success_without_verified_signature_becomes_action_required(self) -> None:
         request, _ = make_request()

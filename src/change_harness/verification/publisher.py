@@ -62,7 +62,11 @@ from .trust_policy import (
     coerce_trust_policy_source,
     load_trust_policy,
 )
-from .verify import canonical_bytes, digest
+from .verify import (
+    adjudicator_identity_errors,
+    canonical_bytes,
+    digest,
+)
 
 PUBLISHER_SCHEMA = "change-harness/publisher-verification/v0.1"
 PERMIT_SCHEMA = "change-harness/merge-permit/v0.1"
@@ -1207,6 +1211,8 @@ class PublisherRequest:
     tree_sha: object
     policy_digest: object
     check_name: object
+    expected_app_id: int | None = None
+    expected_installation_id: int | None = None
     now: datetime | str | None = None
     delivery_id: str | None = None
     seen_delivery_ids: tuple[str, ...] = ()
@@ -1329,6 +1335,8 @@ def verify_publisher_input(
     tree_sha: object,
     policy_digest: object,
     check_name: object,
+    expected_app_id: int | None = None,
+    expected_installation_id: int | None = None,
     now: datetime | str | None = None,
     delivery_id: str | None = None,
     seen_delivery_ids: Iterable[str] = (),
@@ -1380,6 +1388,8 @@ def verify_publisher_input(
         tree_sha=tree_sha,
         policy_digest=policy_digest,
         check_name=check_name,
+        expected_app_id=expected_app_id,
+        expected_installation_id=expected_installation_id,
         now=now,
         delivery_id=delivery_id,
         seen_delivery_ids=tuple(seen_delivery_ids),
@@ -1453,6 +1463,17 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
         blocking.append("permit must be a JSON object")
     else:
         blocking.extend(_permit_structure_errors(permit))
+        if (
+            request.expected_app_id is not None
+            or request.expected_installation_id is not None
+        ):
+            action.extend(
+                adjudicator_identity_errors(
+                    permit,
+                    expected_app_id=request.expected_app_id,
+                    expected_installation_id=request.expected_installation_id,
+                )
+            )
 
     if evidence is None:
         blocking.append("publisher evidence is missing")

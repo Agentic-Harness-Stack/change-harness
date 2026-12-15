@@ -16,7 +16,12 @@ const failingReport = {
   report_digest: "sha256:aaaa",
   conclusion: "failure",
   verdict: "FAIL",
-  inputs: { repo: "o/r", head_sha: "abc123" },
+  inputs: {
+    repo: "o/r",
+    head_sha: "abc123",
+    app_id: 7,
+    installation_id: 1,
+  },
   verification: { errors: ["tests failed"] },
 };
 
@@ -136,6 +141,26 @@ writeFileSync(passPath, JSON.stringify(passingReport));
   assert.ok(/UPDATED|CREATED|NOOP/.test(r.out),
     `expected the publish to proceed, got rc=${r.code}: ${r.out}`);
   console.log("ok 2 - success -> failure is allowed");
+}
+
+// Case 3: report is not bound to the configured adjudicator App -> refuse
+{
+  const wrongAppPath = join(tmpdir, `checkrun-wrong-app-${tag}.json`);
+  writeFileSync(
+    wrongAppPath,
+    JSON.stringify({
+      ...passingReport,
+      inputs: { ...passingReport.inputs, app_id: 8 },
+    }),
+  );
+  const { server, port } = await startStub(null);
+  const r = await runScript(port, wrongAppPath);
+  server.close();
+  assert.notStrictEqual(r.code, 0,
+    `expected a refusal, got rc=${r.code}: ${r.out}`);
+  assert.ok(/adjudicator App installation/.test(r.out),
+    `expected the identity refusal, got: ${r.out}`);
+  console.log("ok 3 - report must name the configured adjudicator App");
 }
 
 console.log("all check_run direction tests passed");

@@ -18,6 +18,7 @@ from .host_contract import (
     Decision,
     HostEvent,
     body_digest,
+    decision_external_id,
 )
 
 from .webhook import (
@@ -339,18 +340,24 @@ def _check_run_payload(
         "conclusion": _CONCLUSIONS.get(
             decision.verdict, "action_required"
         ),
+        "external_id": decision_external_id(event, decision),
         "output": {
             "title": f"{decision.check_name}: {decision.verdict}",
-            "summary": _summary(decision),
+            "summary": _summary(event, decision),
         },
     }
 
 
-def _summary(decision: Decision) -> str:
+def _summary(event: HostEvent, decision: Decision) -> str:
     lines = [
         f"verdict: {decision.verdict}",
         f"risk: {decision.risk}",
+        f"repo: {event.repo}",
+        f"base: {event.base_sha}",
+        f"head: {event.head_sha}",
     ]
+    if decision.tree_sha:
+        lines.append(f"tree: {decision.tree_sha}")
     if decision.reasons:
         lines.append("reasons: " + " | ".join(decision.reasons))
     if decision.evidence_digests:

@@ -31,6 +31,7 @@ HostEvent = host_contract.HostEvent
 Decision = host_contract.Decision
 CHECK_NAME = host_contract.CHECK_NAME
 body_digest = host_contract.body_digest
+decision_external_id = host_contract.decision_external_id
 document_digest = host_contract.document_digest
 
 SECRET = "github-webhook-secret-value"
@@ -356,11 +357,15 @@ class GitHubWebhookTests(unittest.TestCase):
                 "head_sha": HEAD,
                 "status": "completed",
                 "conclusion": "success",
+                "external_id": decision_external_id(event, decision),
                 "output": {
                     "title": f"{CHECK_NAME}: pass",
                     "summary": (
                         "verdict: pass\n"
                         "risk: R0\n"
+                        f"repo: {REPO}\n"
+                        f"base: {BASE}\n"
+                        f"head: {HEAD}\n"
                         "reasons: policy passed\n"
                         f"evidence: {DIGEST}"
                     ),
@@ -575,7 +580,10 @@ class GitLabWebhookTests(unittest.TestCase):
                 "state": "success",
                 "sha": HEAD,
                 "target_url": f"/{PROJECT}/-/merge_requests/42",
-                "description": "pass (R0): policy passed",
+                "description": (
+                    f"pass (R0) {decision_external_id(event, decision)}: "
+                    "policy passed"
+                ),
             },
         )
         self.assertEqual(payload, self.adapter.build_status(event, decision))
@@ -829,6 +837,10 @@ class GerritWebhookTests(unittest.TestCase):
                 "labels": {"Verified": "+1"},
                 "message": (
                     f"{CHECK_NAME}: pass (R0)\n"
+                    "repo: team/project\n"
+                    f"base: {BASE}\n"
+                    f"head: {HEAD}\n"
+                    f"binding: {decision_external_id(event, decision)}\n"
                     "reasons: policy passed\n"
                     f"evidence: {DIGEST}"
                 ),
