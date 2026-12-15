@@ -50,6 +50,8 @@ VERIFICATION_KEYS = {
     "dependency_manager",
     "lockfiles",
     "commands",
+    "missing",
+    "suggestions",
     "matrix",
     "ci_checks",
     "ready",
@@ -64,6 +66,7 @@ CHANGE_HARNESS_KEYS = {
     "reviewer_count",
     "apps",
     "protected_branch",
+    "template_issues",
 }
 
 
@@ -178,12 +181,18 @@ class RepoDetectionTests(unittest.TestCase):
         self.assertEqual(set(verification), VERIFICATION_KEYS)
         self.assertEqual(set(verification["runtime"]), RUNTIME_KEYS)
         self.assertEqual(set(verification["commands"]), COMMAND_KEYS)
+        self.assertEqual(
+            set(verification["suggestions"]),
+            {"static", "test", "build", "source"},
+        )
         self.assertEqual(verification["runtime"]["language"], "python")
         self.assertEqual(verification["runtime"]["versions"], [])
         self.assertEqual(verification["runtime"]["source"], "unknown")
         self.assertEqual(verification["commands"]["test"], "python -m pytest")
         self.assertFalse(verification["ready"])
         self.assertIn("Python version", verification["reason"])
+        missing_codes = {item["code"] for item in verification["missing"]}
+        self.assertIn("runner_requirements_unresolved", missing_codes)
 
         self.assertEqual(document["repo"]["id"], self.entry.repo_id)
         self.assertEqual(document["repo"]["full_name"], REPO_SLUG)
@@ -524,6 +533,155 @@ class RepoDetectionTests(unittest.TestCase):
         _status, document = self.document()
         self.assertFalse(document["change_harness"]["root"])
         self.assertEqual(document["next_action"], "start_setup")
+
+    def test_placeholder_templates_are_reported_not_configured(self) -> None:
+        write(
+            self.root / "profiles" / "change-harness.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "project": "pptforge",
+                    "phases": {
+                        "static": {
+                            "command": "REPLACE_WITH_STATIC_COMMAND",
+                            "timeout": 300,
+                        },
+                        "tests": {
+                            "command": "REPLACE_WITH_TEST_COMMAND",
+                            "timeout": 900,
+                        },
+                    },
+                    "cadences": {
+                        "verify": ["static", "tests"],
+                        "merge": ["static", "tests"],
+                    },
+                    "risks": {"R0": ["static"], "R1": ["static", "tests"]},
+                    "capability": {},
+                    "autonomy_ceiling": "R0",
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        write(
+            self.root / "root" / "lightweight-policy.json",
+            json.dumps({"root_fingerprint": "REPLACE_WITH_ROOT_FINGERPRINT"}) + "\n",
+        )
+        write(
+            self.root / "root" / "apps.yaml",
+            "apps:\n"
+            "  - slug: REPLACE_WITH_YOUR_ADJUDICATOR_SLUG\n"
+            "    app_id: 0\n"
+            "  - slug: REPLACE_WITH_YOUR_MERGER_SLUG\n"
+            "    app_id: 0\n",
+        )
+        write(
+            self.root / "root" / "authority.yaml",
+            "seats:\n  author:\n    principals: [agent:REPLACE_WITH_YOUR_AUTHOR]\n",
+        )
+        write(
+            self.root / "root" / "trustees.yaml",
+            "trustees:\n  - id: REPLACE_WITH_YOUR_TRUSTEE_ID\n",
+        )
+        _status, _headers, body = self.request()
+        document = json.loads(body)
+
+        change_harness = document["change_harness"]
+        self.assertFalse(change_harness["configured"])
+        self.assertFalse(change_harness["root"])
+        self.assertEqual(change_harness["apps"], [])
+        issue_paths = {item["path"] for item in change_harness["template_issues"]}
+        for relative in (
+            "profiles/change-harness.json",
+            "root/lightweight-policy.json",
+            "root/apps.yaml",
+            "root/authority.yaml",
+            "root/trustees.yaml",
+        ):
+            self.assertIn(relative, issue_paths)
+        self.assertEqual(document["next_action"], "start_setup")
+
+        verification = document["verification"]
+        self.assertFalse(verification["ready"])
+        missing_pairs = {
+            (item["code"], item["field"]) for item in verification["missing"]
+        }
+        self.assertIn(("placeholder_command", "commands.static"), missing_pairs)
+        self.assertIn(("placeholder_command", "commands.test"), missing_pairs)
+        self.assertIn(("template_placeholder", "root/apps.yaml"), missing_pairs)
+        self.assertIn(
+            ("runner_requirements_unresolved", "runtime"), missing_pairs
+        )
+        self.assertNotIn(str(self.root).encode(), body)
+        self.assertNotIn(str(Path.home()).encode(), body)
+
+    def test_pptforge_ci_suggestions_are_sanitized_over_http(self) -> None:
+        write(
+            self.root / "pyproject.toml",
+            "[project]\n"
+            'requires-python = ">=3.11"\n'
+            "[tool.pytest.ini_options]\n"
+            'testpaths = ["tests"]\n',
+        )
+        write(self.root / "src" / "pptforge" / "__init__.py", "VERSION = '0.1.0'\n")
+        write(
+            self.root / "tests" / "test_sample.py",
+            "def test_sample():\n    assert True\n",
+        )
+        write(self.root / "examples" / "sample_spec.yaml", "pages: []\n")
+        write(
+            self.root / ".github" / "workflows" / "ci.yml",
+            "name: CI\n"
+            "on:\n  pull_request:\n"
+            "jobs:\n"
+            "  quality:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            '        python-version: ["3.11", "3.12"]\n'
+            "    steps:\n"
+            "      - run: python -m ruff check src tests\n"
+            "      - run: python -m mypy src\n"
+            "      - run: python -m pytest\n"
+            "      - run: pptforge build examples/sample_spec.yaml -o /tmp/sample.pptx\n"
+            "      - run: /usr/bin/python -m pytest\n"
+            "      - run: python -m pytest --token=SECRET-CI-TOKEN\n",
+        )
+        write(
+            self.root / "profiles" / "change-harness.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "project": "pptforge",
+                    "phases": {
+                        "static": {"command": "REPLACE_WITH_STATIC_COMMAND"},
+                        "tests": {"command": "REPLACE_WITH_TEST_COMMAND"},
+                    },
+                    "cadences": {"verify": ["static", "tests"]},
+                    "risks": {"R0": ["static"]},
+                }
+            )
+            + "\n",
+        )
+        _status, _headers, body = self.request()
+        document = json.loads(body)
+        suggestions = document["verification"]["suggestions"]
+        self.assertEqual(
+            suggestions["static"],
+            ["python -m ruff check src tests", "python -m mypy src"],
+        )
+        self.assertEqual(suggestions["test"], ["python -m pytest"])
+        self.assertEqual(
+            suggestions["build"],
+            ["pptforge build examples/sample_spec.yaml"],
+        )
+        self.assertIn("src", suggestions["source"])
+        self.assertIn("tests", suggestions["source"])
+        self.assertFalse(document["verification"]["ready"])
+        self.assertNotIn(b"/tmp/sample.pptx", body)
+        self.assertNotIn(b"/usr/bin/python", body)
+        self.assertNotIn(b"SECRET-CI-TOKEN", body)
+        self.assertNotIn(str(self.root).encode(), body)
 
 
 if __name__ == "__main__":
