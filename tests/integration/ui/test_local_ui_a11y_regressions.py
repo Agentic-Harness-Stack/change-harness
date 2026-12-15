@@ -169,6 +169,7 @@ class CollapsedSidebarRegressionTests(unittest.TestCase):
         self.assertIn('title: `${repo.full_name} · ${locationText} · ${statusText}`', script)
         self.assertIn('el("strong", { text: repo.full_name })', script)
         self.assertIn('el("small", { text: `${locationText} · ${statusText}` })', script)
+        self.assertIn('"aria-label": `${repo.full_name} ${locationText} · ${statusText}`', script)
         self.assertIn('"aria-current": isActive ? "page" : null', script)
 
     def test_collapsed_state_visually_hides_without_removing_names(self) -> None:

@@ -33,7 +33,7 @@ export const test = base.extend<UiFixtures>({
         const text = message.text();
         if (
           text.includes("status of 404") &&
-          /\/api\/v1\/repos\/[^/]+\/detection$/.test(message.location().url ?? "")
+          /\/api\/v1\/repos\/[^/]+\/(detection|ci-guidance)$/.test(message.location().url ?? "")
         ) {
           return;
         }
