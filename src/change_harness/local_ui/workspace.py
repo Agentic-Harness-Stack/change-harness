@@ -174,13 +174,15 @@ class RepoEntry:
             aliases=aliases,
         )
 
-    def to_document(self, *, redact_path: bool = False) -> dict[str, Any]:
+    def to_document(
+        self, *, redact_path: bool = False, include_remote: bool = True
+    ) -> dict[str, Any]:
         document: dict[str, Any] = {
             "repo_id": self.repo_id,
             "full_name": self.full_name,
             "path": _basename(self.path) if redact_path else self.path,
             "display_path": _display_path(self.path),
-            "remote_url": _remote_url(self.path),
+            "remote_url": _remote_url(self.path) if include_remote else None,
             "display_name": self.display_name,
             "pinned": self.pinned,
             "added_at": self.added_at,
