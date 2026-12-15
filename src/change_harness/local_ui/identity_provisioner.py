@@ -1,0 +1,585 @@
+"""Local-console identity provisioning state and loopback callbacks.
+
+The host-neutral provisioners in :mod:`change_harness.hosts.identity` perform
+the platform exchange. This module gives the local console a loopback callback,
+a persistent non-secret identity record, and a local :class:`SecretStore` for
+credential material. Secret bytes never return to the browser or enter the
+state file; responses carry references only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qsl, urlsplit
+
+from .. import resources
+from ..hosts.gerrit_identity import GerritIdentityProvisioner
+from ..hosts.github_identity import (
+    GitHubIdentityProvisioner,
+    InstallationInspector,
+)
+from ..hosts.github_settings import HttpTransport
+from ..hosts.gitlab_identity import GitLabIdentityProvisioner
+from ..hosts.identity import (
+    ConsentError,
+    IdentityCallback,
+    IdentityRequest,
+    IdentityResult,
+    MemoryConsentStore,
+    ROLES,
+    SafeIdentityError,
+    SecretReference,
+    SecretStore,
+)
+
+SCHEMA = "change-harness/ui-identity-state/v0.1"
+BEGIN_SCHEMA = "change-harness/ui-identity-begin/v0.1"
+
+
+class IdentityProvisioningError(ValueError):
+    """A safe, browser-facing identity provisioning failure."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def host_from_remote_url(remote_url: str | None) -> str:
+    """Classify a repository remote into a known host adapter."""
+
+    if not isinstance(remote_url, str) or not remote_url.strip():
+        return "unknown"
+    text = remote_url.strip()
+    hostname = ""
+    if "://" in text:
+        hostname = (urlsplit(text).hostname or "").lower()
+    else:
+        # Accept scp-like git remotes such as git@github.com:owner/repo.git.
+        candidate = text
+        if "@" in candidate:
+            candidate = candidate.split("@", 1)[1]
+        if ":" in candidate:
+            candidate = candidate.split(":", 1)[0]
+        if "/" not in candidate:
+            hostname = candidate.lower()
+    if "github" in hostname:
+        return "github"
+    if "gitlab" in hostname:
+        return "gitlab"
+    if "gerrit" in hostname:
+        return "gerrit"
+    return "unknown"
+
+
+def host_for_entry(entry: Any) -> str:
+    """Return the host adapter key for a workspace repository entry."""
+
+    try:
+        document = entry.to_document(redact_path=True)
+    except Exception:  # noqa: BLE001 - a broken entry falls back safely
+        return "unknown"
+    if not isinstance(document, Mapping):
+        return "unknown"
+    return host_from_remote_url(document.get("remote_url"))
+
+
+class LocalSecretStore:
+    """File-backed SecretStore outside the repository, with 0600 files.
+
+    This is the local-only fallback when no OS keychain or vault is injected.
+    Files live under the per-user state directory; references map to hashed
+    file names so secret-purpose names stay in the non-secret result schema.
+    """
+
+    def __init__(self, directory: Path | str) -> None:
+        self.directory = Path(directory).expanduser()
+
+    def __repr__(self) -> str:
+        return f"LocalSecretStore(directory={self.directory})"
+
+    def _target(self, reference: SecretReference) -> Path:
+        if not isinstance(reference, SecretReference):
+            raise ValueError("reference must be a SecretReference")
+        digest = hashlib.sha256(
+            f"{reference.backend}\0{reference.name}".encode("utf-8")
+        ).hexdigest()
+        return self.directory / f"{digest}.secret"
+
+    def _prepare_directory(self) -> None:
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            os.chmod(self.directory, 0o700)
+        except OSError:
+            pass
+
+    def store(self, reference: SecretReference, material: str) -> None:
+        if not isinstance(reference, SecretReference):
+            raise ValueError("reference must be a SecretReference")
+        if not isinstance(material, str) or not material:
+            raise ValueError("secret material must be a non-empty string")
+        self._prepare_directory()
+        target = self._target(reference)
+        if target.is_symlink():
+            raise ValueError("refusing to write a secret through a symlink")
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=f".{target.name}.", suffix=".tmp", dir=self.directory
+        )
+        temporary_path = Path(temporary)
+        try:
+            if hasattr(os, "fchmod"):
+                os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+                descriptor = -1
+                handle.write(material)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_path, target)
+            if hasattr(os, "chmod"):
+                os.chmod(target, 0o600)
+        except BaseException:
+            if descriptor >= 0:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+            try:
+                temporary_path.unlink()
+            except OSError:
+                pass
+            raise
+
+    def delete(self, reference: SecretReference) -> None:
+        if not isinstance(reference, SecretReference):
+            raise ValueError("reference must be a SecretReference")
+        target = self._target(reference)
+        try:
+            target.unlink()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            raise ValueError("could not delete a stored secret reference") from exc
+
+    def read(self, reference: SecretReference) -> str | None:
+        """Read a stored reference for tests or local operator handoff."""
+
+        if not isinstance(reference, SecretReference):
+            raise ValueError("reference must be a SecretReference")
+        target = self._target(reference)
+        if target.is_symlink() or not target.is_file():
+            return None
+        try:
+            return target.read_text(encoding="utf-8")
+        except OSError:
+            return None
+
+
+class LocalIdentityService:
+    """Orchestrate host provisioners for the local console.
+
+    Pending consent transactions and their S256 verifiers stay process-local;
+    non-secret :class:`IdentityResult` documents persist under ``state_dir``.
+    A server restart therefore drops in-flight callbacks but preserves safe
+    status such as ``created`` or ``installed``.
+    """
+
+    def __init__(
+        self,
+        workspace: Any,
+        *,
+        state_dir: Path | str,
+        callback_uri: str,
+        secret_store: SecretStore | None = None,
+        transport: HttpTransport | None = None,
+        inspector: InstallationInspector | None = None,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        self.workspace = workspace
+        self.state_dir = Path(state_dir).expanduser()
+        self.callback_uri = callback_uri
+        self.secrets: SecretStore = (
+            secret_store
+            if secret_store is not None
+            else LocalSecretStore(self.state_dir / "secrets")
+        )
+        self._lock = threading.RLock()
+        self._pending: dict[str, dict[str, Any]] = {}
+        self._consents = MemoryConsentStore()
+        self._github = GitHubIdentityProvisioner(
+            secrets=self.secrets,
+            transport=transport,
+            consents=self._consents,
+            inspector=inspector,
+            clock=clock,
+            secret_backend="local",
+        )
+        self._gitlab = GitLabIdentityProvisioner()
+        self._gerrit = GerritIdentityProvisioner()
+
+    def _state_path(self, repo_id: str) -> Path:
+        digest = hashlib.sha256(repo_id.encode("utf-8")).hexdigest()[:24]
+        return self.state_dir / f"identity-{digest}.json"
+
+    def _prepare_state_dir(self) -> None:
+        self.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            os.chmod(self.state_dir, 0o700)
+        except OSError:
+            pass
+
+    def _load_state(self, repo_id: str) -> dict[str, Any]:
+        path = self._state_path(repo_id)
+        if path.is_symlink() or not path.is_file():
+            return {}
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(document, dict) or document.get("schema") != SCHEMA:
+            return {}
+        records = document.get("records")
+        return dict(records) if isinstance(records, dict) else {}
+
+    def _save_state(self, repo_id: str, records: dict[str, Any]) -> None:
+        self._prepare_state_dir()
+        target = self._state_path(repo_id)
+        if target.is_symlink():
+            raise IdentityProvisioningError(
+                "ui.identity.state_failed", "identity state target is a symlink"
+            )
+        payload = json.dumps(
+            {"schema": SCHEMA, "records": records},
+            indent=2,
+            sort_keys=True,
+            ensure_ascii=False,
+        ).encode("utf-8")
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=f".{target.name}.", suffix=".tmp", dir=self.state_dir
+        )
+        temporary_path = Path(temporary)
+        try:
+            if hasattr(os, "fchmod"):
+                os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as handle:
+                descriptor = -1
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_path, target)
+        except BaseException:
+            if descriptor >= 0:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+            try:
+                temporary_path.unlink()
+            except OSError:
+                pass
+            raise
+
+    def _save_record(
+        self,
+        repo_id: str,
+        role: str,
+        result: IdentityResult,
+        *,
+        apps_recorded: bool,
+        apps_error: str | None,
+    ) -> None:
+        records = self._load_state(repo_id)
+        records[role] = {
+            "result": result.to_dict(),
+            "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "apps_recorded": bool(apps_recorded),
+            "apps_error": apps_error,
+        }
+        self._save_state(repo_id, records)
+
+    def _pending_for(self, repo_id: str, role: str) -> dict[str, Any] | None:
+        for state, pending in self._pending.items():
+            if pending.get("repo_id") == repo_id and pending.get("role") == role:
+                return {"state": state, **pending}
+        return None
+
+    def records_for(self, entry: Any) -> dict[str, Any]:
+        """Return persisted non-secret records plus live callback availability."""
+
+        repo_id = str(getattr(entry, "repo_id", "") or "")
+        if not repo_id:
+            return {}
+        with self._lock:
+            records = self._load_state(repo_id)
+            enriched: dict[str, Any] = {}
+            for role, record in records.items():
+                if not isinstance(record, Mapping):
+                    continue
+                value = dict(record)
+                pending = self._pending_for(repo_id, str(role))
+                value["pending_callback"] = pending is not None
+                enriched[str(role)] = value
+            return enriched
+
+    def begin(
+        self,
+        entry: Any,
+        role: str,
+        *,
+        owner: str | None = None,
+        owner_kind: str = "user",
+    ) -> dict[str, Any]:
+        if role not in ROLES:
+            raise IdentityProvisioningError(
+                "ui.identity.invalid_role", "role must be adjudicator or merger"
+            )
+        host = host_for_entry(entry)
+        repo_id = str(getattr(entry, "repo_id", "") or "")
+        full_name = str(getattr(entry, "full_name", "") or "")
+        if host == "unknown":
+            raise IdentityProvisioningError(
+                "ui.identity.unsupported_host",
+                "no supported host remote was detected (github, gitlab, or gerrit)",
+            )
+        try:
+            request = IdentityRequest(
+                role=role,
+                repository=full_name,
+                owner=owner if owner_kind == "organization" else None,
+                owner_kind=owner_kind,
+                redirect_uri=self.callback_uri if host == "github" else None,
+            )
+        except ValueError as exc:
+            raise IdentityProvisioningError(
+                "ui.identity.invalid_request",
+                "identity request is invalid: " + str(exc),
+            ) from exc
+        if host == "github":
+            try:
+                begin = self._github.begin(request)
+            except (ValueError, SafeIdentityError) as exc:
+                raise IdentityProvisioningError(
+                    "ui.identity.begin_failed", str(exc)
+                ) from exc
+            result = begin.result
+            transaction = begin.transaction
+            if transaction is not None:
+                with self._lock:
+                    self._pending[transaction.state] = {
+                        "repo_id": repo_id,
+                        "role": role,
+                        "host": host,
+                        "phase": transaction.phase,
+                        "verifier": transaction.verifier,
+                    }
+                    self._save_record(
+                        repo_id,
+                        role,
+                        result,
+                        apps_recorded=False,
+                        apps_error=None,
+                    )
+            return {
+                "schema": BEGIN_SCHEMA,
+                "host": host,
+                "role": role,
+                "result": result.to_dict(),
+                "consent_url": result.consent_url,
+                "callback_url": result.callback_url,
+            }
+        adapter = self._gitlab if host == "gitlab" else self._gerrit
+        try:
+            begin = adapter.begin(request)
+        except (ValueError, SafeIdentityError) as exc:
+            raise IdentityProvisioningError(
+                "ui.identity.begin_failed", str(exc)
+            ) from exc
+        return {
+            "schema": BEGIN_SCHEMA,
+            "host": host,
+            "role": role,
+            "result": begin.result.to_dict(),
+            "consent_url": begin.result.consent_url,
+            "callback_url": begin.result.callback_url,
+        }
+
+    def handle_callback(self, query_string: str) -> dict[str, Any]:
+        """Consume a loopback GitHub callback bound to a local transaction."""
+
+        pairs = parse_qsl(query_string, keep_blank_values=True)
+        keys = [key for key, _value in pairs]
+        if len(set(keys)) != len(keys):
+            raise IdentityProvisioningError(
+                "ui.identity.callback_invalid", "duplicate callback parameter"
+            )
+        query = dict(pairs)
+        if "code_verifier" in query:
+            raise IdentityProvisioningError(
+                "ui.identity.callback_invalid",
+                "the callback must not supply code_verifier",
+            )
+        allowed = {
+            "state",
+            "code",
+            "error",
+            "error_description",
+            "installation_id",
+            "setup_action",
+            "phase",
+        }
+        if set(query) - allowed:
+            raise IdentityProvisioningError(
+                "ui.identity.callback_invalid", "unexpected callback parameter"
+            )
+        state = query.get("state")
+        if not isinstance(state, str) or not state:
+            raise IdentityProvisioningError(
+                "ui.identity.state_missing", "callback has no consent state"
+            )
+        with self._lock:
+            pending = self._pending.get(state)
+            if pending is None:
+                raise IdentityProvisioningError(
+                    "ui.identity.state_invalid",
+                    "consent state is missing, expired, or already used",
+                )
+            phase = pending.get("phase")
+            error_value = query.get("error") or None
+            if "code" in query or error_value is not None:
+                if phase != "manifest":
+                    raise IdentityProvisioningError(
+                        "ui.identity.state_invalid",
+                        "consent state is not a manifest callback",
+                    )
+                if "installation_id" in query:
+                    raise IdentityProvisioningError(
+                        "ui.identity.callback_invalid",
+                        "callback must not carry both code and installation_id",
+                    )
+                callback = IdentityCallback(
+                    state=state,
+                    code=query.get("code") or None,
+                    code_verifier=pending.get("verifier"),
+                    error=error_value,
+                )
+            elif "installation_id" in query:
+                if phase != "install":
+                    raise IdentityProvisioningError(
+                        "ui.identity.state_invalid",
+                        "consent state is not an installation callback",
+                    )
+                callback = IdentityCallback(
+                    state=state,
+                    installation_id=query.get("installation_id"),
+                    setup_action=query.get("setup_action") or None,
+                    error=error_value,
+                )
+            else:
+                raise IdentityProvisioningError(
+                    "ui.identity.callback_invalid",
+                    "callback carries neither a manifest code nor an installation id",
+                )
+            try:
+                result = self._github.complete(callback)
+            except ConsentError as exc:
+                self._pending.pop(state, None)
+                raise IdentityProvisioningError(
+                    "ui.identity.state_invalid", str(exc)
+                ) from exc
+            except (ValueError, SafeIdentityError) as exc:
+                self._pending.pop(state, None)
+                error_result = IdentityResult(
+                    role=pending["role"],
+                    host="github",
+                    status="error",
+                    blockers=(str(exc),),
+                    callback_url=self.callback_uri,
+                )
+                self._save_record(
+                    pending["repo_id"],
+                    pending["role"],
+                    error_result,
+                    apps_recorded=False,
+                    apps_error=None,
+                )
+                return {
+                    "repo_id": pending["repo_id"],
+                    "role": pending["role"],
+                    "status": "error",
+                    "result": error_result.to_dict(),
+                    "install_required": False,
+                    "apps_recorded": False,
+                    "apps_error": None,
+                }
+            if result.status == "created" and phase == "manifest":
+                pending["phase"] = "install"
+                pending["verifier"] = None
+            else:
+                self._pending.pop(state, None)
+            entry = self.workspace.get(pending["repo_id"])
+            apps_recorded = False
+            apps_error: str | None = None
+            if entry is not None and result.status in {
+                "created",
+                "installed",
+                "verified",
+            }:
+                slug = result.metadata.get("app_slug")
+                app_id = result.metadata.get("app_id")
+                if isinstance(slug, str) and isinstance(app_id, (str, int)):
+                    try:
+                        from .api import record_provisioned_app_metadata
+
+                        record_provisioned_app_metadata(
+                            Path(entry.path),
+                            role=result.role,
+                            slug=slug,
+                            app_id=app_id,
+                            installation_id=result.installation_id,
+                        )
+                        apps_recorded = True
+                    except Exception:  # noqa: BLE001 - do not lose the identity result
+                        apps_error = (
+                            "root/apps.yaml metadata could not be recorded automatically"
+                        )
+            self._save_record(
+                pending["repo_id"],
+                result.role,
+                result,
+                apps_recorded=apps_recorded,
+                apps_error=apps_error,
+            )
+            return {
+                "repo_id": pending["repo_id"],
+                "role": result.role,
+                "status": result.status,
+                "result": result.to_dict(),
+                "install_required": result.status == "created",
+                "apps_recorded": apps_recorded,
+                "apps_error": apps_error,
+            }
+
+
+def default_identity_state_dir(workspace_path: Path | str | None) -> Path:
+    if workspace_path is not None:
+        return Path(workspace_path).expanduser().resolve().parent / "identity"
+    return resources.state_home() / "identity"
+
+
+__all__ = [
+    "BEGIN_SCHEMA",
+    "IdentityProvisioningError",
+    "LocalIdentityService",
+    "LocalSecretStore",
+    "SCHEMA",
+    "default_identity_state_dir",
+    "host_for_entry",
+    "host_from_remote_url",
+]

@@ -3,8 +3,9 @@
 > 状态：已实现（v1 单列产品界面；代码在 `src/change_harness/local_ui/`），2026-12-10 核对。
 > 主用户：仓库负责人/接入者。
 > 主任务：确认这个仓库是否受保护，并完成当前唯一需要的下一步。
-> 不变量：裁决仍由 `policy`/`verify`/`permit`/ledger 产生；控制台不读 token，
-> 不创建 App/secret/root，不执行合并。
+> 不变量：裁决仍由 `policy`/`verify`/`permit`/ledger 产生；控制台不读 token、不接收
+> 私钥/secret/root，不执行合并；GitHub App 仅通过 Manifest Flow 创建，仍需人类在 GitHub
+> 点击 Install，凭据只进本地 SecretStore 引用。
 
 ## 1. 产品结构
 
@@ -87,13 +88,15 @@ URL 不做浏览器端 GitHub token 处理；私有仓库使用本机 git creden
 | 阶段 | 任务 | 操作 |
 |---|---|---|
 | 1 准备 | 检测仓库、确认验证命令、写入本地脚手架 | UI 安全动作：预览并写入 |
-| 2 身份与访问 | 两个 App、environment、secrets | 终端/文档交接 |
+| 2 身份与凭据 | 创建准入身份 / 创建合并身份（host-neutral；GitHub Manifest Flow，GitLab/Gerrit 指南），随后 admission environment 与 reviewer 公钥 | 两个身份主行动；环境/评审/Install 交接；末尾 secondary 重新检查 |
 | 3 Root 与密钥 | signing key、离线 root ceremony、导入验证 | 终端/离线交接 |
 | 4 验证 | required check、正/反 canary、保护快照 | 终端交接 + 重新检查 |
 
 - 安全动作必须“预览并写入”，显示将写/不会写。
 - 敏感动作只提供“复制命令”/“打开终端步骤”，执行后“我已执行，重新检查”。
-- 不提供 root/App/secret 的“执行”按钮。
+- 不提供 App ID/Installation ID/权限表/私钥/secret 的输入或“执行”按钮；GitHub 身份只
+  暴露 `创建准入身份` / `创建合并身份`，Install 点击必须显式进行；环境与评审步骤与身份
+  创建分开。
 - 老仓库第 1 步先“检查已有配置”，显示复用/修复/冲突；不覆盖已有 App/secret/root/ruleset。
 
 ## 5. 证据
@@ -153,7 +156,11 @@ ch protection status [--json]
 - token 只在 URL fragment → `sessionStorage`，不写 cookie/query。
 - 仓库路由只接受 workspace registry 中的 repo ID，不接受客户端路径。
 - 路径脱敏；文件读取有 symlink/大小限制；账本明确“未验证”。
-- 唯一仓库写入是显式预览后的本地脚手架；不创建 App/secret/root，不联网。
+- 仓库写入只有显式预览后的本地脚手架、兼容的非 secret `root/apps.yaml` 登记动作，以及
+  GitHub 身份回调自动记录非 secret slug/App ID/Installation ID；不接收私钥/secret/root。
+- 状态/仓库视图不联网；仅 GitHub Manifest loopback 回调交换访问 GitHub API（注入
+  `HttpTransport`，测试用离线 fake）；私钥等只进本地 `SecretStore` 引用（当前为
+  0600 文件 fallback，未接 OS keychain/vault，已文档化）。
 - 单机单用户单 token；未来 hosted 必须重新设计 per-repo 授权。
 - 保护快照是本地观测缓存，不是签名授权；同一用户的本地 agent 仍可能修改它。
   真正的保护来自 GitHub required check、root 验证和 ledger，而不是 UI 的徽章。
@@ -162,6 +169,10 @@ ch protection status [--json]
 
 - `tests/integration/ui/test_ui_server.py`：HTML/JS、路由、四状态、setup、evidence、scaffold、
   多 repo/IDOR、无 secret/绝对路径。
+- `tests/integration/ui/test_ui_identity_provisioning.py`：identity 数据、占位/状态转换、
+  两角色权限/secret 分离、回调 state/CSRF/重放拒绝、无 secret 泄露、GitLab/Gerrit 指南。
+- `tests/ui/production/identity-wizard.spec.ts`：真实向导顺序、两个主行动、无输入框、
+  状态与无 protected claim。
 - `tests/unit/admission/test_protection.py`：状态派生、快照读写、过期、无 secret。
 - `ch onboard`/docs 测试继续通过。
 - Playwright（target；当前仓库没有该套件）：桌面/移动、当前仓库、切换、抽屉、中文、无 console error。
