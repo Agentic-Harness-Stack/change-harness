@@ -1726,6 +1726,8 @@ td code {
   align-items: center;
   gap: 8px;
   margin-top: 12px;
+}
+
 .ci-guidance-card .verification-rows {
   margin-top: 10px;
 }
