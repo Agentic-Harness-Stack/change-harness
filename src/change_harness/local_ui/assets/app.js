@@ -4942,6 +4942,7 @@
       button.disabled = true;
       button.textContent = "正在准备 GitHub 授权…";
     }
+    const authTab = window.open("about:blank", "_blank");
     try {
       const document = await apiRequest(`/api/v1/repos/${repoId}/identity/begin`, {
         method: "POST",
@@ -4951,6 +4952,7 @@
       const url =
         document && typeof document.consent_url === "string" ? document.consent_url : "";
       if (!url) {
+        if (authTab) authTab.close();
         toast("身份创建未返回授权地址；请查看阻塞原因。");
         if (button && button.isConnected) {
           button.disabled = false;
@@ -4959,8 +4961,22 @@
         await refreshCurrent();
         return;
       }
-      window.location.assign(url);
+      if (!authTab) {
+        toast("浏览器阻止了新标签页；请允许弹出窗口后重试。");
+        if (button && button.isConnected) {
+          button.disabled = false;
+          button.textContent = original;
+        }
+        return;
+      }
+      authTab.opener = null;
+      authTab.location.href = url;
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
     } catch (error) {
+      if (authTab) authTab.close();
       if (isAuthError(error)) {
         setFatalFromError(error, "无法开始身份创建");
         return;
