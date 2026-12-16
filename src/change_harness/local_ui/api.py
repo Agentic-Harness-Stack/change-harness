@@ -39,6 +39,7 @@ from ..hosts.identity import role_profile
 from ..setup import PLAN_SCHEMA, SETUP_SCHEMA, SetupError
 from ..cli.audit import AuditError, observe_repo
 from ..policy import PolicyError
+from . import ci_binding as ci_binding_module
 from . import ci_guidance as ci_guidance_module
 from . import detection as detection_module
 from . import workspace as workspace_module
@@ -2111,6 +2112,104 @@ def build_ci_guidance(entry: workspace_module.RepoEntry) -> dict[str, Any]:
         return ci_guidance_module.build_ci_guidance(context, entry)
     except Exception as exc:  # noqa: BLE001 - the endpoint returns an error document
         return _error("ui.ci_guidance.failed", _redact(exc, root))
+
+
+CiBindingActionError = ci_binding_module.CiBindingError
+
+
+def build_ci_binding(
+    entry: workspace_module.RepoEntry,
+    *,
+    state_dir: Path | str | None = None,
+    transport: Any = None,
+    token_provider: Any = None,
+    head_sha: str | None = None,
+    observer: Any = None,
+    context: UiContext | None = None,
+) -> dict[str, Any]:
+    """Host-neutral CI binding view with optional injected check-run observation."""
+
+    root = Path(entry.path)
+    try:
+        return ci_binding_module.build_ci_binding(
+            entry,
+            state_dir=state_dir,
+            transport=transport,
+            token_provider=token_provider,
+            head_sha=head_sha,
+            observer=observer,
+            context=context,
+        )
+    except CiBindingActionError as exc:
+        return _error(exc.code, _redact(exc.message, root))
+    except Exception as exc:  # noqa: BLE001 - the endpoint returns an error document
+        return _error("ui.ci_binding.failed", _redact(exc, root))
+
+
+def preview_ci_binding_action(
+    entry: workspace_module.RepoEntry,
+    payload: Mapping[str, Any],
+    *,
+    state_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    root = Path(entry.path)
+    try:
+        return ci_binding_module.preview_ci_binding(
+            entry, payload, state_dir=state_dir
+        )
+    except CiBindingActionError as exc:
+        raise CiBindingActionError(exc.code, _redact(exc.message, root)) from None
+    except Exception as exc:  # noqa: BLE001 - safe action failure
+        raise CiBindingActionError(
+            "ui.ci_binding.failed",
+            f"CI binding preview failed ({exc.__class__.__name__})",
+        ) from None
+
+
+def resolve_ci_binding_action(
+    entry: workspace_module.RepoEntry,
+    payload: Mapping[str, Any],
+) -> dict[str, Any]:
+    root = Path(entry.path)
+    try:
+        return ci_binding_module.resolve_ci_binding(entry, payload)
+    except CiBindingActionError as exc:
+        raise CiBindingActionError(exc.code, _redact(exc.message, root)) from None
+    except Exception as exc:  # noqa: BLE001 - safe action failure
+        raise CiBindingActionError(
+            "ui.ci_binding.failed",
+            f"CI binding request could not be validated ({exc.__class__.__name__})",
+        ) from None
+
+
+def confirm_ci_binding_action(
+    entry: workspace_module.RepoEntry,
+    binding: Mapping[str, Any],
+    *,
+    state_dir: Path | str,
+) -> dict[str, Any]:
+    root = Path(entry.path)
+    try:
+        return ci_binding_module.confirm_ci_binding(
+            entry, binding, state_dir=state_dir
+        )
+    except CiBindingActionError as exc:
+        raise CiBindingActionError(exc.code, _redact(exc.message, root)) from None
+    except Exception as exc:  # noqa: BLE001 - safe action failure
+        raise CiBindingActionError(
+            "ui.ci_binding.failed",
+            f"CI binding write failed ({exc.__class__.__name__})",
+        ) from None
+
+
+def ci_binding_preview_plan(
+    binding: Mapping[str, Any],
+) -> "PreviewPlan":
+    return PreviewPlan(
+        writes=(),
+        digest=ci_binding_module.binding_digest(binding),
+        branch=str(binding.get("branch") or ""),
+    )
 
 
 def build_repo_home(entry: workspace_module.RepoEntry) -> dict[str, Any]:
