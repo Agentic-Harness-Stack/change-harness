@@ -29,7 +29,11 @@ from ..review import r3 as r3_module
 from ..review import reviewer_onboarding
 from .. import setup as _core
 from ..hosts.gerrit_identity import GERRIT_CAPABILITIES, GERRIT_ROLE_CONTRACTS
-from ..hosts.github_identity import GITHUB_CAPABILITIES, github_permissions_for_role
+from ..hosts.github_identity import (
+    GITHUB_CAPABILITIES,
+    github_app_name,
+    github_permissions_for_role,
+)
 from ..hosts.gitlab_identity import GITLAB_CAPABILITIES, GITLAB_ROLE_CONTRACTS
 from ..hosts.identity import role_profile
 from ..setup import PLAN_SCHEMA, SETUP_SCHEMA, SetupError
@@ -1503,6 +1507,22 @@ def build_setup_identity(
         secret_refs = (
             dict(secret_refs) if isinstance(secret_refs, Mapping) else {}
         )
+        github_guide = None
+        if host == "github":
+            repository = str(context.repo)
+            homepage = f"https://github.com/{repository}"
+            app_name = github_app_name(repository, role)
+            github_guide = {
+                "app_name": app_name,
+                "homepage_url": homepage,
+                "install_repository": repository,
+                "steps": [
+                    "点击主按钮后会在新标签页打开 GitHub；原页面保持不变。",
+                    f"在 GitHub 页面确认 GitHub App name 为 {app_name}，Homepage URL 为 {homepage}，然后点击 Create GitHub App。",
+                    f"在安装页点击 Install，选择 Only select repositories → {repository} → Install。",
+                    "回到本页等待状态更新；不要在 Create/Install 过程中重启本地控制台。",
+                ],
+            }
         non_github_handoff: dict[str, Any] = {
             "environment": (
                 "deployment secret manager / protected variable"
@@ -1533,6 +1553,7 @@ def build_setup_identity(
             "host": host,
             "host_capabilities": host_capabilities,
             "guidance": guidance,
+            "github_guide": github_guide,
             "secret_refs": secret_refs,
             "install_url": base["install_url"] if host == "github" else None,
             "install_docs": (
