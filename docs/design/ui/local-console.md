@@ -342,6 +342,9 @@ GitHub 路径限制与事实：
 
 - 回调 `GET /identity/callback` 是无 bearer token 的 loopback 路由，但绑定一次性
   `state` + 本地 S256 verifier；缺失、重复、错误或已使用的 state 返回 400。
+  在途 manifest/install 事务与 S256 verifier 持久化在本地状态目录的 `consents/`
+  子目录（目录 `0700`、文件 `0600`、原子写入），控制台在 TTL 内重启后仍可完成
+  回调；过期记录会清理，损坏记录按失败关闭处理并返回安全错误。
 - Manifest conversion 失败/用户拒绝时只保存安全 error blocker；不写入租户仓库 secret。
 - 私钥/client secret/webhook secret 只写入本地 `SecretStore`（`LocalSecretStore`，位于
   用户状态目录之外、文件 0600、按 hash 引用名保存）；页面、响应、`root/apps.yaml` 与

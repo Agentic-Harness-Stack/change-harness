@@ -518,6 +518,7 @@ class GitHubIdentityProvisioner:
             owner=request.owner,
             owner_kind=request.owner_kind,
             app_name=request.app_name,
+            context=request.context,
         )
         self._consents.put(transaction)
         manifest = build_github_manifest(
@@ -602,6 +603,7 @@ class GitHubIdentityProvisioner:
             owner_kind=transaction.owner_kind,
             app_name=transaction.app_name,
             secret_refs=refs,
+            context=transaction.context,
         )
         try:
             self._consents.put(install_transaction)
