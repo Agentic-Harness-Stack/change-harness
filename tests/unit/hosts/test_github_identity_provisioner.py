@@ -205,7 +205,10 @@ class ManifestTests(unittest.TestCase):
         self.assertFalse(payload["public"])
         self.assertEqual(payload["default_events"], [])
         self.assertFalse(payload["request_oauth_on_install"])
-        self.assertNotIn("hook_attributes", payload)
+        self.assertEqual(
+            payload["hook_attributes"],
+            {"url": "https://github.com/owner/repo", "active": False},
+        )
         self.assertIn("state=" + "s" * 32, manifest.setup_url)
 
     def test_create_url_encodes_state_and_manifest(self) -> None:
