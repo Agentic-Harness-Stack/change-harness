@@ -1,4 +1,4 @@
-# Bounded mutation audit: workspace and C0 approval
+# Bounded mutation audit: workspace, C0 approval and permit
 
 Status: reproducible bounded audit. This is **not** a whole-project mutation
 score and it does not gate CI.
@@ -8,10 +8,12 @@ score and it does not gate CI.
 - Modules:
   - `src/change_harness/local_ui/workspace.py`
   - `src/change_harness/root/c0_approval.py`
+  - `src/change_harness/verification/permit.py`
 - Selected tests: `tests/unit/test_mutation_import_provenance.py`,
   `tests/unit/test_local_ui_workspace.py`,
   `tests/unit/test_local_ui_workspace_behavior.py`,
-  `tests/unit/root/test_c0_approval.py`
+  `tests/unit/root/test_c0_approval.py`,
+  `tests/unit/admission/test_permit.py`
 - Production source, workflows and pins are unchanged. The C0 approval test
   file was extended for the rejection paths described below.
 
@@ -26,7 +28,7 @@ This proof closes that gap before any survivor is read:
 
 1. mutmut copies the package and `tests/` into `mutants/` and runs pytest with
    its working directory there.
-2. `tests/unit/test_mutation_import_provenance.py` asserts that both selected
+2. `tests/unit/test_mutation_import_provenance.py` asserts that all three selected
    modules are imported from the source beside the copied test file, and that
    they are inside `CHANGE_HARNESS_MUTATION_ROOT` when that variable is set. A
    checkout or installed-package import fails the guard.
@@ -62,12 +64,14 @@ source_paths = ["src/change_harness"]
 only_mutate = [
   "src/change_harness/local_ui/workspace.py",
   "src/change_harness/root/c0_approval.py",
+  "src/change_harness/verification/permit.py",
 ]
 pytest_add_cli_args_test_selection = [
   "tests/unit/test_mutation_import_provenance.py",
   "tests/unit/test_local_ui_workspace.py",
   "tests/unit/test_local_ui_workspace_behavior.py",
   "tests/unit/root/test_c0_approval.py",
+  "tests/unit/admission/test_permit.py",
 ]
 ```
 
@@ -90,9 +94,9 @@ Combined bounded run:
 
 | Status | Count |
 |---|---:|
-| Generated mutants | 767 |
-| Killed | **715** |
-| Survived | **52** |
+| Generated mutants | 1438 |
+| Killed | **1378** |
+| Survived | **60** |
 | No tests | 0 |
 | Timeouts | 0 |
 | Suspicious | 0 |
@@ -101,22 +105,26 @@ Per-module results:
 
 | Module | Generated | Killed | Survived | Kill ratio |
 |---|---:|---:|---:|---:|
-| `local_ui/workspace.py` | 594 | 546 | 48 | 91.9% |
+| `local_ui/workspace.py` | 712 | 659 | 53 | 92.6% |
 | `root/c0_approval.py` | 173 | 169 | 4 | 97.7% |
-| **Combined** | **767** | **715** | **52** | **93.2%** |
+| `verification/permit.py` | 553 | 550 | 3 | 99.5% |
+| **Combined** | **1438** | **1378** | **60** | **95.8%** |
 
 The workspace first run killed 252 / 594 with 311 survivors and 31 no-test
-mutants; adding the behavior tests moved it to 546 / 594 with no no-test
-mutants. The C0 extension moved from 108 / 173 killed with 65 survivors to
-169 / 173 killed. Both improvements are measured after the provenance guard
+mutants; the behavior tests moved it to 546 / 594 with no no-test mutants. The
+current workspace has newer `_remote_url`/`_display_path` code (712 mutants):
+the new URL/display tests moved that extension from 151 survivors to 53. The C0
+extension moved from 108 / 173 killed with 65 survivors to 169 / 173 killed.
+Permit started at 447 / 553 killed with 106 survivors and finished at 550 / 553
+with 3 survivors. All improvements are measured after the provenance guard
 passed, so they are test-strength changes, not import-path artifacts.
 
 ## Survivor triage
 
-### `local_ui/workspace.py` (48)
+### `local_ui/workspace.py` (53)
 
-The 48 survivors were reviewed from the generated mutant bodies. They fall into
-four categories, all equivalent or unreachable on the covered paths:
+The 53 survivors were reviewed from the generated mutant bodies. The first 48
+fall into four categories, all equivalent or unreachable on the covered paths:
 
 - **29 default/fallback mutants** where the original and mutant are falsy in the
   same way (`None` vs `False`/`[]`/`""`) or read a key that `_load()` always
@@ -135,9 +143,12 @@ four categories, all equivalent or unreachable on the covered paths:
   is local-vs-UTC clock semantics on failure. It did not justify changing
   production source in this test-only change.
 
-No survivor demonstrates a behavior defect on the exercised path. The report
-does not claim that the remaining mutants are proven equivalent for all inputs,
-only that the bounded audit found no actionable test gap.
+The five new `_remote_url` survivors are equivalent on the exercised scp form:
+four `split("@")` maxsplit/rsplit/index variants differ only for a malformed
+multi-`@` user-host, and `lstrip("XX/XX")` strips the same leading slash on the
+covered paths. The audit does not claim all remaining mutants are proven
+equivalent for every possible input, only that the bounded audit found no
+actionable test gap on the exercised contracts.
 
 ### `root/c0_approval.py` (4)
 
@@ -154,6 +165,22 @@ original behavior; the mutants are equivalent on this interpreter. The module
 is an unwired verifier primitive, so this audit does not claim live admission
 coverage.
 
+
+### `verification/permit.py` (3)
+
+The three survivors are default-argument mutants in `_bundle_context`:
+
+- `x__bundle_context__mutmut_12`, `14`, `17`.
+
+They replace the default for `policy.get("risk_class", "")` with `None`/
+`"XXXX"`. `_permit_document` indexes `policy["risk_class"]` unconditionally, so
+a policy missing that key raises `KeyError` regardless of the intermediate
+default; the mutants are equivalent on the accepted bundle contract. Permit is
+a live admission document builder, and the added tests pin its exact wire
+identity, timestamp/TTL boundaries, R0 behavior, authority/digest failure
+messages, zero-valued audit fields, and admission/quorum shape rejection.
+
+
 ## Surviving mutant ids
 
 Workspace ids use the prefix `change_harness.local_ui.workspace.` and the suffix
@@ -162,6 +189,7 @@ Workspace ids use the prefix `change_harness.local_ui.workspace.` and the suffix
 ```text
 x__basename: 9
 x__infer_full_name: 7, 8, 10, 11, 12, 16, 17, 25
+x__remote_url: 65, 66, 68, 69, 74
 x__repo_id: 5
 xǁRepoEntryǁfrom_mapping: 29, 31, 64, 66
 xǁWorkspaceǁ__init__: 8
@@ -180,6 +208,12 @@ C0 approval ids use the prefix `change_harness.root.c0_approval.`:
 x_verify_c0_approval: 43, 44, 55, 56
 ```
 
+Permit ids use the prefix `change_harness.verification.permit.`:
+
+```text
+x__bundle_context: 12, 14, 17
+```
+
 ## Tests added for real survivors
 
 `tests/unit/test_local_ui_workspace_behavior.py` adds the ordinary suite tests
@@ -196,6 +230,9 @@ that the workspace audit needed; no production source was edited.
   promotion of the next entry, non-object and no-repos quarantine.
 - Update-path persistence of `repos` and `active_repo_id`, plus the existing
   entry's display name after re-add.
+- `_remote_url` git command/arguments, SCP/SSH/HTTP normalization, stripping,
+  length/return-code rejection, unsafe schemes/userinfo/query/fragment, and
+  command exceptions; plus `_display_path` tilde formatting under home.
 
 `tests/unit/root/test_c0_approval.py` adds the C0 rejection paths the audit
 needed:
@@ -209,8 +246,19 @@ needed:
 - a nonce store bound to the payload nonce, so two different approvals can both
   be consumed and a replay is still rejected.
 
+`tests/unit/admission/test_permit.py` adds the permit rejection/boundary paths:
+
+- exact permit identity/wire fields, UUID/nonce/slot shapes, `Z` timestamps and
+  `test_set_digest` default;
+- missing audit fields and exact audit identity errors, zero audit/epoch/ledger
+  values, TTL boundaries and non-int/bool `max_ttl_seconds`;
+- exact validation messages for root key, candidate tree, authority, admission
+  authority, digest mismatches and bundle section shapes;
+- R0 skipping digest-format validation while R1 rejects malformed artifacts;
+- admission authority defaults and mismatch behavior.
+
 `tests/unit/test_mutation_import_provenance.py` is the trust guard described
-above and also stays in the normal suite, where it pins that both checkout
+above and also stays in the normal suite, where it pins that all three checkout
 modules are imported.
 
 ## Tool blocker

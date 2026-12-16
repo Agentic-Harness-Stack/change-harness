@@ -1,86 +1,243 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://changeharness.dev/spec/public/v1/evidence-policy.schema.json",
-  "title": "Change Harness EvidencePolicy v1 (public draft)",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["schema", "id", "version", "expires", "audience", "root_manifest_digest", "epoch", "requirements", "stages", "artifacts"],
-  "properties": {
-    "schema": {"const": "change-harness/evidence-policy/v1"},
-    "id": {"type": "string", "minLength": 1},
-    "version": {"type": "integer", "minimum": 1},
-    "expires": {"type": "string", "format": "date-time"},
-    "audience": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["repo", "risk_class"],
-      "properties": {
-        "repo": {"type": "string", "minLength": 3},
-        "risk_class": {"enum": ["R1", "R2", "R3", "C0"]}
-      }
-    },
-    "root_manifest_digest": {"$ref": "#/$defs/digest"},
-    "epoch": {"type": "integer", "minimum": 0},
-    "requirements": {
-      "type": "object",
-      "minProperties": 1,
-      "additionalProperties": {"$ref": "#/$defs/requirement"}
-    },
-    "stages": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["verifier", "security", "review"],
-      "properties": {
-        "verifier": {"$ref": "#/$defs/stage"},
-        "security": {"$ref": "#/$defs/stage"},
-        "review": {"$ref": "#/$defs/stage"}
-      }
-    },
-    "artifacts": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["bind"],
-      "properties": {
-        "bind": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {"enum": ["base", "head", "head_tree", "candidate_tree", "diff_digest", "policy_digest", "evidence_collection"]}
-        }
-      }
-    }
-  },
   "$defs": {
-    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
-    "requirement": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["max_age_seconds", "required_coverage", "min_trust"],
-      "properties": {
-        "max_age_seconds": {"type": "integer", "minimum": 1},
-        "required_coverage": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["executed", "observed"]}},
-        "min_trust": {"const": "verified"}
-      }
+    "digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
     },
     "functionary": {
-      "type": "object",
       "additionalProperties": false,
-      "required": ["type", "id"],
       "properties": {
-        "type": {"enum": ["key", "certificate", "workload", "seat"]},
-        "id": {"type": "string", "minLength": 1}
-      }
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "key",
+            "certificate",
+            "workload",
+            "seat"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ],
+      "type": "object"
+    },
+    "requirement": {
+      "additionalProperties": false,
+      "properties": {
+        "max_age_seconds": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "min_trust": {
+          "const": "verified"
+        },
+        "required_coverage": {
+          "items": {
+            "enum": [
+              "executed",
+              "observed"
+            ]
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "max_age_seconds",
+        "required_coverage",
+        "min_trust"
+      ],
+      "type": "object"
     },
     "stage": {
-      "type": "object",
       "additionalProperties": false,
-      "required": ["required", "functionaries"],
       "properties": {
-        "required": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
-        "functionaries": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/functionary"}},
-        "min_seats": {"type": "integer", "minimum": 1},
-        "rego": {"type": "array", "items": {"type": "string"}}
-      }
+        "functionaries": {
+          "items": {
+            "$ref": "#/$defs/functionary"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "min_seats": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "rego": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "required": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "required",
+        "functionaries"
+      ],
+      "type": "object"
     }
-  }
+  },
+  "$id": "https://changeharness.dev/spec/public/v1/evidence-policy.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "artifacts": {
+      "additionalProperties": false,
+      "properties": {
+        "bind": {
+          "items": {
+            "enum": [
+              "base",
+              "head",
+              "head_tree",
+              "candidate_tree",
+              "diff_digest",
+              "policy_digest",
+              "evidence_collection"
+            ]
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "bind"
+      ],
+      "type": "object"
+    },
+    "audience": {
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "minLength": 3,
+          "type": "string"
+        },
+        "risk_class": {
+          "enum": [
+            "R1",
+            "R2",
+            "R3",
+            "C0"
+          ]
+        }
+      },
+      "required": [
+        "repo",
+        "risk_class"
+      ],
+      "type": "object"
+    },
+    "epoch": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "expires": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "issued_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "requirements": {
+      "additionalProperties": {
+        "$ref": "#/$defs/requirement"
+      },
+      "minProperties": 1,
+      "type": "object"
+    },
+    "root_manifest_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "schema": {
+      "const": "change-harness/evidence-policy/v1"
+    },
+    "stages": {
+      "additionalProperties": false,
+      "properties": {
+        "rego": {
+          "items": {
+            "oneOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "module_digest": {
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "name": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "module_digest"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "review": {
+          "$ref": "#/$defs/stage"
+        },
+        "security": {
+          "$ref": "#/$defs/stage"
+        },
+        "verifier": {
+          "$ref": "#/$defs/stage"
+        }
+      },
+      "required": [
+        "verifier",
+        "security",
+        "review"
+      ],
+      "type": "object"
+    },
+    "version": {
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "version",
+    "expires",
+    "audience",
+    "root_manifest_digest",
+    "epoch",
+    "requirements",
+    "stages",
+    "artifacts"
+  ],
+  "title": "Change Harness EvidencePolicy v1 (public draft)",
+  "type": "object"
 }

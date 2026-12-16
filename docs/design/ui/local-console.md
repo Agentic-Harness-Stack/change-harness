@@ -265,13 +265,15 @@ fixture 仓库与临时 workspace registry，只用于观察布局与真实文�
 
 把“从零到受保护”拆成四个阶段，只暴露当前一步；安全地写本地脚手架，其余敏感动作
 交给终端/文档，并明确“预览后再写入”。准备阶段同时显示只读的“验证配置（自动）”
-卡片：验证要求来自检测结果，不要求用户重新确认 profile、命令或 checks。
+与“CI 验证”卡片：验证要求来自检测结果，不要求用户重新确认 profile、命令或
+checks；CI 验证只读取 `GET /api/v1/repos/{id}/ci-guidance`，不写仓库或修改保护。
 
 ### 3.2 进入 / 离开
 
 - **进入**：`#/r/{repo_id}/setup`；Overview 主行动；证据中的“修复”链接。
-- **离开**：完成/折叠阶段后在页内推进；`我已执行，重新检查` 刷新当前页；`打开文档`
-  新标签页；主行动仍停留在 Setup 直到当前阶段完成。
+- **离开**：完成/折叠阶段后在页内推进；`重新检查状态`（secondary）刷新当前页；`打开文档`
+  新标签页；主行动仍停留在 Setup 直到当前阶段完成。Step 2 回调成功后回到
+  `#/r/{repo_id}/setup?step=identity`。
 - 切换 repo 时重置 `expandedPhase`，默认展开 `current_phase`。
 
 ### 3.3 布局分区
@@ -281,7 +283,9 @@ fixture 仓库与临时 workspace registry，只用于观察布局与真实文�
 3. 安全边界 notice（info）：明确 UI 可写/不可写。
 4. `已有配置`（可选）：复用 / 需修复 / 需人工。
 5. `保护分支`（准备阶段可写时）：唯一“保护分支（base branch）”输入；预填配置/检测/default；可选候选区只显示同一个值。
+6. `验证配置（自动）`：只读自动摘要；显示运行时/版本、依赖管理与锁文件、test/build/static 命令、CI 矩阵/检查、要求状态与“执行环境：尚未绑定 runner”；行内标注已知来源（pyproject / CI / config / 默认），来源与 digest 收进默认折叠的“高级详情”。卡片内始终展示“配置检查”区：逐条列出 `verification.missing`、占位命令、`change_harness.template_issues` 与未绑定 runner，并提供“使用检测到的 CI 命令”（预览/复制建议并说明应用位置，不写仓库）、“绑定现有 CI/runner”、“重新检查”。
 6. `验证配置（自动）`：只读自动摘要；显示运行时/版本、依赖管理与锁文件、test/build/static 命令、CI 矩阵/检查、要求状态与“执行环境：尚未绑定 runner”；行内标注已知来源（pyproject / CI / config / 默认），来源与 digest 收进默认折叠的“高级详情”。
+6b. `CI 验证`：只读摘要；已有 CI 列出检查并标记“待绑定/已有候选”，未发现 CI 显示“未发现 CI”与“生成推荐验证工作流 / 使用外部 CI / 稍后配置”，unsupported（Gerrit）只引导外部 CI 且无生成按钮；候选预览抽屉展示路径、完整 YAML、前置条件、要求与“预览不会写入任何文件”；仅 `write_supported` true 且后端提供写入动作时显示写入按钮；不新增 root/reviewer/密钥或第二 branch 输入。
 7. `四阶段`：四个可折叠 section；每个 phase 头部有编号、标题、状态；body 内是 task。
 8. `Reviewer 三席` 卡片：只读状态 + 交接命令。
 9. `R3 就绪` 卡片：离线预检 blockers + fix。
@@ -297,13 +301,14 @@ fixture 仓库与临时 workspace registry，只用于观察布局与真实文�
 
 ### 3.5 唯一主行动
 
-Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能有一个 `btn-primary`：
+Setup 的非身份阶段主行动是**当前 phase 的当前 task 动作**，同一时刻只能有一个
+`btn-primary`：
 
 | 当前任务 | 动作 | 类型 |
 |---|---|---|
 | 写入本地脚手架 / 确认验证命令 | 预览并写入 | UI 写（scaffold） |
-| App / environment / root / rules / canary | 打开文档 或 复制命令 | handoff |
-| 保护快照 | 复制检查命令（`ch protection refresh`） | handoff |
+| environment / root / rules / canary | 打开文档 或 复制命令 | handoff |
+| 保护快照 | 复制检查命令（`ch protection refresh`） | handoff（secondary recheck） |
 | 已完成任务 | `已完成` 徽章（无按钮） | 只读 |
 
 其余 task 动作降级为 `btn-ghost`；同一 phase 不得出现两个 primary。实现中若
@@ -312,6 +317,51 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 保护分支不是第二个主行动：它是准备阶段的一个共享输入。脚手架预览和可选候选预览
 都必须提交同一个值；页面不得出现两个 branch 输入。
 
+### 3.5.1 Step 2 身份与凭据向导
+
+Step 2 不再渲染扁平 task list，而是渲染 `identity` 数据驱动的顺序卡片。GitHub 初始
+状态只有两个身份主行动：`创建准入身份`（adjudicator）与 `创建合并身份`（merger），
+各一张 `btn-primary`；environment 与 reviewer 卡片动作降级为 secondary。
+
+1. **Adjudicator App**：一句话说明“只写 `change-harness/verdict`，不能改内容或合并”；
+   显示 `模板占位，未安装/未验证` / `未创建，未安装/未验证` / `已登记，未验证` /
+   `等待 GitHub 授权` / `已创建，等待安装点击` / `已安装，未验证权限` / `已验证` /
+   `身份创建失败`。主行动调用 host-neutral `begin`，跳转 GitHub Manifest create URL；
+   不展示 App ID / Installation ID / 权限 / 私钥输入。
+2. **Merger App**：独立身份，固定权限 `contents: write`、`pull_requests: write`、
+   `checks: read`（无 `checks:write`），独立 secret 引用。
+3. **admission 环境**：与身份创建分组；打开 GitHub environment settings/docs，只读
+   checklist：Deployment branch 只允许 `main`、无 admin bypass、10 个
+   `CHANGE_HARNESS_*` environment secrets；本地只按保护快照显示已验证/未验证/检查失败。
+4. **Reviewer 公钥与席位**：显示每席公钥状态（`公钥已导入` / `公钥未导入`）、状态、
+   错误与终端 invite/import 命令；不接收私钥；明确写出“当前 UI 固定要求 3 个独立评审席；
+   尚不支持 dual（2 席）模式”。这一限制在 `reviewers.required_seats/dual_supported/limitation`
+   中由后端提供。
+
+GitHub 路径限制与事实：
+
+- 回调 `GET /identity/callback` 是无 bearer token 的 loopback 路由，但绑定一次性
+  `state` + 本地 S256 verifier；缺失、重复、错误或已使用的 state 返回 400。
+- Manifest conversion 失败/用户拒绝时只保存安全 error blocker；不写入租户仓库 secret。
+- 私钥/client secret/webhook secret 只写入本地 `SecretStore`（`LocalSecretStore`，位于
+  用户状态目录之外、文件 0600、按 hash 引用名保存）；页面、响应、`root/apps.yaml` 与
+  状态文件只出现 `secret_refs` 引用。非 secret slug/App ID/Installation ID 在回调成功
+  后自动原子写入 `root/apps.yaml`；创建完成但未安装时 `installation_id: 0` 仍是占位，
+  不计入已登记/已安装。
+- `created` 状态的主行动是 `打开 GitHub 完成安装`；GitHub 没有安装 API，必须由人类点击
+  Install。没有注入 signer/installation-token inspector 时，安装回调停在 `installed`
+  并显示“已安装，未验证权限”，不显示“已验证”。
+- GitLab 卡片显示独立 bot/service account、access token、webhook、protected variable
+  指南；Gerrit 显示 unsupported + service account/HTTP credentials/Verified vs Submit
+  合同；未知 remote 显示配置 git remote 的 blocker。非 GitHub 平台不出现 GitHub App
+  URL 或“创建/安装”按钮。
+- 页面/向导文案明确“不接收私钥、令牌或密码，也不会声称保护已生效”；`identity.protected`
+  固定为 false。模板占位 `REPLACE_WITH_*` 显示为“模板占位，未安装/未验证”，永远不
+  算已安装 App 或已验证 root。
+- 向导单列，最大宽度 880px。`重新检查保护状态` 位于所有卡片之后，按钮为
+  `btn-ghost`，说明 `ch protection refresh` 只重新检查快照，不会安装 App 或登记身份；
+  它永远不是安装主行动。
+
 ### 3.6 全部状态
 
 | 维度 | 状态 | 表现 |
@@ -319,9 +369,13 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 | classification | `new` / `partial` / `shadow` / `enforce` / `self-hosted` | repo head 徽章；self-hosted 不提供接入 |
 | phase | `done` 折叠；`doing` 展开；`todo` 折叠；`blocked` 展开且标红；`pending_verification` 展开并转“验证”阶段 |
 | task | `done` / `doing` / `todo` / `needs_operator` / `blocked` / `pending_verification` | 胶囊标签 + 动作 |
+| 验证配置 | `自动检测` / `配置未完成` / `不兼容` / `本地未托管` | 自动检测为命令已识别；配置未完成表示“配置检查”存在具体阻塞项（占位命令、模板占位或未绑定 runner）；不兼容表示 runner 不匹配；本地未托管表示无 remote；均不声称保护 |
 | 验证配置 | `自动检测` / `需补充` / `不兼容` / `本地未托管` | 自动检测为正常，需补充表示缺 test/build/runner 信息，不兼容表示 runner 不匹配，本地未托管表示无 remote；均不声称保护 |
+| CI 验证 | `已有 CI`+`待绑定`/`已有候选` / `未发现 CI` / `不支持自动生成` / `暂不可用` | 只列检测结果，不声称通过或保护；无测试命令时提示“可先 R0/shadow，R2 不启用”且不提供验证工作流；Gerrit 无生成按钮；预览不写入，写入门控见候选 `write_supported` 与后端动作 |
 | scaffold | 预览成功 / 预览失败 / 确认成功 / token 过期 / 无 token / 写失败 | 预览列表 + 二次确认；错误内联 |
-| reviewer | `identity_pending` / `test_pending` / `test_failed` / `registry_pending` / `canary_pending` / `canary_failed` / `blocked` / `ready` | 三席卡片 + 交接命令 |
+| identity app | `missing` / `template` / `registered` / `consent_pending` / `created` / `installed` / `verified` / `error` | 带 host 来源的卡片；`template` 必须显示 `模板占位，未安装/未验证`；placeholder 不计入 registered；只有 `verified` 可标已验证 |
+| identity host | `github` / `gitlab` / `gerrit` / `unknown` | GitHub 两主行动；GitLab 指南；Gerrit unsupported；unknown 只给 blocker |
+| reviewer | `identity_pending` / `test_pending` / `test_failed` / `registry_pending` / `canary_pending` / `canary_failed` / `blocked` / `ready` | 三席卡片 + 交接命令；固定 3 席、无 dual 支持 |
 | R3 | ready / blocked / error | 阻塞列表；不声称上线 |
 | adoption | plan ready / conflict / error | 只读计划，不应用 |
 | 页面错误 | setup API 失败 | 保留外壳，`无法读取仓库` 或内联 notice |
@@ -332,26 +386,42 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 |---|---|---|
 | 标题 | `接入这个仓库` | kicker `接入` |
 | 副标题 | `一次只展开当前阶段；敏感操作只在终端执行。` | 边界 |
-| 安全边界 | `本页可以预览并写入本地脚手架；App 安装、密钥、root 和 canary 需要操作员在终端或浏览器完成；浏览器不接收密钥。` | 必须常驻 |
-| 待验证 notice | `本地配置已存在` / `App、root 或配置已经存在，但还没有有效的保护快照。优先运行 ch protection refresh；不要重复安装。` | 防重复 |
+| 安全边界 | `本页可以预览并写入本地脚手架；App 安装、密钥、root 和 canary 需要操作员在终端或浏览器完成；浏览器不接收密钥。`；身份步骤为 `本页不接收私钥、令牌或密码，也不会声称保护已生效。` | 必须常驻 |
+| 待验证 notice | `本地配置已存在，但身份尚未完成` / `请先在步骤 2 用“创建准入身份 / 创建合并身份”完成两个独立身份…重新检查保护状态只重新读取快照，不会安装或登记身份。`；身份已登记后改为完成 environment/reviewer 交接提示。 | 防重复，且不把 refresh 当安装 |
 | 已有配置 | `老仓库先复用能复用的，不覆盖已有 App、密钥、root 或规则。` | 复用 |
-| 阶段标题 | `准备` / `身份与访问` / `Root 与密钥` / `验证` | 四阶段 |
+| 阶段标题 | `准备` / `身份与凭据` / `Root 与密钥` / `验证` | 四阶段 |
 | 准备任务 | `检测仓库` / `确认验证命令` / `写入本地脚手架` | — |
 | 保护分支 | `保护分支（base branch）` / `默认来自仓库检测或 change-harness.yaml；当前版本只保护一个分支。` | 唯一输入；候选区只读显示同值 |
 | 保护分支错误 | `保护分支无效：只能包含字母、数字、点、下划线、连字符和斜杠；不能以 -、/、. 开头或以 /、. 结尾，不能包含空格、.. 或 //。` | 失败关闭，不预览/不写入 |
 | 保护分支冲突 | `保护分支冲突：现有 change-harness.yaml 已声明 {declared}，与本次选择的 {selected} 不一致；预览不会静默改写保护分支。` | 失败关闭 |
 | 验证配置标题 | `验证配置（自动）`；只读说明 `只读取检测结果；本页不会在本机运行测试或执行验证命令。` | 自动摘要，不是表单 |
-| 验证配置状态 | `自动检测` / `需补充` / `不兼容` / `本地未托管` | 文本徽章；不声称保护 |
+| 验证配置状态 | `自动检测` / `配置未完成` / `不兼容` / `本地未托管` | 文本徽章；不再使用含糊的“需补充” |
 | 验证配置行 | `运行时` / `依赖管理` / `锁文件` / `测试` / `构建` / `静态检查` / `CI 矩阵` / `CI 检查` / `要求状态` / `执行环境` | 已知来源徽章：`pyproject` / `CI` / `config` / `默认` |
 | 执行环境 | `执行环境：尚未绑定 runner`；未来 `runner 兼容` / `runner 不兼容` + reason | 不暗示测试已在本机运行 |
-| 验证缺失 | `验证要求待补充`；`未检测到测试命令。可先 R0/shadow，R2 不启用。` | 不推测 Python/pytest |
+| 配置检查 | `配置检查` / `需要处理 {n} 项` / `未发现阻塞项` | 逐条列出具体阻塞项；不用含糊徽章代替说明 |
+| 配置检查项 | `测试命令仍为模板占位（REPLACE_WITH_...），未验证` / `静态检查命令仍为模板占位（...），未验证` / `root/apps.yaml 中的 App 条目仍是模板占位，未验证/未安装` / `执行环境尚未绑定 runner` | 中文；占位值不得作为有效命令展示 |
+| 配置检查建议 | `检测到的建议命令` / 来源路径 / `使用检测到的 CI 命令` | 预览/复制建议命令，并说明写入 `profiles/change-harness.json` 的哪个 phase；不直接写仓库 |
+| 模板占位 | `模板占位，未验证/未安装` | Root / App / Change Harness 行；不得当作有效 root、已安装 App 或保护 |
+| 预览占位 | `预览并生成接入配置（仍有占位）` / `模板占位未解决，仍可预览将生成的配置` | 预览可查看将生成内容；生成不会替换占位，R2/真实保护前必须解决 |
+| 验证缺失 | `配置检查` 中列出 `未读取到验证要求（缺少运行时、依赖和命令）；不会推测语言、依赖或测试命令`；`未检测到测试命令。可先 R0/shadow，R2 不启用。` | 不推测 Python/pytest |
+| 验证缺失 | `验证要求待补充`；`未检测到测试命令。可先 R0/shadow，R2 不启用。` | 不推测 Python/pytest；CI 验证同步显示 R0/shadow 提示且不提供工作流 |
+| CI 验证文案 | `CI 验证` / `已有 CI` / `未发现 CI` / `待绑定/已有候选` / `生成推荐验证工作流` / `使用外部 CI` / `稍后配置` / `不支持自动生成` | Gerrit 只引导外部绑定，无伪造生成按钮 |
+| 候选预览 | `预览推荐验证工作流` / `路径` / `前置条件` / `要求` / `完整 YAML 内容` / `复制 YAML` / `预览不会写入任何文件` | 预览与复制不产生写请求；写入按钮仅在 `write_supported` true 且后端动作启用时出现 |
 | 高级详情 | `高级详情：来源与 digest` | 默认折叠；仅只读来源/命令/矩阵/检查/digest |
-| 身份任务 | `安装两个 App` / `创建 admission 环境与密钥` / Reviewer 三席 | 文档 handoff |
+| 身份向导主行动 | `创建准入身份` / `创建合并身份` | 仅 GitHub Manifest Flow；初始仅两个 primary |
+| GitHub 身份状态 | `模板占位，未安装/未验证` / `未创建，未安装/未验证` / `已登记，未验证` / `等待 GitHub 授权` / `已创建，等待安装点击` / `已安装，未验证权限` / `已验证` / `身份创建失败` | 徽章 + 阻塞原因；未验证不显示已验证 |
+| GitHub 安装行动 | `打开 GitHub 完成安装` | `created` 后的唯一主行动；人类点击 Install |
+| 身份回调错误 | `身份回调状态无效、已过期或已使用；请重新创建身份。` | 不泄露 state/code |
+| 身份秘密交接 | `私钥只在 GitHub 创建/回调时写入本地 SecretStore 引用，绝不进入浏览器、页面响应或 root/apps.yaml。` / `浏览器不会要求你粘贴私钥。` / `需要写入 admission 环境 secret 名称：…` | 只显示引用与名称 |
+| 固定权限 | `固定角色权限（只读）：发布裁决：写 · 读内容：只读 · …` | 无权限表输入 |
+| 非 GitHub 身份 | `GitLab 使用独立 bot / service account 与受保护变量` / `Gerrit 尚不支持自动创建身份` / `未检测到受支持的托管平台` | 无伪造 GitHub App/安装按钮 |
+| admission 环境 | `admission 环境` / `Deployment branch 只允许 main` / `管理员不能绕过（no admin bypass）` / `写入 10 个 CHANGE_HARNESS_* environment secrets` | 只读 checklist，不属于身份创建 |
+| Reviewer 身份 | `Reviewer 公钥与席位` / `当前 UI 固定要求 3 个独立评审席（主、对抗、契约）；尚不支持 dual（2 席）模式。` / `公钥已导入` / `公钥未导入` | 明确席位/dual 限制 |
 | Root 任务 | `完成 root 签名与验证` | 离线 ceremony |
 | 验证任务 | `启用 required check` / `正 canary 合并` / `反 canary 拒绝` / `生成保护快照` | — |
 | 写按钮 | `预览并写入` | 唯一 |
 | 复制 | `复制` / `已复制` / `复制失败，请手动选择命令` | 反馈 |
-| 重查 | `我已执行，重新检查` | — |
+| 重查 | `重新检查保护状态` 标题 + `重新检查状态` 按钮（`btn-ghost`） | 位于向导末尾/secondary；`ch protection refresh` 只重查 |
 | Reviewer | `Reviewer 三席` / `还没有 reviewer plan` / `ch reviewer setup --plan reviewer-plan.json` | 只读 |
 | R3 | `R3 就绪` / `只读离线预检；签名只检查是否存在，不验证，也不代表 R3 已上线。` | 防误读 |
 | 采纳 | `采纳计划` / `只读计划；应用 required check 需要另行确认。` | 只读 |
@@ -371,18 +441,27 @@ Setup 的主行动是**当前 phase 的当前 task 动作**，同一时刻只能
 | `current_task` | string\|null | 唯一主行动依据 |
 | `reconcile` | `{reuse[],repair[],manual[]}` | 老仓库复用/修复/人工 |
 | `would_write` | string[] | 相对路径；不得绝对路径 |
-| `reviewers` | object | `ui-reviewers/v0.1`；`seats[3]`、`overall_state`、`plan_present` |
+| `reviewers` | object | `ui-reviewers/v0.1`；`seats[3]`、`overall_state`、`plan_present`；`seats[]` 含 public-key 状态与命令 |
+| `identity` | object | `setup-identity/v0.1`：`host`, `host_capabilities`, `apps[]`, `apps_status`, `environment`, `reviewers`, `order`, `refresh_command`, `protected:false`；由 setup 数据驱动向导，JS 不解析文件 |
+| `identity.apps[]` | array[2] | `role`, `status`, `local_status`, `provisioner_status`, `slug`, `app_id`, `installation_id`, `permissions`, `host_permissions`, `next_action`, `blockers`, `guidance`, `secret_refs`, `secret_handoff`；无 secret 值 |
+| `identity.environment` | object | `id/name=admission`, `status`, `deployment_branch=main`, `admin_bypass=must_be_disabled`, `secret_names[10]`, `checklist[]`, `next_action` |
+| `identity.reviewers` | object | `required_seats=3`, `dual_supported=false`, `limitation`, `seats[]`（public_key_state、valid、commands）, `next_action` |
 | `protection` | object | `protection/v0.1` |
 | `refresh_command` | string | `ch protection refresh` |
-| `safe_actions` | string[] | 仅 `scaffold`/`setup`；均在消费侧预览后写入 |
+| `safe_actions` | string[] | `scaffold`/`setup`/`apps`；均在消费侧预览后写入；`apps` 仅更新非 secret App 登记字段 |
 | `plan_defaults.branch` | string | 配置显式 `branch` → 检测默认分支 → `main`；候选表单与脚手架共用 |
-| `detection.verification` | object? | 准备阶段只读复用的自动检测摘要；字段缺失时显示“验证要求待补充” |
+| `detection.verification` | object? | 准备阶段只读复用的自动检测摘要；新增 `missing[{code,field,message}]` 与 `suggestions{static,test,build,source}`；字段缺失时逐条列出“配置检查”项，不推测语言或测试命令 |
+| `detection.change_harness.template_issues` | array? | 新增 `[{field,message}]`；模板根/Apps/验证配置占位不得显示为有效 root、已安装 App 或保护 |
 | `detection.runner` | object? | 可选执行目标状态 `unbound/compatible/incompatible/unknown`；不暗示本机执行 |
 | `read_only` | bool | true |
 
 准备阶段渲染“验证配置（自动）”时，前端额外只读请求
 `GET /api/v1/repos/{id}/detection`，复用 `verification` 与可选 `runner`；该请求
+失败或字段缺失不阻断 Setup 主流程，卡片显示“配置检查”和具体缺失项，不推测语言或测试命令。仍有模板占位时保留“下一步：预览并生成接入配置”，但按钮标注“（仍有占位）”，预览内说明生成不会替换占位、R2/真实保护前必须先解决。
 失败或字段缺失不阻断 Setup 主流程，卡片显示“需补充”，不推测语言或测试命令。
+准备阶段和检测页还只读请求 `GET /api/v1/repos/{id}/ci-guidance`（字段见页面清单
+L12）；端点缺失或字段不全时显示“CI 验证指引暂不可用”或安全降级，不生成、不写入、
+不阻断主流程，也不新增受保护分支输入。
 
 Task 形状：`{id,title,why,status,action:{kind,label,command?,docs?,action?},detail}`；
 `kind` ∈ `none/docs/terminal/local`。
@@ -395,16 +474,36 @@ Task 形状：`{id,title,why,status,action:{kind,label,command?,docs?,action?},d
 - `{"preview": false, "preview_token": "..."}` → 写入结果
 - 需要同源 Origin、`application/json`、≤64 KiB；token 绑定 repo 与写入集，TTL 600s。
 
+`POST /api/v1/repos/{id}/identity/begin`：
+- body `{"role":"adjudicator"|"merger"}`（可选 `owner_kind`/`owner`）；拒绝 private/secret/token 等字段；
+- 返回 `change-harness/ui-identity-begin/v0.1`，含 `consent_url`、`callback_url`、非 secret `result`；
+- GitHub 返回预填 Manifest create URL；GitLab/Gerrit 返回指南/unsupported blocker，不伪造 App。
+
+`GET /identity/callback`（loopback，无 bearer token，需 Host 校验与一次性 `state` + 本地 S256 verifier）：
+- manifest callback：`code` + `state`；`complete` 交换后返回 install URL；拒绝 `code_verifier` 查询、重复参数、未知 state、重放；
+- install callback：`installation_id` + `setup_action` + `state`；无 inspector 时停在 `installed`；
+- 成功/失败只保存安全结果并 302 回 `/#/r/<repo_id>/setup?step=identity`；错误返回安全 400 JSON。
+- 回调可自动把非 secret slug/App ID/Installation ID 原子写入 `root/apps.yaml`；未知/占位值绝不当作已安装。
+
+`POST /api/v1/repos/{id}/actions/apps`（兼容的本地非 secret 登记动作，不是 UI 主路径）：
+- body 仅 `{preview, role, slug, app_id, installation_id, preview_token?}`；拒绝 `private_key`/secret/token 字段与 secret-like 值；
+- preview 校验占位/空 ID/非法 slug/角色重复并返回 token；write 必须有未过期 token 且 token 绑定预览字段；
+- 写入保留其他字段与 notes，仅更新目标角色的 slug/App ID/Installation ID 并清理该块占位；保留其余角色模板占位。
+
 ### 3.9 Handoff
 
 - UI 写：预览 → 展示 `would_write` → 二次确认 → 写入 → 刷新。
-- 终端：复制命令 → 操作员执行 → `我已执行，重新检查` 重新拉取。
+- 身份：Step 2 两个主行动调用 `identity/begin` → 浏览器打开 GitHub Manifest create URL →
+  loopback 回调 → 创建/安装后自动记录非 secret 元数据；私钥只进本地 SecretStore 引用。
+- 终端：复制命令 → 操作员执行 → `重新检查状态` 重新拉取。
 - 文档：新标签打开 `github-app-setup` / `bootstrap` / `consumer-root` / `pilot`。
 - Reviewer：每席 `ch reviewer add --seat ...`；root 签名在终端完成。
-- 不在 UI 内导入私钥、secret、root 材料，也不创建 App。
+- 不在 UI 内导入私钥、secret、root 材料；GitHub App 只通过 Manifest Flow 创建且保留显式
+  Install 点击；GitLab/Gerrit 只展示真实合同/指南，不伪造 App/安装按钮。
 
 ### 3.10 Responsive
 
+- 身份向导：单列，最大宽度 880px；≤880px 时 reviewer/seat/命令块单列换行。
 - ≤880px：reviewer grid 单列；phase body 左缩进减少。
 - ≤860px：plan grid 单列；四阶段仍单列。
 - ≤560px：phase body `padding-left: 0`；命令块允许横向滚动；按钮全宽可选但不强制。
@@ -420,6 +519,13 @@ Task 形状：`{id,title,why,status,action:{kind,label,command?,docs?,action?},d
 - Reviewer/ R3 卡片的错误用 `role="alert"`。
 
 ### 3.12 Acceptance
+
+- `tests/integration/ui/test_ui_identity_provisioning.py` 覆盖 setup identity 数据、模板/缺失/
+  已登记状态、两角色 Manifest 权限/secret 分离、回调 state/CSRF/重放拒绝、secret 不泄露、
+  GitLab/Gerrit/unknown 指南、非 secret `apps` 预览写入校验与不覆盖；
+- `tests/ui/production/identity-wizard.spec.ts` 覆盖顺序卡片、两个主行动、无输入框、
+  模板/缺失/已登记/已创建/已安装状态、回调后状态/无泄露、environment/reviewer 指南、
+  GitLab/Gerrit 指南、secondary recheck、无“已受保护”声明与 880px 单列/a11y。
 
 - 四个 phase 顺序固定，`current_phase` 默认展开，其余折叠。
 - 同一时刻只有一个 primary 动作；所有敏感动作没有“执行”按钮，只有文档/复制命令。

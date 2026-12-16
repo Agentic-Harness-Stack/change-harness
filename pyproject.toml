@@ -75,12 +75,14 @@ source_paths = ["src/change_harness"]
 only_mutate = [
   "src/change_harness/local_ui/workspace.py",
   "src/change_harness/root/c0_approval.py",
+  "src/change_harness/verification/permit.py",
 ]
 pytest_add_cli_args_test_selection = [
   "tests/unit/test_mutation_import_provenance.py",
   "tests/unit/test_local_ui_workspace.py",
   "tests/unit/test_local_ui_workspace_behavior.py",
   "tests/unit/root/test_c0_approval.py",
+  "tests/unit/admission/test_permit.py",
 ]
 
 [project.urls]

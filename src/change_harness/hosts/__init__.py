@@ -5,12 +5,20 @@ provider-neutral :class:`~change_harness.hosts.host_contract.HostEvent`, and bui
 provider-specific status request from
 :class:`~change_harness.hosts.host_contract.Decision`.  Every adapter requires an
 explicit expected repository/project binding and rejects events from any other
-host target.  Adapters are pure: they never call the host API, and this package
-imports only the standard library and :mod:`change_harness.hosts.host_contract`; it
-never imports the control-plane service, FastAPI, or a forge SDK.  The pure
-forge ports and the GitHub/GitLab forge adapters also live here, next to the
-event adapters.  Publishing a check, commit status, or label vote is a separate
-service action that is not implemented yet.
+host target.  Event adapters are pure: they never call the host API, and this
+package imports only the standard library and
+:mod:`change_harness.hosts.host_contract`; it never imports the control-plane
+service, FastAPI, or a forge SDK.  The pure forge ports and the GitHub/GitLab
+forge adapters also live here, next to the event adapters.  Publishing a check,
+commit status, or label vote is a separate service action that is not
+implemented yet.
+
+The identity provisioners are a separate onboarding boundary in
+:mod:`change_harness.hosts.identity`.  ``github_identity`` performs a manifest
+exchange through an injected HTTP transport and writes credential material only
+through an injected :class:`~change_harness.hosts.identity.SecretStore`.
+``gitlab_identity`` and ``gerrit_identity`` expose contract-only or unsupported
+capability models; they do not claim a live flow.
 """
 
 from __future__ import annotations
@@ -21,19 +29,81 @@ from typing import Any, Protocol
 from .host_contract import Decision, HostEvent
 
 from .gerrit import GerritHostAdapter, GerritWebhookError
+from .gerrit_identity import (
+    GERRIT_CAPABILITIES,
+    GerritIdentityError,
+    GerritIdentityProvisioner,
+)
 from .github import GitHubHostAdapter, GitHubWebhookError
+from .github_identity import (
+    GITHUB_CAPABILITIES,
+    GitHubAppManifest,
+    GitHubIdentityError,
+    GitHubIdentityProvisioner,
+    build_github_manifest,
+)
 from .gitlab import GitLabHostAdapter, GitLabWebhookError
+from .gitlab_identity import (
+    GITLAB_CAPABILITIES,
+    GitLabIdentityError,
+    GitLabIdentityProvisioner,
+)
+from .identity import (
+    ADJUDICATOR_PROFILE,
+    MERGER_PROFILE,
+    BeginIdentity,
+    ConsentTransaction,
+    HostCapabilities,
+    HostIdentityProvisioner,
+    IdentityCallback,
+    IdentityRequest,
+    IdentityResult,
+    MemoryConsentStore,
+    MemorySecretStore,
+    PermissionGrant,
+    RoleProfile,
+    SecretReference,
+    SecretStore,
+    role_profile,
+)
 from .webhook import WebhookVerificationError
 
 __all__ = [
+    "ADJUDICATOR_PROFILE",
+    "BeginIdentity",
+    "ConsentTransaction",
+    "GERRIT_CAPABILITIES",
+    "GITHUB_CAPABILITIES",
+    "GITLAB_CAPABILITIES",
     "GerritHostAdapter",
+    "GerritIdentityError",
+    "GerritIdentityProvisioner",
     "GerritWebhookError",
+    "GitHubAppManifest",
     "GitHubHostAdapter",
+    "GitHubIdentityError",
+    "GitHubIdentityProvisioner",
     "GitHubWebhookError",
     "GitLabHostAdapter",
+    "GitLabIdentityError",
+    "GitLabIdentityProvisioner",
     "GitLabWebhookError",
     "HostAdapter",
+    "HostCapabilities",
+    "HostIdentityProvisioner",
+    "IdentityCallback",
+    "IdentityRequest",
+    "IdentityResult",
+    "MERGER_PROFILE",
+    "MemoryConsentStore",
+    "MemorySecretStore",
+    "PermissionGrant",
+    "RoleProfile",
+    "SecretReference",
+    "SecretStore",
     "WebhookVerificationError",
+    "build_github_manifest",
+    "role_profile",
 ]
 
 

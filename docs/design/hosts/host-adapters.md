@@ -29,6 +29,14 @@ The core never imports a forge SDK. Host adapters normalize a webhook into
 `change_harness.host_contract.HostEvent` and turn a `Decision` into a
 host-specific status payload. The control plane does not merge code.
 
+Identity provisioning is a separate onboarding boundary, not part of webhook
+handling. [identity-provisioner.md](identity-provisioner.md) defines the
+host-neutral `HostIdentityProvisioner` and result schema. The GitHub adapter
+performs the App Manifest exchange through an injected HTTP transport and an
+injected secret store; the install click remains manual. GitLab is contract-only
+and Gerrit is unsupported. None of those adapters is a required check or a merge
+authority.
+
 ## Host mapping
 
 | Host | Event | Verdict surface | Merge execution |

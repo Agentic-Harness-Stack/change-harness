@@ -9,7 +9,7 @@
       "tree": "dddddddddddddddddddddddddddddddddddddddd"
     },
     "change_ref": "owner/repo#1",
-    "collection_digest": "sha256:5d910625e4ac6b2ee3c0f02d3aaf4fe2b8e5c049d71554f1ebea0bfda33e0b37",
+    "collection_digest": "sha256:ef5041413a24ba25a64a03dfb7f934bba8500d12dc78299149504c91e957d430",
     "conflicts": [],
     "coverage": {
       "executed": [
@@ -44,6 +44,7 @@
         "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
         "epoch": 7,
         "expires_at": "2027-01-01T00:00:00Z",
+        "issued_at": "2026-12-31T23:55:00Z",
         "kind": "verifier",
         "nonce": "nonce-verifier",
         "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000a",
@@ -75,6 +76,7 @@
         "digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
         "epoch": 7,
         "expires_at": "2027-01-01T00:00:00Z",
+        "issued_at": "2026-12-31T23:55:00Z",
         "kind": "test",
         "nonce": "nonce-test",
         "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000b",
@@ -106,6 +108,7 @@
         "digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
         "epoch": 7,
         "expires_at": "2027-01-01T00:00:00Z",
+        "issued_at": "2026-12-31T23:55:00Z",
         "kind": "policy",
         "nonce": "nonce-policy",
         "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000c",
@@ -137,6 +140,7 @@
         "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
         "epoch": 7,
         "expires_at": "2027-01-01T00:00:00Z",
+        "issued_at": "2026-12-31T23:55:00Z",
         "kind": "scan",
         "nonce": "nonce-scan",
         "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000d",
@@ -168,6 +172,7 @@
         "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
         "epoch": 7,
         "expires_at": "2027-01-01T00:00:00Z",
+        "issued_at": "2026-12-31T23:55:00Z",
         "kind": "review",
         "nonce": "nonce-review",
         "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000e",
@@ -199,6 +204,7 @@
         "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
         "epoch": 7,
         "expires_at": "2027-01-01T00:00:00Z",
+        "issued_at": "2026-12-31T23:55:00Z",
         "kind": "review",
         "nonce": "nonce-review",
         "payload_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000f",
@@ -344,7 +350,7 @@
   },
   "schema": "change-harness/public-profile-fixture/v1",
   "summary": {
-    "collection_digest": "sha256:5d910625e4ac6b2ee3c0f02d3aaf4fe2b8e5c049d71554f1ebea0bfda33e0b37",
+    "collection_digest": "sha256:ef5041413a24ba25a64a03dfb7f934bba8500d12dc78299149504c91e957d430",
     "coverage": {
       "activity": {
         "executed": [

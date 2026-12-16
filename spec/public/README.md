@@ -1,7 +1,9 @@
 # Public profile specifications
 
-Status: **published public draft v1**, 2026-12-13. `spec/` is a C0 path; this
-publication is authorized by the root principal. It is not a conformance
+Status: **published public draft v1**, 2026-12-14. `spec/` is a C0 path;
+owner-bootstrap publication was authorized in session, but this is **not** a
+root-signed C0 approval and does not authorize live C0. A Standard 2-of-3 root
+ceremony is still required before C0/live use. It is not a conformance
 certificate or an external-validation claim.
 
 | Document | Status | Notes |
@@ -13,6 +15,8 @@ certificate or an external-validation claim.
 | [`schemas/decision-receipt.schema.json`](schemas/decision-receipt.schema.json) | v1 draft | pre-landing decision proof; no permit binding |
 | [`schemas/landing-receipt.schema.json`](schemas/landing-receipt.schema.json) | v1 draft | post-landing proof |
 | [`schemas/verification-bundle.schema.json`](schemas/verification-bundle.schema.json) | v1 draft | decision/landing offline bundle |
+| [`schemas/dsse-envelope.schema.json`](schemas/dsse-envelope.schema.json) | v1 draft | DSSE v1 wrapper for payload schemas |
+| ACA schema | planned | observation predicate; payloadType reserved |
 
 Design examples for DecisionReceipt/LandingReceipt/VerificationBundle live in
 `docs/design/verification/fixtures/public-profile-bundles/`.
