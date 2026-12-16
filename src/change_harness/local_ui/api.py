@@ -28,12 +28,17 @@ from ..cli import onboard as onboard_module
 from ..review import r3 as r3_module
 from ..review import reviewer_onboarding
 from .. import setup as _core
+from ..hosts.gerrit_identity import GERRIT_CAPABILITIES, GERRIT_ROLE_CONTRACTS
+from ..hosts.github_identity import GITHUB_CAPABILITIES, github_permissions_for_role
+from ..hosts.gitlab_identity import GITLAB_CAPABILITIES, GITLAB_ROLE_CONTRACTS
+from ..hosts.identity import role_profile
 from ..setup import PLAN_SCHEMA, SETUP_SCHEMA, SetupError
 from ..cli.audit import AuditError, observe_repo
 from ..policy import PolicyError
 from . import ci_guidance as ci_guidance_module
 from . import detection as detection_module
 from . import workspace as workspace_module
+from .identity_provisioner import host_for_entry
 
 STATUS_SCHEMA = "change-harness/ui-status/v0.1"
 META_SCHEMA = "change-harness/ui-meta/v0.1"
@@ -577,14 +582,20 @@ def _parse_apps(path: Path) -> list[dict[str, Any]]:
         if line.startswith("- slug:"):
             if current is not None:
                 apps.append(current)
-            current = {"slug": line.split(":", 1)[1].strip()}
+            current = {"slug": line.split(":", 1)[1].strip().strip("\"'")}
             continue
         if current is None or ":" not in line:
             continue
         key, _, value = line.partition(":")
         key = key.strip()
-        value = value.strip().strip('"')
-        if key in {"app_id", "installation_id", "role", "key_rotated_at"}:
+        value = value.strip().strip("\"'")
+        if key in {
+            "app_id",
+            "installation_id",
+            "role",
+            "client_id",
+            "key_rotated_at",
+        }:
             if key in {"app_id", "installation_id"} and value.isdigit():
                 current[key] = int(value)
             else:
@@ -592,6 +603,1101 @@ def _parse_apps(path: Path) -> list[dict[str, Any]]:
     if current is not None:
         apps.append(current)
     return apps
+
+
+APP_ROLES = ("adjudicator", "merger")
+APP_ROLE_TITLES = {
+    "adjudicator": "Adjudicator App",
+    "merger": "Merger App",
+}
+APP_ROLE_PURPOSES = {
+    "adjudicator": "只写 change-harness/verdict 检查结论；不能改内容，也不能合并。",
+    "merger": "只执行已通过准入的合并；没有 checks:write，不能写裁决。",
+}
+APP_SECRET_HANDOFF = {
+    "adjudicator": (
+        "CHANGE_HARNESS_APP_ID",
+        "CHANGE_HARNESS_INSTALLATION_ID",
+        "CHANGE_HARNESS_APP_PRIVATE_KEY",
+    ),
+    "merger": (
+        "CHANGE_HARNESS_MERGER_APP_ID",
+        "CHANGE_HARNESS_MERGER_INSTALLATION_ID",
+        "CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY",
+    ),
+}
+ADMISSION_SECRET_NAMES = (
+    "CHANGE_HARNESS_APP_ID",
+    "CHANGE_HARNESS_INSTALLATION_ID",
+    "CHANGE_HARNESS_APP_PRIVATE_KEY",
+    "CHANGE_HARNESS_EVIDENCE_KEY",
+    "CHANGE_HARNESS_EVIDENCE_PASSWORD",
+    "CHANGE_HARNESS_PERMIT_KEY",
+    "CHANGE_HARNESS_PERMIT_PASSWORD",
+    "CHANGE_HARNESS_MERGER_APP_ID",
+    "CHANGE_HARNESS_MERGER_INSTALLATION_ID",
+    "CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY",
+)
+APP_CREATE_URL = "https://github.com/settings/apps/new"
+APP_SETUP_DOCS = (
+    "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/"
+    "docs/operations/start/github-app-setup.md"
+)
+ADMISSION_DOCS = (
+    "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/"
+    "docs/operations/start/bootstrap.md"
+)
+REVIEWER_DOCS = (
+    "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/"
+    "docs/operations/r1/reviewer-runner.md"
+)
+SETUP_IDENTITY_SCHEMA = "change-harness/setup-identity/v0.1"
+APP_REGISTRATION_SCHEMA = "change-harness/ui-app-registration/v0.1"
+_APP_REGISTRATION_FIELDS = frozenset(
+    {"preview", "preview_token", "role", "slug", "app_id", "installation_id"}
+)
+_APP_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\Z")
+_APP_ITEM = re.compile(r"^(?P<indent>[ \t]*)-\s+slug\s*:\s*(?P<value>.*)$")
+_APP_KEY = re.compile(r"^(?P<indent>[ \t]*)apps\s*:\s*(?P<rest>.*)$")
+_YAML_FIELD = re.compile(
+    r"^(?P<indent>[ \t]*)(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*:\s*(?P<value>.*)$"
+)
+_SECRET_VALUE_MARKERS = (
+    "PRIVATE KEY",
+    "-----BEGIN ",
+    "GHP_",
+    "GITHUB_PAT_",
+    "GHO_",
+    "GHS_",
+    "GHU_",
+    "XOXB-",
+    "XOXP-",
+    "AKIA",
+    "GLPAT-",
+)
+
+
+def _placeholder(value: Any, field: str) -> bool:
+    if isinstance(value, bool) or value is None:
+        return True
+    if field in {"app_id", "installation_id"}:
+        if isinstance(value, int):
+            return value <= 0
+        text = str(value).strip()
+        return not text.isdigit() or "REPLACE_WITH" in text.upper() or int(text) <= 0
+    text = str(value).strip()
+    return not text or "REPLACE_WITH" in text.upper()
+
+
+def _app_placeholder_fields(app: Mapping[str, Any] | None) -> list[str]:
+    if not app:
+        return ["slug", "app_id", "installation_id"]
+    return [
+        field
+        for field in ("slug", "app_id", "installation_id")
+        if _placeholder(app.get(field), field)
+    ]
+
+
+def _app_registration_state(app: Mapping[str, Any] | None) -> str:
+    if not app:
+        return "missing"
+    return "template" if _app_placeholder_fields(app) else "registered"
+
+
+def _app_identity(app: Mapping[str, Any] | None, role: str) -> dict[str, Any]:
+    state = _app_registration_state(app)
+    item = app or {}
+    placeholders = _app_placeholder_fields(app)
+    slug = str(item.get("slug") or "").strip() if "slug" not in placeholders else ""
+    app_id = item.get("app_id") if "app_id" not in placeholders else None
+    installation_id = (
+        item.get("installation_id") if "installation_id" not in placeholders else None
+    )
+    client_id = str(item.get("client_id") or "").strip()
+    if "REPLACE_WITH" in client_id.upper():
+        client_id = ""
+    next_action = {
+        "missing": {
+            "kind": "external",
+            "label": "打开 GitHub 创建 App",
+            "url": APP_CREATE_URL,
+        },
+        "template": {
+            "kind": "write",
+            "label": "填写并预览写入",
+        },
+        "registered": {
+            "kind": "anchor",
+            "label": "下一步：配置 admission 环境",
+            "target": "identity-environment",
+        },
+    }[state]
+    return {
+        "id": f"app_{role}",
+        "role": role,
+        "title": APP_ROLE_TITLES[role],
+        "purpose": APP_ROLE_PURPOSES[role],
+        "status": state,
+        "verification": "unverified",
+        "verified": False,
+        "slug": slug,
+        "app_id": app_id,
+        "installation_id": installation_id,
+        "client_id": client_id,
+        "placeholder_fields": placeholders,
+        "source": "root/apps.yaml",
+        "next_action": next_action,
+        "install_url": APP_CREATE_URL,
+        "install_docs": APP_SETUP_DOCS,
+        "secret_handoff": {
+            "environment": "admission",
+            "names": list(APP_SECRET_HANDOFF[role]),
+            "private_key_in_browser": False,
+            "note": (
+                "私钥只在 GitHub 下载一次，不要粘贴到浏览器；"
+                "把 App ID、Installation ID 和私钥文件保存到 admission 环境 secret。"
+            ),
+        },
+    }
+
+
+class AppRegistrationError(ValueError):
+    """A browser-facing App registration validation failure."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _app_secret_scan(value: Any, path: str = "request") -> None:
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if isinstance(key, str) and any(
+                marker in key.lower()
+                for marker in (
+                    "private",
+                    "secret",
+                    "token_value",
+                    "password",
+                    "credential",
+                )
+            ):
+                raise AppRegistrationError(
+                    "ui.apps.secret_material",
+                    f"{path}.{key} must not contain secret material",
+                )
+            _app_secret_scan(item, f"{path}.{key}")
+        return
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _app_secret_scan(item, f"{path}[{index}]")
+        return
+    if isinstance(value, str):
+        upper = value.upper()
+        if any(marker in upper for marker in _SECRET_VALUE_MARKERS):
+            raise AppRegistrationError(
+                "ui.apps.secret_material",
+                f"{path} must not contain secret material",
+            )
+        if re.search(
+            r"(?:password|passwd|token|secret|api[_-]?key)\s*[:=]\s*\S+",
+            value,
+            re.IGNORECASE,
+        ):
+            raise AppRegistrationError(
+                "ui.apps.secret_material",
+                f"{path} must not contain secret material",
+            )
+
+
+def _app_registration_values(payload: Mapping[str, Any]) -> dict[str, Any]:
+    if not isinstance(payload, Mapping):
+        raise AppRegistrationError("ui.apps.invalid", "registration must be an object")
+    _app_secret_scan(
+        {key: value for key, value in payload.items() if key not in {"preview_token"}}
+    )
+    unknown = set(payload) - _APP_REGISTRATION_FIELDS
+    if unknown:
+        raise AppRegistrationError(
+            "ui.apps.invalid",
+            "unsupported registration fields: " + ", ".join(sorted(unknown)),
+        )
+    role = payload.get("role")
+    if not isinstance(role, str) or role not in APP_ROLES:
+        raise AppRegistrationError(
+            "ui.apps.invalid_role", "role must be adjudicator or merger"
+        )
+    slug = payload.get("slug")
+    if not isinstance(slug, str):
+        raise AppRegistrationError("ui.apps.invalid_slug", "App slug is required")
+    slug = slug.strip()
+    if _placeholder(slug, "slug"):
+        raise AppRegistrationError(
+            "ui.apps.placeholder", "App slug still contains a template placeholder"
+        )
+    if not _APP_SLUG.fullmatch(slug):
+        raise AppRegistrationError(
+            "ui.apps.invalid_slug",
+            "App slug may contain only letters, numbers, dot, underscore, and hyphen",
+        )
+    identifiers: dict[str, int] = {}
+    for field, label in (
+        ("app_id", "App ID"),
+        ("installation_id", "Installation ID"),
+    ):
+        raw = payload.get(field)
+        if isinstance(raw, bool) or raw is None:
+            raise AppRegistrationError(
+                "ui.apps.invalid_id", f"{label} must be a positive integer"
+            )
+        text = str(raw).strip()
+        if not text:
+            raise AppRegistrationError(
+                "ui.apps.invalid_id", f"{label} must be a positive integer"
+            )
+        if "REPLACE_WITH" in text.upper():
+            raise AppRegistrationError(
+                "ui.apps.placeholder",
+                f"{label} still contains a template placeholder",
+            )
+        if not text.isdigit() or int(text) <= 0:
+            raise AppRegistrationError(
+                "ui.apps.invalid_id", f"{label} must be a positive integer"
+            )
+        identifiers[field] = int(text)
+    return {
+        "role": role,
+        "slug": slug,
+        "app_id": identifiers["app_id"],
+        "installation_id": identifiers["installation_id"],
+    }
+
+
+def _yaml_scalar(value: str) -> str:
+    if not value:
+        return '""'
+    if re.fullmatch(r"[A-Za-z0-9._/-]+", value):
+        return value
+    return json.dumps(value)
+
+
+def _canonical_app_block(
+    role: str,
+    *,
+    slug: str,
+    app_id: int,
+    installation_id: int,
+    template: bool,
+    indent: str = "  ",
+) -> list[str]:
+    field = indent + "  "
+    if template:
+        slug_value = {
+            "adjudicator": "REPLACE_WITH_YOUR_ADJUDICATOR_SLUG",
+            "merger": "REPLACE_WITH_YOUR_MERGER_SLUG",
+        }[role]
+        app_value = 0
+        installation_value = 0
+        client_value = '""'
+        rotated_value = '""'
+    else:
+        slug_value = _yaml_scalar(slug)
+        app_value = app_id
+        installation_value = installation_id
+        client_value = '""'
+        rotated_value = '""'
+    permissions: tuple[str, ...]
+    notes: tuple[str, ...]
+    if role == "adjudicator":
+        permissions = (
+            "      checks: write",
+            "      contents: read",
+            "      metadata: read",
+            "      pull_requests: read",
+        )
+        notes = (
+            "      Adjudicator identity only. It creates verdict check-runs; it does not merge.",
+        )
+    else:
+        permissions = (
+            "      actions: read",
+            "      checks: read",
+            "      contents: write",
+            "      metadata: read",
+            "      pull_requests: write",
+        )
+        notes = (
+            "      Merger identity only. It cannot create verdict checks.",
+            "      It verifies a successful App-owned verdict and a consumed permit before merging.",
+        )
+    return [
+        f"{indent}- slug: {slug_value}",
+        f"{field}app_id: {app_value}",
+        f"{field}client_id: {client_value}",
+        f"{field}installation_id: {installation_value}",
+        f"{field}key_rotated_at: {rotated_value}",
+        f"{field}role: {role}",
+        f"{field}permissions:",
+        *permissions,
+        f"{field}repositories: []",
+        f"{field}notes: >",
+        *notes,
+    ]
+
+
+def _apps_section(lines: list[str]) -> tuple[int, str, str]:
+    for index, raw in enumerate(lines):
+        match = _APP_KEY.match(raw)
+        if match is None:
+            continue
+        return index, match.group("indent"), match.group("rest").strip()
+    raise AppRegistrationError(
+        "ui.apps.invalid",
+        "root/apps.yaml has no top-level apps list; repair it before registering an App",
+    )
+
+
+def _app_blocks(lines: list[str], apps_index: int, apps_indent: str) -> list[tuple[int, int]]:
+    section_end = len(lines)
+    for index in range(apps_index + 1, len(lines)):
+        raw = lines[index]
+        if not raw.strip():
+            continue
+        indent = raw[: len(raw) - len(raw.lstrip())]
+        if len(indent) <= len(apps_indent) and not _APP_ITEM.match(raw):
+            section_end = index
+            break
+    starts = [
+        index
+        for index in range(apps_index + 1, section_end)
+        if _APP_ITEM.match(lines[index])
+    ]
+    return [
+        (start, starts[position + 1] if position + 1 < len(starts) else section_end)
+        for position, start in enumerate(starts)
+    ]
+
+
+def _block_role(lines: list[str], start: int, end: int, indent: str) -> str | None:
+    for index in range(start, end):
+        match = _YAML_FIELD.match(lines[index])
+        if match is None or match.group("key") != "role":
+            continue
+        if len(match.group("indent")) <= len(indent):
+            continue
+        value = match.group("value").strip().strip("\"'")
+        return value or None
+    return None
+
+
+def _render_app_registration(
+    root: Path,
+    *,
+    role: str,
+    slug: str,
+    app_id: int,
+    installation_id: int,
+) -> bytes:
+    path = root / "root" / "apps.yaml"
+    _write_target(root, "root/apps.yaml")
+    text = _read_text_limited(path) if path.exists() else None
+    if path.exists() and text is None:
+        raise AppRegistrationError(
+            "ui.apps.invalid", "root/apps.yaml is unreadable or too large"
+        )
+    if text is None:
+        lines = [
+            "schema: change-harness/apps/v0.1",
+            "apps:",
+            *_canonical_app_block(
+                "adjudicator",
+                slug=slug if role == "adjudicator" else "",
+                app_id=app_id if role == "adjudicator" else 0,
+                installation_id=installation_id if role == "adjudicator" else 0,
+                template=role != "adjudicator",
+                indent="  ",
+            ),
+            *_canonical_app_block(
+                "merger",
+                slug=slug if role == "merger" else "",
+                app_id=app_id if role == "merger" else 0,
+                installation_id=installation_id if role == "merger" else 0,
+                template=role != "merger",
+                indent="  ",
+            ),
+        ]
+        return ("\n".join(lines).rstrip("\n") + "\n").encode("utf-8")
+
+    lines = text.splitlines()
+    apps_index, apps_indent, rest = _apps_section(lines)
+    if rest and rest != "[]":
+        raise AppRegistrationError(
+            "ui.apps.invalid", "root/apps.yaml apps must be a block list"
+        )
+    blocks = _app_blocks(lines, apps_index, apps_indent)
+    matches = [
+        (start, end, _block_role(lines, start, end, _APP_ITEM.match(lines[start]).group("indent")))  # type: ignore[union-attr]
+        for start, end in blocks
+    ]
+    target = next(
+        ((start, end) for start, end, block_role in matches if block_role == role),
+        None,
+    )
+    if sum(1 for _start, _end, block_role in matches if block_role == role) > 1:
+        raise AppRegistrationError(
+            "ui.apps.invalid", f"root/apps.yaml defines role {role} more than once"
+        )
+    if target is None:
+        if rest == "[]":
+            lines[apps_index] = f"{apps_indent}apps:"
+        item_indent = apps_indent + "  "
+        if matches:
+            first = _APP_ITEM.match(lines[matches[0][0]])
+            if first is not None:
+                item_indent = first.group("indent")
+        insertion = len(lines)
+        if matches:
+            insertion = matches[-1][1]
+        block = _canonical_app_block(
+            role,
+            slug=slug,
+            app_id=app_id,
+            installation_id=installation_id,
+            template=False,
+            indent=item_indent,
+        )
+        if insertion == len(lines) and lines and not lines[-1].strip():
+            insertion = len(lines) - 1
+        lines[insertion:insertion] = block
+        return ("\n".join(lines).rstrip("\n") + "\n").encode("utf-8")
+
+    start, end = target
+    item_indent = _APP_ITEM.match(lines[start]).group("indent")  # type: ignore[union-attr]
+    field_indent = item_indent + "  "
+    block = lines[start:end]
+    values = {
+        "slug": _yaml_scalar(slug),
+        "app_id": str(app_id),
+        "installation_id": str(installation_id),
+    }
+    for key, value in values.items():
+        found = False
+        for index, raw in enumerate(block):
+            if key == "slug":
+                match = _APP_ITEM.match(raw)
+                if match is None:
+                    continue
+                block[index] = f"{match.group('indent')}- slug: {value}"
+                found = True
+                break
+            match = _YAML_FIELD.match(raw)
+            if match is None or match.group("key") != key:
+                continue
+            block[index] = f"{match.group('indent')}{key}: {value}"
+            found = True
+            break
+        if found:
+            continue
+        slug_index = next(
+            index
+            for index, raw in enumerate(block)
+            if _APP_ITEM.match(raw) is not None
+        )
+        block.insert(slug_index + 1, f"{field_indent}{key}: {value}")
+    for index, raw in enumerate(block):
+        match = _YAML_FIELD.match(raw)
+        if match is None or match.group("key") not in {"client_id", "key_rotated_at"}:
+            continue
+        if "REPLACE_WITH" in match.group("value").upper():
+            block[index] = f"{match.group('indent')}{match.group('key')}: \"\""
+    lines[start:end] = block
+    return ("\n".join(lines).rstrip("\n") + "\n").encode("utf-8")
+
+
+def build_app_registration_plan(
+    context: UiContext, payload: Mapping[str, Any]
+) -> tuple[PreviewPlan, dict[str, Any]]:
+    """Render the apps.yaml registration write without touching the file."""
+
+    try:
+        _require_consumer_setup(context)
+    except SetupActionError as exc:
+        raise AppRegistrationError(exc.code, exc.message) from exc
+    request = _app_registration_values(payload)
+    path = context.root / "root" / "apps.yaml"
+    _write_target(context.root, "root/apps.yaml")
+    base_digest = _base_digest(path) if path.exists() else None
+    payload_bytes = _render_app_registration(
+        context.root,
+        role=request["role"],
+        slug=request["slug"],
+        app_id=request["app_id"],
+        installation_id=request["installation_id"],
+    )
+    existing = _parse_apps(path)
+    other_role = (
+        "merger" if request["role"] == "adjudicator" else "adjudicator"
+    )
+    for app in existing:
+        if not isinstance(app, Mapping) or app.get("role") != other_role:
+            continue
+        if _app_registration_state(app) != "registered":
+            continue
+        if str(app.get("slug") or "").strip() == request["slug"]:
+            raise AppRegistrationError(
+                "ui.apps.duplicate_identity",
+                "the other App already uses this slug",
+            )
+        for field, label in (
+            ("app_id", "App ID"),
+            ("installation_id", "Installation ID"),
+        ):
+            if str(app.get(field) or "").strip() == str(request[field]):
+                raise AppRegistrationError(
+                    "ui.apps.duplicate_identity",
+                    f"the other App already uses this {label}",
+                )
+    write = PreviewWrite("root/apps.yaml", payload_bytes, base_digest)
+    plan = PreviewPlan((write,), preview_plan_digest((write,)))
+    return plan, request
+
+
+def app_registration_preview_document(
+    entry: workspace_module.RepoEntry,
+    context: UiContext,
+    plan: PreviewPlan,
+    request: Mapping[str, Any],
+) -> dict[str, Any]:
+    apps = _parse_apps(context.root / "root" / "apps.yaml")
+    by_role = {str(app.get("role")): app for app in apps if app.get("role")}
+    after = _app_identity(
+        {
+            "slug": request["slug"],
+            "app_id": request["app_id"],
+            "installation_id": request["installation_id"],
+            "role": request["role"],
+        },
+        str(request["role"]),
+    )
+    return {
+        "schema": APP_REGISTRATION_SCHEMA,
+        "repo": entry.to_document(redact_path=True),
+        "preview": True,
+        "writes_repository": False,
+        "would_write": list(plan.would_write),
+        "written": [],
+        "role": request["role"],
+        "changes": {
+            "slug": request["slug"],
+            "app_id": request["app_id"],
+            "installation_id": request["installation_id"],
+        },
+        "before": _app_identity(
+            by_role.get(str(request["role"])), str(request["role"])
+        ),
+        "after": after,
+        "status": after["status"],
+        "verification": "unverified",
+        "protected": False,
+        "note": (
+            "预览只更新 root/apps.yaml 的非 secret 登记字段；"
+            "不会安装 App、上传私钥或改变保护状态。"
+        ),
+    }
+
+
+def apply_app_registration_plan(
+    entry: workspace_module.RepoEntry,
+    context: UiContext,
+    plan: PreviewPlan,
+    request: Mapping[str, Any],
+) -> dict[str, Any]:
+    written = write_preview_plan(context.root, plan)
+    apps = _parse_apps(context.root / "root" / "apps.yaml")
+    by_role = {str(app.get("role")): app for app in apps if app.get("role")}
+    after = _app_identity(by_role.get(str(request["role"])), str(request["role"]))
+    return {
+        "schema": APP_REGISTRATION_SCHEMA,
+        "repo": entry.to_document(redact_path=True),
+        "preview": False,
+        "writes_repository": True,
+        "would_write": [],
+        "written": written,
+        "role": request["role"],
+        "changes": {
+            "slug": request["slug"],
+            "app_id": request["app_id"],
+            "installation_id": request["installation_id"],
+        },
+        "after": after,
+        "status": after["status"],
+        "verification": "unverified",
+        "protected": False,
+        "note": (
+            "非 secret 登记信息已写入 root/apps.yaml；"
+            "App 安装、私钥与 admission environment 仍需操作员完成，保护状态未改变。"
+        ),
+    }
+
+
+def record_provisioned_app_metadata(
+    root: Path | str,
+    *,
+    role: str,
+    slug: str,
+    app_id: str | int,
+    installation_id: str | int | None = None,
+) -> bool:
+    """Auto-record non-secret metadata returned by a host callback."""
+
+    if role not in APP_ROLES:
+        raise AppRegistrationError("ui.apps.invalid_role", "unknown App role")
+    if not isinstance(slug, str) or not _APP_SLUG.fullmatch(slug.strip()):
+        raise AppRegistrationError("ui.apps.invalid_slug", "invalid App slug")
+    app_text = str(app_id).strip()
+    if not app_text.isdigit() or int(app_text) <= 0:
+        raise AppRegistrationError("ui.apps.invalid_id", "App ID must be numeric")
+    installation_text = (
+        "0" if installation_id is None else str(installation_id).strip()
+    )
+    if not installation_text.isdigit():
+        raise AppRegistrationError(
+            "ui.apps.invalid_id", "Installation ID must be numeric"
+        )
+    root_path = Path(root).resolve()
+    target = root_path / "root" / "apps.yaml"
+    _write_target(root_path, "root/apps.yaml")
+    payload = _render_app_registration(
+        root_path,
+        role=role,
+        slug=slug.strip(),
+        app_id=int(app_text),
+        installation_id=int(installation_text),
+    )
+    _atomic_write(target, root_path, payload)
+    return True
+
+
+def _contract_limitations(contract: Mapping[str, Any]) -> list[str]:
+    raw = contract.get("limitations")
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return [str(item) for item in raw]
+
+
+def _identity_host_guidance(host: str, role: str) -> dict[str, Any] | None:
+    if host == "gitlab":
+        contract = GITLAB_ROLE_CONTRACTS[role].to_dict()
+        return {
+            "kind": "gitlab_contract_only",
+            "title": "GitLab 使用独立 bot / service account 与受保护变量",
+            "steps": [
+                "为每个角色创建独立的 bot 或 service account，不要复用人类账号。",
+                "为 bot 创建带 api scope 的 project 或 group access token。",
+                "把 token 存入 protected variable 或部署侧 secret manager。",
+                "配置 merge request webhook 和验证 token。",
+                "adjudicator 只发布 commit status；merger 使用独立 bot 和受保护分支的合并权限。",
+            ],
+            "contract": contract,
+            "limitations": _contract_limitations(contract),
+            "capabilities": GITLAB_CAPABILITIES.to_dict(),
+            "no_github_app": True,
+            "docs_url": (
+                "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/"
+                "docs/design/hosts/identity-provisioner.md#gitlab"
+            ),
+        }
+    if host == "gerrit":
+        contract = GERRIT_ROLE_CONTRACTS[role].to_dict()
+        return {
+            "kind": "gerrit_unsupported",
+            "title": "Gerrit 尚不支持自动创建身份",
+            "steps": [
+                "准备独立的 service account 和 HTTP credentials。",
+                "adjudicator 只投票 Verified 并评论，不能 Submit。",
+                "merger 拥有 Submit 权限，但不是 Verified 投票者。",
+                "Gerrit 没有 App Manifest、安装回调或令牌交换，本页不会伪造这些流程。",
+            ],
+            "contract": contract,
+            "limitations": _contract_limitations(contract),
+            "capabilities": GERRIT_CAPABILITIES.to_dict(),
+            "no_github_app": True,
+            "docs_url": (
+                "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/"
+                "docs/design/hosts/identity-provisioner.md#gerrit"
+            ),
+        }
+    if host == "unknown":
+        return {
+            "kind": "unknown_host",
+            "title": "未检测到受支持的托管平台",
+            "steps": [
+                "请先为当前检出配置 git remote（GitHub、GitLab 或 Gerrit）。",
+                "本地控制台不会在未知平台上伪造 GitHub App 或安装流程。",
+            ],
+            "limitations": [],
+            "capabilities": {},
+            "no_github_app": True,
+            "docs_url": (
+                "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/"
+                "docs/design/hosts/identity-provisioner.md"
+            ),
+        }
+    return None
+
+
+def build_setup_identity(
+    context: UiContext,
+    protection: Mapping[str, Any],
+    reviewers: Mapping[str, Any],
+    *,
+    host: str = "unknown",
+    identity_records: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    apps = _parse_apps(context.root / "root" / "apps.yaml")
+    by_role = {str(app.get("role")): app for app in apps if app.get("role")}
+    records = identity_records if isinstance(identity_records, Mapping) else {}
+    host_capabilities = {
+        "github": GITHUB_CAPABILITIES.to_dict(),
+        "gitlab": GITLAB_CAPABILITIES.to_dict(),
+        "gerrit": GERRIT_CAPABILITIES.to_dict(),
+    }.get(host, {})
+    create_labels = {"adjudicator": "创建准入身份", "merger": "创建合并身份"}
+    cards: list[dict[str, Any]] = []
+    for role in APP_ROLES:
+        base = _app_identity(by_role.get(role), role)
+        record = records.get(role)
+        record = record if isinstance(record, Mapping) else {}
+        result = record.get("result")
+        result = result if isinstance(result, Mapping) else {}
+        metadata = result.get("metadata")
+        metadata = metadata if isinstance(metadata, Mapping) else {}
+        provisioner_status = str(result.get("status") or "")
+        pending_callback = bool(record.get("pending_callback"))
+        local_status = str(base["status"])
+        blockers: list[str] = []
+        for item in result.get("blockers") or []:
+            text = str(item).strip()
+            if text and text not in blockers:
+                blockers.append(text)
+        apps_error = record.get("apps_error")
+        if isinstance(apps_error, str) and apps_error:
+            blockers.append(apps_error)
+        status = local_status
+        if host == "github":
+            if provisioner_status and provisioner_status != "missing":
+                if (
+                    provisioner_status in {"consent_pending", "created"}
+                    and not pending_callback
+                ):
+                    status = "error"
+                    blockers.append(
+                        "授权/安装回调事务已失效（本地控制台可能已重启）；请重新创建身份。"
+                    )
+                else:
+                    status = provisioner_status
+            if (
+                provisioner_status not in {"created", "installed", "verified"}
+                and local_status == "template"
+            ):
+                blockers.append(
+                    "root/apps.yaml 仍是模板占位；模板占位不会当作已安装 App。"
+                )
+            if (
+                provisioner_status not in {"consent_pending", "created", "installed", "verified"}
+                and local_status == "missing"
+            ):
+                blockers.append("尚未创建该身份。")
+            if (
+                not provisioner_status
+                and local_status == "registered"
+            ):
+                blockers.append(
+                    "root/apps.yaml 有本地登记，但没有通过身份创建回调验证；不会声称已安装或已验证。"
+                )
+        elif host == "gitlab":
+            blockers.append(
+                "GitLab 尚不支持本地控制台自动创建身份；请按指南手动配置 bot、token、webhook 和受保护变量。"
+            )
+        elif host == "gerrit":
+            blockers.append(
+                "Gerrit 身份创建不受支持；没有 App Manifest、安装回调或令牌交换。"
+            )
+        else:
+            blockers.append(
+                "未检测到受支持的托管平台 remote（GitHub/GitLab/Gerrit）；请先配置 git remote。"
+            )
+        slug = str(metadata.get("app_slug") or base.get("slug") or "")
+        app_id = metadata.get("app_id") or base.get("app_id")
+        installation_id = (
+            result.get("installation_id") or base.get("installation_id")
+        )
+        create_label = create_labels[role]
+        guidance = _identity_host_guidance(host, role)
+        if host == "github":
+            if status == "consent_pending" and pending_callback and result.get("consent_url"):
+                next_action = {
+                    "kind": "external",
+                    "label": create_label,
+                    "url": result.get("consent_url"),
+                }
+            elif status == "created" and pending_callback and result.get("consent_url"):
+                next_action = {
+                    "kind": "external",
+                    "label": "打开 GitHub 完成安装",
+                    "url": result.get("consent_url"),
+                }
+            elif (
+                status in {"missing", "template", "error"}
+                or provisioner_status in {"consent_pending", "created"}
+            ):
+                next_action = {
+                    "kind": "begin",
+                    "label": create_label,
+                    "role": role,
+                }
+            elif status in {"installed", "verified", "registered"}:
+                next_action = {
+                    "kind": "anchor",
+                    "label": (
+                        "已完成：配置 admission 环境"
+                        if status == "verified"
+                        else "下一步：配置 admission 环境"
+                    ),
+                    "target": "identity-environment",
+                }
+            else:
+                next_action = {
+                    "kind": "begin",
+                    "label": create_label,
+                    "role": role,
+                }
+            if next_action["kind"] == "begin":
+                source_status = provisioner_status or local_status
+                if source_status == "registered":
+                    # Legacy local registration still falls back to creation
+                    # only when no provisioner record exists; keep the user
+                    # informed instead of silently duplicating the App.
+                    next_action = {
+                        "kind": "anchor",
+                        "label": "下一步：配置 admission 环境",
+                        "target": "identity-environment",
+                    }
+        elif guidance is not None:
+            next_action = {
+                "kind": "docs",
+                "label": (
+                    "打开 GitLab 身份指南"
+                    if host == "gitlab"
+                    else "查看 Gerrit 身份限制"
+                    if host == "gerrit"
+                    else "打开身份接入文档"
+                ),
+                "url": guidance.get("docs_url"),
+            }
+        else:
+            next_action = None
+        secret_refs = result.get("secret_refs")
+        secret_refs = (
+            dict(secret_refs) if isinstance(secret_refs, Mapping) else {}
+        )
+        non_github_handoff: dict[str, Any] = {
+            "environment": (
+                "deployment secret manager / protected variable"
+                if host == "gitlab"
+                else "unsupported"
+            ),
+            "names": [],
+            "private_key_in_browser": False,
+            "note": "凭据只存入平台的 protected variable 或部署 secret manager；页面不接收私钥或 token。",
+            "secret_refs": secret_refs,
+            "stored_locally": bool(secret_refs),
+        }
+        card = {
+            **base,
+            "slug": slug,
+            "app_id": app_id,
+            "installation_id": installation_id,
+            "status": status,
+            "local_status": local_status,
+            "provisioner_status": provisioner_status or None,
+            "verification": "verified" if status == "verified" else "unverified",
+            "verified": status == "verified",
+            "installed": status in {"installed", "verified"},
+            "pending_callback": pending_callback,
+            "blockers": blockers,
+            "next_action": next_action,
+            "create_label": create_label,
+            "host": host,
+            "host_capabilities": host_capabilities,
+            "guidance": guidance,
+            "secret_refs": secret_refs,
+            "install_url": base["install_url"] if host == "github" else None,
+            "install_docs": (
+                base["install_docs"]
+                if host == "github"
+                else (guidance.get("docs_url") if guidance else None)
+            ),
+            "permissions": [
+                grant.to_dict() for grant in role_profile(role).required
+            ],
+            "host_permissions": (
+                dict(github_permissions_for_role(role))
+                if host == "github"
+                else (
+                    GITLAB_ROLE_CONTRACTS[role].to_dict()
+                    if host == "gitlab"
+                    else (
+                        GERRIT_ROLE_CONTRACTS[role].to_dict()
+                        if host == "gerrit"
+                        else {}
+                    )
+                )
+            ),
+            "apps_recorded": bool(record.get("apps_recorded")),
+            "secret_handoff": (
+                {
+                    **base["secret_handoff"],
+                    "secret_refs": secret_refs,
+                    "stored_locally": bool(secret_refs),
+                }
+                if host == "github"
+                else non_github_handoff
+            ),
+        }
+        cards.append(card)
+    registered = sum(1 for card in cards if card["local_status"] == "registered")
+    environment_check = (protection.get("checks") or {}).get("environment")
+    environment_status = "skip"
+    if isinstance(environment_check, Mapping):
+        environment_status = str(environment_check.get("status") or "skip")
+    seats = []
+    for row in reviewers.get("seats") or []:
+        if not isinstance(row, Mapping):
+            continue
+        state = str(row.get("state") or "identity_pending")
+        agent = str(row.get("agent") or "")
+        commands = []
+        if not reviewers.get("plan_present"):
+            commands.append("ch reviewer setup --plan reviewer-plan.json")
+        if agent:
+            commands.append(
+                f"ch reviewer add --root . --public-key ./handoff/{agent}.pub"
+            )
+        if state != "ready" and row.get("next_action"):
+            commands.append(str(row["next_action"]))
+        seats.append(
+            {
+                "seat": row.get("seat"),
+                "label": REVIEWER_SEAT_TITLES.get(
+                    str(row.get("seat") or ""), str(row.get("seat") or "reviewer")
+                ),
+                "agent": row.get("agent"),
+                "principal": row.get("principal"),
+                "owner": row.get("owner"),
+                "state": state,
+                "public_key_state": "present" if row.get("key_present") else "missing",
+                "valid": bool(row.get("valid")),
+                "key_id": row.get("key_id"),
+                "errors": list(row.get("errors") or []),
+                "commands": commands,
+            }
+        )
+    settings_url = None
+    if "/" in context.repo:
+        owner, repo_name = context.repo.split("/", 1)
+        if owner and repo_name:
+            settings_url = (
+                f"https://github.com/{owner}/{repo_name}/settings/environments"
+            )
+    return {
+        "schema": SETUP_IDENTITY_SCHEMA,
+        "host": host,
+        "host_capabilities": host_capabilities,
+        "apps": cards,
+        "apps_status": {
+            "required": len(APP_ROLES),
+            "registered": registered,
+            "template": sum(
+                1 for card in cards if card["local_status"] == "template"
+            ),
+            "missing": sum(
+                1 for card in cards if card["local_status"] == "missing"
+            ),
+            "consent_pending": sum(
+                1 for card in cards if card["status"] == "consent_pending"
+            ),
+            "created": sum(1 for card in cards if card["status"] == "created"),
+            "installed": sum(
+                1 for card in cards if card["status"] == "installed"
+            ),
+            "verified": sum(1 for card in cards if card["status"] == "verified"),
+            "error": sum(1 for card in cards if card["status"] == "error"),
+        },
+        "environment": {
+            "id": "admission",
+            "name": "admission",
+            "status": (
+                "verified"
+                if environment_status == "pass"
+                else "blocked"
+                if environment_status == "fail"
+                else "unverified"
+            ),
+            "verified": environment_status == "pass",
+            "check_detail": (
+                environment_check.get("detail")
+                if isinstance(environment_check, Mapping)
+                else None
+            ),
+            "deployment_branch": "main",
+            "admin_bypass": "must_be_disabled",
+            "secret_names": list(ADMISSION_SECRET_NAMES),
+            "docs": ADMISSION_DOCS,
+            "settings_url": settings_url,
+            "checklist": [
+                {"id": "branch", "label": "Deployment branch 只允许 main"},
+                {"id": "bypass", "label": "管理员不能绕过（no admin bypass）"},
+                {"id": "secrets", "label": "写入 10 个 CHANGE_HARNESS_* environment secrets"},
+            ],
+            "next_action": {
+                "kind": "external" if settings_url else "docs",
+                "label": "打开 GitHub 环境设置" if settings_url else "打开环境文档",
+                "url": settings_url or ADMISSION_DOCS,
+            },
+        },
+        "reviewers": {
+            "overall_state": reviewers.get("overall_state"),
+            "ready": bool(reviewers.get("ready")),
+            "valid": bool(reviewers.get("valid")),
+            "plan_present": bool(reviewers.get("plan_present")),
+            "plan_path": reviewers.get("plan_path"),
+            "plan_error": reviewers.get("plan_error"),
+            "error": reviewers.get("error"),
+            "required_seats": len(reviewer_onboarding.SEATS),
+            "seat_count": len(seats),
+            "dual_supported": False,
+            "limitation": (
+                f"当前 UI 固定要求 {len(reviewer_onboarding.SEATS)} 个独立评审席"
+                "（主、对抗、契约）；尚不支持 dual（2 席）模式。"
+            ),
+            "seats": seats,
+            "next_action": {
+                "kind": "docs",
+                "label": "打开 reviewer 接入文档",
+                "url": REVIEWER_DOCS,
+            },
+        },
+        "order": ["adjudicator", "merger", "environment", "reviewers"],
+        "refresh_command": "ch protection refresh",
+        "protected": False,
+        "note": (
+            "此步骤按主平台适配器创建身份并交接；模板占位不是已安装 App，"
+            "回调未成功前不会声称已安装或已验证，也不会声称保护已生效。"
+        ),
+    }
 
 
 def _policy_document(root: Path) -> tuple[str | None, dict[str, Any] | None]:
@@ -640,8 +1746,12 @@ def _local_setup_ready(context: UiContext) -> bool:
     if context.config is None or policy is None:
         return False
     apps = _parse_apps(context.root / "root" / "apps.yaml")
-    valid = [app for app in apps if app.get("app_id") and app.get("installation_id")]
-    return len(valid) >= 2
+    registered = {
+        str(app.get("role"))
+        for app in apps
+        if _app_registration_state(app) == "registered"
+    }
+    return registered.issuperset(APP_ROLES)
 
 
 def build_repo_summary(entry: workspace_module.RepoEntry) -> dict[str, Any]:
@@ -722,18 +1832,23 @@ def build_trust(context: UiContext) -> dict[str, Any]:
     apps = _parse_apps(root / "root" / "apps.yaml")
     items: list[dict[str, Any]] = []
     for app in apps:
+        state = _app_registration_state(app)
         items.append(
             {
                 "id": f"app:{app.get('role') or app.get('slug') or 'unknown'}",
                 "kind": "app",
                 "name": str(app.get("slug") or app.get("role") or "app"),
-                "status": "present",
+                "status": "template" if state == "template" else "present",
                 "app_id": app.get("app_id"),
                 "installation_id": app.get("installation_id"),
                 "role": app.get("role"),
                 "key_rotated_at": app.get("key_rotated_at"),
                 "source": "root/apps.yaml",
-                "note": "present in the root inventory; remote verification is skipped",
+                "note": (
+                    "template placeholders remain; this is not an installed App"
+                    if state == "template"
+                    else "present in the root inventory; remote verification is skipped"
+                ),
             }
         )
     if not apps:
@@ -1226,8 +2341,12 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
                 "agent": row.get("agent"),
                 "principal": row.get("principal"),
                 "state": row.get("state"),
+                "present": bool(row.get("present")),
+                "missing": bool(row.get("missing")),
+                "valid": bool(row.get("valid")),
                 "next_action": row.get("next_action"),
-                "key_present": bool(row.get("key_path")),
+                "key_present": bool(row.get("key_id")),
+                "key_id": row.get("key_id"),
                 "execution": plan_row.get("execution"),
                 "signing": plan_row.get("signing"),
                 "owner": plan_row.get("owner"),
@@ -1447,7 +2566,7 @@ def _setup_action_document(
     files = list(result.get("files") or [])
     document = {
         "schema": "change-harness/ui-setup-action/v0.1",
-        "repo": entry.to_document(redact_path=True),
+        "repo": entry.to_document(redact_path=True, include_remote=False),
         "preview": preview,
         "writes_repository": not preview,
         "force": force,
@@ -1461,12 +2580,19 @@ def _setup_action_document(
     return document
 
 
-def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
+def build_setup(
+    entry: workspace_module.RepoEntry,
+    *,
+    identity_records: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     context, protection = _protection_context(entry)
     checks = protection.get("checks", {})
     onboard_document = build_onboard(context)
     would_write = list(onboard_document.get("would_write") or [])
-    apps_count = len(_parse_apps(context.root / "root" / "apps.yaml"))
+    parsed_apps = _parse_apps(context.root / "root" / "apps.yaml")
+    apps_count = sum(
+        1 for app in parsed_apps if _app_registration_state(app) == "registered"
+    )
     setup_ready = _local_setup_ready(context)
     profile_path = _profile_path(context)
     try:
@@ -1558,6 +2684,13 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
         ),
     ]
     reviewers = _reviewer_summary(context)
+    identity = build_setup_identity(
+        context,
+        protection,
+        reviewers,
+        host=host_for_entry(entry),
+        identity_records=identity_records,
+    )
     if reviewers.get("error"):
         identity_tasks.append(
             _phase_task(
@@ -1627,7 +2760,7 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
 
     phases = [
         _phase("prepare", "准备", prepare_tasks),
-        _phase("identity", "身份与访问", identity_tasks),
+        _phase("identity", "身份与凭据", identity_tasks),
         _phase("root", "Root 与密钥", root_tasks),
         _phase("verify", "验证", verify_tasks),
     ]
@@ -1673,9 +2806,12 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
         },
         "would_write": would_write,
         "reviewers": reviewers,
+        "identity": identity,
         "protection": protection,
         "refresh_command": "ch protection refresh",
-        "safe_actions": ["scaffold", "setup"] if setup_allowed else [],
+        "safe_actions": (
+            ["scaffold", "setup", "apps"] if setup_allowed else []
+        ),
         "plan_defaults": _setup_plan_defaults(context),
         "read_only": True,
         "generated_at": _now(),

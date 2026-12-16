@@ -1,7 +1,9 @@
 # Change Harness UI v2 — product system design
 
-Status: **target design** (2026-12-11). Not live. It does not change v0.1
-authority, release claims, or the current implementation.
+Status: **implemented UI v2** (design 2026-12-11; implementation merged
+2026-12-13/14). It does not change v0.1 authority or make a true-release claim.
+The setup surface can write secret-free candidate files after preview + confirm;
+sensitive root/App/credential actions remain terminal handoffs.
 
 ## Product thesis
 
@@ -31,8 +33,8 @@ and policy internals are secondary unless they directly explain a user outcome.
 - **Readiness split**: repository blockers live in Overview/Setup; R3/canary/
   instance readiness lives in Instance Operations.
 - **Setup is a four-step wizard**: Prepare → Identity & credentials → Root &
-  reviewers → Verify. Local can perform safe local actions/handoffs; Remote is
-  read-only.
+  reviewers → Verify. Local can preview and write secret-free candidate files;
+  Remote is read-only.
 - **Reviewer seats are extensible**: at least three seats are required; a
   repository with resources may add more. Adding a seat requires owner/key/
   handoff/test and an updated review policy/quorum.
@@ -71,11 +73,24 @@ prototype with:
 It is intentionally not wired to any API. Do not treat mock values as product
 truth.
 
+## Implementation status
+
+- Local Console and Remote read-only console are implemented and merged.
+- Setup form is implemented with server-side secret rejection, atomic/partial
+  reporting, and consumer-only gating.
+- Production browser gates cover Chromium plus Firefox/WebKit over a TLS
+  fixture; see [validation.md](validation.md).
+- Token parity is guarded by `tests/contract/ui/test_design_tokens.py`.
+- Penpot has native tokens, 8 components with variants, 9 primary frames, and
+  multi-role signoff.
+- v0.3.2 is a published preview, not a true release; PyPI publish is skipped.
+- Still external: real GitHub OAuth/HTTPS/TLS deployment, real-user research,
+  manual screen-reader audit, and a true-release gate.
+
 ## What the 2026-12-11 design round did not do
 
 - No production UI implementation or CSS changes in that round.
 - No mobile design.
-- No release/tag/PyPI changes; release freeze stays.
 - No backend/API, auth, tenant, HA, or Managed HSM changes.
 - No production claims for Remote UI or target service.
 

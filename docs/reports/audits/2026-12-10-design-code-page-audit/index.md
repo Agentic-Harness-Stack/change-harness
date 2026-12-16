@@ -35,14 +35,14 @@ the audit base. It is valid YAML at current main, but the line-based pin check
 still has no strict YAML/format refusal; see
 `plans/sync-drift-implementation-fixes.md`.
 
-- Pages inventoried: 573 (508 coverage baseline + 65 new pages; 19 additional design/operations pages audited)
-- Design-bearing triage: 202 / 573 pages
-- Claims extracted: 202 pages / ~4,000 claims
+- Pages inventoried: 578 (latest main; 204 design-bearing)
+- Design-bearing triage: 204 / 578 pages
+- Claims extracted: 204 pages / 3,058 ledger-tracked claims
 - Code-verified: 69 current/mixed pages at base
 - Design-evaluated: 29 target pages at base
 - Structurally screened: 46 historical/research/index/governance/report/transitional pages
-- Design-judged: 183 design-bearing pages (current-main coverage wave added 38; 16 new owner-approved, 9 pending)
-- Non-design ledger-only: 325 pages
+- Design-judged: 204 design-bearing pages (181 design-judged, 23 blocked-decision)
+- Non-design ledger-only: 374 pages
 - Current-main revalidation: 49 revalidated, 0 pending changed/affected pages
 - Independent verification: **base GO** and **current-main GO**; 49/49 affected pages revalidated (37 at `91e32e7`, 12 at `dd7ea5e3`); all D1-D8 owner decisions approved
 - Sync-drift repaired: 78/78 (doc-status/implementation-plan); implementation follow-ups remain separate

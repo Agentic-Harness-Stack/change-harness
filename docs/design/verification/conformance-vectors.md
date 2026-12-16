@@ -122,6 +122,7 @@ unique; signature covers the DSSE PAE; provenance is not expired.
       "signer": {"kind": "workload", "identity": "https://change-harness.dev/verifier/<deployment>", "key_id": "<verifier-key>"},
       "subject": {"repo": "owner/repo", "base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "diff_digest": "sha256:<diff>", "policy_digest": "sha256:<policy>"},
       "coverage": {"executed": ["provenance"], "observed": [], "unobserved": [], "reasons": []},
+      "issued_at": "2026-12-10T15:50:00Z",
       "expires_at": "2026-12-10T16:00:00Z",
       "nonce": "<nonce>",
       "epoch": 7
@@ -134,6 +135,7 @@ unique; signature covers the DSSE PAE; provenance is not expired.
       "signer": {"kind": "workload", "identity": "https://change-harness.dev/verifier/<deployment>", "key_id": "<verifier-key>"},
       "subject": {"repo": "owner/repo", "base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "diff_digest": "sha256:<diff>", "policy_digest": "sha256:<policy>"},
       "coverage": {"executed": ["unit", "integration"], "observed": [], "unobserved": [], "reasons": []},
+      "issued_at": "2026-12-10T15:50:00Z",
       "expires_at": "2026-12-10T16:00:00Z",
       "nonce": "<nonce-test>",
       "epoch": 7
@@ -146,6 +148,7 @@ unique; signature covers the DSSE PAE; provenance is not expired.
       "signer": {"kind": "workload", "identity": "https://security.example/workflow", "key_id": "<security-key>"},
       "subject": {"repo": "owner/repo", "base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "diff_digest": "sha256:<diff>", "policy_digest": "sha256:<policy>"},
       "coverage": {"executed": ["dependency-scan"], "observed": [], "unobserved": [], "reasons": []},
+      "issued_at": "2026-12-10T15:50:00Z",
       "expires_at": "2026-12-10T16:00:00Z",
       "nonce": "<nonce-scan>",
       "epoch": 7
@@ -158,6 +161,7 @@ unique; signature covers the DSSE PAE; provenance is not expired.
       "signer": {"kind": "workload", "identity": "https://change-harness.dev/verifier/<deployment>", "key_id": "<verifier-key>"},
       "subject": {"repo": "owner/repo", "base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "diff_digest": "sha256:<diff>", "policy_digest": "sha256:<policy>"},
       "coverage": {"executed": ["policy"], "observed": [], "unobserved": [], "reasons": []},
+      "issued_at": "2026-12-10T15:50:00Z",
       "expires_at": "2026-12-10T16:00:00Z",
       "nonce": "<nonce-policy>",
       "epoch": 7
@@ -170,6 +174,7 @@ unique; signature covers the DSSE PAE; provenance is not expired.
       "signer": {"kind": "key", "identity": "seat-a", "key_id": "<seat-a-key>"},
       "subject": {"repo": "owner/repo", "base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "diff_digest": "sha256:<diff>", "policy_digest": "sha256:<policy>"},
       "coverage": {"executed": ["review"], "observed": [], "unobserved": [], "reasons": []},
+      "issued_at": "2026-12-10T15:50:00Z",
       "expires_at": "2026-12-10T16:00:00Z",
       "nonce": "<nonce-a>",
       "epoch": 7
@@ -182,6 +187,7 @@ unique; signature covers the DSSE PAE; provenance is not expired.
       "signer": {"kind": "key", "identity": "seat-b", "key_id": "<seat-b-key>"},
       "subject": {"repo": "owner/repo", "base": "<base>", "head": "<head>", "head_tree": "<head-tree>", "candidate_tree": "<candidate-tree>", "diff_digest": "sha256:<diff>", "policy_digest": "sha256:<policy>"},
       "coverage": {"executed": ["review"], "observed": [], "unobserved": [], "reasons": []},
+      "issued_at": "2026-12-10T15:50:00Z",
       "expires_at": "2026-12-10T16:00:00Z",
       "nonce": "<nonce-b>",
       "epoch": 7

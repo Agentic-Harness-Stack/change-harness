@@ -36,7 +36,7 @@
   };
   const SETUP_STEP_GOALS = {
     prepare: "确认本地检出、验证命令与将生成的配置。",
-    identity: "安装 GitHub App，创建 admission 环境与密钥，并确认绑定。",
+    identity: "按顺序创建两个独立身份，再配置 admission 环境与评审公钥；浏览器不接收私钥。",
     root: "完成 root 签名、评审席位与评审策略。",
     verify: "启用必需检查，运行正/反验证，并生成保护快照。",
   };
@@ -134,6 +134,7 @@
     setupR3: null,
     setupAdoption: null,
     setupDetection: null,
+    setupCiGuidance: null,
     setupStep: null,
     setupDraft: null,
     setupDraftRepoId: null,
@@ -755,6 +756,7 @@
           dataset: { repoId: repo.repo_id },
           title: `${repo.full_name} · ${locationText} · ${statusText}`,
           attrs: {
+            "aria-label": `${repo.full_name} ${locationText} · ${statusText}`,
             "aria-current": isActive ? "page" : null,
           },
         },
@@ -763,6 +765,7 @@
           "span",
           {},
           el("strong", { text: repo.full_name }),
+          " ",
           el("small", { text: `${locationText} · ${statusText}` })
         )
       );
@@ -794,7 +797,9 @@
   }
 
   function parseRoute() {
-    const raw = location.hash.replace(/^#\/?/, "");
+    const rawFull = location.hash.replace(/^#\/?/, "");
+    const [raw, queryPart = ""] = rawFull.split("?");
+    const query = new URLSearchParams(queryPart);
     if (!raw || raw === "repos") return { kind: "repos" };
     if (raw === "help") return { kind: "help" };
     const parts = raw.split("/");
@@ -807,7 +812,7 @@
         config: "evidence",
       };
       const area = legacy[parts[2]] || parts[2] || "overview";
-      return { kind: "repo", repoId: parts[1], area };
+      return { kind: "repo", repoId: parts[1], area, step: query.get("step") };
     }
     return { kind: "repos" };
   }
@@ -2444,7 +2449,543 @@
     );
   }
 
-  function detectionCard(document, fallbackRepo) {
+  function ciGuidanceCandidate(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const path = typeof value.path === "string" && value.path.trim() ? value.path.trim() : null;
+    return {
+      id: value.id !== null && value.id !== undefined && String(value.id).trim() ? String(value.id).trim() : null,
+      path,
+      content: typeof value.content === "string" ? value.content : "",
+      prerequisites: array(value.prerequisites).map(ciGuidanceTextItem).filter(Boolean),
+      requires: array(value.requires).map(ciGuidanceTextItem).filter(Boolean),
+      write_supported: value.write_supported === true,
+    };
+  }
+
+  function ciGuidanceTextItem(item) {
+    if (typeof item === "string" && item.trim()) return item.trim();
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      for (const key of ["label", "title", "name", "id", "description", "detail"]) {
+        const value = item[key];
+        if (value !== null && value !== undefined && String(value).trim()) return String(value).trim();
+      }
+    }
+    return null;
+  }
+
+  function ciGuidanceActionKind(action) {
+    const id = String(action?.id || "").trim().toLowerCase();
+    const label = String(action?.label || "").trim();
+    if (/write|apply|save/.test(id)) return "write";
+    if (/preview/.test(id)) return "preview";
+    if (/generate|recommend|create/.test(id)) return "generate";
+    if (/external/.test(id)) return "external";
+    if (/later|defer|skip|not_now/.test(id)) return "later";
+    if (/生成|推荐/.test(label) && !/写入|应用/.test(label)) return "generate";
+    if (/预览/.test(label) && !/写入|应用/.test(label)) return "preview";
+    if (/写入|应用/.test(label)) return "write";
+    if (/外部\s*CI/.test(label)) return "external";
+    if (/稍后/.test(label)) return "later";
+    return "other";
+  }
+
+  function ciGuidanceActions(value) {
+    return array(value)
+      .map((item, index) => {
+        if (typeof item === "string" && item.trim()) {
+          const id = item.trim();
+          return { id, label: null, enabled: true, kind: ciGuidanceActionKind({ id }), endpoint: null };
+        }
+        if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+        const id =
+          item.id !== null && item.id !== undefined && String(item.id).trim()
+            ? String(item.id).trim()
+            : `action-${index}`;
+        const label =
+          item.label !== null && item.label !== undefined && String(item.label).trim()
+            ? String(item.label).trim()
+            : null;
+        const endpoint =
+          typeof item.endpoint === "string" && item.endpoint.trim()
+            ? item.endpoint.trim()
+            : typeof item.path === "string" && item.path.trim()
+              ? item.path.trim()
+              : null;
+        return {
+          id,
+          label,
+          enabled: item.enabled !== false,
+          kind: ciGuidanceActionKind({ id, label: label || "" }),
+          endpoint,
+        };
+      })
+      .filter(Boolean);
+  }
+
+  function ciGuidanceDocument(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return {
+        available: false,
+        status: "unavailable",
+        platform: null,
+        existing_checks: [],
+        candidate: null,
+        actions: [],
+        reason: null,
+      };
+    }
+    if (raw.schema === "change-harness/ui-error/v0.1" || (raw.error && !raw.status)) {
+      return {
+        available: false,
+        status: "unavailable",
+        platform: null,
+        existing_checks: [],
+        candidate: null,
+        actions: [],
+        reason: null,
+      };
+    }
+    const rawStatus = typeof raw.status === "string" ? raw.status.trim().toLowerCase() : "";
+    const status = ["existing", "missing", "unsupported"].includes(rawStatus) ? rawStatus : "unknown";
+    return {
+      available: true,
+      schema: typeof raw.schema === "string" ? raw.schema : null,
+      platform: typeof raw.platform === "string" && raw.platform.trim() ? raw.platform.trim() : null,
+      status,
+      existing_checks: array(raw.existing_checks),
+      candidate: ciGuidanceCandidate(raw.candidate),
+      actions: ciGuidanceActions(raw.actions),
+      reason: typeof raw.reason === "string" && raw.reason.trim() ? raw.reason.trim() : null,
+    };
+  }
+
+  function ciGuidancePlatformKey(value) {
+    const normalized = String(value || "").trim().toLowerCase();
+    if (!normalized) return "unknown";
+    if (normalized.includes("github")) return "github";
+    if (normalized.includes("gitlab")) return "gitlab";
+    if (normalized.includes("gerrit")) return "gerrit";
+    return normalized;
+  }
+
+  function ciGuidancePlatformLabel(value) {
+    const key = ciGuidancePlatformKey(value);
+    if (key === "github") return "GitHub";
+    if (key === "gitlab") return "GitLab";
+    if (key === "gerrit") return "Gerrit";
+    if (key === "unknown") return "平台未知";
+    return String(value || "").trim() || "平台未知";
+  }
+
+  function ciGuidanceHasTest(context) {
+    const verification = verificationDocument(context);
+    if (verification) {
+      const commands = verificationCommands(verification);
+      return Boolean(commands.test && String(commands.test).trim());
+    }
+    const fallback = context && typeof context === "object" ? context.test_command : null;
+    return Boolean(fallback && String(fallback).trim());
+  }
+
+  function ciGuidanceChecksNode(checks) {
+    const labels = checks.map(detectionCheckLabel).filter(Boolean);
+    if (!labels.length) return el("span", { class: "muted", text: "未列出检查名称" });
+    return el("div", { class: "chip-row" }, ...labels.map((label) => badge(label, "info")));
+  }
+
+  function ciGuidanceList(items, emptyText) {
+    if (!items.length) return el("p", { class: "muted small", text: emptyText });
+    return el(
+      "ul",
+      { class: "ci-guidance-list" },
+      ...items.map((item) => el("li", { text: item }))
+    );
+  }
+
+  function ciGuidanceActionLabel(action) {
+    if (action.kind === "generate") return "生成推荐验证工作流";
+    if (action.kind === "external") return "使用外部 CI";
+    if (action.kind === "later") return "稍后配置";
+    if (action.kind === "preview") return "预览推荐验证工作流";
+    if (action.kind === "write") return action.label || "写入推荐验证工作流";
+    return action.label || "继续";
+  }
+
+  function ciGuidanceWriteAction(guidance) {
+    if (!guidance || !guidance.available) return null;
+    return guidance.actions.find((action) => action.kind === "write" && action.enabled) || null;
+  }
+
+  function openCiExternalDrawer(guidance) {
+    const platformKey = ciGuidancePlatformKey(guidance.platform);
+    const platform = ciGuidancePlatformLabel(guidance.platform);
+    let detail =
+      "如需绑定外部 CI，请在外部 CI 中运行验证并产生可绑定的检查；本控制台不会创建、修改或写入外部 CI 配置。";
+    if (platformKey === "gitlab") {
+      detail =
+        "绑定外部 CI 前，请在 GitLab 项目中确认流水线会产生所需检查，并在项目设置或分支保护中手动绑定；本控制台不会写入 .gitlab-ci.yml 或修改项目设置。";
+    } else if (platformKey === "gerrit") {
+      detail =
+        "请在 Gerrit 中绑定外部 CI：在外部 CI 中运行验证并回传结果，再按组织流程绑定检查；本控制台不会生成托管工作流，也不会写入仓库。";
+    } else if (platformKey === "github") {
+      detail =
+        "继续使用 GitHub 上的外部 CI 时，请在仓库中确认已有工作流会产生检查，并在保护设置中手动绑定；本控制台不会修改工作流或分支保护。";
+    }
+    openDrawer("使用外部 CI", [
+      drawerSection("外部 CI", el("p", { text: `平台：${platform}。${detail}` })),
+      drawerSection("不会做什么", el("p", {
+        text: "不会生成或写入工作流，不会绑定检查，不会修改分支保护，也不会读取或提交令牌、私钥或密钥。",
+      })),
+    ]);
+  }
+
+  async function applyCiGuidanceWrite(repoId, candidate, action, button) {
+    if (!candidate || candidate.write_supported !== true || !action) return;
+    const endpoint =
+      action.endpoint && action.endpoint.startsWith("/")
+        ? action.endpoint
+        : `/api/v1/repos/${repoId}/actions/ci-guidance`;
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在写入…";
+    }
+    try {
+      await apiRequest(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          candidate_id: candidate.id,
+          path: candidate.path,
+          content: candidate.content,
+        }),
+      });
+      closeDrawer();
+      toast("候选工作流已写入；仍需完成绑定与保护检查，当前不会自动修改分支保护。");
+      await refreshCurrent();
+    } catch (error) {
+      if (isAuthError(error)) {
+        closeDrawer();
+        setFatalFromError(error, "无法写入候选工作流");
+        return;
+      }
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = ciGuidanceActionLabel(action);
+      }
+      toast(`写入失败，未确认任何文件已写入：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  function openCiCandidatePreview(repoId, candidate, guidance) {
+    const content = candidate.content;
+    const writeAction = ciGuidanceWriteAction(guidance);
+    const canWrite = candidate.write_supported === true && Boolean(writeAction);
+    const copyButton = el("button", {
+      class: "btn btn-ghost btn-small",
+      type: "button",
+      text: "复制 YAML",
+      disabled: content ? null : "disabled",
+      onclick: () => copyText(content, copyButton),
+    });
+    const writeButton = canWrite
+      ? el("button", {
+          class: "btn btn-primary btn-small",
+          type: "button",
+          text: ciGuidanceActionLabel(writeAction),
+          onclick: () => applyCiGuidanceWrite(repoId, candidate, writeAction, writeButton),
+        })
+      : null;
+    const copyNote = canWrite
+      ? null
+      : el("span", {
+          class: "muted small",
+          text:
+            candidate.write_supported === true
+              ? "后端未提供写入动作，仅支持预览与复制。"
+              : "仅支持预览与复制；不会写入仓库。",
+        });
+    openDrawer("预览推荐验证工作流", [
+      notice(
+        "预览不会写入任何文件",
+        "此预览只展示候选工作流的路径、完整 YAML 内容、前置条件与要求；预览或复制都不会修改仓库。",
+        "warn"
+      ),
+      drawerSection(
+        "路径",
+        el("p", {}, el("code", { class: "ci-candidate-path", text: candidate.path || "未提供路径" }))
+      ),
+      drawerSection("前置条件", ciGuidanceList(candidate.prerequisites, "无前置条件。")),
+      drawerSection("要求", ciGuidanceList(candidate.requires, "无额外要求。")),
+      drawerSection(
+        "完整 YAML 内容",
+        el(
+          "div",
+          { class: "ci-candidate-yaml-wrap" },
+          el(
+            "pre",
+            { class: "ci-candidate-yaml", attrs: { tabindex: "0", "aria-label": "完整 YAML 内容" } },
+            el("code", { text: content || "未提供 YAML 内容" })
+          ),
+          el("div", { class: "actions" }, copyButton, copyNote)
+        )
+      ),
+      canWrite
+        ? drawerSection(
+            "写入",
+            el("p", {
+              class: "small",
+              text: "后端声明支持写入此候选；写入只涉及候选工作流文件，不会修改 root、评审席位、密钥或分支保护。",
+            }),
+            writeButton
+          )
+        : null,
+    ]);
+  }
+
+  function ciGuidanceActionButton(action, { repoId, guidance, candidate, testsReady, unsupported, statusNode }) {
+    const disabled = action.enabled === false;
+    return el("button", {
+      class: `btn ${["generate", "preview"].includes(action.kind) ? "btn-primary" : "btn-ghost"} btn-small`,
+      type: "button",
+      text: ciGuidanceActionLabel(action),
+      disabled: disabled ? "disabled" : null,
+      attrs: { "aria-disabled": String(disabled), "data-ci-action": action.kind || action.id },
+      onclick: () => {
+        if (disabled) return;
+        if (action.kind === "generate" || action.kind === "preview") {
+          if (candidate && testsReady && !unsupported) {
+            openCiCandidatePreview(repoId, candidate, guidance);
+          } else {
+            const message = testsReady
+              ? "尚未收到候选工作流；不会在浏览器内生成或写入任何文件。"
+              : "未检测到可用的测试命令或验证要求；不会提供假装验证的工作流。";
+            statusNode.hidden = false;
+            statusNode.textContent = message;
+            toast(message);
+          }
+          return;
+        }
+        if (action.kind === "external") {
+          openCiExternalDrawer(guidance);
+          return;
+        }
+        if (action.kind === "later") {
+          const message = "已选择稍后配置；不会生成或写入任何文件。";
+          statusNode.hidden = false;
+          statusNode.textContent = message;
+          toast(message);
+          return;
+        }
+        const message = "本页不会执行该动作或写入仓库。";
+        statusNode.hidden = false;
+        statusNode.textContent = message;
+      },
+    });
+  }
+
+  function ciGuidanceCard(raw, context) {
+    const guidance = ciGuidanceDocument(raw);
+    const statusMeta = !guidance.available
+      ? { label: "暂不可用", tone: "skip" }
+      : guidance.status === "existing"
+        ? { label: "已有 CI", tone: "info" }
+        : guidance.status === "missing"
+          ? { label: "未发现 CI", tone: "warn" }
+          : guidance.status === "unsupported"
+            ? { label: "不支持自动生成", tone: "warn" }
+            : { label: "状态未知", tone: "skip" };
+    const platform = ciGuidancePlatformLabel(guidance.platform);
+    const platformKey = ciGuidancePlatformKey(guidance.platform);
+    const testsReady = ciGuidanceHasTest(context);
+    const unsupported =
+      guidance.available && (guidance.status === "unsupported" || platformKey === "gerrit");
+    const existing = guidance.available && guidance.status === "existing";
+    const missing = guidance.available && guidance.status === "missing";
+    const candidate = guidance.candidate;
+    const canPreviewCandidate = Boolean(candidate) && testsReady && !unsupported;
+    const showGenerate = missing && testsReady && !unsupported;
+    const repoId = context?.repo?.repo_id || context?.repo_id || state.activeId || "";
+    const headBadges = [badge(statusMeta.label, statusMeta.tone)];
+    if (guidance.available && guidance.platform) headBadges.push(badge(platform, "skip"));
+    if (existing) {
+      headBadges.push(badge("待绑定", "warn"));
+      if (candidate) headBadges.push(badge("已有候选", "info"));
+    }
+    const head = el(
+      "div",
+      { class: "verification-head ci-guidance-head" },
+      el("h4", { id: "ci-guidance-title", text: "CI 验证" }),
+      el("div", { class: "chip-row" }, ...headBadges)
+    );
+    const sectionAttrs = {
+      class: "verification-block ci-guidance-card",
+      attrs: { "aria-labelledby": "ci-guidance-title" },
+      dataset: { ciGuidanceStatus: guidance.status },
+    };
+    if (!guidance.available) {
+      return el(
+        "section",
+        sectionAttrs,
+        head,
+        el("p", {
+          class: "muted small",
+          text: "CI 验证指引暂不可用；本页不会生成或写入工作流，也不会修改分支保护。",
+        }),
+        el("p", {
+          class: "verification-note",
+          text: "未读取到 CI 验证指引。可继续完成当前接入步骤，稍后重新检查。",
+        })
+      );
+    }
+    const rows = [];
+    if (guidance.platform) {
+      rows.push({ id: "platform", label: "平台", source: null, value: platform });
+    }
+    if (existing) {
+      rows.push({
+        id: "existing-checks",
+        label: "检测到的检查",
+        source: null,
+        value: ciGuidanceChecksNode(guidance.existing_checks),
+      });
+    }
+    if (candidate && testsReady && !unsupported) {
+      rows.push({
+        id: "candidate",
+        label: "候选工作流",
+        source: null,
+        value: el("code", { text: candidate.path || "路径未提供" }),
+      });
+    }
+    if (guidance.reason) {
+      rows.push({
+        id: "reason",
+        label: "说明",
+        source: null,
+        value: el("span", { class: "ci-guidance-reason", text: guidance.reason }),
+      });
+    }
+    let summary = null;
+    if (existing) {
+      summary = el("p", {
+        class: "ci-guidance-summary",
+        text: candidate
+          ? "已检测到现有 CI 配置，同时存在候选工作流（待绑定/已有候选）。此处仅列出检测结果，不代表检查已运行，也不代表分支保护状态。"
+          : "已检测到现有 CI 配置（待绑定）。此处仅列出检测结果，不代表检查已运行，也不代表分支保护状态。",
+      });
+    } else if (unsupported) {
+      summary = el("p", {
+        class: "verification-note",
+        text: `${platformKey === "gerrit" ? "Gerrit" : platform} 不支持生成托管 CI 工作流。请绑定外部 CI 完成验证；本页不提供生成按钮，也不会写入仓库。`,
+      });
+    } else if (missing) {
+      summary = el("p", {
+        class: "ci-guidance-summary",
+        text:
+          candidate || showGenerate
+            ? "未发现 CI。可以预览推荐验证工作流，或使用外部 CI；也可以稍后配置。"
+            : "未发现 CI。可以生成推荐验证工作流、使用外部 CI，或稍后配置；后端尚未提供候选时，页面不会在浏览器内生成或写入文件。",
+      });
+    } else {
+      summary = el("p", {
+        class: "verification-note",
+        text: "无法确认 CI 状态；本页不会生成或写入工作流。",
+      });
+    }
+    const testNote = !testsReady
+      ? el("p", {
+          class: "verification-note",
+          text: "未检测到测试命令或验证要求。可先 R0/shadow，R2 不启用。",
+        })
+      : null;
+    const statusNode = el("p", {
+      class: "ci-guidance-status muted small",
+      attrs: { role: "status", "aria-live": "polite" },
+      hidden: "hidden",
+    });
+    const backendActions = guidance.actions;
+    let actions = [];
+    if (existing) {
+      actions = backendActions.filter(
+        (action) => !["generate", "write", "preview"].includes(action.kind)
+      );
+      if (canPreviewCandidate) {
+        actions.unshift({
+          id: "preview_candidate",
+          label: "预览推荐验证工作流",
+          enabled: true,
+          kind: "preview",
+        });
+      }
+    } else if (missing) {
+      const external =
+        backendActions.find((action) => action.kind === "external") || {
+          id: "use_external_ci",
+          label: "使用外部 CI",
+          enabled: true,
+          kind: "external",
+        };
+      const later =
+        backendActions.find((action) => action.kind === "later") || {
+          id: "later",
+          label: "稍后配置",
+          enabled: true,
+          kind: "later",
+        };
+      actions = [];
+      if (showGenerate) {
+        const generate =
+          backendActions.find((action) => action.kind === "generate") || {
+            id: "generate_workflow",
+            label: "生成推荐验证工作流",
+            enabled: true,
+            kind: "generate",
+          };
+        actions.push(generate);
+      }
+      actions.push(external, later);
+    } else if (unsupported) {
+      const external =
+        backendActions.find((action) => action.kind === "external") || {
+          id: "use_external_ci",
+          label: "使用外部 CI",
+          enabled: true,
+          kind: "external",
+        };
+      const later =
+        backendActions.find((action) => action.kind === "later") || {
+          id: "later",
+          label: "稍后配置",
+          enabled: true,
+          kind: "later",
+        };
+      actions = [external, later];
+    } else {
+      actions = backendActions.filter((action) => action.kind !== "write");
+    }
+    const actionNodes = actions.map((action) =>
+      ciGuidanceActionButton(action, {
+        repoId,
+        guidance,
+        candidate,
+        testsReady,
+        unsupported,
+        statusNode,
+      })
+    );
+    return el(
+      "section",
+      sectionAttrs,
+      head,
+      summary,
+      rows.length ? verificationRows(rows) : null,
+      testNote,
+      actionNodes.length ? el("div", { class: "actions ci-guidance-actions" }, ...actionNodes) : null,
+      statusNode
+    );
+  }
+
+  function detectionCard(document, fallbackRepo, ciGuidance = null) {
     const repo = document?.repo || {};
     const changeHarness = document?.change_harness || {};
     const head = detectionHeadRepo(document, fallbackRepo);
@@ -2514,6 +3055,7 @@
         ],
       ]),
       verificationConfigCard(document),
+      ciGuidanceCard(ciGuidance, document),
       el(
         "div",
         { class: "actions" },
@@ -2628,7 +3170,7 @@
     window.document.title = `${head.full_name} · 仓库检测 · Change Harness`;
   }
 
-  function renderDetection(document, fallbackRepo) {
+  function renderDetection(document, fallbackRepo, ciGuidance = null) {
     if (
       !document ||
       typeof document !== "object" ||
@@ -2646,7 +3188,7 @@
     append(view, [
       pageHead("检测", "仓库检测", "添加仓库后先确认检测结果，再开始接入。"),
       setRepoHead(head, [badge(source, "info")]),
-      detectionCard(document, fallbackRepo),
+      detectionCard(document, fallbackRepo, ciGuidance),
     ]);
     setContextBar({
       kicker: "检测",
@@ -2962,7 +3504,7 @@
 
   function setupStepChange(phase) {
     if (phase.id === "prepare") return "确认检出与验证命令，并预览将生成的接入配置。";
-    if (phase.id === "identity") return "安装 App、创建 admission 环境与密钥引用，并确认绑定。";
+    if (phase.id === "identity") return "用主机身份适配器创建两个独立身份，再交接 admission 环境与 reviewer 公钥；浏览器不接收私钥。";
     if (phase.id === "root") return "完成 root 签名、评审席位与评审策略。";
     if (phase.id === "verify") return "启用必需检查、运行正/反验证，并生成保护快照。";
     return "完成当前步骤要求的本地动作。";
@@ -4235,6 +4777,666 @@
     return null;
   }
 
+  const IDENTITY_STATUS_LABELS = {
+    missing: "未创建，未安装/未验证",
+    template: "模板占位，未安装/未验证",
+    registered: "已登记，未验证",
+    consent_pending: "等待 GitHub 授权",
+    created: "已创建，等待安装点击",
+    installed: "已安装，未验证权限",
+    verified: "已验证",
+    error: "身份创建失败",
+  };
+
+  const IDENTITY_CAPABILITY_LABELS = {
+    publish_verdict: "发布裁决",
+    merge: "合并",
+    write_contents: "写内容",
+    read_contents: "读内容",
+    read_changes: "读变更",
+    read_metadata: "读元数据",
+  };
+
+  const IDENTITY_LEVEL_LABELS = {
+    none: "无",
+    read: "只读",
+    write: "写",
+  };
+
+  function identityStatusLabel(card) {
+    const status = String(card?.status || "missing");
+    if (status === "template") return "模板占位，未安装/未验证";
+    return IDENTITY_STATUS_LABELS[status] || "未验证";
+  }
+
+  function identityStatusTone(card) {
+    const status = String(card?.status || "missing");
+    if (status === "verified") return "ok";
+    if (status === "error") return "fail";
+    if (status === "installed") return "warn";
+    if (status === "created" || status === "consent_pending") return "info";
+    if (status === "registered") return "warn";
+    return "skip";
+  }
+
+  function identityBlockerText(value) {
+    const textValue = String(value || "");
+    if (/installation requires a human click/i.test(textValue)) {
+      return "GitHub 没有安装 API，需要你在浏览器点击 Install 完成安装。";
+    }
+    if (/permission verification requires an injected signer/i.test(textValue)) {
+      return "尚未完成权限验证：需要注入 signer / installation-token inspector；当前不会声称已验证。";
+    }
+    if (/consent state/i.test(textValue)) {
+      return "授权回调状态无效、已过期或已使用；请重新创建身份。";
+    }
+    if (/root\/apps\.yaml metadata could not be recorded/i.test(textValue)) {
+      return "root/apps.yaml 未能自动记录非 secret 元数据；请检查文件权限后重试。";
+    }
+    return textValue;
+  }
+
+  function identityStatusExplanation(card) {
+    const status = String(card?.status || "missing");
+    const map = {
+      missing: "还没有这个身份的记录；请从主操作开始创建。",
+      template: "root/apps.yaml 仍含模板占位（REPLACE_WITH_* / 0），不会当作已安装 App。",
+      registered: "本地 root/apps.yaml 有非占位登记，但没有通过身份创建回调验证；不会声称已安装或已验证。",
+      consent_pending: "已生成一次性 GitHub Manifest 授权地址；请在 GitHub 页面点击创建 App。",
+      created: "GitHub App 已创建；私钥等凭据只写入本地 SecretStore 引用。GitHub 没有安装 API，仍需点击 Install。",
+      installed: "安装回调已收到；权限尚未验证（未注入 signer/installation-token inspector），不会显示“已验证”。",
+      verified: "创建、安装与权限验证均已通过。",
+      error: "身份流程未完成；请先处理下方阻塞原因，再重新创建。",
+    };
+    return map[status] || "身份状态未知。";
+  }
+
+  function identityPermissionText(card) {
+    const grants = array(card?.permissions);
+    if (!grants.length) return "由角色配置固定，不在页面内填写权限。";
+    return grants
+      .map(
+        (grant) =>
+          `${IDENTITY_CAPABILITY_LABELS[grant.capability] || grant.capability}：${
+            IDENTITY_LEVEL_LABELS[grant.level] || grant.level
+          }`
+      )
+      .join(" · ");
+  }
+
+  function identityErrorText(error) {
+    const code = error && error.code ? String(error.code) : "";
+    const raw = error instanceof Error ? error.message : String(error || "");
+    if (code === "ui.identity.secret_material") {
+      return "身份请求被拒绝：浏览器不会提交私钥、令牌或密码。";
+    }
+    if (code === "ui.identity.unsupported_host") {
+      return "未检测到受支持的托管平台 remote（GitHub、GitLab 或 Gerrit）。";
+    }
+    if (code === "ui.identity.invalid_role") {
+      return "身份角色无效，请刷新页面后重试。";
+    }
+    if (code === "ui.identity.state_invalid") {
+      return "身份回调状态无效、已过期或已使用；请重新创建身份。";
+    }
+    if (code === "ui.identity.begin_failed") {
+      return `无法开始身份创建：${raw || "请检查仓库 remote 配置。"}`;
+    }
+    return raw || "无法开始身份创建，请稍后重试。";
+  }
+
+  function identityPrimaryButton(action, repoId, role, variant = "primary") {
+    if (!action) return null;
+    const className = `btn ${variant === "primary" ? "btn-primary" : "btn-ghost"}`;
+    if (action.kind === "begin") {
+      return el("button", {
+        class: className,
+        type: "button",
+        id: `identity-${role}-create`,
+        text: action.label || (role === "adjudicator" ? "创建准入身份" : "创建合并身份"),
+        onclick: (event) => beginIdentity(repoId, action.role || role, event.currentTarget, action.label),
+      });
+    }
+    if (action.kind === "external") {
+      return el("a", {
+        class: className,
+        href: action.url,
+        text: action.label || "打开外部页面",
+      });
+    }
+    if (action.kind === "anchor") {
+      return el("button", {
+        class: className,
+        type: "button",
+        text: action.label || "继续下一步",
+        onclick: () => focusIdentityCard(action.target),
+      });
+    }
+    if (action.kind === "docs") {
+      return el("a", {
+        class: className,
+        href: action.url,
+        target: "_blank",
+        rel: "noreferrer",
+        text: action.label || "打开文档",
+      });
+    }
+    return null;
+  }
+
+  function focusIdentityCard(targetId) {
+    if (!targetId) return;
+    const node = document.getElementById(targetId);
+    if (!node) return;
+    node.scrollIntoView({ block: "start", behavior: "smooth" });
+    const heading = node.querySelector("h3");
+    if (heading) {
+      heading.setAttribute("tabindex", "-1");
+      heading.focus({ preventScroll: true });
+    }
+  }
+
+  async function beginIdentity(repoId, role, button, label) {
+    const original = label || (role === "adjudicator" ? "创建准入身份" : "创建合并身份");
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在准备 GitHub 授权…";
+    }
+    try {
+      const document = await apiRequest(`/api/v1/repos/${repoId}/identity/begin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role }),
+      });
+      const url =
+        document && typeof document.consent_url === "string" ? document.consent_url : "";
+      if (!url) {
+        toast("身份创建未返回授权地址；请查看阻塞原因。");
+        if (button && button.isConnected) {
+          button.disabled = false;
+          button.textContent = original;
+        }
+        await refreshCurrent();
+        return;
+      }
+      window.location.assign(url);
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法开始身份创建");
+        return;
+      }
+      toast(identityErrorText(error));
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
+  function identityCardShell({
+    id,
+    index,
+    title,
+    purpose,
+    card,
+    done,
+    children,
+    action,
+    actionVariant,
+    statusLabel,
+    statusTone,
+  }) {
+    const statusText = statusLabel || (card ? identityStatusLabel(card) : done ? "已完成" : "");
+    const tone = statusTone || (card ? identityStatusTone(card) : "skip");
+    return el(
+      "li",
+      {
+        class: `identity-card${done ? " is-done" : ""}`,
+        id,
+        dataset: { identityCard: id, status: card?.status || "done" },
+        attrs: { "aria-labelledby": `${id}-title` },
+      },
+      el(
+        "div",
+        { class: "identity-card-head" },
+        el("span", {
+          class: "identity-step-index",
+          attrs: { "aria-hidden": "true" },
+          text: String(index),
+        }),
+        el(
+          "div",
+          { class: "identity-card-heading" },
+          el("h3", { id: `${id}-title`, text: title }),
+          el("p", { class: "identity-purpose", text: purpose })
+        ),
+        statusText ? badge(statusText, tone) : null
+      ),
+      ...children,
+      action
+        ? el(
+            "div",
+            { class: "identity-card-actions" },
+            identityPrimaryButton(action, card?.repoId, card?.role, actionVariant)
+          )
+        : null
+    );
+  }
+
+  function identityAppCard(card, index, repoId) {
+    const role = String(card.role || "app");
+    const normalized = { ...card, repoId };
+    const blockers = array(card.blockers);
+    const refs = Array.isArray(card.secret_refs)
+      ? card.secret_refs
+      : Object.entries(card.secret_refs || {}).map(([purpose, reference]) => ({
+          purpose,
+          ...(reference || {}),
+        }));
+    const placeholderFields = array(card.placeholder_fields);
+    const metadataRows = [];
+    if (card.slug) metadataRows.push(["App slug", card.slug]);
+    if (card.app_id) metadataRows.push(["App ID", card.app_id]);
+    if (card.installation_id) metadataRows.push(["Installation ID", card.installation_id]);
+    const guidance = card.guidance && typeof card.guidance === "object" ? card.guidance : null;
+    const secretNames = array(card.secret_handoff?.names);
+    const host = String(card.host || "unknown");
+    const children = [];
+    children.push(
+      el("p", { class: "identity-status-line", text: identityStatusExplanation(card) })
+    );
+    if (card.status === "template") {
+      children.push(
+        notice(
+          "模板占位，未安装/未验证",
+          `root/apps.yaml 中的字段仍是占位：${
+            placeholderFields.length ? placeholderFields.join("、") : "REPLACE_WITH_*"
+          }。占位值永远不会被当作已安装 App 或已验证身份。`,
+          "warn"
+        )
+      );
+    }
+    if (blockers.length) {
+      children.push(
+        el(
+          "div",
+          { class: "identity-blockers", attrs: { role: "note" } },
+          el("strong", { text: "阻塞原因" }),
+          el(
+            "ul",
+            {},
+            ...blockers.map((item) => el("li", { text: identityBlockerText(item) }))
+          )
+        )
+      );
+    }
+    if (guidance) {
+      children.push(
+        el(
+          "div",
+          { class: `identity-guidance guidance-${guidance.kind || "info"}` },
+          el("h4", { text: guidance.title || "平台身份指南" }),
+          el(
+            "ol",
+            {},
+            ...array(guidance.steps).map((step) => el("li", { text: step }))
+          ),
+          array(guidance.limitations).length
+            ? el(
+                "div",
+                { class: "identity-guidance-limits" },
+                el("strong", { text: "平台限制" }),
+                el(
+                  "ul",
+                  {},
+                  ...array(guidance.limitations).map((item) =>
+                    el("li", { text: item })
+                  )
+                )
+              )
+            : null
+        )
+      );
+    }
+    if (metadataRows.length) {
+      children.push(
+        el(
+          "div",
+          { class: "identity-meta" },
+          el("span", { class: "identity-meta-label", text: "非 secret 元数据" }),
+          kv(metadataRows)
+        )
+      );
+    } else if (host === "github" && card.status !== "consent_pending") {
+      children.push(
+        el("p", {
+          class: "muted small",
+          text: "尚未从回调收到非 secret 元数据；App ID 与 slug 只在 GitHub 创建回调后自动记录。",
+        })
+      );
+    }
+    children.push(
+      el("p", {
+        class: "identity-permissions",
+        text: `固定角色权限（只读）：${identityPermissionText(card)}`,
+      })
+    );
+    if (host === "github") {
+      children.push(
+        el(
+          "div",
+          { class: "identity-handoff" },
+          el("strong", { text: "私钥与 admission 环境 secret 交接" }),
+          el("p", {
+            class: "small",
+            text:
+              "私钥只在 GitHub 创建/回调时写入本地 SecretStore 引用，绝不进入浏览器、页面响应或 root/apps.yaml。浏览器不会要求你粘贴私钥。",
+          }),
+          secretNames.length
+            ? el(
+                "p",
+                { class: "small" },
+                "需要写入 admission 环境 secret 名称：",
+                ...secretNames.map((name) =>
+                  el("code", { class: "identity-secret-name", text: name })
+                )
+              )
+            : null,
+          refs.length
+            ? el(
+                "div",
+                { class: "identity-secret-refs" },
+                el("strong", { text: "本地 SecretStore 引用（仅引用，不含值）" }),
+                kv(
+                  refs.map((ref) => [
+                    String(ref.purpose || "secret"),
+                    `${ref.backend || "local"} · ${ref.name || "reference"}`,
+                  ])
+                )
+              )
+            : el("p", {
+                class: "muted small",
+                text: "完成 GitHub 创建回调后，这里只显示本地 SecretStore 引用，不显示任何密钥值。",
+              })
+        )
+      );
+    }
+    const done = card.status === "verified";
+    const actionVariant =
+      card.next_action && ["begin", "external"].includes(card.next_action.kind)
+        ? "primary"
+        : "ghost";
+    return identityCardShell({
+      id: `identity-app-${role}`,
+      index,
+      title: `${card.title || (role === "adjudicator" ? "Adjudicator App" : "Merger App")} · ${role}`,
+      purpose: card.purpose || "",
+      card: normalized,
+      done,
+      children,
+      action: card.next_action,
+      actionVariant,
+    });
+  }
+
+  function identityEnvironmentCard(environment, index) {
+    const env = environment || {};
+    const status = String(env.status || "unverified");
+    const statusLabel =
+      status === "verified" ? "已验证" : status === "blocked" ? "检查失败" : "未验证";
+    const tone = status === "verified" ? "ok" : status === "blocked" ? "fail" : "warn";
+    const checklist = array(env.checklist);
+    const secretNames = array(env.secret_names);
+    const children = [
+      el("p", {
+        class: "identity-status-line",
+        text:
+          status === "verified"
+            ? "保护快照中的 admission environment 检查通过；这只说明快照记录了通过结果。"
+            : "尚未在保护快照中验证 admission environment；配置完成后再重新检查保护状态。本地不会声称已受保护。",
+      }),
+      el(
+        "ul",
+        { class: "identity-checklist" },
+        ...checklist.map((item) =>
+          el(
+            "li",
+            {},
+            el("strong", { text: item.label || item.id }),
+            el("span", {
+              class: "muted small",
+              text: env.verified ? "在保护快照中已检查" : "需要在 GitHub 手动确认",
+            })
+          )
+        )
+      ),
+    ];
+    if (status === "blocked" && env.check_detail) {
+      children.push(notice("环境检查未通过", String(env.check_detail), "danger"));
+    }
+    if (secretNames.length) {
+      children.push(
+        el(
+          "details",
+          { class: "identity-secrets-details" },
+          el("summary", { text: `查看 ${secretNames.length} 个 admission environment secret 名称` }),
+          el(
+            "div",
+            { class: "identity-secret-list" },
+            ...secretNames.map((name) =>
+              el("code", { class: "identity-secret-name", text: name })
+            )
+          )
+        )
+      );
+    }
+    children.push(
+      el("p", {
+        class: "small muted",
+        text: "环境名固定为 admission，Deployment branch 只允许 main，管理员不能绕过；secret 值只在终端或 GitHub 设置中处理。",
+      })
+    );
+    const done = status === "verified";
+    return identityCardShell({
+      id: "identity-environment",
+      index,
+      title: "admission 环境",
+      purpose: "限制保护分支和凭据使用范围；环境由操作员在 GitHub 配置，本页只检查状态。",
+      card: { status: status === "verified" ? "verified" : "unverified", role: "environment" },
+      done,
+      statusLabel: done ? "已完成" : statusLabel,
+      statusTone: done ? "ok" : tone,
+      children,
+      action: env.next_action,
+      actionVariant: "ghost",
+    });
+  }
+
+  function identityReviewersCard(reviewers, index) {
+    const data = reviewers || {};
+    const seats = array(data.seats);
+    const ready = Boolean(data.ready);
+    const children = [
+      el("p", {
+        class: "identity-status-line",
+        text: ready
+          ? "三个评审席均已通过身份、测试与 canary 检查。"
+          : "每个席位需要独立公钥、测试与 root 签名；页面不接收私钥，只展示公钥状态和终端交接命令。",
+      }),
+      el("p", { class: "identity-limitation", text: data.limitation || "" }),
+      el(
+        "div",
+        { class: "identity-seat-list" },
+        ...seats.map((seat) => {
+          const stateLabel = reviewerStateLabel(seat.state);
+          const publicKey =
+            seat.public_key_state === "present" || seat.key_present
+              ? "公钥已导入"
+              : "公钥未导入";
+          return el(
+            "article",
+            { class: "identity-seat" },
+            el(
+              "div",
+              { class: "identity-seat-head" },
+              el("strong", { text: `${seat.label || seat.seat} · ${seat.seat}` }),
+              badge(stateLabel, reviewerStateTone(seat.state))
+            ),
+            el("p", {
+              class: "small",
+              text: `${publicKey}${seat.principal ? ` · ${seat.principal}` : ""}${
+                seat.owner ? ` · 负责人 ${seat.owner}` : ""
+              }`,
+            }),
+            array(seat.errors).length
+              ? el("p", { class: "small", text: array(seat.errors).join("；") })
+              : null,
+            array(seat.commands).length
+              ? el(
+                  "div",
+                  { class: "identity-seat-commands" },
+                  ...array(seat.commands).map((command) => commandBlock(String(command)))
+                )
+              : null
+          );
+        })
+      ),
+      data.error
+        ? notice("reviewer 状态不可用", String(data.error), "danger")
+        : null,
+      data.plan_error
+        ? notice("reviewer plan 无法读取", String(data.plan_error), "warn")
+        : !data.plan_present
+          ? notice(
+              "还没有 reviewer plan",
+              "先在终端运行 ch reviewer setup --plan reviewer-plan.json，再按各席位命令导入 .pub 公钥。",
+              "warn"
+            )
+          : null,
+      el("p", {
+        class: "small muted",
+        text: "邀请/导入路径：先在终端生成 reviewer plan，再逐个导入各席位的 .pub 公钥；不要把私钥发给任何席位或粘贴到页面。",
+      }),
+    ];
+    const done = ready;
+    const overall = data.overall_state || "identity_pending";
+    return identityCardShell({
+      id: "identity-reviewers",
+      index,
+      title: "Reviewer 公钥与席位",
+      purpose: "三席评审各自持有独立公钥；本页只展示席位状态与 invite/import 命令。",
+      card: {
+        status: ready ? "verified" : "unverified",
+        role: "reviewers",
+        repoId: null,
+      },
+      done,
+      statusLabel: done ? "已完成" : reviewerStateLabel(overall),
+      statusTone: done ? "ok" : reviewerStateTone(overall),
+      children,
+      action: data.next_action,
+      actionVariant: "ghost",
+    });
+  }
+
+  function identityWizard(document) {
+    const identity = document && document.identity;
+    if (!identity || !Array.isArray(identity.apps)) {
+      return notice(
+        "身份与凭据数据不可用",
+        "无法读取身份向导数据；请重新检查。页面不会退回让用户手填 App ID 或私钥。",
+        "danger"
+      );
+    }
+    const cards = array(identity.apps);
+    const host = String(identity.host || "unknown");
+    const hostNote =
+      host === "github"
+        ? "GitHub：使用 App Manifest Flow 自动创建身份；GitHub 仍会要求你点击一次 Install。"
+        : host === "gitlab"
+        ? "GitLab：没有 GitHub App Manifest 对应流程；请按各角色卡片中的 bot/service account、token、webhook 与 protected variables 指南手动配置。"
+        : host === "gerrit"
+        ? "Gerrit：身份创建尚不受支持；页面只展示 service account / HTTP credentials 与 Verified/Submit 权限合同，不提供伪造的 App 或安装按钮。"
+        : "当前检出未识别到 GitHub / GitLab / Gerrit remote；请先配置 git remote。";
+    return el(
+      "section",
+      { class: "identity-wizard", attrs: { "aria-labelledby": "identity-wizard-title" } },
+      el(
+        "div",
+        { class: "identity-wizard-head" },
+        el("span", { class: "eyebrow", text: "步骤 2 · 身份与凭据" }),
+        el("h2", { id: "identity-wizard-title", text: "按顺序创建身份并完成交接" }),
+        el("p", {
+          text: "先创建两个相互独立的身份（adjudicator 与 merger），再配置 admission 环境与 reviewer 公钥。重新检查保护状态只重新读取快照，不会安装或登记身份。",
+        })
+      ),
+      el("div", { class: "callout", attrs: { role: "note" } }, el("strong", { text: hostNote })),
+      el(
+        "div",
+        { class: "callout", attrs: { role: "note" } },
+        el("strong", { text: "本页不接收私钥、令牌或密码，也不会声称保护已生效。" }),
+        " App 权限由角色配置固定：adjudicator 只写 verdict 检查，merger 可写内容并合并但没有 checks:write；两者使用独立的 secret 引用。"
+      ),
+      el(
+        "section",
+        { class: "identity-step-group", attrs: { "aria-labelledby": "identity-create-heading" } },
+        el(
+          "div",
+          { class: "identity-group-head" },
+          el("h3", { id: "identity-create-heading", text: "先创建两个独立身份" }),
+          el("p", {
+            class: "muted small",
+            text: "adjudicator 与 merger 使用各自的主操作、权限配置和 secret 引用，不能复用同一个身份。",
+          })
+        ),
+        el(
+          "ol",
+          { class: "identity-sequence" },
+          ...cards.map((card, index) =>
+            identityAppCard(card, index + 1, document.repo?.repo_id)
+          )
+        )
+      ),
+      el(
+        "section",
+        { class: "identity-step-group", attrs: { "aria-labelledby": "identity-handoff-heading" } },
+        el(
+          "div",
+          { class: "identity-group-head" },
+          el("h3", { id: "identity-handoff-heading", text: "再完成环境与评审交接" }),
+          el("p", {
+            class: "muted small",
+            text: "这些步骤不属于身份创建，也不会用重新检查保护状态代替安装或登记。",
+          })
+        ),
+        el(
+          "ol",
+          { class: "identity-sequence", attrs: { start: String(cards.length + 1) } },
+          identityEnvironmentCard(identity.environment, cards.length + 1),
+          identityReviewersCard(identity.reviewers, cards.length + 2)
+        )
+      )
+    );
+  }
+
+  function setupPendingVerificationNotice(document, protection) {
+    if ((protection.display_state || "") !== "pending_verification") return null;
+    const identity = document.identity || {};
+    const registered = Number(identity.apps_status?.registered || 0);
+    if (registered < 2) {
+      return notice(
+        "本地配置已存在，但身份尚未完成",
+        "请先在步骤 2 用“创建准入身份 / 创建合并身份”完成两个独立身份，并处理阻塞项；重新检查保护状态只重新读取快照，不会安装或登记身份。",
+        "warn"
+      );
+    }
+    return notice(
+      "本地配置与身份元数据已存在",
+      "身份元数据已自动登记但仍可能未验证；请完成 admission 环境与 reviewer 公钥交接，然后重新检查保护状态。页面不会声称保护已生效。",
+      "warn"
+    );
+  }
+
   function renderSetup(document, adoption = state.setupAdoption) {
     const view = $("view");
     clear(view);
@@ -4393,26 +5595,32 @@
         : null,
       selected.id === "prepare" ? verificationConfigCard(setupVerificationDocument(document)) : null,
       nextActionPanel,
-      el(
-        "div",
-        { class: "task-list" },
-        ...array(selected.tasks).map((task) =>
-          renderTask(task, repo.repo_id, Boolean(nextScaffoldTask))
-        )
-      ),
+      selected.id === "prepare" ? ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document)) : null,
+      selected.id === "identity"
+        ? identityWizard(document)
+        : el(
+            "div",
+            { class: "task-list" },
+            ...array(selected.tasks).map((task) =>
+              renderTask(task, repo.repo_id, Boolean(nextScaffoldTask))
+            )
+          ),
       el(
         "div",
         { class: "step-recheck" },
         el(
           "div",
           {},
-          el("h3", { text: "重新检查" }),
-          el("p", { class: "muted small", text: "在终端完成本步操作后，重新读取状态；不会重复写入已存在的文件。" })
+          el("h3", { text: "重新检查保护状态" }),
+          el("p", {
+            class: "muted small",
+            text: "完成本步操作后重新读取状态；ch protection refresh 只重新检查快照，不会安装 App，也不会登记身份。",
+          })
         ),
         el("button", {
-          class: "btn btn-primary btn-small",
+          class: "btn btn-ghost btn-small",
           type: "button",
-          text: "我已执行，重新检查",
+          text: "重新检查状态",
           onclick: refreshCurrent,
         }),
         commandBlock(document.refresh_command || "ch protection refresh")
@@ -4436,13 +5644,7 @@
           return badges;
         })()
       ),
-      protection.display_state === "pending_verification"
-        ? notice(
-            "本地配置已存在",
-            "App、root 或配置已存在，但尚无有效的保护快照。请优先运行 ch protection refresh；请勿重复安装。",
-            "warn"
-          )
-        : null,
+      setupPendingVerificationNotice(document, protection),
       setupWriteResultPanel(repo.repo_id, document),
       el(
         "div",
@@ -6003,25 +7205,32 @@
         };
         renderDetectionLoading(fallbackRepo);
         try {
-          const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/detection`);
+          const [document, ciGuidance] = await Promise.all([
+            apiRequest(`/api/v1/repos/${parsed.repoId}/detection`),
+            optionalApi(`/api/v1/repos/${parsed.repoId}/ci-guidance`),
+          ]);
           if (sequence !== state.routeSeq) return;
-          renderDetection(document, fallbackRepo);
+          renderDetection(document, fallbackRepo, ciGuidance);
         } catch (error) {
           if (sequence !== state.routeSeq) return;
           if (isAuthError(error)) throw error;
           renderDetectionUnavailable(fallbackRepo, error);
         }
       } else if (parsed.area === "setup") {
-        state.setupStep = null;
-        const [document, adoption, detection] = await Promise.all([
+        state.setupStep = ["prepare", "identity", "root", "verify"].includes(parsed.step)
+          ? parsed.step
+          : null;
+        const [document, adoption, detection, ciGuidance] = await Promise.all([
           apiRequest(`/api/v1/repos/${parsed.repoId}/setup`),
           optionalApi(`/api/v1/repos/${parsed.repoId}/adoption`),
           optionalApi(`/api/v1/repos/${parsed.repoId}/detection`),
+          optionalApi(`/api/v1/repos/${parsed.repoId}/ci-guidance`),
         ]);
         if (sequence !== state.routeSeq) return;
         state.setupAdoption = adoption;
         state.setupDetection =
           detection && detection.schema === DETECTION_SCHEMA ? detection : null;
+        state.setupCiGuidance = ciGuidance;
         renderSetup(document, adoption);
       } else if (parsed.area === "evidence") {
         const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/evidence`);

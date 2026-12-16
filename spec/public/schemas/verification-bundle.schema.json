@@ -35,6 +35,27 @@
           "type": "object"
         }
       ]
+    },
+    "publicKey": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "type": "string"
+        },
+        "key_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "public_key_b64": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "key_id",
+        "public_key_b64"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://changeharness.dev/spec/public/v1/verification-bundle.schema.json",
@@ -54,8 +75,17 @@
       },
       "then": {
         "properties": {
+          "consumption_proof": {
+            "type": "null"
+          },
           "decision_receipt": {
             "$ref": "#/$defs/dsseOrDigest"
+          },
+          "freeze_record": {
+            "$ref": "#/$defs/dsseOrDigest"
+          },
+          "landing_receipt": {
+            "type": "null"
           }
         },
         "required": [
@@ -84,12 +114,16 @@
           },
           "landing_receipt": {
             "$ref": "#/$defs/dsseOrDigest"
+          },
+          "permit": {
+            "$ref": "#/$defs/dsseOrDigest"
           }
         },
         "required": [
           "decision_receipt",
           "landing_receipt",
-          "consumption_proof"
+          "consumption_proof",
+          "permit"
         ]
       }
     }
@@ -148,10 +182,10 @@
       ]
     },
     "keys": {
-      "description": "public key/certificate material only; no secrets",
       "items": {
-        "type": "object"
+        "$ref": "#/$defs/publicKey"
       },
+      "minItems": 1,
       "type": "array"
     },
     "landing_object": {

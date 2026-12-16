@@ -3,6 +3,9 @@
 Status: **target runbook**, 2026-12-14. It prepares a design-partner repo for
 path B; it does not authorize a live merge or contain secret values.
 
+R1 pilot scope is **tests-only + docs/non-runtime**; same-operator/self-review is
+a recorded residual risk. R2+ is not enabled.
+
 Related: [R1 plan](r1-design-partner-plan.md),
 [R1 checklist](r1-execution-checklist.md),
 [Phase 0 spec](../../design/verification/phase0-implementation-spec.md),
@@ -50,14 +53,22 @@ consumer-controlled merger; the Managed App is a separate vendor trust domain.
 
 Use names only; values live in GitHub/environment secrets or an HSM/KMS:
 
-- `CHANGE_HARNESS_LEDGER_KEY_FILE` / `CHANGE_HARNESS_LEDGER_PASSPHRASE`;
-- `GH_LEDGER_SIGNING_KEY` / `GH_LEDGER_KEY_ID`;
+CLI local ledger:
+- `ch consume --ledger-key-file <path>`; passphrase env
+  `CHANGE_HARNESS_LEDGER_PASSPHRASE`.
+
+Gate/merger event signing:
+- `GH_LEDGER_SIGNING_KEY` / `GH_LEDGER_KEY_ID`.
+
+Other:
 - evidence/permit signing keys already used by the deployment;
 - root public key/trust anchor: public material only;
 - OIDC audience/issuer: no long-lived token.
 
-The ledger key is separate from the root. The signer public key is root-pinned
-before enforce; partial key configuration refuses.
+Root/C0 private keys never enter CI/repo/agent. The CLI ledger key and
+gate/merger ledger key are separate and must be identified in the custody
+matrix; the signer public key is root-pinned before enforce. Partial key
+configuration refuses.
 
 ## 5. Evidence producers
 
@@ -98,8 +109,8 @@ A required type must be `verified`; claimed/raw never satisfies it.
 
 ## 7. Rollback
 
-- disable the required check; return to observe/shadow;
-- freeze issuance/consumption; keep ledger/receipts;
+- disable the required check; return to evidence-only observe;
+- freeze permit issuance/consumption/merge authority; keep ledger/receipts;
 - do not delete or rewrite audit evidence;
 - root-signed unfreeze/reissue only after incident review;
 - record the rollback event and evidence.
@@ -108,7 +119,9 @@ A required type must be `verified`; claimed/raw never satisfies it.
 
 - one real R1 landing with a replayable receipt;
 - one blocked adversarial case (wrong tree/replay/forged signer/missing seat);
-- required check blocks a non-authorized merge;
+- required check blocks a non-authorized merge; ruleset evidence shows no
+  always/admin bypass, strict/up-to-date, merge-queue binding;
 - freeze/disable/rollback drill passes;
-- no secret in repo, logs, or agent context;
+- no root/C0 private key in repo, CI, or agent context; delegated ledger keys
+  only in the approved secret store/HSM, never in logs or agent context;
 - R2/R3/C0 not enabled.

@@ -2,7 +2,15 @@
 
 ## Method
 
-Desktop-only heuristic review and task walkthrough on the clickable prototype.
+Desktop-only heuristic review and task walkthrough on the clickable prototype,
+followed by implementation verification:
+
+- Local UI integration: 149 tests.
+- Remote web/sanitization: 91 tests.
+- Production browser/axe: Chromium 36, Firefox/WebKit 86 over a local TLS
+  fixture.
+- Token parity contract: `tests/contract/ui/test_design_tokens.py`.
+
 No claim of user research unless real users participate. If three internal
 participants are available, run a moderated 15-minute walkthrough.
 
@@ -62,11 +70,17 @@ The design is ready for UI implementation when:
    Product, Accessibility, Engineering, and Security reviews (2026-12-13).
 6. The setup-form delta has real production browser/axe coverage and a
    multi-role PASS.
+7. The UI v2 implementation is merged and the browser gates are green;
+   Penpot and the owner signoff are complete (2026-12-13).
 
 ## Known limitations
 
 - No real users were involved in this round.
-- Remote UI has no live OAuth/HTTPS instance; visual behavior remains
-  `unverified`.
-- The prototype is static; it does not validate real API latency, error codes,
-  or data edge cases.
+- Remote UI live GitHub OAuth/HTTPS/TLS remains `unverified`; tests use signed
+  fixtures and a local TLS fixture.
+- Manual screen-reader audit is not complete; automated axe and keyboard checks
+  pass.
+- Cross-browser gates are non-required and cover Chromium, Firefox, and WebKit
+  only; performance/slow-network behavior is not measured.
+- The prototype is static; it does not validate real API latency or production
+  data volume.

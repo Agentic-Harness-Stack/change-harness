@@ -88,16 +88,19 @@ listening there is reused outside CI.
 
 ### Real local console (`ch ui`)
 
-`production/local-console.spec.ts`, `production/local-empty.spec.ts`, and
-`production/local-detection.spec.ts` start
-the real CLI as a subprocess against a throwaway git checkout and parse the
+`production/local-console.spec.ts`, `production/local-empty.spec.ts`,
+`production/local-detection.spec.ts`, and `production/local-ci-guidance.spec.ts`
+start the real CLI as a subprocess against a throwaway git checkout and parse the
 loopback URL and bearer token it prints:
 
 ```text
 ch ui: http://127.0.0.1:<port>/#token=<token>
 ```
 
-The specs never call the API directly and never mock it. They assert:
+The specs never call the API directly and never mock it, except
+`local-ci-guidance.spec.ts`, which intercepts the optional `ci-guidance` read
+(and its detection context) with contract fixtures until that backend endpoint
+lands. They assert:
 
 | Area | What is exercised |
 | --- | --- |
@@ -107,6 +110,7 @@ The specs never call the API directly and never mock it. They assert:
 | Trust | Real reviewer, root, policy, and credential panels; handoff drawer and Escape close. |
 | Instance Operations | Real `GET /api/v1/meta` and R3 checks; bind/network/read-only boundary. |
 | Detection / verification | Read-only automatic “验证配置（自动）” summary on detection and Prepare: populated/missing fields, `ready:false`, missing test (`R0/shadow` guidance), runner unbound/incompatible, local-unhosted, source badges, collapsed advanced details, and no branch/input duplication. |
+| CI 验证 guidance | Read-only “CI 验证” summary on detection and Prepare: existing checks with `待绑定`/`已有候选` and no protection claims; missing CI actions `生成推荐验证工作流`/`使用外部 CI`/`稍后配置`; missing without tests shows `R0/shadow，R2 不启用` and offers no workflow; GitLab candidate prerequisites/requires; Gerrit unsupported guidance with no fake generate button; preview drawer shows path/full YAML/warning `预览不会写入任何文件`, copy without writes, and write action only when `write_supported` and a backend write action are present. |
 | Repositories and Help | Real `/api/v1/workspace` table and `/api/v1/meta` help/terms page, with no checkout path or session token in the rendered view. |
 | Empty repository | A valid git checkout with no `change-harness.yaml`; real `unconfigured` state and empty-page behavior. |
 | Keyboard | Skip link, Enter navigation, Escape dialogs, restored focus; sidebar controls keep accessible names when collapsed. |

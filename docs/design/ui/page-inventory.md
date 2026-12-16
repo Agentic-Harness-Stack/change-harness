@@ -99,65 +99,102 @@ drawer 关闭后的 focus 返回。
 
 ### L2 接入 Setup
 
-**Purpose**：按四阶段完成接入；把敏感动作交给 terminal/docs，UI 只做安全本地写入。
+**Purpose**：按四阶段完成接入；Step 2 “身份与凭据”用 host-neutral 身份适配器按顺序创建
+两个独立身份，再交接 admission 环境与 reviewer 公钥；其他阶段把敏感动作交给 terminal/docs，
+UI 只做安全本地写入。
 
-**Entry/exit**：`#/r/<id>/setup`；来自 L1 主行动或 area nav。阶段任务可打开 L7
-（scaffold preview）；终态回 L1，证据去 L3。
+**Entry/exit**：`#/r/<id>/setup`（可选 `?step=identity` 用于回调返回）；
+来自 L1 主行动或 area nav。阶段任务可打开 L7（scaffold / CI preview）；
+终态回 L1，证据去 L3。
 
 **Layout zones**：page head → repo head + state badge/classification → 安全边界 notice
 →（可选）已有配置 reconcile → 准备阶段唯一“保护分支（base branch）”输入 →
-只读“验证配置（自动）”卡片 → 四阶段 accordion → Reviewer 三席 card → R3 就绪 card
+只读“验证配置（自动）”与“CI 验证”卡片 → 四阶段 accordion → Step 2 单列身份向导
+（最大 880px：两个身份卡片 → admission 环境卡片 → Reviewer 公钥与席位卡片）→ 末尾
+secondary“重新检查保护状态” → 其他阶段 task list → Reviewer 三席 card → R3 就绪 card
 → 采纳计划 card。已完成阶段折叠，当前阶段默认展开；验证卡片不在表单内，不新增
 branch 输入或 profile/check 确认控件。
+
+Step 2 身份向导不显示手填 App ID / Installation ID / 权限表 / 私钥字段；GitHub 初始只有
+两个 `btn-primary`：“创建准入身份”（adjudicator）与“创建合并身份”（merger）。每个身份
+卡片有且只有一个主行动；environment/reviewer 卡片属于交接，与身份创建分组并降级为
+secondary。模板占位显示“模板占位，未安装/未验证”，不算已安装 App。
 
 **Content priority**：
 
 1. 当前阶段与状态；
-2. 当前任务及 `why`；
-3. 安全动作“预览并写入”或 terminal handoff；
+2. 当前任务/身份主行动及 `why`；
+3. 安全动作“预览并写入”、身份创建/安装回调或 terminal handoff；
 4. 已有配置复用/修复；
-5. Reviewer/R3/Adoption 只读状态。
+5. admission 环境、Reviewer/R3/Adoption 只读状态。
 
-**Primary action**：当前 task 的动作。`local/scaffold` → “预览并写入”；`terminal` →
-复制命令 + “我已执行，重新检查”；`docs` → 打开文档；“done” → 已完成。
+**Primary action**：非身份阶段取当前 task 动作（`local/scaffold` → “预览并写入”；
+`terminal` → 复制命令；`docs` → 打开文档；“done” → 已完成）。Step 2 GitHub 仅两个
+主行动：`创建准入身份` / `创建合并身份`；`created` 后主行动改为 `打开 GitHub 完成安装`
+（人类点击 Install）；`重新检查保护状态` 永远是末尾 secondary，不是安装动作。
 
 **States**：
 
 - 四阶段 `done/doing/todo/blocked/pending_verification`；
 - task `done/doing/needs_operator/todo/blocked`；
-- `pending_verification`：显示“本地配置已存在”，提示先 `ch protection refresh`，
-  不重复安装；
+- identity host：`github`（Manifest Flow）/ `gitlab`（adapter 指南，无伪造 App 按钮）/
+  `gerrit`（unsupported 指南）/ `unknown`（配置 remote blocker）；
+- identity app：`missing` / `template` / `registered` / `consent_pending` / `created` /
+  `installed` / `verified` / `error`；占位不算已安装；无 inspector 时最多 `installed`
+  （“已安装，未验证权限”），不显示“已验证”；`identity.protected` 恒为 false；
+- identity 回调失败/state 无效/重放：安全 400 或 error blocker，不泄露 state/code/secret；
+- `pending_verification`：本地配置存在但身份未完成时提示先完成 Step 2，不把
+  `ch protection refresh` 当作安装/登记；已完成身份元数据后提示完成 environment/reviewer
+  交接再重查；
 - scaffold preview：drawer 显示将写/不会写；preview token 过期后拒绝写入；
 - R3/adoption API 失败：对应 card 显示固定错误，不影响主阶段；
 - 老仓库 reconcile：`reuse/repair/manual` 三类列表。
 
 **Copy matrix**：标题“接入这个仓库”；安全边界“App 安装、密钥、root 和 canary 需要
-操作员在终端或浏览器完成；浏览器不接收密钥”；scaffold 确认“不会创建 App、不会上传
-密钥、不会生成 root 密钥、不会修改 GitHub 设置”；错误恢复 = 重新预览 / 复制命令 /
-刷新。
+操作员在终端或浏览器完成；浏览器不接收密钥”；身份步骤“本页不接收私钥、令牌或密码，
+也不会声称保护已生效”；身份主行动“创建准入身份 / 创建合并身份”；GitHub 状态
+“模板占位，未安装/未验证 / 已创建，等待安装点击 / 已安装，未验证权限”；安装
+“打开 GitHub 完成安装”；environment 只读 checklist（main / no admin bypass / 10 secrets）；
+Reviewer “当前 UI 固定要求 3 个独立评审席；尚不支持 dual（2 席）模式”；scaffold 确认
+“不会创建 App、不会上传密钥、不会生成 root 密钥、不会修改 GitHub 设置”；错误恢复 =
+重新预览 / 复制命令 / 刷新。
 
 **Data contract**：`phases[].id/title/status/tasks[]`；`current_phase`；
-`classification`；`reconcile.reuse/repair/manual`；`reviewers`；`r3.ready/blockers`；
-`adoption.coverage.check_runs/required/retire_from_required/advisory/conflicts`；
-准备阶段额外只读复用 detection 的 `verification.runtime/dependency_manager/lockfiles/
-commands/matrix/ci_checks/ready/reason` 与可选 `runner.status/selector/reason`。
-不接收 secret 值。
+`classification`；`reconcile.reuse/repair/manual`；`reviewers`；`identity`
+（`setup-identity/v0.1`：host、capabilities、apps[]、apps_status、environment、reviewers、
+order、refresh_command、protected:false）；`identity.apps[]` 含 status/local_status/
+provisioner_status/permissions/host_permissions/next_action/blockers/guidance/secret_refs/
+secret_handoff（只有引用）；`identity.environment` 含 admission checklist 与 secret names；
+`identity.reviewers` 含 required_seats=3、dual_supported=false、limitation、seats[] 公钥状态
+与命令；`r3.ready/blockers`；`adoption.coverage...`；准备阶段额外只读复用 detection 的
+`verification.*` 与可选 `runner.*`。不接收 secret 值。`POST .../identity/begin` 只接受
+role（可选 owner_kind/owner）并拒绝 secret 字段；`GET /identity/callback` 为 loopback
+一次性 state 回调；`POST .../actions/apps` 是兼容的非 secret 登记预览/写入动作（token
+绑定预览字段，不覆盖其他字段，不接受私钥/token）。不接收 secret 值。
 
-**Handoff**：阶段 1 是 local safe write；阶段 2–4 是 terminal/docs；root/App/secret
-永远没有“执行”按钮。`我已执行，重新检查` 触发 workspace/route 刷新。
+**Handoff**：阶段 1 是 local safe write；阶段 2 身份由 GitHub Manifest Flow + loopback
+callback + 本地 SecretStore 引用完成，仍需人类点击 Install；GitLab/Gerrit 只展示真实
+指南/合同；environment/reviewer 与 root 仍是 terminal/docs；root/App 私钥/secret 永远
+没有浏览器输入框。回调成功后自动记录非 secret 元数据并回到 `setup?step=identity`；
+`重新检查状态` 触发 workspace/route 刷新。
 
-**Responsive**：≤860px plan grid 单列，top bar 换行；≤560px 阶段 body 去缩进；
-drawer 全宽。
+**Responsive**：身份向导单列 max-width 880px；≤880px reviewer/seat/命令块单列换行；
+≤860px plan grid 单列，top bar 换行；≤560px 阶段 body 去缩进；drawer 全宽。
 
-**Accessibility**：accordion 使用 button；task badge 有文本；命令块有复制按钮；
-scaffold drawer 使用 dialog 语义。未验证 keyboard 全流程和 focus trap。
+**Accessibility**：accordion 使用 button；identity 卡片是 `<ol>/<li>` + 编号 + `h3`；
+状态徽章有文本；命令块有复制按钮；表单无凭据输入；scaffold drawer 使用 dialog 语义；
+identity 使用 scoped axe（serious/critical）验证。
 
 **Acceptance**：`test_ui_server.py` 覆盖 setup 四阶段/scaffold 预览/IDOR；
-`test_ui_preview.py`、`test_ui_r3.py`；`tests/ui/production/local-console.spec.ts`
-覆盖真实 setup stepper 且断页面无凭据输入。
+`test_ui_preview.py`、`test_ui_r3.py`；`tests/integration/ui/test_ui_identity_provisioning.py`
+覆盖 identity 数据/占位/回调 state/CSRF/无 secret 泄露/两角色/GitLab/Gerrit/非 secret
+apps 预览写入；`tests/ui/production/identity-wizard.spec.ts` 覆盖真实向导顺序、两个主行动、
+无输入框、模板/缺失/已登记/已创建/已安装状态、回调后无泄露、GitLab/Gerrit 指南与无
+protected claim；`local-console.spec.ts` 覆盖 setup stepper 与无凭据输入。
 
-**Open questions**：四阶段真实完成态、reviewer ready、R3 ready 未观察；是否需要
-为长命令提供“复制并打开 terminal”而不只是复制？
+**Open questions**：真实 GitHub 在线 live verification/自动权限验证（需 signer inspector）
+未实现；本地 SecretStore 未接 OS keychain/vault（文档已标注）；四阶段真实完成态、
+reviewer ready、R3 ready 未观察；是否需要为长命令提供“复制并打开 terminal”而不只是复制？
 
 ### L3 证据 Evidence
 
@@ -467,7 +504,9 @@ production spec 覆盖 evidence drawer 的打开/Escape；其他 drawer 类型�
 
 **Layout zones**：page head → repo head + 来源徽章 → 仓库检测面板 → 只读
 “验证配置（自动）”卡片（运行时/版本、依赖管理/锁文件、test/build/static、
-CI 矩阵/检查、要求状态、执行环境）→ 默认折叠的高级详情（来源与 digest）。
+CI 矩阵/检查、要求状态、执行环境）→ 默认折叠的高级详情（来源与 digest）→
+只读“CI 验证”摘要（已有 CI 检查/待绑定/已有候选，或未发现 CI/外部 CI/Gerrit
+不支持）→ 开始接入。
 
 **Content priority**：仓库身份与来源；验证配置状态（自动检测/配置未完成/不兼容/
 本地未托管）；“配置检查”具体阻塞项（占位命令、模板占位、未绑定 runner）；
@@ -492,6 +531,32 @@ repo source local → 额外 `本地未托管`；检测接口失败 → 检测�
 `missing[{code,field,message}]`、`suggestions{static,test,build,source}`；可选
 `runner{status,selector,reason}` 与 `change_harness.template_issues[{field,message}]`。
 字段缺失时不得推测 Python/pytest，占位值不得当作有效命令、root 或已安装 App。
+**Content priority**：仓库身份与来源；验证配置状态（自动检测/需补充/不兼容/
+本地未托管）；CI 验证状态（已有/未发现/不支持）；执行环境“尚未绑定 runner”；
+开始接入。
+
+**Primary action**：`开始接入`（去 L2）；卡片无输入、无执行、无第二 branch 控件。
+
+**States**：缺 verification → `需补充` + “验证要求待补充”；无 test →
+“可先 R0/shadow，R2 不启用”，且不提供会假装验证的工作流；runner incompatible
+→ `不兼容` + reason；repo source local → 额外 `本地未托管`；CI guidance 缺失
+（404/字段缺失）→ `CI 验证指引暂不可用`，不写文件；检测接口失败 → 检测暂不可用
++ 重试。
+
+**Copy matrix**：标题“验证配置（自动）”；只读说明“只读取检测结果；本页不会在
+本机运行测试或执行验证命令”；“CI 验证”摘要：已有 CI → 列出检测检查 +
+“待绑定/已有候选”，未发现 CI → “未发现 CI”+“生成推荐验证工作流 / 使用外部
+CI / 稍后配置”，unsupported（Gerrit）→ 外部 CI 指引且无生成按钮；候选预览抽屉
+标题“预览推荐验证工作流”，展示路径、完整 YAML、前置条件、要求与“预览不会写入
+任何文件”，仅在 `write_supported` 为 true 且后端提供写入动作时显示写入按钮；不
+出现“保护已生效”“已通过”或“测试已运行”，不添加 root/reviewer/密钥/第二
+branch 输入。
+
+**Data contract**：`verification.runtime{language,versions,source}`、
+`dependency_manager`、`lockfiles[{path,digest}]`、`commands{test,build,static}`、
+`matrix[{python}]`、`ci_checks[]`、`ready`、`reason`；可选
+`runner{status,selector,reason}`。字段缺失时不得推测 Python/pytest。 另只读请求 `GET /api/v1/repos/{id}/ci-guidance` →
+`{schema,platform,status:existing|missing|unsupported,existing_checks[],candidate:null|{id,path,content,prerequisites[],requires[],write_supported},actions[{id,label,enabled}],reason}`；可选端点/字段缺失时安全降级，不生成或写入。
 
 **Handoff**：无写操作；开始接入只导航。测试执行与 runner 绑定不在本页发生。
 
@@ -499,9 +564,12 @@ repo source local → 额外 `本地未托管`；检测接口失败 → 检测�
 summary 可键盘操作；无横向溢出、无 serious/critical axe。
 
 **Acceptance**：`test_local_ui_detection_card.py` 守卫只读契约；
-`tests/ui/production/local-detection.spec.ts` 覆盖 populated/missing/ready:false/
-missing-test/unbound/incompatible/local-unhosted；`local-console.spec.ts` 覆盖
-Prepare 复用同一卡片且只有一个 branch 输入。
+`test_local_ui_ci_guidance.py` 与 `tests/ui/fixtures/ci-guidance.ts` 守卫 CI
+指引文案、写入门控与 fixture；`local-detection.spec.ts` 覆盖 populated/missing/
+ready:false/missing-test/unbound/incompatible/local-unhosted；
+`local-ci-guidance.spec.ts` 覆盖 existing、missing+candidate、missing 无 tests、
+GitLab prerequisites、Gerrit unsupported、preview-no-write、无保护声明与写入门控；
+`local-console.spec.ts` 覆盖 Prepare 复用同一卡片且只有一个 branch 输入。
 
 ## 4. Remote UI 页面总览
 

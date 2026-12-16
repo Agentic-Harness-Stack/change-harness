@@ -47,8 +47,18 @@ class PublicSchemaTests(unittest.TestCase):
             {
                 "evidence-collection", "evidence-policy", "evidence-summary",
                 "decision-receipt", "landing-receipt", "verification-bundle",
+                "dsse-envelope",
             },
         )
+
+    def test_decision_envelope_validates_and_wraps_a_valid_payload(self) -> None:
+        import base64
+        envelope = json.loads((FIXTURES.parent / "public-profile-bundles" / "decision-envelope.json").read_text(encoding="utf-8"))
+        envelope_schema = json.loads((SCHEMAS / "dsse-envelope.schema.json").read_text(encoding="utf-8"))
+        validate(envelope, envelope_schema)
+        payload = json.loads(base64.b64decode(envelope["payload"]))
+        receipt_schema = json.loads((SCHEMAS / "decision-receipt.schema.json").read_text(encoding="utf-8"))
+        validate(payload, receipt_schema)
 
     def test_r2_fixtures_validate_against_published_schemas(self) -> None:
         schemas = {

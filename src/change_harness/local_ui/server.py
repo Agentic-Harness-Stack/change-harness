@@ -10,12 +10,14 @@ Design constraints:
 * only exact, known asset paths are served, so no request can walk the
   filesystem;
 * repository views are read-only. Safe writes are the loopback workspace
-  registry (``POST /api/v1/workspace/repos`` / ``active``) and an explicitly
-  previewed local scaffold (``POST .../actions/scaffold``); both require the
-  bearer token, a same-origin request, ``application/json``, and a bounded body.
-  A scaffold write additionally requires the short-lived HMAC ``preview_token``
-  returned by its preview, bound to the repo and the previewed write set.
-  Apps, secrets, root, and canary remain terminal/operator actions.
+  registry (``POST /api/v1/workspace/repos`` / ``active``), an explicitly
+  previewed local scaffold (``POST .../actions/scaffold``), and non-secret App
+  registration entries in ``root/apps.yaml`` (``POST .../actions/apps``); all
+  require the bearer token, a same-origin request, ``application/json``, and a
+  bounded body. Every write additionally requires the short-lived HMAC
+  ``preview_token`` returned by its preview, bound to the repo and the
+  previewed write set. App installation, private keys, environment secrets,
+  root, and canary remain terminal/operator actions.
 """
 
 from __future__ import annotations
@@ -35,15 +37,24 @@ from urllib.parse import urlsplit
 
 from .repo_source import RepoSourceError, materialize_repo_source, parse_repo_source
 from .detection import build_detection
+from .identity_provisioner import (
+    IdentityProvisioningError,
+    LocalIdentityService,
+    default_identity_state_dir,
+)
 from .api import (
     ERROR_SCHEMA,
+    AppRegistrationError,
     PreviewTokenError,
     UiContext,
     api_routes,
+    app_registration_preview_document,
+    apply_app_registration_plan,
     apply_scaffold,
     build_admission,
     build_admissions,
     build_adoption,
+    build_app_registration_plan,
     build_ci_guidance,
     build_config,
     build_context,
@@ -78,8 +89,12 @@ REPO_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance))?$"
 )
 ACTION_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup)$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps)$"
 )
+IDENTITY_BEGIN_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/begin$"
+)
+IDENTITY_CALLBACK_PATH = "/identity/callback"
 ADMISSION_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/admissions/([A-Za-z0-9_.-]+)$"
 )
@@ -111,6 +126,11 @@ class UiServer(ThreadingHTTPServer):
         *,
         workspace_path: Path | str | None = None,
         register: bool = True,
+        identity_state_dir: Path | str | None = None,
+        identity_secret_store: Any = None,
+        identity_transport: Any = None,
+        identity_inspector: Any = None,
+        identity_clock: Any = None,
     ) -> None:
         super().__init__(address, UiHandler)
         self.root = root
@@ -127,8 +147,26 @@ class UiServer(ThreadingHTTPServer):
                 # The legacy single-repo view still works even if the registry
                 # cannot be persisted (for example a read-only home directory).
                 pass
+        state_dir = (
+            Path(identity_state_dir).expanduser()
+            if identity_state_dir is not None
+            else default_identity_state_dir(workspace_path)
+        )
+        port = self.server_address[1]
+        self.identity = LocalIdentityService(
+            self.workspace,
+            state_dir=state_dir,
+            callback_uri=f"http://127.0.0.1:{port}{IDENTITY_CALLBACK_PATH}",
+            secret_store=identity_secret_store,
+            transport=identity_transport,
+            inspector=identity_inspector,
+            clock=identity_clock,
+        )
         self._context_lock = threading.Lock()
         self._context: UiContext = self._legacy_context()
+
+    def identity_records(self, entry: RepoEntry) -> dict[str, Any]:
+        return self.identity.records_for(entry)
 
     def _legacy_context(self) -> UiContext:
         entry = self.workspace.active()
@@ -169,7 +207,11 @@ class UiHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
         if not self._host_allowed():
             return
-        path = urlsplit(self.path).path
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        if path == IDENTITY_CALLBACK_PATH:
+            self._get_identity_callback(parsed.query)
+            return
         if path == "/favicon.ico":
             self._send_bytes(HTTPStatus.NO_CONTENT, "image/x-icon", b"")
             return
@@ -199,6 +241,35 @@ class UiHandler(BaseHTTPRequestHandler):
                 "schema": "change-harness/ui-error/v0.1",
                 "error": {"code": "ui.route.not_found", "message": path},
             },
+        )
+
+    def _get_identity_callback(self, query: str) -> None:
+        try:
+            outcome = self.ui_server.identity.handle_callback(query)
+        except IdentityProvisioningError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - never leak callback details
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.identity.callback_failed",
+                    "identity callback could not be completed",
+                ),
+            )
+            return
+        repo_id = str(outcome.get("repo_id") or "")
+        self._send_redirect(f"/#/r/{repo_id}/setup?step=identity")
+
+    def _send_redirect(self, location: str) -> None:
+        self._send_bytes(
+            HTTPStatus.FOUND,
+            "text/plain; charset=utf-8",
+            b"",
+            extra_headers={"Location": location},
         )
 
     def _api_document(self, path: str) -> tuple[dict[str, Any], HTTPStatus]:
@@ -235,7 +306,10 @@ class UiHandler(BaseHTTPRequestHandler):
         elif section == "overview":
             document = build_overview(entry)
         elif section == "setup":
-            document = build_setup(entry)
+            document = build_setup(
+                entry,
+                identity_records=self.ui_server.identity_records(entry),
+            )
         elif section == "evidence":
             document = build_evidence(entry)
         elif section == "protection":
@@ -311,10 +385,16 @@ class UiHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/workspace/forget":
             self._post_forget()
             return
+        identity_begin = IDENTITY_BEGIN_ROUTE.fullmatch(path)
+        if identity_begin is not None:
+            self._post_identity_begin(identity_begin.group(1))
+            return
         action = ACTION_ROUTE.fullmatch(path)
         if action is not None:
             if action.group(2) == "setup":
                 self._post_setup(action.group(1))
+            elif action.group(2) == "apps":
+                self._post_apps(action.group(1))
             else:
                 self._post_scaffold(action.group(1))
             return
@@ -557,6 +637,205 @@ class UiHandler(BaseHTTPRequestHandler):
             self._scaffold_failed(exc)
             return
         document["protected_branch"] = plan.branch
+        self._send_json(HTTPStatus.OK, document)
+
+    def _post_identity_begin(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.identity.invalid", "identity request must be an object"),
+            )
+            return
+        for key in body:
+            lowered = str(key).lower()
+            if any(
+                marker in lowered
+                for marker in (
+                    "private",
+                    "secret",
+                    "password",
+                    "credential",
+                    "token",
+                )
+            ):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.identity.secret_material",
+                        "identity requests never accept secret material",
+                    ),
+                )
+                return
+        unknown = set(body) - {"role", "owner", "owner_kind"}
+        if unknown:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.identity.invalid",
+                    "unsupported identity request fields: " + ", ".join(sorted(unknown)),
+                ),
+            )
+            return
+        role = body.get("role")
+        if not isinstance(role, str) or role not in {"adjudicator", "merger"}:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.identity.invalid_role", "role must be adjudicator or merger"
+                ),
+            )
+            return
+        owner = body.get("owner")
+        if owner is not None and (not isinstance(owner, str) or not owner.strip()):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.identity.invalid", "owner must be a non-empty string"),
+            )
+            return
+        owner_kind = body.get("owner_kind", "user")
+        if owner_kind not in {"user", "organization"}:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.identity.invalid",
+                    "owner_kind must be user or organization",
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        try:
+            document = self.ui_server.identity.begin(
+                entry,
+                role,
+                owner=owner.strip() if isinstance(owner, str) else None,
+                owner_kind=str(owner_kind),
+            )
+        except IdentityProvisioningError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - report a safe action failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.identity.failed", "identity provisioning could not start"
+                ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
+    def _post_apps(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or not isinstance(body.get("preview"), bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.apps.invalid_preview",
+                    "apps preview must be a JSON boolean",
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        context = build_context(Path(entry.path), entry.full_name)
+        try:
+            plan, request = build_app_registration_plan(context, body)
+        except AppRegistrationError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - report a safe action failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.apps.failed", "App registration preparation failed"),
+            )
+            return
+        if body["preview"]:
+            document = app_registration_preview_document(
+                entry, context, plan, request
+            )
+            token, expires_at = issue_preview_token(
+                self.ui_server.preview_secret,
+                entry.repo_id,
+                plan,
+            )
+            document["preview_token"] = token
+            document["preview_expires_at"] = expires_at
+            self._send_json(HTTPStatus.OK, document)
+            return
+        supplied = body.get("preview_token")
+        if not isinstance(supplied, str) or not supplied:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.action.preview_required",
+                    "confirming an App registration write requires a preview token; run preview first",
+                ),
+            )
+            return
+        try:
+            verify_preview_token(
+                self.ui_server.preview_secret,
+                supplied,
+                entry.repo_id,
+                plan,
+            )
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        try:
+            document = apply_app_registration_plan(entry, context, plan, request)
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - report a safe action failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.apps.failed", "App registration write failed"),
+            )
+            return
         self._send_json(HTTPStatus.OK, document)
 
     def _post_setup(self, repo_id: str) -> None:
@@ -931,6 +1210,11 @@ def create_server(
     token: str | None = None,
     workspace_path: Path | str | None = None,
     register: bool = True,
+    identity_state_dir: Path | str | None = None,
+    identity_secret_store: Any = None,
+    identity_transport: Any = None,
+    identity_inspector: Any = None,
+    identity_clock: Any = None,
 ) -> UiServer:
     """Create (but do not start) a loopback-only console server."""
 
@@ -944,6 +1228,11 @@ def create_server(
         effective_token,
         workspace_path=workspace_path,
         register=register,
+        identity_state_dir=identity_state_dir,
+        identity_secret_store=identity_secret_store,
+        identity_transport=identity_transport,
+        identity_inspector=identity_inspector,
+        identity_clock=identity_clock,
     )
 
 
