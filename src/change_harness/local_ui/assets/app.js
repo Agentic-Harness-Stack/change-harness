@@ -979,7 +979,7 @@
   function overviewReason(document) {
     const value = document.display_state || document.state;
     if (value === "unconfigured") return "该仓库尚未接入 Change Harness。接入以影子模式开始，不会阻止合并。";
-    if (value === "in_progress") return "接入尚未完成；完成当前步骤后才会生成保护结论。";
+    if (value === "in_progress") return "完成当前步骤后才会生成保护结论。";
     if (value === "pending_verification") {
       return "本地配置与身份已存在；完成验证并生成新的保护快照后才会显示“保护已生效”。";
     }
@@ -1005,7 +1005,7 @@
   }
 
   function blockerDetail(item) {
-    if (item.id === "canary" && item.status === "skip") return "canary 尚未运行";
+    if (item.id === "canary" && item.status === "skip") return "尚无最近一次正向验证记录。";
     return apiText(item.detail) || "尚未验证";
   }
 
@@ -1094,8 +1094,8 @@
     const blockerTitleText = displayState === "attention" || displayState === "protected" ? "阻塞项" : "待完成检查";
     const blockerHint =
       displayState === "attention" || displayState === "protected"
-        ? "最多展示 3 条；全部处理后才可生成保护快照。"
-        : "最多展示 3 条；完成当前接入并重新检查。";
+        ? "最多展示 3 条；处理阻塞项后重新检查。"
+        : "完成当前接入后重新检查，阻塞项会自动减少。";
 
     const blockerPanel = isSelfHosted
       ? null
@@ -1261,7 +1261,7 @@
       pageHead(
         "概览",
         isSelfHosted ? "实例状态" : "仓库保护状态",
-        isSelfHosted ? "实例级状态与边界" : "保护结论、原因与下一步"
+        isSelfHosted ? "实例级状态与边界" : "状态、原因与下一步"
       ),
       setRepoHead(repo, isSelfHosted ? [badge("只读", "info")] : []),
       hero,
