@@ -4828,7 +4828,7 @@
       return "尚未完成权限验证：需要注入 signer / installation-token inspector；当前不会声称已验证。";
     }
     if (/consent state/i.test(textValue)) {
-      return "授权回调状态无效、已过期或已使用；请重新创建身份。";
+      return "授权已失效：本地控制台可能重启过，或超过 1 小时。请关闭旧 GitHub 页面，点击“创建准入身份”重新开始；过程中不要重启控制台。";
     }
     if (/root\/apps\.yaml metadata could not be recorded/i.test(textValue)) {
       return "root/apps.yaml 未能自动记录非 secret 元数据；请检查文件权限后重试。";
@@ -4883,6 +4883,20 @@
       return `无法开始身份创建：${raw || "请检查仓库 remote 配置。"}`;
     }
     return raw || "无法开始身份创建，请稍后重试。";
+  }
+
+  function identitySecretHint(name) {
+    const text = String(name || "");
+    if (text.endsWith("_APP_ID")) return "GitHub App 设置页的 App ID（数字）";
+    if (text.endsWith("_INSTALLATION_ID")) return "安装后 URL 中的 Installation ID（数字）";
+    if (text.endsWith("_PRIVATE_KEY")) return "GitHub 生成的 .pem 私钥文件内容";
+    if (text.endsWith("_EVIDENCE_KEY") || text.endsWith("_EVIDENCE_PASSWORD")) {
+      return "后续 root/证据签名步骤生成，不是 GitHub App 私钥";
+    }
+    if (text.endsWith("_PERMIT_KEY") || text.endsWith("_PERMIT_PASSWORD")) {
+      return "后续 permit 签名步骤生成，不是 GitHub App 私钥";
+    }
+    return "admission environment secret";
   }
 
   function identityPrimaryButton(action, repoId, role, variant = "primary") {
@@ -5150,11 +5164,19 @@
           }),
           secretNames.length
             ? el(
-                "p",
-                { class: "small" },
-                "需要写入 admission 环境 secret 名称：",
+                "div",
+                { class: "identity-secret-list" },
+                el("p", {
+                  class: "small",
+                  text: "创建并安装完成后，在 GitHub → Settings → Environments → admission → Secrets 中添加：",
+                }),
                 ...secretNames.map((name) =>
-                  el("code", { class: "identity-secret-name", text: name })
+                  el(
+                    "div",
+                    { class: "identity-secret-row" },
+                    el("code", { class: "identity-secret-name", text: name }),
+                    el("span", { class: "muted small", text: identitySecretHint(name) })
+                  )
                 )
               )
             : null,
@@ -5240,7 +5262,12 @@
             "div",
             { class: "identity-secret-list" },
             ...secretNames.map((name) =>
-              el("code", { class: "identity-secret-name", text: name })
+              el(
+                "div",
+                { class: "identity-secret-row" },
+                el("code", { class: "identity-secret-name", text: name }),
+                el("span", { class: "muted small", text: identitySecretHint(name) })
+              )
             )
           )
         )
