@@ -3161,3 +3161,18 @@ td code {
   gap: 6px;
   margin: 6px 0;
 }
+
+.identity-github-guide {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.identity-github-guide ol {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+.identity-github-guide li {
+  margin: 4px 0;
+}

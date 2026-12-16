@@ -5086,6 +5086,27 @@
         )
       );
     }
+    const githubGuide =
+      card.github_guide && typeof card.github_guide === "object"
+        ? card.github_guide
+        : null;
+    if (
+      githubGuide &&
+      !["installed", "verified"].includes(String(card.status || ""))
+    ) {
+      children.push(
+        el(
+          "div",
+          { class: "identity-github-guide" },
+          el("strong", { text: "下一步：按顺序在 GitHub 页面完成" }),
+          el(
+            "ol",
+            {},
+            ...array(githubGuide.steps).map((step) => el("li", { text: step }))
+          )
+        )
+      );
+    }
     if (blockers.length) {
       children.push(
         el(
@@ -5151,7 +5172,10 @@
         text: `固定角色权限（只读）：${identityPermissionText(card)}`,
       })
     );
-    if (host === "github") {
+    if (
+      host === "github" &&
+      ["created", "installed", "verified"].includes(String(card.status || ""))
+    ) {
       children.push(
         el(
           "div",

@@ -155,10 +155,12 @@ def _with_query(uri: str, **params: str) -> str:
     )
 
 
-def _app_name(request: IdentityRequest, role: str) -> str:
-    if request.app_name is not None:
-        return request.app_name
-    repository_name = request.repository.rsplit("/", 1)[-1]
+def github_app_name(
+    repository: str, role: str, app_name: str | None = None
+) -> str:
+    if app_name is not None:
+        return app_name
+    repository_name = repository.rsplit("/", 1)[-1]
     full = f"{repository_name}-change-harness-{role}"
     if len(full) <= 34:
         return full
@@ -166,6 +168,10 @@ def _app_name(request: IdentityRequest, role: str) -> str:
     if len(short_suffix) >= 34:
         raise ValueError("GitHub App name is too long")
     return f"{repository_name[: 34 - len(short_suffix)].rstrip('-.')}{short_suffix}"
+
+
+def _app_name(request: IdentityRequest, role: str) -> str:
+    return github_app_name(request.repository, role, request.app_name)
 
 
 @dataclass(frozen=True)
