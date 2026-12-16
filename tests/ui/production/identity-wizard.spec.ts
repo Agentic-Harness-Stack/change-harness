@@ -139,13 +139,14 @@ test.describe("GitHub identity wizard", () => {
   });
 
   test("runs GitHub create, callback, install states without leaking secrets or claiming verification", async ({
-    page
+    page,
+    context
   }) => {
     await openIdentityStep(page, fixture.ready.url);
 
     let consentUrl = "";
     let installUrl = "";
-    await page.route("https://github.com/**", async (route) => {
+    await context.route("https://github.com/**", async (route) => {
       const url = route.request().url();
       if (url.includes("/installations/new")) installUrl = url;
       else consentUrl = url;
@@ -156,7 +157,10 @@ test.describe("GitHub identity wizard", () => {
       });
     });
 
-    await page.getByRole("button", { name: "创建准入身份", exact: true }).click();
+    const [authTab] = await Promise.all([
+      page.waitForEvent("popup"),
+      page.getByRole("button", { name: "创建准入身份", exact: true }).click()
+    ]);
     await expect.poll(() => consentUrl).toContain("https://github.com/settings/apps/new");
     const consent = new URL(consentUrl);
     const state = consent.searchParams.get("state") ?? "";
@@ -170,7 +174,7 @@ test.describe("GitHub identity wizard", () => {
       metadata: "read",
       pull_requests: "read"
     });
-    await page.waitForLoadState("domcontentloaded");
+    await authTab.waitForLoadState("domcontentloaded");
 
     // CSR F: a wrong state must not create an identity or consume the real state.
     const wrongState = await callbackGet(page, fixture, {
@@ -189,8 +193,12 @@ test.describe("GitHub identity wizard", () => {
     expect(createdLocation).toContain(`/#/r/${fixtureValue<string>(fixture, "repo_id")}/setup?step=identity`);
     expect(createdLocation).not.toContain("browser-code");
 
-    await gotoLocalConsole(page, fixture.ready.url);
-    await openIdentityFromConsole(page);
+    await page.goto(fixture.ready.url);
+    await expect(page.locator("#main")).toBeVisible();
+    await page.evaluate((repoId) => {
+      window.location.hash = `#/r/${repoId}/setup?step=identity`;
+    }, fixtureValue<string>(fixture, "repo_id"));
+    await expect(page.locator(".identity-wizard")).toBeVisible();
     const adjudicator = page.locator("#identity-app-adjudicator");
     await expect(adjudicator.locator(".status-pill")).toHaveText("已创建，等待安装点击");
     await expect(adjudicator).toContainText("已创建；私钥等凭据只写入本地 SecretStore 引用");
