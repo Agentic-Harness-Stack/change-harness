@@ -3153,3 +3153,11 @@ td code {
     animation-iteration-count: 1 !important;
   }
 }
+
+.identity-secret-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 6px 0;
+}
