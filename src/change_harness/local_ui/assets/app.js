@@ -5053,10 +5053,14 @@
     );
   }
 
-  function identityAppCard(card, index, repoId) {
+  function identityAppCard(card, index, repoId, hostContext) {
     const role = String(card.role || "app");
     const normalized = { ...card, repoId };
-    const blockers = array(card.blockers);
+    const blockers = array(card.blockers).filter(
+      (item) =>
+        hostContext !== "unknown" ||
+        !/remote|托管平台|git remote/i.test(identityBlockerText(item))
+    );
     const refs = Array.isArray(card.secret_refs)
       ? card.secret_refs
       : Object.entries(card.secret_refs || {}).map(([purpose, reference]) => ({
@@ -5172,10 +5176,7 @@
         text: `固定角色权限（只读）：${identityPermissionText(card)}`,
       })
     );
-    if (
-      host === "github" &&
-      ["created", "installed", "verified"].includes(String(card.status || ""))
-    ) {
+    if (host === "github") {
       children.push(
         el(
           "div",
@@ -5231,7 +5232,7 @@
     return identityCardShell({
       id: `identity-app-${role}`,
       index,
-      title: `${card.title || (role === "adjudicator" ? "Adjudicator App" : "Merger App")} · ${role}`,
+      title: card.title || (role === "adjudicator" ? "Adjudicator App" : "Merger App"),
       purpose: card.purpose || "",
       card: normalized,
       done,
@@ -5431,7 +5432,6 @@
       el(
         "div",
         { class: "identity-wizard-head" },
-        el("span", { class: "eyebrow", text: "步骤 2 · 身份与凭据" }),
         el("h2", { id: "identity-wizard-title", text: "按顺序创建身份并完成交接" }),
         el("p", {
           text: "先创建两个相互独立的身份（adjudicator 与 merger），再配置 admission 环境与 reviewer 公钥。重新检查保护状态只重新读取快照，不会安装或登记身份。",
@@ -5460,7 +5460,7 @@
           "ol",
           { class: "identity-sequence" },
           ...cards.map((card, index) =>
-            identityAppCard(card, index + 1, document.repo?.repo_id)
+            identityAppCard(card, index + 1, document.repo?.repo_id, host)
           )
         )
       ),
