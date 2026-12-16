@@ -146,6 +146,8 @@ ch protection status [--json]
 | GET | `/api/v1/repos/{id}/trust` | 信任元数据 |
 | POST | `/api/v1/repos/{id}/actions/scaffold` | 预览/写入本地脚手架 |
 | POST | `/api/v1/repos/{id}/actions/ci-binding` | 预览/确认非 secret CI 绑定（仅本地状态，不改仓库/不启用保护） |
+| GET | `/api/v1/repos/{id}/identity/environment` | 只读不透明 admission 环境/密钥同步状态（无 secret 值） |
+| POST | `/api/v1/repos/{id}/identity/environment/sync` | 预览/确认 admission 环境与映射密钥同步（`preview_token` 绑定，不使用浏览器 token/secret 值） |
 | POST | `/api/v1/workspace/repos` | 添加仓库：接受 `source` URL 或绝对路径；URL 由本机 clone |
 | POST | `/api/v1/workspace/active` | 切换 active repo |
 
@@ -168,6 +170,12 @@ ch protection status [--json]
   OS keychain/vault，已文档化）。CI 绑定 GET 只有在匹配 head SHA、期望 check 名、
   App/installation 身份和成功 conclusion 时才标记 `evidence_obs=observed`；GitLab 仅
   契约、Gerrit 不支持，均不伪造 check-run。
+- 状态/仓库视图不联网；仅 GitHub Manifest loopback 回调交换访问 GitHub API（注入
+  `HttpTransport`，测试用离线 fake）；私钥等只进本地 `SecretStore` 引用（当前为
+  0600 文件 fallback，未接 OS keychain/vault，已文档化）。admission 环境/密钥同步的
+  预览只读，确认通过本机已授权的 `gh` CLI transport 写环境/分支策略并在 stdin 传值，
+  不返回 token/secret 值、不在 argv/日志留值，且从不声称 protected/verified；缺失的
+  App 私钥拒绝确认，缺失的 evidence/permit 签名值只报告不编造。
 - 单机单用户单 token；未来 hosted 必须重新设计 per-repo 授权。
 - 保护快照是本地观测缓存，不是签名授权；同一用户的本地 agent 仍可能修改它。
   真正的保护来自 GitHub required check、root 验证和 ledger，而不是 UI 的徽章。
@@ -183,6 +191,10 @@ ch protection status [--json]
   GitLab 契约/Gerrit 不支持。
 - `tests/unit/hosts/test_ci_binding.py`：GitHub check-run 观测抽象、App/installation
   校验、缺失 check、API 错误、无 secret 泄露和 host support 声明。
+- `tests/integration/ui/test_ui_environment_secret_sync.py`：admission 环境/密钥同步预览
+  无写入、确认、缺失 auth/repo/branch/identity/secret、命令失败、无 secret 泄露与幂等重跑；
+  `tests/unit/hosts/test_environment_secret_sync.py` 与
+  `tests/unit/hosts/test_github_admin_transport.py` 覆盖 domain 与 `gh` transport。
 - `tests/ui/production/identity-wizard.spec.ts`：真实向导顺序、两个主行动、无输入框、
   状态与无 protected claim。
 - `tests/unit/admission/test_protection.py`：状态派生、快照读写、过期、无 secret。

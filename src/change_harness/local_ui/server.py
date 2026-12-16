@@ -18,8 +18,11 @@ Design constraints:
   require the bearer token, a same-origin request, ``application/json``, and a
   bounded body. Every write additionally requires the short-lived HMAC
   ``preview_token`` returned by its preview, bound to the repo and the
-  previewed write set. App installation, private keys, environment secrets,
-  root, and canary remain terminal/operator actions.
+  previewed write set. Admission environment secret sync is preview-only until
+  a matching token is confirmed, then uses the injected local admin transport
+  (an already-authorized local ``gh`` credential by default) without returning
+  tokens or secret values. App installation, private keys, root, and canary
+  remain terminal/operator actions.
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qsl, urlsplit
 
+from ..hosts.environment_sync import EnvironmentSyncError
 from .repo_source import RepoSourceError, materialize_repo_source, parse_repo_source
 from .detection import build_detection
 from .ci_binding import default_ci_binding_state_dir
@@ -49,6 +53,7 @@ from .api import (
     ERROR_SCHEMA,
     AppRegistrationError,
     CiBindingActionError,
+    PreviewPlan,
     PreviewTokenError,
     UiContext,
     api_routes,
@@ -106,6 +111,12 @@ ACTION_ROUTE = re.compile(
 IDENTITY_BEGIN_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/begin$"
 )
+IDENTITY_ENVIRONMENT_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/environment$"
+)
+IDENTITY_ENVIRONMENT_SYNC_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/environment/sync$"
+)
 IDENTITY_CALLBACK_PATH = "/identity/callback"
 ADMISSION_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/admissions/([A-Za-z0-9_.-]+)$"
@@ -147,6 +158,8 @@ class UiServer(ThreadingHTTPServer):
         ci_transport: Any = None,
         ci_token_provider: Any = None,
         ci_observer: Any = None,
+        environment_admin_transport: Any = None,
+        environment_signing_secret_references: Any = None,
     ) -> None:
         super().__init__(address, UiHandler)
         self.root = root
@@ -177,6 +190,8 @@ class UiServer(ThreadingHTTPServer):
             transport=identity_transport,
             inspector=identity_inspector,
             clock=identity_clock,
+            environment_admin_transport=environment_admin_transport,
+            environment_signing_secret_references=environment_signing_secret_references,
         )
         self.ci_state_dir = (
             Path(ci_state_dir).expanduser()
@@ -193,6 +208,9 @@ class UiServer(ThreadingHTTPServer):
 
     def identity_records(self, entry: RepoEntry) -> dict[str, Any]:
         return self.identity.records_for(entry)
+
+    def environment_sync_status(self, entry: RepoEntry) -> dict[str, Any]:
+        return self.identity.environment_sync_status(entry)
 
     def _legacy_context(self) -> UiContext:
         entry = self.workspace.active()
@@ -318,6 +336,16 @@ class UiHandler(BaseHTTPRequestHandler):
             if admission_document is None:
                 return self._error("ui.admission.not_found", "no such ledger event"), HTTPStatus.NOT_FOUND
             return admission_document, HTTPStatus.OK
+        environment = IDENTITY_ENVIRONMENT_ROUTE.fullmatch(path)
+        if environment is not None:
+            repo_id = environment.group(1)
+            try:
+                entry = self.ui_server.workspace.get(repo_id)
+            except WorkspaceError:
+                entry = None
+            if entry is None:
+                return self._error("ui.repo.not_found", "no such repo in the workspace"), HTTPStatus.NOT_FOUND
+            return self.ui_server.environment_sync_status(entry), HTTPStatus.OK
         match = REPO_ROUTE.fullmatch(path)
         if match is None:
             return self._error("ui.route.not_found", path), HTTPStatus.NOT_FOUND
@@ -337,6 +365,7 @@ class UiHandler(BaseHTTPRequestHandler):
             document = build_setup(
                 entry,
                 identity_records=self.ui_server.identity_records(entry),
+                environment_sync=self.ui_server.environment_sync_status(entry),
             )
         elif section == "evidence":
             document = build_evidence(entry)
@@ -439,6 +468,10 @@ class UiHandler(BaseHTTPRequestHandler):
         identity_begin = IDENTITY_BEGIN_ROUTE.fullmatch(path)
         if identity_begin is not None:
             self._post_identity_begin(identity_begin.group(1))
+            return
+        environment_sync = IDENTITY_ENVIRONMENT_SYNC_ROUTE.fullmatch(path)
+        if environment_sync is not None:
+            self._post_environment_sync(environment_sync.group(1))
             return
         action = ACTION_ROUTE.fullmatch(path)
         if action is not None:
@@ -790,6 +823,187 @@ class UiHandler(BaseHTTPRequestHandler):
                 HTTPStatus.BAD_REQUEST,
                 self._error(
                     "ui.identity.failed", "identity provisioning could not start"
+                ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
+    def _environment_error_response(self, exc: EnvironmentSyncError) -> None:
+        code = exc.code
+        if not code.startswith("ui."):
+            code = "ui." + code if code.startswith("environment.") else f"ui.environment.{code}"
+        self._send_json(
+            HTTPStatus.BAD_REQUEST,
+            self._error(code, exc.message),
+        )
+
+    def _post_environment_sync(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.environment.invalid",
+                    "environment sync request must be a JSON object",
+                ),
+            )
+            return
+        for key in body:
+            lowered = str(key).lower()
+            if lowered == "preview_token":
+                continue
+            if any(
+                marker in lowered
+                for marker in (
+                    "private",
+                    "secret",
+                    "password",
+                    "credential",
+                    "token",
+                )
+            ):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.environment.secret_material",
+                        "environment sync requests never accept secret material",
+                    ),
+                )
+                return
+        unknown = set(body) - {"preview", "preview_token", "branch"}
+        if unknown:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.environment.invalid",
+                    "unsupported environment sync request fields: "
+                    + ", ".join(sorted(unknown)),
+                ),
+            )
+            return
+        if not isinstance(body.get("preview"), bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.environment.invalid_preview",
+                    "environment sync preview must be a JSON boolean",
+                ),
+            )
+            return
+        branch = body.get("branch")
+        if branch is not None and (
+            not isinstance(branch, str) or not branch.strip()
+        ):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.environment.branch_mismatch",
+                    "branch must be a non-empty string",
+                ),
+            )
+            return
+        branch = branch.strip() if isinstance(branch, str) else None
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        if body["preview"]:
+            try:
+                document = self.ui_server.identity.environment_sync_preview(
+                    entry, branch=branch
+                )
+            except EnvironmentSyncError as exc:
+                self._environment_error_response(exc)
+                return
+            except Exception:  # noqa: BLE001 - report a safe action failure
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.environment.failed",
+                        "environment sync preview failed",
+                    ),
+                )
+                return
+            token, expires_at = issue_preview_token(
+                self.ui_server.preview_secret,
+                entry.repo_id,
+                PreviewPlan(
+                    writes=(),
+                    digest=str(document.get("plan_digest") or ""),
+                ),
+            )
+            document["preview_token"] = token
+            document["preview_expires_at"] = expires_at
+            self._send_json(HTTPStatus.OK, document)
+            return
+        supplied = body.get("preview_token")
+        if not isinstance(supplied, str) or not supplied:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.environment.preview_required",
+                    "confirming environment sync requires a preview token; run preview first",
+                ),
+            )
+            return
+        try:
+            fresh = self.ui_server.identity.environment_sync_preview(
+                entry, branch=branch
+            )
+        except EnvironmentSyncError as exc:
+            self._environment_error_response(exc)
+            return
+        except Exception:  # noqa: BLE001 - report a safe action failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.environment.failed",
+                    "environment sync preview failed",
+                ),
+            )
+            return
+        digest = str(fresh.get("plan_digest") or "")
+        try:
+            verify_preview_token(
+                self.ui_server.preview_secret,
+                supplied,
+                entry.repo_id,
+                PreviewPlan(writes=(), digest=digest),
+            )
+        except PreviewTokenError as exc:
+            code = exc.code
+            if code == "ui.action.preview_required":
+                code = "ui.environment.preview_required"
+            elif code == "ui.action.preview_invalid":
+                code = "ui.environment.preview_invalid"
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(code, exc.message),
+            )
+            return
+        try:
+            document = self.ui_server.identity.environment_sync_confirm(
+                entry, branch=branch, expected_digest=digest
+            )
+        except EnvironmentSyncError as exc:
+            self._environment_error_response(exc)
+            return
+        except Exception:  # noqa: BLE001 - report a safe action failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.environment.failed",
+                    "environment sync failed",
                 ),
             )
             return
@@ -1542,6 +1756,8 @@ def create_server(
     ci_transport: Any = None,
     ci_token_provider: Any = None,
     ci_observer: Any = None,
+    environment_admin_transport: Any = None,
+    environment_signing_secret_references: Any = None,
 ) -> UiServer:
     """Create (but do not start) a loopback-only console server."""
 
@@ -1564,6 +1780,8 @@ def create_server(
         ci_transport=ci_transport,
         ci_token_provider=ci_token_provider,
         ci_observer=ci_observer,
+        environment_admin_transport=environment_admin_transport,
+        environment_signing_secret_references=environment_signing_secret_references,
     )
 
 
