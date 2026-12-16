@@ -1,10 +1,13 @@
 """Reviewer quorum and independence policy.
 
-The policy is data, not a hard-coded assumption.  It lets a deployment choose
-three seats with a 2-of-3 quorum, and explicitly waive an independence
-dimension when the deployment accepts the weaker assurance.  The gate still
-fails closed: an unknown risk, a disallowed seat, or an invalid policy is an
-error, never a pass.
+The policy is data, not a hard-coded assumption.  It supports a dual (two-seat)
+or triple (three-seat) assurance shape: R2 needs at least two independent seats,
+R3 keeps its 2-of-3 floor, and C0 remains 3-of-3 with root.  An explicit
+``assurance`` field is optional; when present it must agree with
+``allowed_seats``.  A deployment may explicitly waive an independence dimension
+when it accepts the weaker assurance.  The gate still fails closed: an unknown
+risk, a disallowed seat, a C0 rule that cannot be met by the configured seats,
+or an invalid policy is an error, never a pass.
 """
 
 from __future__ import annotations
@@ -17,6 +20,8 @@ from typing import Any, Iterable, Mapping
 from ..verification.attestation import Attestation, QuorumPolicy
 
 SCHEMA = "change-harness/review-policy/v0.1"
+ASSURANCE_LEVELS = ("dual", "triple")
+ASSURANCE_SEAT_COUNTS = {"dual": 2, "triple": 3}
 DIMENSIONS = (
     "vendor",
     "model_family",
@@ -62,6 +67,7 @@ class ReviewRule:
 class ReviewPolicy:
     rules: Mapping[str, ReviewRule]
     allowed_seats: tuple[str, ...] = ()
+    assurance: str | None = None
 
     def rule_for(self, risk: str) -> ReviewRule:
         rule = self.rules.get(risk.upper())
@@ -149,6 +155,19 @@ def parse_policy(document: Mapping[str, Any]) -> ReviewPolicy:
         raise ReviewPolicyError("allowed_seats must not be empty")
     if len(set(allowed_seats)) != len(allowed_seats):
         raise ReviewPolicyError("allowed_seats must be unique")
+    raw_assurance = document.get("assurance")
+    assurance: str | None = None
+    if raw_assurance is not None:
+        if not isinstance(raw_assurance, str) or (
+            raw_assurance.strip().lower() not in ASSURANCE_SEAT_COUNTS
+        ):
+            raise ReviewPolicyError("assurance must be one of dual, triple")
+        assurance = raw_assurance.strip().lower()
+        expected = ASSURANCE_SEAT_COUNTS[assurance]
+        if len(allowed_seats) != expected:
+            raise ReviewPolicyError(
+                f"assurance {assurance} requires exactly {expected} allowed_seats"
+            )
 
     rules: dict[str, ReviewRule] = {}
     for raw_risk, raw_rule in raw_rules.items():
@@ -192,7 +211,18 @@ def parse_policy(document: Mapping[str, Any]) -> ReviewPolicy:
         )
     for rule in rules.values():
         _enforce_floor(rule)
-    return ReviewPolicy(rules=rules, allowed_seats=allowed_seats)
+    if assurance == "dual":
+        unsupported = sorted(risk for risk in rules if risk in {"R3", "C0"})
+        if unsupported:
+            raise ReviewPolicyError(
+                "dual assurance cannot declare R3 or C0 rules; "
+                "those require the triple 3-seat assurance"
+            )
+    return ReviewPolicy(
+        rules=rules,
+        allowed_seats=allowed_seats,
+        assurance=assurance,
+    )
 
 
 def load_policy(path: Path | str) -> ReviewPolicy:

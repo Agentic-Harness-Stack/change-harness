@@ -33,7 +33,6 @@ from typing import Any, NoReturn
 
 from ..evidence.dsse import envelope_statement, verify_envelope
 from .reviewer_onboarding import (
-    SEATS,
     STATE_RELATIVE,
     STATE_SCHEMA,
     reviewer_status,
@@ -312,8 +311,9 @@ def run_fixture_test(
     """Run one fixture test and return a ``reviewer-test/v0.1`` result."""
 
     base = Path(root).expanduser().resolve()
-    if seat not in SEATS:
-        _fail("seat must be one of: " + ", ".join(SEATS))
+    if not isinstance(seat, str) or not seat.strip():
+        _fail("seat must be a non-empty string")
+    seat = seat.strip()
     has_import = attestation is not None or findings is not None
     if has_import and (attestation is None or findings is None):
         _fail("--attestation and --findings must be provided together")
