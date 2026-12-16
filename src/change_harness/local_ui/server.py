@@ -33,10 +33,11 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from .repo_source import RepoSourceError, materialize_repo_source, parse_repo_source
 from .detection import build_detection
+from .ci_binding import default_ci_binding_state_dir
 from .identity_provisioner import (
     IdentityProvisioningError,
     LocalIdentityService,
@@ -45,6 +46,7 @@ from .identity_provisioner import (
 from .api import (
     ERROR_SCHEMA,
     AppRegistrationError,
+    CiBindingActionError,
     PreviewTokenError,
     UiContext,
     api_routes,
@@ -55,6 +57,7 @@ from .api import (
     build_admissions,
     build_adoption,
     build_app_registration_plan,
+    build_ci_binding,
     build_ci_guidance,
     build_config,
     build_context,
@@ -69,6 +72,10 @@ from .api import (
     build_status,
     build_trust,
     build_workspace_summary,
+    ci_binding_preview_plan,
+    confirm_ci_binding_action,
+    preview_ci_binding_action,
+    resolve_ci_binding_action,
     SetupActionError,
     issue_preview_token,
     preview_setup_action,
@@ -86,10 +93,10 @@ STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/assets/styles.css": ("styles.css", "text/css; charset=utf-8"),
 }
 REPO_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance))?$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance|ci-binding))?$"
 )
 ACTION_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps)$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding)$"
 )
 IDENTITY_BEGIN_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/begin$"
@@ -131,6 +138,10 @@ class UiServer(ThreadingHTTPServer):
         identity_transport: Any = None,
         identity_inspector: Any = None,
         identity_clock: Any = None,
+        ci_state_dir: Path | str | None = None,
+        ci_transport: Any = None,
+        ci_token_provider: Any = None,
+        ci_observer: Any = None,
     ) -> None:
         super().__init__(address, UiHandler)
         self.root = root
@@ -162,6 +173,16 @@ class UiServer(ThreadingHTTPServer):
             inspector=identity_inspector,
             clock=identity_clock,
         )
+        self.ci_state_dir = (
+            Path(ci_state_dir).expanduser()
+            if ci_state_dir is not None
+            else default_ci_binding_state_dir(workspace_path)
+        )
+        self.ci_transport = ci_transport
+        self.ci_token_provider = ci_token_provider
+        self.ci_observer = ci_observer
+        self.ci_pending_bindings: dict[str, dict[str, Any]] = {}
+        self.ci_pending_lock = threading.Lock()
         self._context_lock = threading.Lock()
         self._context: UiContext = self._legacy_context()
 
@@ -222,7 +243,7 @@ class UiHandler(BaseHTTPRequestHandler):
             if not self._authorized():
                 return
             try:
-                document, status = self._api_document(path)
+                document, status = self._api_document(path, parsed.query)
             except Exception as exc:  # noqa: BLE001 - never leak a traceback to the browser
                 sys.stderr.write(f"ch ui: route failed: {exc.__class__.__name__}\n")
                 self._send_json(
@@ -272,7 +293,9 @@ class UiHandler(BaseHTTPRequestHandler):
             extra_headers={"Location": location},
         )
 
-    def _api_document(self, path: str) -> tuple[dict[str, Any], HTTPStatus]:
+    def _api_document(
+        self, path: str, query: str = ""
+    ) -> tuple[dict[str, Any], HTTPStatus]:
         if path in {"/api/v1/workspace", "/api/v1/repos"}:
             return self.ui_server.workspace_summary(), HTTPStatus.OK
         exact = api_routes().get(path)
@@ -330,6 +353,29 @@ class UiHandler(BaseHTTPRequestHandler):
             document = build_detection(context, entry)
         elif section == "ci-guidance":
             document = build_ci_guidance(entry)
+        elif section == "ci-binding":
+            head_sha: str | None = None
+            if query:
+                pairs = parse_qsl(query, keep_blank_values=True)
+                for key, value in pairs:
+                    if key != "head_sha" or head_sha is not None:
+                        return (
+                            self._error(
+                                "ui.ci_binding.invalid_query",
+                                "only a single head_sha query parameter is accepted",
+                            ),
+                            HTTPStatus.BAD_REQUEST,
+                        )
+                    head_sha = value
+            document = build_ci_binding(
+                entry,
+                state_dir=self.ui_server.ci_state_dir,
+                transport=self.ui_server.ci_transport,
+                token_provider=self.ui_server.ci_token_provider,
+                head_sha=head_sha,
+                observer=self.ui_server.ci_observer,
+                context=context,
+            )
         else:
             return self._error("ui.route.not_found", path), HTTPStatus.NOT_FOUND
         return document, self._status_for(document)
@@ -395,6 +441,8 @@ class UiHandler(BaseHTTPRequestHandler):
                 self._post_setup(action.group(1))
             elif action.group(2) == "apps":
                 self._post_apps(action.group(1))
+            elif action.group(2) == "ci-binding":
+                self._post_ci_binding(action.group(1))
             else:
                 self._post_scaffold(action.group(1))
             return
@@ -838,6 +886,143 @@ class UiHandler(BaseHTTPRequestHandler):
             return
         self._send_json(HTTPStatus.OK, document)
 
+    def _post_ci_binding(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or not isinstance(body.get("preview"), bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.ci_binding.invalid_preview",
+                    "CI binding preview must be a JSON boolean",
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        if body["preview"]:
+            try:
+                document = preview_ci_binding_action(
+                    entry,
+                    body,
+                    state_dir=self.ui_server.ci_state_dir,
+                )
+                plan = ci_binding_preview_plan(document["binding"])
+            except CiBindingActionError as exc:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(exc.code, exc.message),
+                )
+                return
+            except Exception:  # noqa: BLE001 - report a safe action failure
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.ci_binding.failed",
+                        "CI binding preview preparation failed",
+                    ),
+                )
+                return
+            token, expires_at = issue_preview_token(
+                self.ui_server.preview_secret,
+                entry.repo_id,
+                plan,
+            )
+            document["preview_token"] = token
+            document["preview_expires_at"] = expires_at
+            with self.ui_server.ci_pending_lock:
+                if len(self.ui_server.ci_pending_bindings) >= 64:
+                    self.ui_server.ci_pending_bindings.clear()
+                self.ui_server.ci_pending_bindings[token] = dict(
+                    document["binding"]
+                )
+            self._send_json(HTTPStatus.OK, document)
+            return
+        supplied = body.get("preview_token")
+        if not isinstance(supplied, str) or not supplied:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.action.preview_required",
+                    "confirming a CI binding requires a preview token; run preview first",
+                ),
+            )
+            return
+        has_target = any(
+            key in body
+            for key in (
+                "binding",
+                "workflow",
+                "job",
+                "expected_check_names",
+                "check_names",
+            )
+        )
+        binding: dict[str, Any] | None = None
+        if not has_target:
+            with self.ui_server.ci_pending_lock:
+                pending = self.ui_server.ci_pending_bindings.get(supplied)
+            if pending is not None:
+                binding = dict(pending)
+        try:
+            if binding is None:
+                binding = resolve_ci_binding_action(entry, body)
+            plan = ci_binding_preview_plan(binding)
+        except CiBindingActionError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        try:
+            verify_preview_token(
+                self.ui_server.preview_secret,
+                supplied,
+                entry.repo_id,
+                plan,
+            )
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        with self.ui_server.ci_pending_lock:
+            self.ui_server.ci_pending_bindings.pop(supplied, None)
+        try:
+            document = confirm_ci_binding_action(
+                entry,
+                binding,
+                state_dir=self.ui_server.ci_state_dir,
+            )
+        except CiBindingActionError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - report a safe action failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.ci_binding.failed",
+                    "CI binding write failed",
+                ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
     def _post_setup(self, repo_id: str) -> None:
         if not self._origin_allowed():
             return
@@ -1215,6 +1400,10 @@ def create_server(
     identity_transport: Any = None,
     identity_inspector: Any = None,
     identity_clock: Any = None,
+    ci_state_dir: Path | str | None = None,
+    ci_transport: Any = None,
+    ci_token_provider: Any = None,
+    ci_observer: Any = None,
 ) -> UiServer:
     """Create (but do not start) a loopback-only console server."""
 
@@ -1233,6 +1422,10 @@ def create_server(
         identity_transport=identity_transport,
         identity_inspector=identity_inspector,
         identity_clock=identity_clock,
+        ci_state_dir=ci_state_dir,
+        ci_transport=ci_transport,
+        ci_token_provider=ci_token_provider,
+        ci_observer=ci_observer,
     )
 
 

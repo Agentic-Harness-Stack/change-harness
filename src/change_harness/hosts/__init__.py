@@ -28,6 +28,15 @@ from typing import Any, Protocol
 
 from .host_contract import Decision, HostEvent
 
+from .ci_binding import (
+    CheckRunObservationResult,
+    CheckRunObserver,
+    CheckRunRecord,
+    CiBindingError,
+    CiBindingTarget,
+    GitHubCheckRunObserver,
+    host_ci_support,
+)
 from .gerrit import GerritHostAdapter, GerritWebhookError
 from .gerrit_identity import (
     GERRIT_CAPABILITIES,
@@ -71,6 +80,11 @@ from .webhook import WebhookVerificationError
 __all__ = [
     "ADJUDICATOR_PROFILE",
     "BeginIdentity",
+    "CheckRunObservationResult",
+    "CheckRunObserver",
+    "CheckRunRecord",
+    "CiBindingError",
+    "CiBindingTarget",
     "ConsentTransaction",
     "GERRIT_CAPABILITIES",
     "GITHUB_CAPABILITIES",
@@ -80,6 +94,7 @@ __all__ = [
     "GerritIdentityProvisioner",
     "GerritWebhookError",
     "GitHubAppManifest",
+    "GitHubCheckRunObserver",
     "GitHubHostAdapter",
     "GitHubIdentityError",
     "GitHubIdentityProvisioner",
@@ -103,6 +118,7 @@ __all__ = [
     "SecretStore",
     "WebhookVerificationError",
     "build_github_manifest",
+    "host_ci_support",
     "role_profile",
 ]
 

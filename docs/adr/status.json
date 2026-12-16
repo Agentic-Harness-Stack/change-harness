@@ -599,6 +599,15 @@
       "implementation": "partial",
       "note": "GitHub App Manifest adapter implemented offline; installation remains a human click; GitLab is contract-only; Gerrit is unsupported; IdentityResult carries secret references only, never raw keys or tokens.",
       "scope": "current"
+    },
+    {
+      "file": "0052-ci-binding-check-run-observation.md",
+      "id": "0052",
+      "title": "CI bindings observe provider check-runs without implying protection",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "GitHub read-only check-run observer implemented offline with injected transport/token provider; exact repo/head/name/App identity required; GitLab contract-only; Gerrit unsupported; no protection or passing claim; no secrets serialized.",
+      "scope": "current"
     }
   ],
   "scope_values": [
