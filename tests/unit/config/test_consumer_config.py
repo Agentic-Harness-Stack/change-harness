@@ -404,6 +404,78 @@ class FullConfigTests(unittest.TestCase):
                 ConsumerConfig.from_mapping({"repository": REPO, "branch": branch})
 
 
+class AssuranceTests(unittest.TestCase):
+    def test_explicit_dual_accepts_two_reviewers_for_r2(self) -> None:
+        config = ConsumerConfig.from_mapping(
+            {
+                "repository": REPO,
+                "mode": "enforce",
+                "autonomy": "R2",
+                "assurance": "dual",
+                "reviewers": ["kilo_reviewer", "workbuddy_reviewer"],
+            }
+        )
+
+        self.assertEqual(config.assurance, "dual")
+        self.assertEqual(
+            [reviewer.seat for reviewer in config.reviewers],
+            ["kilo_reviewer", "workbuddy_reviewer"],
+        )
+
+    def test_explicit_assurance_requires_the_declared_seat_count(self) -> None:
+        cases = (
+            {"assurance": "dual", "reviewers": ["only-one"]},
+            {"assurance": "dual", "reviewers": ["a", "b", "c"]},
+            {"assurance": "triple", "reviewers": ["a", "b"]},
+            {"assurance": "triple", "reviewers": ["a", "b", "c", "d"]},
+            {"assurance": "single", "reviewers": ["a"]},
+        )
+        for extra in cases:
+            with self.subTest(extra=extra), self.assertRaises(ConsumerConfigError):
+                ConsumerConfig.from_mapping({"repository": REPO, **extra})
+
+    def test_dual_blocks_r3_and_keeps_triple_three_seat_contract(self) -> None:
+        with self.assertRaises(ConsumerConfigError):
+            ConsumerConfig.from_mapping(
+                {
+                    "repository": REPO,
+                    "autonomy": "R3",
+                    "assurance": "dual",
+                    "reviewers": ["a", "b"],
+                }
+            )
+        config = ConsumerConfig.from_mapping(
+            {
+                "repository": REPO,
+                "autonomy": "R3",
+                "assurance": "triple",
+                "reviewers": ["a", "b", "c"],
+            }
+        )
+        self.assertEqual(config.assurance, "triple")
+        self.assertEqual(len(config.reviewers), 3)
+
+    def test_legacy_config_without_assurance_keeps_two_reviewer_r2_compatibility(self) -> None:
+        config = ConsumerConfig.from_mapping(
+            {
+                "repository": REPO,
+                "autonomy": "R2",
+                "reviewers": ["a", "b"],
+            }
+        )
+
+        self.assertIsNone(config.assurance)
+        self.assertEqual(len(config.reviewers), 2)
+
+    def test_schema_declares_assurance_enum(self) -> None:
+        path = ROOT / "spec" / "runtime" / "schemas" / "consumer-config.schema.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+
+        self.assertEqual(
+            document["properties"]["assurance"]["enum"], ["dual", "triple"]
+        )
+
+
 class SchemaTests(unittest.TestCase):
     def test_consumer_config_schema_is_present_and_valid(self) -> None:
         path = ROOT / "spec" / "runtime" / "schemas" / "consumer-config.schema.json"

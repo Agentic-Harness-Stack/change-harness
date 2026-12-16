@@ -53,6 +53,8 @@ MODES = ("shadow", "enforce")
 # defect the ADR removes.
 LAYOUTS = ("full", "lightweight")
 AUTONOMY_LEVELS = ("R0", "R1", "R2", "R3")
+ASSURANCE_LEVELS = ("dual", "triple")
+ASSURANCE_SEAT_COUNTS = {"dual": 2, "triple": 3}
 ROOT_MODES = ("existing", "create")
 APP_MODES = ("existing", "create")
 MERGE_METHODS = frozenset({"MERGE", "SQUASH", "REBASE"})
@@ -67,6 +69,7 @@ TOP_LEVEL_KEYS = frozenset(
         # which is only the gate policy; kept as a validated field below.
         "layout",
         "autonomy",
+        "assurance",
         "author",
         "reviewers",
         "profile",
@@ -679,6 +682,7 @@ class ConsumerConfig:
     mode: str = DEFAULT_MODE
     layout: str | None = None
     autonomy: str = DEFAULT_AUTONOMY
+    assurance: str | None = None
     author: str | None = None
     reviewers: tuple[ConsumerReviewer, ...] = ()
     profile: str = DEFAULT_PROFILE
@@ -719,6 +723,10 @@ class ConsumerConfig:
         if self.autonomy not in AUTONOMY_LEVELS:
             raise ConsumerConfigError(
                 f"autonomy must be one of {', '.join(AUTONOMY_LEVELS)}"
+            )
+        if self.assurance is not None and self.assurance not in ASSURANCE_LEVELS:
+            raise ConsumerConfigError(
+                f"assurance must be one of {', '.join(ASSURANCE_LEVELS)}"
             )
         if self.author is not None:
             if "\n" in self.author or "\r" in self.author:
@@ -820,6 +828,17 @@ class ConsumerConfig:
             raise ConsumerConfigError(
                 f"autonomy {self.autonomy} requires at least two reviewers"
             )
+        if self.assurance is not None:
+            expected = ASSURANCE_SEAT_COUNTS[self.assurance]
+            if len(reviewers) != expected:
+                raise ConsumerConfigError(
+                    f"assurance {self.assurance} requires exactly {expected} reviewers"
+                )
+            if self.assurance == "dual" and self.autonomy == "R3":
+                raise ConsumerConfigError(
+                    "assurance dual supports at most R2; R3 requires three "
+                    "reviewer seats"
+                )
     @classmethod
     def from_mapping(
         cls,
@@ -867,6 +886,9 @@ class ConsumerConfig:
             "autonomy",
             AUTONOMY_LEVELS,
             DEFAULT_AUTONOMY,
+        )
+        assurance = _optional_enum(
+            mapping.get("assurance"), "assurance", ASSURANCE_LEVELS
         )
         author = _text(mapping.get("author"), "author")
         if author is not None and ("\n" in author or "\r" in author):
@@ -920,6 +942,7 @@ class ConsumerConfig:
             mode=mode,
             layout=layout_value,
             autonomy=autonomy,
+            assurance=assurance,
             author=author,
             reviewers=reviewers,
             profile=profile,
@@ -1339,6 +1362,8 @@ def infer_repository(root: str | Path) -> str:
 
 __all__ = [
     "APP_MODES",
+    "ASSURANCE_LEVELS",
+    "ASSURANCE_SEAT_COUNTS",
     "AUTONOMY_LEVELS",
     "AppConfig",
     "ConsumerConfig",

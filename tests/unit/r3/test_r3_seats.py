@@ -509,5 +509,102 @@ class StandingGrantCandidateTests(unittest.TestCase):
             self.assertNotIn(marker, text.upper())
 
 
+class AssuranceSeatCountTests(unittest.TestCase):
+    def test_dual_policy_is_two_of_two_r2_and_blocks_c0_and_r3(self) -> None:
+        dual = SEATS[:2]
+        document = build_review_policy(dual, assurance="dual")
+
+        self.assertEqual(document["assurance"], "dual")
+        self.assertEqual(document["allowed_seats"], dual)
+        self.assertEqual(
+            document["rules"], {"R2": {"required": 2, "of": 2, "waivers": []}}
+        )
+        self.assertIsNone(validate_review_policy(document))
+        policy = review_policy.parse_policy(document)
+        self.assertEqual(policy.assurance, "dual")
+        r2 = policy.rule_for("R2")
+        self.assertEqual((r2.required, r2.of), (2, 2))
+        self.assertEqual(r2.quorum_policy().required_seats, 2)
+        with self.assertRaises(review_policy.ReviewPolicyError):
+            policy.rule_for("C0")
+        with self.assertRaises(review_policy.ReviewPolicyError):
+            policy.rule_for("R3")
+
+        for rules in (
+            {"C0": {"required": 3, "of": 3, "root": True}},
+            {"C0": {"required": 2, "of": 2, "root": True}},
+            {"R3": {"required": 2, "of": 3}},
+        ):
+            with self.subTest(rules=rules), self.assertRaises(R3SeatsError):
+                build_review_policy(dual, assurance="dual", rules=rules)
+
+        for seats in (SEATS[:1], SEATS):
+            with self.subTest(seats=seats), self.assertRaises(R3SeatsError):
+                build_review_policy(seats, assurance="dual")
+
+    def test_loader_rejects_c0_rule_with_dual_allowed_seats(self) -> None:
+        for document in (
+            {
+                "schema": review_policy.SCHEMA,
+                "assurance": "dual",
+                "allowed_seats": SEATS[:2],
+                "rules": {
+                    "R2": {"required": 2, "of": 2},
+                    "C0": {"required": 3, "of": 3, "root": True},
+                },
+            },
+            {
+                "schema": review_policy.SCHEMA,
+                "allowed_seats": SEATS[:2],
+                "rules": {
+                    "R2": {"required": 2, "of": 2},
+                    "C0": {"required": 3, "of": 3, "root": True},
+                },
+            },
+        ):
+            with self.subTest(document=document), self.assertRaises(
+                review_policy.ReviewPolicyError
+            ):
+                review_policy.parse_policy(document)
+
+    def test_triple_policy_keeps_r3_two_of_three_and_c0_three_of_three(self) -> None:
+        document = build_review_policy(SEATS, assurance="triple")
+
+        self.assertEqual(document["assurance"], "triple")
+        self.assertEqual(
+            document["rules"]["R3"], {"required": 2, "of": 3, "waivers": []}
+        )
+        self.assertEqual(
+            document["rules"]["C0"],
+            {"required": 3, "of": 3, "root": True, "waivers": []},
+        )
+        policy = review_policy.parse_policy(document)
+        self.assertEqual(policy.assurance, "triple")
+        r3 = policy.rule_for("R3")
+        self.assertEqual((r3.required, r3.of), (2, 3))
+        self.assertEqual(r3.quorum_policy().required_seats, 2)
+        c0 = policy.rule_for("C0")
+        self.assertEqual((c0.required, c0.of), (3, 3))
+        self.assertTrue(c0.root_required)
+        self.assertEqual(c0.quorum_policy().required_seats, 3)
+
+    def test_dual_registry_candidate_accepts_exactly_two_bindings(self) -> None:
+        roster = default_roster()[:2]
+        with self.assertRaises(R3SeatsError):
+            build_seat_registry_candidate(roster)
+        document = build_seat_registry_candidate(roster, assurance="dual")
+        self.assertEqual(len(document["bindings"]), 2)
+        self.assertIsNone(
+            validate_seat_registry_candidate(document, assurance="dual")
+        )
+        with self.assertRaises(R3SeatsError):
+            validate_seat_registry_candidate(document)
+        for bindings in (default_roster()[:1], default_roster()):
+            with self.subTest(bindings=len(bindings)), self.assertRaises(
+                R3SeatsError
+            ):
+                build_seat_registry_candidate(bindings, assurance="dual")
+
+
 if __name__ == "__main__":
     unittest.main()

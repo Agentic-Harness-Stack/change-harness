@@ -919,6 +919,302 @@ out = Path(os.environ["CH_REVIEW_OUTPUT_DIR"])
         self.assertEqual(code, 0)  # status remains valid; test state is separate
         self.assertEqual(document["overall_state"], "blocked")
 
+    def dual_plan(
+        self,
+        *,
+        seats: tuple[str, ...] = ("primary_reviewer", "adversarial_reviewer"),
+        target_risk: str = "R2",
+        assurance: str = "dual",
+    ) -> dict:
+        return {
+            "schema": "change-harness/reviewer-plan/v0.1",
+            "assurance": assurance,
+            "target_risk": target_risk,
+            "seats": [
+                {
+                    "seat": seat,
+                    "owner": f"owner-{index}",
+                    "agent": f"reviewer-{index}",
+                    "principal": f"agent:reviewer-{index}",
+                    "vendor": f"vendor-{index}",
+                    "model_family": f"model-{index}",
+                    "framework": f"framework-{index}",
+                    "context": f"context-{index}",
+                    "execution": "command",
+                    "signing": "runtime",
+                }
+                for index, seat in enumerate(seats, start=1)
+            ],
+        }
+
+    def add_dual_pair(self) -> None:
+        code, _stdout, stderr = self.add(
+            "kilo",
+            "primary_reviewer",
+            public_key=self.key_a,
+            principal="agent:kilo",
+            vendor="vendor-kilo",
+            model_family="model-kilo",
+            framework="framework-kilo",
+            context="context-kilo",
+        )
+        self.assertEqual(code, 0, stderr)
+        code, _stdout, stderr = self.add(
+            "workbuddy",
+            "adversarial_reviewer",
+            public_key=self.key_b,
+            principal="agent:workbuddy",
+            vendor="vendor-workbuddy",
+            model_family="model-workbuddy",
+            framework="framework-workbuddy",
+            context="context-workbuddy",
+        )
+        self.assertEqual(code, 0, stderr)
+
+    def test_dual_two_of_two_r2_plan_status_and_registry_readiness(self) -> None:
+        from change_harness.review import reviewer_onboarding
+
+        document = reviewer_onboarding.reviewer_setup(
+            self.repo, plan=self.dual_plan()
+        )
+        self.assertTrue(document["ok"])
+        self.assertEqual(document["assurance"], "dual")
+        self.assertEqual(document["reviewer_count"], 2)
+        self.assertEqual(len(document["handoff"]), 2)
+        written = json.loads(
+            (self.repo / ".change-harness" / "reviewer-plan.json").read_text(
+                "utf-8"
+            )
+        )
+        self.assertEqual(written["assurance"], "dual")
+        self.assertEqual(written["reviewer_count"], 2)
+        self.assertEqual(len(written["seats"]), 2)
+
+        write_text(
+            self.repo / "root" / "review-policy.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/review-policy/v0.1",
+                    "assurance": "dual",
+                    "allowed_seats": [
+                        "primary_reviewer",
+                        "adversarial_reviewer",
+                    ],
+                    "rules": {"R2": {"required": 2, "of": 2, "waivers": []}},
+                }
+            ),
+        )
+        self.add_dual_pair()
+
+        code, status, stderr = self.status()
+        self.assertEqual(code, 0, stderr)
+        self.assertTrue(status["valid"])
+        self.assertTrue(status["complete"])
+        self.assertEqual(status["assurance"], "dual")
+        self.assertEqual(status["reviewer_count"], 2)
+        self.assertEqual(status["required_seats"], 2)
+        self.assertEqual(
+            [row["seat"] for row in status["seats"]],
+            ["primary_reviewer", "adversarial_reviewer"],
+        )
+        self.assertEqual(status["missing_seats"], [])
+        self.assertTrue(status["registry_candidate"]["ready"])
+
+        code, status, stderr = self.status("--write-registry")
+        self.assertEqual(code, 0, stderr)
+        self.assertTrue(status["registry_candidate"]["written"])
+        candidate = json.loads(
+            (self.repo / "root" / "seat-registry.json").read_text("utf-8")
+        )
+        self.assertEqual(len(candidate["bindings"]), 2)
+        self.assertEqual(
+            [binding["seat"] for binding in candidate["bindings"]],
+            ["adversarial_reviewer", "primary_reviewer"],
+        )
+
+    def test_dual_assurance_from_consumer_config_supports_kilo_and_workbuddy(self) -> None:
+        write_text(
+            self.repo / "change-harness.yaml",
+            "schema: change-harness/consumer/v0.1\n"
+            "repo: acme/pptforge\n"
+            "mode: enforce\n"
+            "autonomy: R2\n"
+            "assurance: dual\n"
+            "reviewers:\n"
+            "  kilo_reviewer:\n"
+            "    principal: agent:kilo\n"
+            "  workbuddy_reviewer:\n"
+            "    principal: agent:workbuddy\n",
+        )
+        code, _stdout, stderr = self.add(
+            "kilo",
+            "kilo_reviewer",
+            public_key=self.key_a,
+            principal="agent:kilo",
+            vendor="vendor-kilo",
+            model_family="model-kilo",
+            framework="framework-kilo",
+            context="context-kilo",
+        )
+        self.assertEqual(code, 0, stderr)
+        code, status, _stderr = self.status()
+        self.assertEqual(code, 1)
+        self.assertEqual(status["assurance"], "dual")
+        self.assertEqual(status["missing_seats"], ["workbuddy_reviewer"])
+        code, _stdout, stderr = self.add(
+            "workbuddy",
+            "workbuddy_reviewer",
+            public_key=self.key_b,
+            principal="agent:workbuddy",
+            vendor="vendor-workbuddy",
+            model_family="model-workbuddy",
+            framework="framework-workbuddy",
+            context="context-workbuddy",
+        )
+        self.assertEqual(code, 0, stderr)
+        code, status, stderr = self.status()
+        self.assertEqual(code, 0, stderr)
+        self.assertTrue(status["valid"])
+        self.assertEqual(status["assurance"], "dual")
+        self.assertEqual(
+            [row["seat"] for row in status["seats"]],
+            ["kilo_reviewer", "workbuddy_reviewer"],
+        )
+
+    def test_dual_status_accepts_explicit_assurance_without_plan(self) -> None:
+        self.add_dual_pair()
+
+        code, status, stderr = self.status("--assurance", "dual")
+
+        self.assertEqual(code, 0, stderr)
+        self.assertTrue(status["valid"])
+        self.assertEqual(status["assurance"], "dual")
+        self.assertEqual(status["reviewer_count"], 2)
+
+    def test_dual_missing_seat_and_duplicate_vendor_context_are_blocked(self) -> None:
+        from change_harness.review import reviewer_onboarding
+
+        reviewer_onboarding.reviewer_setup(self.repo, plan=self.dual_plan())
+        code, _stdout, stderr = self.add(
+            "kilo",
+            "primary_reviewer",
+            public_key=self.key_a,
+            vendor="shared-vendor",
+            model_family="model-kilo",
+            framework="framework-kilo",
+            context="shared-context",
+        )
+        self.assertEqual(code, 0, stderr)
+
+        code, status, _stderr = self.status()
+        self.assertEqual(code, 1)
+        self.assertFalse(status["valid"])
+        self.assertFalse(status["complete"])
+        self.assertEqual(status["missing_seats"], ["adversarial_reviewer"])
+
+        code, _stdout, stderr = self.add(
+            "workbuddy",
+            "adversarial_reviewer",
+            public_key=self.key_b,
+            vendor="shared-vendor",
+            model_family="model-workbuddy",
+            framework="framework-workbuddy",
+            context="shared-context",
+        )
+        self.assertEqual(code, 0, stderr)
+        code, status, _stderr = self.status()
+        self.assertEqual(code, 1)
+        self.assertFalse(status["valid"])
+        self.assertEqual(
+            {item["dimension"] for item in status["independence"]["duplicates"]},
+            {"vendor", "context"},
+        )
+
+    def test_dual_plan_rejects_duplicate_seat_vendor_context_and_bad_counts(self) -> None:
+        from change_harness.review import reviewer_onboarding
+
+        cases: list[dict] = []
+        duplicate_seat = self.dual_plan()
+        duplicate_seat["seats"][1]["seat"] = duplicate_seat["seats"][0]["seat"]
+        cases.append(duplicate_seat)
+        duplicate_vendor = self.dual_plan()
+        duplicate_vendor["seats"][1]["vendor"] = duplicate_vendor["seats"][0]["vendor"]
+        cases.append(duplicate_vendor)
+        duplicate_context = self.dual_plan()
+        duplicate_context["seats"][1]["context"] = duplicate_context["seats"][0]["context"]
+        cases.append(duplicate_context)
+        cases.append(self.dual_plan(seats=("primary_reviewer",)))
+        cases.append(
+            self.dual_plan(
+                seats=("primary_reviewer", "adversarial_reviewer", "contracts_reviewer")
+            )
+        )
+        cases.append(self.dual_plan(target_risk="R3"))
+        cases.append(self.dual_plan(assurance="single"))
+
+        for plan in cases:
+            with self.subTest(plan=plan), self.assertRaises(
+                reviewer_onboarding.ReviewerOnboardingError
+            ):
+                reviewer_onboarding.build_reviewer_plan(plan)
+
+    def test_dual_blocks_root_required_c0_policy_fail_closed(self) -> None:
+        from change_harness.review import reviewer_onboarding
+
+        reviewer_onboarding.reviewer_setup(self.repo, plan=self.dual_plan())
+        self.add_dual_pair()
+        write_text(
+            self.repo / "root" / "review-policy.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/review-policy/v0.1",
+                    "allowed_seats": list(SEATS),
+                    "rules": {
+                        "R2": {"required": 2, "of": 2},
+                        "C0": {"required": 3, "of": 3, "root": True},
+                    },
+                }
+            ),
+        )
+
+        code, status, _stderr = self.status()
+
+        self.assertEqual(code, 1)
+        self.assertFalse(status["valid"])
+        self.assertTrue(
+            any(
+                "C0 requires 3-of-3" in error and "only 2" in error
+                for error in status["errors"]
+            ),
+            status["errors"],
+        )
+
+    def test_default_plan_and_status_preserve_three_seat_behavior(self) -> None:
+        from change_harness.review import reviewer_onboarding
+
+        plan = self.valid_plan()
+        self.assertNotIn("assurance", plan)
+        document = reviewer_onboarding.reviewer_setup(self.repo, plan=plan)
+
+        self.assertEqual(document["assurance"], "triple")
+        self.assertEqual(document["reviewer_count"], 3)
+        self.assertEqual(len(document["handoff"]), 3)
+        written = json.loads(
+            (self.repo / ".change-harness" / "reviewer-plan.json").read_text(
+                "utf-8"
+            )
+        )
+        self.assertEqual(written["assurance"], "triple")
+        self.assertEqual(written["reviewer_count"], 3)
+
+        self.add_three()
+        code, status, stderr = self.status()
+        self.assertEqual(code, 0, stderr)
+        self.assertTrue(status["valid"])
+        self.assertEqual(status["assurance"], "triple")
+        self.assertEqual(status["required_seats"], 3)
+        self.assertEqual([row["seat"] for row in status["seats"]], list(SEATS))
+
     def fake_cosign(self) -> Path:
         path = self.tmp / "fake-cosign"
         script = f"""#!/usr/bin/env python3

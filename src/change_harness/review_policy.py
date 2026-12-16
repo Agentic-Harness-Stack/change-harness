@@ -7,6 +7,8 @@ path for new code; this module keeps the historical import path working.
 from __future__ import annotations
 
 from .review.review_policy import (
+    ASSURANCE_LEVELS,
+    ASSURANCE_SEAT_COUNTS,
     DIMENSIONS,
     SCHEMA,
     ReviewPolicy,
@@ -17,6 +19,8 @@ from .review.review_policy import (
 )
 
 __all__ = [
+    "ASSURANCE_LEVELS",
+    "ASSURANCE_SEAT_COUNTS",
     "DIMENSIONS",
     "SCHEMA",
     "ReviewPolicy",

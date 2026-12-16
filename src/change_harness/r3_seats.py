@@ -7,10 +7,12 @@ path for new code; this module keeps the historical import path working.
 from __future__ import annotations
 
 from .review.r3_seats import (
+    ASSURANCE_SEAT_COUNTS,
     BINDING_FIELDS,
     DEFAULT_EPOCH,
     DEFAULT_REVIEW_RULES,
     DEFAULT_VERSION,
+    DUAL_REVIEW_RULES,
     MINIMUM_SEATS,
     R3SeatsError,
     SEAT_REGISTRY_SCHEMA,
@@ -24,10 +26,12 @@ from .review.r3_seats import (
 )
 
 __all__ = [
+    "ASSURANCE_SEAT_COUNTS",
     "BINDING_FIELDS",
     "DEFAULT_EPOCH",
     "DEFAULT_REVIEW_RULES",
     "DEFAULT_VERSION",
+    "DUAL_REVIEW_RULES",
     "MINIMUM_SEATS",
     "R3SeatsError",
     "SEAT_REGISTRY_SCHEMA",

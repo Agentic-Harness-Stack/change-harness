@@ -32,6 +32,11 @@
       "default": "R0",
       "description": "Autonomy ceiling. R1+ requires reviewers; R2/R3 require at least two."
     },
+    "assurance": {
+      "type": "string",
+      "enum": ["dual", "triple"],
+      "description": "Explicit reviewer-seat assurance shape: dual requires exactly two independent seats (R2 ceiling, 2-of-2), triple requires exactly three (R2/R3/C0). Omitted preserves legacy reviewer-count validation."
+    },
     "author": {
       "type": ["string", "null"],
       "description": "Optional author agent identity. Omit to use the PR principal at runtime."
@@ -153,6 +158,23 @@
           "reviewers": {
             "type": "array",
             "minItems": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "assurance": {
+            "const": "dual"
+          }
+        },
+        "required": ["assurance"]
+      },
+      "then": {
+        "properties": {
+          "autonomy": {
+            "enum": ["R0", "R1", "R2"]
           }
         }
       }

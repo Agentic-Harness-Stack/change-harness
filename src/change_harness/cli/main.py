@@ -2167,7 +2167,7 @@ def _add_doctor_parser(sub: argparse._SubParsersAction) -> None:
 def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
     reviewer = sub.add_parser(
         "reviewer",
-        help="onboard and inspect the three reviewer seats (no network, no secrets)",
+        help="onboard and inspect the configured reviewer seats (no network, no secrets)",
     )
     commands = reviewer.add_subparsers(dest="reviewer_command", required=True)
 
@@ -2175,7 +2175,7 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
         "add",
         help=(
             "add one reviewer public key and roster entry; a partial roster is "
-            "allowed and status enforces all three seats"
+            "allowed and status enforces all configured seats"
         ),
     )
     add_parser.add_argument(
@@ -2188,7 +2188,7 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
     add_parser.add_argument(
         "--seat",
         required=True,
-        choices=("primary_reviewer", "adversarial_reviewer", "contracts_reviewer"),
+        help="configured reviewer seat name from the reviewer plan or roster",
     )
     add_parser.add_argument("--principal", required=True)
     add_parser.add_argument("--vendor", required=True)
@@ -2225,14 +2225,14 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
     add_parser.add_argument(
         "--write-registry",
         action="store_true",
-        help="write the unsigned registry candidate when all three seats are valid",
+        help="write the unsigned registry candidate when all configured seats are valid",
     )
     add_parser.add_argument("--json", action="store_true", help="print JSON (default)")
 
     setup_parser = commands.add_parser(
         "setup",
         help=(
-            "validate a secret-free three-seat reviewer plan and emit public-key "
+            "validate a secret-free dual/triple reviewer plan and emit public-key "
             "handoff and fixture-test commands"
         ),
     )
@@ -2257,7 +2257,7 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
 
     status_parser = commands.add_parser(
         "status",
-        help="show the three seats, key ids, independence, and candidate readiness",
+        help="show the configured seats, key ids, independence, and candidate readiness",
     )
     status_parser.add_argument(
         "--root",
@@ -2272,6 +2272,12 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
         help="public-key directory (default: <root>/root/reviewer-pubkeys)",
     )
     status_parser.add_argument("--json", action="store_true")
+    status_parser.add_argument(
+        "--assurance",
+        choices=("dual", "triple"),
+        default=None,
+        help="explicit seat assurance shape when no plan or config declares one",
+    )
     status_parser.add_argument(
         "--check",
         action="store_true",
@@ -2310,7 +2316,7 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
     test_parser.add_argument(
         "--seat",
         required=True,
-        choices=("primary_reviewer", "adversarial_reviewer", "contracts_reviewer"),
+        help="configured reviewer seat name",
     )
     test_parser.add_argument(
         "--command",
@@ -2425,6 +2431,7 @@ def _run_reviewer(args: argparse.Namespace) -> int:
                 write_registry=args.write_registry,
                 force=args.force,
                 check_only=args.check,
+                assurance=getattr(args, "assurance", None),
             )
         except reviewer_onboarding.ReviewerOnboardingError as exc:
             print(

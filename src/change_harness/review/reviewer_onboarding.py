@@ -2,13 +2,17 @@
 
 The wizard owns no network access, never signs a root document, and never reads
 private-key material. It imports one public key per reviewer, records the
-reviewer roster, and reports whether the three reviewer seats are ready for the
-existing ``scripts/root_registry.py`` candidate generator.
+reviewer roster, and reports whether the configured reviewer seats are ready for
+the existing ``scripts/root_registry.py`` candidate generator.
 
-``add`` allows a partial roster. ``status`` requires all three seats, a valid
-public key per seat, unique seats/principals/key ids, and the independence
-dimensions from :mod:`change_harness.review.reviewer_config`. Root signing of the
-generated registry candidate remains a separate offline step.
+The configured seat set comes from an explicit assurance contract: ``dual``
+(two seats, R2 ceiling, 2-of-2 quorum) or ``triple`` (three seats, R2 2-of-2 or
+R3 2-of-3, C0 3-of-3 plus root). Omitting assurance preserves the historical
+three-seat behavior. ``add`` allows a partial roster. ``status`` requires all
+configured seats, a valid public key per seat, unique seats/principals/key ids,
+and the independence dimensions from
+:mod:`change_harness.review.reviewer_config`. Root signing of the generated
+registry candidate remains a separate offline step.
 """
 
 from __future__ import annotations
@@ -28,9 +32,16 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from .. import resources
+from ..hosts import consumer_config
+from . import review_policy
 from .reviewer_config import INDEPENDENCE_DIMENSIONS
 
+DUAL_SEATS = ("primary_reviewer", "adversarial_reviewer")
 SEATS = ("primary_reviewer", "adversarial_reviewer", "contracts_reviewer")
+ASSURANCE_LEVELS = ("dual", "triple")
+ASSURANCE_SEAT_COUNTS = {"dual": 2, "triple": 3}
+ASSURANCE_SEATS = {"dual": DUAL_SEATS, "triple": SEATS}
+DEFAULT_ASSURANCE = "triple"
 BINDING_FIELDS = ("seat", "principal", "vendor", "model_family", "framework", "context")
 ROSTER_RELATIVE = Path("root") / "seat-roster.json"
 REGISTRY_RELATIVE = Path("root") / "seat-registry.json"
@@ -142,11 +153,77 @@ def _seat_name(value: object) -> str:
     seat = _required_text(value, "seat")
     if seat == "author":
         _fail("author is not a reviewer seat")
-    if seat not in SEATS:
+    if _AGENT_NAME.fullmatch(seat) is None:
         _fail(
-            "seat must be one of: " + ", ".join(SEATS)
+            "seat must be a seat name such as 'primary_reviewer' (letters, "
+            "digits, '.', '_', or '-')"
         )
     return seat
+
+
+def normalize_assurance(
+    value: object,
+    *,
+    default: str | None = DEFAULT_ASSURANCE,
+    label: str = "assurance",
+) -> str | None:
+    """Return a validated assurance mode (``dual`` or ``triple``) or default."""
+
+    if value is None:
+        return default
+    if not isinstance(value, str) or not value.strip():
+        _fail(f"{label} must be one of: " + ", ".join(ASSURANCE_LEVELS))
+    mode = value.strip().lower()
+    if mode not in ASSURANCE_SEAT_COUNTS:
+        _fail(f"{label} must be one of: " + ", ".join(ASSURANCE_LEVELS))
+    return mode
+
+
+def plan_assurance(document: Mapping[str, Any]) -> tuple[str, int]:
+    """Resolve the reviewer-plan assurance mode and required seat count."""
+
+    assurance = normalize_assurance(
+        document.get("assurance"), default=None, label="reviewer plan assurance"
+    )
+    counts: list[tuple[str, int]] = []
+    allowed_counts = set(ASSURANCE_SEAT_COUNTS.values())
+    for field in ("reviewer_count", "seat_count"):
+        if field not in document or document.get(field) is None:
+            continue
+        value = document.get(field)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or value not in allowed_counts
+        ):
+            _fail(f"reviewer plan {field} must be 2 or 3")
+        counts.append((field, value))
+    if len({value for _field, value in counts}) > 1:
+        _fail("reviewer plan reviewer_count and seat_count conflict")
+    count = counts[0][1] if counts else None
+    if assurance is None:
+        assurance = DEFAULT_ASSURANCE if count is None else (
+            "dual" if count == 2 else "triple"
+        )
+    expected = ASSURANCE_SEAT_COUNTS[assurance]
+    if count is not None and count != expected:
+        _fail(
+            f"reviewer plan {counts[0][0]} ({count}) conflicts with assurance "
+            f"{assurance}"
+        )
+    return assurance, expected
+
+
+def _ordered_seats(seats: Sequence[str]) -> tuple[str, ...]:
+    ordered = sorted(
+        enumerate(seats),
+        key=lambda pair: (
+            (0, SEATS.index(pair[1]))
+            if pair[1] in SEATS
+            else (1, pair[0])
+        ),
+    )
+    return tuple(seat for _index, seat in ordered)
 
 
 def _decode_base64(text: str, name: str) -> bytes:
@@ -456,35 +533,141 @@ def _conflicts(
             _fail(f"duplicate principal {principal!r} is already assigned to {other}")
 
 
-def _review_policy_waivers(root: Path) -> tuple[set[str], list[str]]:
+def _review_policy_status(
+    root: Path,
+    seat_names: Sequence[str],
+) -> tuple[set[str], list[str], list[str]]:
     path = root / "root" / "review-policy.json"
     if not path.exists():
-        return set(), []
+        return set(), [], []
     try:
         document = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
-        return set(), ["review policy could not be read; no waivers applied"]
+        return set(), ["review policy could not be read; no waivers applied"], []
     if not isinstance(document, dict):
-        return set(), ["review policy is not an object; no waivers applied"]
+        return set(), ["review policy is not an object; no waivers applied"], []
     rules = document.get("rules")
     if not isinstance(rules, Mapping):
-        return set(), ["review policy has no rules; no waivers applied"]
-    rule: object = None
-    for name, candidate in rules.items():
-        if isinstance(name, str) and name.upper() == "R3":
-            rule = candidate
-            break
-    if not isinstance(rule, Mapping):
-        return set(), []
-    raw = rule.get("waivers", [])
-    if not isinstance(raw, list):
-        return set(), ["review policy R3 waivers is not a list"]
-    waivers = {
-        item.strip().lower()
-        for item in raw
-        if isinstance(item, str) and item.strip().lower() in INDEPENDENCE_DIMENSIONS
-    }
-    return waivers, []
+        return set(), ["review policy has no rules; no waivers applied"], []
+    try:
+        policy = review_policy.parse_policy(document)
+    except review_policy.ReviewPolicyError as exc:
+        return set(), [], [f"review policy is invalid: {exc}"]
+    errors: list[str] = []
+    configured = set(seat_names)
+    unconfigured = sorted(set(policy.allowed_seats) - configured)
+    if unconfigured:
+        errors.append(
+            "review policy allowed_seats references unconfigured seats: "
+            + ", ".join(unconfigured)
+        )
+    for risk in ("R2", "R3", "C0"):
+        rule = policy.rules.get(risk)
+        if rule is None:
+            continue
+        if rule.required > len(seat_names) or rule.of > len(seat_names):
+            errors.append(
+                f"review policy {risk} requires {rule.required}-of-{rule.of}, "
+                f"but only {len(seat_names)} configured reviewer seats exist"
+            )
+    waivers: set[str] = set()
+    if "R3" in policy.rules:
+        waivers = {
+            item
+            for item in policy.rules["R3"].waivers
+            if item in INDEPENDENCE_DIMENSIONS
+        }
+    elif "R2" in policy.rules:
+        waivers = {
+            item
+            for item in policy.rules["R2"].waivers
+            if item in INDEPENDENCE_DIMENSIONS
+        }
+    return waivers, [], errors
+
+
+def _configured_seat_configuration(
+    base: Path,
+) -> tuple[str, tuple[str, ...]] | None:
+    plan_path = base / PLAN_RELATIVE
+    if plan_path.exists():
+        if plan_path.is_symlink() or not plan_path.is_file():
+            _fail(f"reviewer plan is not a regular file: {plan_path}")
+        try:
+            raw = json.loads(plan_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            raise ReviewerOnboardingError(
+                f"reviewer plan could not be read: {plan_path}"
+            ) from exc
+        if not isinstance(raw, Mapping):
+            _fail(f"reviewer plan must be a JSON object: {plan_path}")
+        normalized = build_reviewer_plan(raw)
+        seats = tuple(str(item["seat"]) for item in normalized["seats"])
+        return str(normalized["assurance"]), seats
+    config_path = base / "change-harness.yaml"
+    if config_path.exists():
+        if config_path.is_symlink() or not config_path.is_file():
+            _fail(f"consumer configuration is not a regular file: {config_path}")
+        try:
+            document = consumer_config.load_document(config_path)
+        except consumer_config.ConsumerConfigError as exc:
+            raise ReviewerOnboardingError(
+                f"consumer configuration could not be read: {exc}"
+            ) from exc
+        if not isinstance(document, Mapping):
+            _fail("consumer configuration must be a mapping")
+        if document.get("assurance") is None:
+            return None
+        try:
+            config = consumer_config.load_config(
+                config_path, require_repository=False
+            )
+        except consumer_config.ConsumerConfigError as exc:
+            raise ReviewerOnboardingError(
+                f"consumer configuration is invalid: {exc}"
+            ) from exc
+        if config.assurance is None:
+            return None
+        expected = ASSURANCE_SEAT_COUNTS[config.assurance]
+        seats = tuple(
+            item.seat for item in config.reviewers if item.seat is not None
+        )
+        if len(seats) != expected:
+            _fail(
+                f"assurance {config.assurance} requires exactly {expected} "
+                "configured reviewer seats"
+            )
+        return config.assurance, _ordered_seats(seats)
+    return None
+
+
+def _resolve_seat_configuration(
+    base: Path,
+    requested_assurance: str | None = None,
+) -> tuple[str, tuple[str, ...]]:
+    requested = normalize_assurance(
+        requested_assurance, default=None, label="assurance"
+    )
+    configured = _configured_seat_configuration(base)
+    if configured is not None:
+        assurance, seats = configured
+        if requested is not None and requested != assurance:
+            _fail(
+                f"requested assurance {requested} conflicts with configured "
+                f"assurance {assurance}"
+            )
+        return assurance, seats
+    if requested is not None:
+        return requested, ASSURANCE_SEATS[requested]
+    return DEFAULT_ASSURANCE, SEATS
+
+
+def _seat_requirement_message(count: int) -> str:
+    if count == 2:
+        return "two complete, valid reviewer seats are required"
+    if count == 3:
+        return "three complete, valid reviewer seats are required"
+    return f"{count} complete, valid reviewer seats are required"
 
 
 def _row(
@@ -519,8 +702,13 @@ def _row(
     return record
 
 
-def _load_state(base: Path, warnings: list[str]) -> dict[str, dict[str, dict[str, str]]]:
+def _load_state(
+    base: Path,
+    warnings: list[str],
+    seat_names: Sequence[str],
+) -> dict[str, dict[str, dict[str, str]]]:
     path = base / STATE_RELATIVE
+    allowed_seats = set(seat_names)
     empty: dict[str, dict[str, dict[str, str]]] = {"fixture": {}, "canary": {}}
     if not path.exists():
         return empty
@@ -542,7 +730,7 @@ def _load_state(base: Path, warnings: list[str]) -> dict[str, dict[str, dict[str
             warnings.append(f"reviewer test state section {section!r} ignored")
             continue
         for seat, raw in raw_section.items():
-            if seat not in SEATS or not isinstance(raw, dict):
+            if seat not in allowed_seats or not isinstance(raw, dict):
                 continue
             status = raw.get("status")
             identifier = raw.get("key_id")
@@ -696,16 +884,26 @@ def build_reviewer_plan(document: Mapping[str, Any]) -> dict[str, Any]:
     if document.get("schema") != PLAN_SCHEMA:
         _fail(f"reviewer plan schema must be {PLAN_SCHEMA}")
     _plan_secret_scan(document)
-    target_risk = document.get("target_risk", "R3")
+    assurance, expected_seats = plan_assurance(document)
+    target_risk = document.get("target_risk")
+    if target_risk is None:
+        target_risk = "R2" if assurance == "dual" else "R3"
     if target_risk not in {"R2", "R3"}:
         _fail("reviewer plan target_risk must be R2 or R3")
+    if assurance == "dual" and target_risk != "R2":
+        _fail("dual assurance supports target_risk R2 only; R3 and C0 require three seats")
     raw_seats = document.get("seats")
     if not isinstance(raw_seats, list):
         _fail("reviewer plan seats must be a list")
-    if len(raw_seats) != len(SEATS):
-        _fail("reviewer plan must contain exactly the three reviewer seats")
+    if len(raw_seats) != expected_seats:
+        _fail(
+            f"reviewer plan assurance {assurance} requires exactly "
+            f"{expected_seats} reviewer seats"
+        )
     seats: list[dict[str, Any]] = []
     seen_seats: set[str] = set()
+    seen_agents: set[str] = set()
+    seen_principals: set[str] = set()
     dimension_values: dict[str, set[str]] = {
         name: set() for name in INDEPENDENCE_DIMENSIONS
     }
@@ -729,11 +927,19 @@ def build_reviewer_plan(document: Mapping[str, Any]) -> dict[str, Any]:
             _fail(
                 f"{label}.signing=advisory requires a human or pre-signed execution"
             )
+        agent = _agent_name(raw.get("agent"))
+        if agent in seen_agents:
+            _fail(f"reviewer plan contains duplicate agent {agent}")
+        seen_agents.add(agent)
+        principal = _plan_field(raw, "principal", label)
+        if principal in seen_principals:
+            _fail(f"reviewer plan contains duplicate principal {principal}")
+        seen_principals.add(principal)
         item = {
             "seat": seat,
             "owner": _plan_field(raw, "owner", label),
-            "agent": _agent_name(raw.get("agent")),
-            "principal": _plan_field(raw, "principal", label),
+            "agent": agent,
+            "principal": principal,
             "vendor": _plan_field(raw, "vendor", label),
             "model_family": _plan_field(raw, "model_family", label),
             "framework": _plan_field(raw, "framework", label),
@@ -751,12 +957,19 @@ def build_reviewer_plan(document: Mapping[str, Any]) -> dict[str, Any]:
                     )
                 dimension_values[dimension].add(value)
         seats.append(item)
-    missing = [seat for seat in SEATS if seat not in seen_seats]
-    if missing:
-        _fail("reviewer plan is missing seats: " + ", ".join(missing))
-    seats.sort(key=lambda item: SEATS.index(str(item["seat"])))
+    ordered_seats = sorted(
+        enumerate(seats),
+        key=lambda pair: (
+            (0, SEATS.index(str(pair[1]["seat"])))
+            if str(pair[1]["seat"]) in SEATS
+            else (1, pair[0])
+        ),
+    )
+    seats = [item for _index, item in ordered_seats]
     return {
         "schema": PLAN_SCHEMA,
+        "assurance": assurance,
+        "reviewer_count": len(seats),
         "target_risk": target_risk,
         "seats": seats,
     }
@@ -814,15 +1027,19 @@ def reviewer_setup(
                 "fixture_test": fixture_test,
             }
         )
+    reviewer_count = len(normalized["seats"])
+    count_word = {2: "two", 3: "three"}.get(reviewer_count, str(reviewer_count))
     return {
         "schema": SETUP_SCHEMA,
         "ok": True,
+        "assurance": normalized["assurance"],
+        "reviewer_count": reviewer_count,
         "plan_path": _display(plan_path, base),
         "plan": normalized,
         "handoff": handoff,
         "next": [
             "ask each reviewer owner to generate one key and return only the .pub",
-            "import the three .pub files with ch reviewer add",
+            f"import the {count_word} .pub files with ch reviewer add",
             "run ch reviewer test for each seat",
             "root-sign the registry candidate after all tests pass",
         ],
@@ -836,8 +1053,9 @@ def reviewer_status(
     write_registry: bool = False,
     force: bool = False,
     check_only: bool = False,
+    assurance: str | None = None,
 ) -> dict[str, Any]:
-    """Return the three-seat status document without reading private keys."""
+    """Return the configured-seat status document without reading private keys."""
 
     base = _root(root)
     roster_path = base / ROSTER_RELATIVE
@@ -847,6 +1065,19 @@ def reviewer_status(
 
     errors: list[str] = []
     warnings: list[str] = []
+    requested_assurance = (
+        normalize_assurance(assurance, default=None, label="assurance")
+        if assurance is not None
+        else None
+    )
+    try:
+        assurance_mode, seat_names = _resolve_seat_configuration(
+            base, requested_assurance
+        )
+    except ReviewerOnboardingError as exc:
+        errors.append(str(exc))
+        assurance_mode, seat_names = DEFAULT_ASSURANCE, SEATS
+    seat_set = set(seat_names)
     try:
         roster = _load_roster(roster_path)
     except ReviewerOnboardingError as exc:
@@ -861,7 +1092,7 @@ def reviewer_status(
     unknown_seats: list[dict[str, str]] = []
     for agent in sorted(roster):
         seat = roster[agent]["seat"]
-        if seat not in SEATS:
+        if seat not in seat_set:
             unknown_seats.append({"agent": agent, "seat": seat})
             errors.append(f"roster entry {agent} has non-reviewer seat {seat!r}")
             continue
@@ -882,7 +1113,7 @@ def reviewer_status(
             key_path=keys_path / f"{by_seat[seat]}.pub" if seat in by_seat else keys_path,
             root=base,
         )
-        for seat in SEATS
+        for seat in seat_names
     ]
 
     used_principals: dict[str, list[str]] = {}
@@ -906,8 +1137,11 @@ def reviewer_status(
         seats = used_key_ids[identifier]
         errors.append(f"duplicate key_id {identifier} across seats: {', '.join(seats)}")
 
-    waivers, waiver_errors = _review_policy_waivers(base)
-    warnings.extend(waiver_errors)
+    waivers, policy_warnings, policy_errors = _review_policy_status(
+        base, seat_names
+    )
+    warnings.extend(policy_warnings)
+    errors.extend(policy_errors)
     duplicates: list[dict[str, Any]] = []
     for dimension in INDEPENDENCE_DIMENSIONS:
         values: dict[str, list[str]] = {}
@@ -943,7 +1177,7 @@ def reviewer_status(
         if row["seat"] in duplicate_seats:
             row["valid"] = False
 
-    missing_seats = [seat for seat in SEATS if seat not in by_seat]
+    missing_seats = [seat for seat in seat_names if seat not in by_seat]
     complete = not missing_seats and not duplicate_seats and not unknown_seats
     valid = complete and not errors and all(row["valid"] for row in rows)
 
@@ -956,7 +1190,7 @@ def reviewer_status(
 
     script = _registry_script()
     registry_signed = _registry_signed(registry_path)
-    local_state = _load_state(base, warnings)
+    local_state = _load_state(base, warnings, seat_names)
     overall_state = _apply_states(
         rows,
         registry_signed=registry_signed,
@@ -968,7 +1202,7 @@ def reviewer_status(
     candidate_ready = valid and not orphan_keys and script is not None
     reasons: list[str] = []
     if not valid:
-        reasons.append("three complete, valid reviewer seats are required")
+        reasons.append(_seat_requirement_message(len(seat_names)))
     if orphan_keys:
         reasons.append("remove or roster the orphan public keys")
     if script is None:
@@ -979,6 +1213,10 @@ def reviewer_status(
         "ok": valid,
         "valid": valid,
         "complete": complete,
+        "assurance": assurance_mode,
+        "reviewer_count": len(seat_names),
+        "required_seats": len(seat_names),
+        "ready_seats": sum(1 for row in rows if row.get("state") == "ready"),
         "root": str(base),
         "roster": _display(roster_path, base),
         "keys_dir": _display(keys_path, base),
@@ -1050,6 +1288,9 @@ def reviewer_status(
             )
             document["overall_state"] = overall_state
             document["ready"] = overall_state == "ready"
+            document["ready_seats"] = sum(
+                1 for row in rows if row.get("state") == "ready"
+            )
             document["registry_candidate"]["signed"] = registry_signed
             if document["exit_code"] != 2:
                 document["exit_code"] = (
@@ -1122,7 +1363,9 @@ def _write_candidate(
     candidate = document["registry_candidate"]
     if not document["valid"]:
         candidate["written"] = False
-        candidate["reason"] = "three complete, valid reviewer seats are required"
+        candidate["reason"] = _seat_requirement_message(
+            len(document.get("seats") or SEATS)
+        )
         return
     if registry_path.exists() and registry_path.is_symlink():
         document["exit_code"] = 2
@@ -1210,6 +1453,12 @@ def add_reviewer(
     base = _root(root)
     name = _agent_name(agent)
     seat_name = _seat_name(seat)
+    configured = _configured_seat_configuration(base)
+    if configured is not None and seat_name not in configured[1]:
+        _fail(
+            f"seat {seat_name!r} is not in the configured reviewer seat set: "
+            + ", ".join(configured[1])
+        )
     values = {
         "seat": seat_name,
         "principal": _required_text(principal, "principal"),
@@ -1278,6 +1527,8 @@ def add_reviewer(
         "generated": generated,
         "roster": _display(roster_path, base),
         "key": _display(target, base),
+        "assurance": status.get("assurance"),
+        "reviewer_count": status.get("reviewer_count"),
         "complete": status["complete"],
         "valid": status["valid"],
         "warnings": status["warnings"],
@@ -1335,8 +1586,13 @@ def render_status(document: Mapping[str, Any]) -> str:
 
 __all__ = [
     "ADD_SCHEMA",
+    "ASSURANCE_LEVELS",
+    "ASSURANCE_SEAT_COUNTS",
+    "ASSURANCE_SEATS",
     "BINDING_FIELDS",
+    "DEFAULT_ASSURANCE",
     "DEFAULT_KEYS_DIR",
+    "DUAL_SEATS",
     "REGISTRY_RELATIVE",
     "ROSTER_RELATIVE",
     "SEATS",
@@ -1344,7 +1600,11 @@ __all__ = [
     "ReviewerOnboardingError",
     "ReviewerToolError",
     "add_reviewer",
+    "build_reviewer_plan",
     "key_id",
+    "normalize_assurance",
+    "plan_assurance",
     "render_status",
+    "reviewer_setup",
     "reviewer_status",
 ]

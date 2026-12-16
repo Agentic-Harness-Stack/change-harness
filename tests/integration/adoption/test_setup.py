@@ -195,5 +195,49 @@ class SetupTests(unittest.TestCase):
                 build_setup(bad, root=tmp)
 
 
+class DualSeatSetupTests(unittest.TestCase):
+    def test_dual_setup_plan_writes_two_seat_plan_and_config(self) -> None:
+        dual = plan(assurance="dual")
+        dual["reviewers"] = dual["reviewers"][:2]
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_setup(dual, root=tmp, write=True)
+
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["assurance"], "dual")
+            self.assertEqual(result["reviewer_count"], 2)
+            self.assertIn(
+                "two reviewer public keys and runner owners",
+                result["external_actions"],
+            )
+            config = (Path(tmp) / "change-harness.candidate.yaml").read_text()
+            self.assertIn("assurance: dual", config)
+            self.assertIn("primary_reviewer:", config)
+            self.assertIn("adversarial_reviewer:", config)
+            self.assertNotIn("contracts_reviewer:", config)
+            written = json.loads(
+                (Path(tmp) / ".change-harness" / "reviewer-plan.json").read_text()
+            )
+            self.assertEqual(written["assurance"], "dual")
+            self.assertEqual(written["reviewer_count"], 2)
+            self.assertEqual(
+                [row["seat"] for row in written["seats"]],
+                ["primary_reviewer", "adversarial_reviewer"],
+            )
+            setup = (Path(tmp) / "SETUP.md").read_text()
+            self.assertIn("Assurance: `dual` (2 reviewer seats)", setup)
+            self.assertNotIn("contracts_reviewer", setup)
+
+    def test_dual_setup_plan_rejects_bad_counts_and_single_assurance(self) -> None:
+        cases = (
+            plan(assurance="dual"),
+            plan(assurance="dual", reviewers=plan()["reviewers"][:1]),
+            plan(assurance="single"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for value in cases:
+                with self.subTest(plan=value), self.assertRaises(SetupError):
+                    build_setup(value, root=tmp)
+
+
 if __name__ == "__main__":
     unittest.main()
