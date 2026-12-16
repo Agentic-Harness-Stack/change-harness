@@ -219,6 +219,7 @@ class GitHubAppManifest:
             "redirect_url": self.redirect_url,
             "setup_url": self.setup_url,
             "public": self.public,
+            "hook_attributes": {"url": self.homepage_url, "active": False},
             "default_permissions": dict(self.permissions),
             "default_events": [],
             "request_oauth_on_install": False,
