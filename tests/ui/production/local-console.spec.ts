@@ -397,8 +397,11 @@ test.describe("real local console", () => {
     await expect(page.getByRole("heading", { name: "凭据与轮换" })).toBeVisible();
     await expect(page.locator('input[type="password"], textarea')).toHaveCount(0);
 
-    await page.getByRole("button", { name: "交接命令", exact: true }).click();
+    await expect(page.locator(".seat-grid .seat")).toHaveCount(3);
+    await page.getByRole("button", { name: "注册 Reviewer 公钥", exact: true }).click();
     await expect(page.locator("#drawer")).toBeVisible();
+    await expect(page.locator("#drawer")).not.toContainText("ch reviewer setup");
+    await expect(page.locator("#drawer")).not.toContainText("ch reviewer add");
     await page.keyboard.press("Escape");
     await expect(page.locator("#drawer")).toBeHidden();
   });

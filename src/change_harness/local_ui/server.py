@@ -11,8 +11,10 @@ Design constraints:
   filesystem;
 * repository views are read-only. Safe writes are the loopback workspace
   registry (``POST /api/v1/workspace/repos`` / ``active``), an explicitly
-  previewed local scaffold (``POST .../actions/scaffold``), and non-secret App
-  registration entries in ``root/apps.yaml`` (``POST .../actions/apps``); all
+  previewed local scaffold (``POST .../actions/scaffold``), non-secret App
+  registration entries in ``root/apps.yaml`` (``POST .../actions/apps``),
+  secret-free setup candidates (``POST .../actions/setup``), and reviewer
+  plans plus public-key roster entries (``POST .../actions/reviewers``); all
   require the bearer token, a same-origin request, ``application/json``, and a
   bounded body. Every write additionally requires the short-lived HMAC
   ``preview_token`` returned by its preview, bound to the repo and the
@@ -78,9 +80,12 @@ from .api import (
     resolve_ci_binding_action,
     SetupActionError,
     issue_preview_token,
+    preview_reviewer_action,
     preview_setup_action,
+    reviewer_preview_plan,
     setup_preview_plan,
     verify_preview_token,
+    write_reviewer_action,
     write_setup_action,
 )
 from .workspace import RepoEntry, Workspace, WorkspaceError
@@ -96,7 +101,7 @@ REPO_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance|ci-binding))?$"
 )
 ACTION_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding)$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding|reviewers)$"
 )
 IDENTITY_BEGIN_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/begin$"
@@ -443,6 +448,8 @@ class UiHandler(BaseHTTPRequestHandler):
                 self._post_apps(action.group(1))
             elif action.group(2) == "ci-binding":
                 self._post_ci_binding(action.group(1))
+            elif action.group(2) == "reviewers":
+                self._post_reviewers(action.group(1))
             else:
                 self._post_scaffold(action.group(1))
             return
@@ -1103,6 +1110,137 @@ class UiHandler(BaseHTTPRequestHandler):
         try:
             document = write_setup_action(
                 entry, context, body.get("plan"), force=force
+            )
+        except SetupActionError as exc:
+            if exc.partial_write:
+                error_body = self._error(exc.code, exc.message)
+                error_body["partial_write"] = True
+                error_body["written"] = list(exc.written)
+                error_body["writes_repository"] = True
+                self._send_json(HTTPStatus.CONFLICT, error_body)
+            else:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(exc.code, exc.message),
+                )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
+    def _post_reviewers(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or not isinstance(body.get("preview"), bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.reviewer.invalid_preview",
+                    "reviewer preview must be a JSON boolean",
+                ),
+            )
+            return
+        preview = bool(body["preview"])
+        force = body.get("force", False)
+        if not isinstance(force, bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.reviewer.invalid_force", "force must be a JSON boolean"
+                ),
+            )
+            return
+        for key in body:
+            key_text = str(key)
+            if key_text in {"preview", "force", "plan", "public_keys", "preview_token"}:
+                continue
+            lowered = key_text.lower()
+            if any(
+                marker in lowered
+                for marker in ("private", "secret", "password", "credential")
+            ):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.reviewer.secret_material",
+                        "reviewer registration never accepts private or secret material",
+                    ),
+                )
+                return
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.reviewer.invalid",
+                    "unsupported reviewer registration request fields",
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        context = build_context(Path(entry.path), entry.full_name)
+        try:
+            document, normalized_plan, normalized_keys = preview_reviewer_action(
+                entry,
+                context,
+                body.get("plan"),
+                body.get("public_keys"),
+                force=force,
+            )
+        except SetupActionError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        if preview:
+            token, expires_at = issue_preview_token(
+                self.ui_server.preview_secret,
+                entry.repo_id,
+                reviewer_preview_plan(normalized_plan, normalized_keys, force=force),
+            )
+            document["preview_token"] = token
+            document["preview_expires_at"] = expires_at
+            self._send_json(HTTPStatus.OK, document)
+            return
+        supplied = body.get("preview_token")
+        if not isinstance(supplied, str) or not supplied:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.action.preview_required",
+                    "confirming a reviewer registration write requires a preview token; run preview first",
+                ),
+            )
+            return
+        try:
+            verify_preview_token(
+                self.ui_server.preview_secret,
+                supplied,
+                entry.repo_id,
+                reviewer_preview_plan(normalized_plan, normalized_keys, force=force),
+            )
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        try:
+            document = write_reviewer_action(
+                entry,
+                context,
+                body.get("plan"),
+                body.get("public_keys"),
+                force=force,
             )
         except SetupActionError as exc:
             if exc.partial_write:
