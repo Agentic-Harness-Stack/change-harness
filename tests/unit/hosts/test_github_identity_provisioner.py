@@ -183,6 +183,20 @@ class ManifestTests(unittest.TestCase):
             dict(MERGER_APP_PERMISSIONS),
         )
 
+    def test_long_repository_name_is_shortened_below_github_limit(self) -> None:
+        request = IdentityRequest(
+            role="adjudicator",
+            repository="ralf003/PPTForge",
+            owner="ralf003",
+            owner_kind="user",
+            redirect_uri=REDIRECT,
+        )
+        manifest = build_github_manifest("adjudicator", request, state="s" * 32)
+        self.assertLessEqual(len(manifest.name), 34)
+        self.assertEqual(manifest.name, "PPTForge-ch-adjudicator")
+        payload = manifest.to_payload()
+        self.assertEqual(payload["url"], "https://github.com/ralf003/PPTForge")
+
     def test_manifest_payload_is_prefilled_and_has_no_webhook(self) -> None:
         manifest = build_github_manifest(
             "adjudicator", identity_request("adjudicator"), state="s" * 32

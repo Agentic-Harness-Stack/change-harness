@@ -555,7 +555,7 @@ class IdentityRequest:
             )
         if self.app_name is not None:
             object.__setattr__(
-                self, "app_name", _text(self.app_name, "app_name", max_length=100)
+                self, "app_name", _text(self.app_name, "app_name", max_length=34)
             )
 
 
@@ -638,7 +638,7 @@ class ConsentTransaction:
             object.__setattr__(self, "owner_kind", owner_kind)
         if self.app_name is not None:
             object.__setattr__(
-                self, "app_name", _text(self.app_name, "app_name", max_length=100)
+                self, "app_name", _text(self.app_name, "app_name", max_length=34)
             )
         secret_refs: dict[str, SecretReference] = {}
         for key, reference in self.secret_refs.items():
