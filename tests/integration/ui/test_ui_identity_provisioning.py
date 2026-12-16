@@ -151,6 +151,27 @@ class _ServerBase(unittest.TestCase):
         self.server.shutdown()
         self.thread.join(timeout=3)
 
+    def _restart_server(self) -> None:
+        old_server = self.server
+        self._stop()
+        old_server.server_close()
+        transport = FakeGitHubTransport()
+        server = ui_server.create_server(
+            self.root,
+            REPO_SLUG,
+            port=0,
+            token=TOKEN,
+            workspace_path=self.workspace_path,
+            identity_state_dir=self.state_dir,
+            identity_transport=transport,
+        )
+        self.server = server
+        self.transport = transport
+        self.addCleanup(server.server_close)
+        self.thread = threading.Thread(target=server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = server.server_address[1]
+
     def request(
         self,
         path: str,
@@ -433,6 +454,74 @@ class IdentityProvisioningFlowTests(_ServerBase):
         )
         self.assertEqual(status, 400)
         self.assertEqual(json.loads(body)["error"]["code"], "ui.identity.state_invalid")
+
+    def test_inflight_manifest_and_install_transactions_survive_restart(self) -> None:
+        started = self.begin("adjudicator")
+        state = parse_qs(urlsplit(started["consent_url"]).query)["state"][0]
+        consent_dir = self.state_dir / "consents"
+        self.assertEqual(stat.S_IMODE(consent_dir.stat().st_mode), 0o700)
+        manifest_files = sorted(consent_dir.glob("consent-*.json"))
+        self.assertEqual(len(manifest_files), 1)
+        self.assertEqual(stat.S_IMODE(manifest_files[0].stat().st_mode), 0o600)
+
+        self._restart_server()
+        card = self.setup_document()["identity"]["apps"][0]
+        self.assertEqual(card["status"], "consent_pending")
+        self.assertTrue(card["pending_callback"])
+        self.assertEqual(card["next_action"]["kind"], "external")
+        self.assertEqual(card["next_action"]["url"], started["consent_url"])
+
+        status, headers, body = self.callback(
+            {"code": "restart-code", "state": state}
+        )
+        self.assertEqual(status, 302, body)
+        self.assertIn(f"/#/r/{self.repo_id}/setup?step=identity", headers["Location"])
+        card = self.setup_document()["identity"]["apps"][0]
+        self.assertEqual(card["status"], "created")
+        self.assertTrue(card["pending_callback"])
+        self.assertEqual(card["next_action"]["label"], "打开 GitHub 完成安装")
+        self.assertIn("installations/new?state=", card["next_action"]["url"])
+
+        install_files = sorted(consent_dir.glob("consent-*.json"))
+        self.assertEqual(len(install_files), 1)
+        self.assertEqual(stat.S_IMODE(install_files[0].stat().st_mode), 0o600)
+        install_text = install_files[0].read_text(encoding="utf-8")
+        for marker in (*ADJUDICATOR_SECRETS, *MERGER_SECRETS):
+            self.assertNotIn(marker, install_text)
+            self.assertNotIn(marker, self.identity_state_text())
+            self.assertNotIn(marker, (self.root / "root" / "apps.yaml").read_text())
+
+        self._restart_server()
+        card = self.setup_document()["identity"]["apps"][0]
+        self.assertEqual(card["status"], "created")
+        self.assertTrue(card["pending_callback"])
+
+        status, headers, body = self.callback(
+            {
+                "installation_id": "99999",
+                "setup_action": "install",
+                "state": state,
+            }
+        )
+        self.assertEqual(status, 302, body)
+        self.assertIn(f"/#/r/{self.repo_id}/setup?step=identity", headers["Location"])
+        card = self.setup_document()["identity"]["apps"][0]
+        self.assertEqual(card["status"], "installed")
+        self.assertFalse(card["pending_callback"])
+        self.assertEqual(self.apps()[0]["installation_id"], 99999)
+        self.assertEqual(sorted(consent_dir.glob("consent-*.json")), [])
+
+        self._restart_server()
+        status, _headers, body = self.callback(
+            {
+                "installation_id": "99999",
+                "setup_action": "install",
+                "state": state,
+            }
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"]["code"], "ui.identity.state_invalid")
+        self.assertNotIn(state, body.decode("utf-8", "replace"))
 
     def test_merger_role_uses_distinct_permissions_secrets_and_record(self) -> None:
         started = self.begin("merger")

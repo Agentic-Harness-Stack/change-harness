@@ -14,6 +14,7 @@ permissions, private keys, or tokens.
 > Tests: `tests/unit/hosts/test_identity_provisioner.py`,
 > `test_github_identity_provisioner.py`,
 > `test_gitlab_gerrit_identity_contracts.py`,
+> `tests/unit/test_local_ui_identity_consent.py`,
 > `tests/integration/ui/test_ui_identity_provisioning.py`,
 > `tests/ui/production/identity-wizard.spec.ts`.
 
@@ -161,7 +162,7 @@ installation ID, permission-table, private-key, or token inputs.
 | Auto-record | On `created`/`installed` callbacks the server atomically records non-secret slug/App ID/installation ID into `root/apps.yaml`; placeholders and `installation_id: 0` are never counted as installed. |
 | Installation | The `created` result carries the GitHub install URL and a blocker; the UI turns it into `打开 GitHub 完成安装`. The human Install click is explicit because GitHub has no install API. |
 | Verification | Without an injected signer/installation-token inspector, install callback stops at `installed` with a blocker. The UI shows `已安装，未验证权限` and never `已验证` or `已受保护`. |
-| Non-secret state | `LocalIdentityService` persists only `IdentityResult` documents under the per-user state directory. Pending consent transactions and S256 verifiers stay process-local; a restart invalidates in-flight callbacks and the UI asks the user to recreate the identity. |
+| Local state | `LocalIdentityService` persists non-secret `IdentityResult` documents under the per-user state directory and one-time consent transactions under its `consents/` subdirectory. `LocalConsentStore` writes one JSON file per state (filename hashed from the state, directory `0700`, file `0600`) with temp-file + `fsync` + atomic replace. The S256 verifier lives only in that protected record, never in logs, results, or `identity-*.json` files, and no private key or token material is written there. TTL and one-time consumption are enforced on callback; expired records are pruned on startup/read/write and corrupt records fail closed. A console restart therefore preserves in-flight manifest/install callbacks until they expire or are consumed. |
 | Secret storage | `LocalSecretStore` writes credential material outside the checkout under the state directory with `0600` files, keyed by hashed reference names. Responses, state files, and `root/apps.yaml` carry references only; tests assert marker strings never leak. |
 
 Local-only limitation: this HEAD has no OS keychain/vault integration in the
