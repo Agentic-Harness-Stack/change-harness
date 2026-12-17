@@ -288,6 +288,9 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     await page.locator("#reviewer-assurance").selectOption("dual");
     await expect(page.locator(".reviewer-registration-seat")).toHaveCount(2);
     await fillDualReviewerSeats(page);
+    await page.locator("#reviewer-register-0-runner_location").selectOption("remote");
+    await page.locator("#reviewer-register-1-runner_location").selectOption("remote");
+    await expect(page.locator("#reviewer-register-0-public_key")).toBeVisible();
 
     await page.locator("#reviewer-register-0-public_key").fill(PUBLIC_KEY_A);
     await page
@@ -620,6 +623,8 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     await page.locator("#reviewer-assurance").selectOption("dual");
     await expect(page.locator(".reviewer-registration-seat")).toHaveCount(2);
     await fillDualReviewerSeats(page);
+    await page.locator("#reviewer-register-0-runner_location").selectOption("remote");
+    await expect(page.locator("#reviewer-register-0-public_key")).toBeVisible();
 
     const requests: string[] = [];
     page.on("request", (request) => {
@@ -720,17 +725,19 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       "vendor-managed"
     );
     await expect(page.locator("#reviewer-register-0-execution")).toHaveValue("http-json");
-    await expect(page.locator("#reviewer-register-0-runner_location")).toHaveValue(
-      "remote"
-    );
-    await expect(page.locator("#reviewer-register-0-keygen-actions")).toBeHidden();
-    await expect(page.locator("#reviewer-register-0-remote-invite")).toBeVisible();
+    await expect(page.locator("#reviewer-register-0-runner_location")).toHaveValue("local");
+    await expect(page.locator("#reviewer-register-0-keygen-actions")).toBeVisible();
+    await expect(page.locator("#reviewer-register-0-remote-invite")).toBeHidden();
     await expect(page.locator("#reviewer-register-0-provider-hint")).toContainText(
       "模型由供应商管理"
     );
     await expect(page.locator("#reviewer-register-0-provider-hint")).toContainText(
       "安全输入/keyring"
     );
+
+    await page.locator("#reviewer-register-0-runner_location").selectOption("remote");
+    await expect(page.locator("#reviewer-register-0-keygen-actions")).toBeHidden();
+    await expect(page.locator("#reviewer-register-0-remote-invite")).toBeVisible();
 
     await page.locator("#reviewer-register-0-provider").selectOption("raw-model-api");
     await expect(page.locator("#reviewer-register-0-provider")).toHaveValue("raw-model-api");
@@ -750,8 +757,8 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     await expect(page.locator("#reviewer-register-0-vendor")).toHaveValue("openclaw");
     await expect(page.locator("#reviewer-register-0-framework")).toHaveValue("openclaw");
     await expect(page.locator("#reviewer-register-0-keygen-actions")).toBeVisible();
-    await expect(page.locator("#reviewer-register-1-remote-invite")).toBeVisible();
-    await expect(page.locator("#reviewer-register-1-keygen-actions")).toBeHidden();
+    await expect(page.locator("#reviewer-register-1-remote-invite")).toBeHidden();
+    await expect(page.locator("#reviewer-register-1-keygen-actions")).toBeVisible();
   });
 
   test("default triple identity reviewer form stays three seats with triple-only human options", async ({
