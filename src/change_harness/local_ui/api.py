@@ -2574,10 +2574,6 @@ REVIEWER_SEAT_TITLES = {
     "adversarial_reviewer": "对抗 reviewer",
     "contracts_reviewer": "契约 reviewer",
 }
-REVIEWER_DUAL_SEAT_LABELS = {
-    "primary_reviewer": "Kilo",
-    "adversarial_reviewer": "WorkBuddy",
-}
 REVIEWER_ACTION_SCHEMA = "change-harness/ui-reviewer-action/v0.1"
 REVIEWER_PLAN_KEYS = frozenset(
     {"schema", "assurance", "reviewer_count", "seat_count", "target_risk", "seats"}
@@ -2600,8 +2596,6 @@ REVIEWER_PUBLIC_KEY_ENTRY_KEYS = frozenset({"seat", "public_key"})
 
 
 def _reviewer_seat_label(seat: str, assurance: str) -> str:
-    if assurance == "dual":
-        return REVIEWER_DUAL_SEAT_LABELS.get(seat, REVIEWER_SEAT_TITLES.get(seat, seat))
     return REVIEWER_SEAT_TITLES.get(seat, seat)
 
 

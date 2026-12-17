@@ -9,7 +9,7 @@ import {
 } from "../fixtures/production";
 import type { Page } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 const HARNESS_SHA = "470e1acde88d98d232dc057356bd5a8f6381e967";
@@ -88,7 +88,7 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     await fixture?.stop();
   });
 
-  test("default triple compatibility and explicit dual selector with two automated Kilo/WorkBuddy seats", async ({
+  test("default triple compatibility and explicit dual selector with provider-selectable automated seats", async ({
     page
   }) => {
     await openPrepareStep(page, fixture.ready.url);
@@ -100,7 +100,7 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       "triple · 3 个评审席（默认）"
     );
     await expect(setupAssurance.locator("option").nth(1)).toHaveText(
-      "dual · 2 个自动评审席（Kilo / WorkBuddy）"
+      "dual · 2 个自动评审席（provider 可选）"
     );
     await expect(page.locator("#setup-plan-form")).toContainText("single 未受支持");
     await expect(page.locator("#setup-plan-form")).toContainText("R1/pilot");
@@ -115,18 +115,35 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     await setupAssurance.selectOption("dual");
     await expect(page.locator(".setup-seat")).toHaveCount(2);
     const dualSeats = page.locator(".setup-seat");
-    await expect(dualSeats.nth(0).locator("legend")).toHaveText("Kilo · primary_reviewer");
-    await expect(dualSeats.nth(1).locator("legend")).toHaveText(
-      "WorkBuddy · adversarial_reviewer"
+    await expect(dualSeats.nth(0).locator("legend")).toHaveText(
+      "主评审 · primary_reviewer"
     );
-    await expect(dualSeats.nth(0)).toContainText("Kilo");
-    await expect(dualSeats.nth(1)).toContainText("WorkBuddy");
+    await expect(dualSeats.nth(1).locator("legend")).toHaveText(
+      "对抗评审 · adversarial_reviewer"
+    );
     await expect(dualSeats.nth(0)).toContainText("不会自动创建 human 或 import 席位");
+    await expect(page.locator("#setup-reviewer-0-provider")).toHaveValue("local-agent");
+    await expect(page.locator("#setup-reviewer-1-provider")).toHaveValue(
+      "vendor-managed-agent"
+    );
+    await expect(page.locator("#setup-reviewer-0-runner_location")).toHaveValue("local");
+    await expect(page.locator("#setup-reviewer-1-runner_location")).toHaveValue("remote");
+    await expect(page.locator("#setup-reviewer-0-agent")).toHaveValue(
+      "local-agent-primary"
+    );
+    await expect(page.locator("#setup-reviewer-1-agent")).toHaveValue(
+      "vendor-agent-adversarial"
+    );
+    await expect(page.locator("#setup-reviewer-0-execution")).toHaveValue("command");
+    await expect(page.locator("#setup-reviewer-1-execution")).toHaveValue("http-json");
     for (const index of [0, 1]) {
-      await expect(page.locator(`#setup-reviewer-${index}-agent`)).toHaveValue(
-        index === 0 ? "kilo" : "workbuddy"
-      );
-      await expect(page.locator(`#setup-reviewer-${index}-execution`)).toHaveValue("command");
+      const providerOptions = page.locator(`#setup-reviewer-${index}-provider option`);
+      await expect(providerOptions).toContainText([
+        "本地 / 自托管 Agent 框架",
+        "Kilo CLI（本机 Agent 框架模板）",
+        "供应商托管 Agent API",
+        "Raw-model API（base URL + model + key；低保障 / 可选，非 Agent 框架）"
+      ]);
       await expect(page.locator(`#setup-reviewer-${index}-execution option`)).toHaveText([
         "命令（自动评审）",
         "HTTP JSON（自动评审）"
@@ -170,15 +187,18 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       "adversarial_reviewer"
     ]);
     expect(previewPlan.reviewers.map((item) => item.agent)).toEqual(["kilo", "workbuddy"]);
-    expect(previewPlan.reviewers.every((item) => item.execution === "command")).toBe(true);
+    expect(previewPlan.reviewers.map((item) => item.execution)).toEqual([
+      "command",
+      "http-json"
+    ]);
     expect(
       requests.some((body) => body.preview === false),
       "preview must not trigger a write"
     ).toBe(false);
     const drawer = page.locator("#drawer");
-    await expect(drawer).toContainText("2 个自动评审席（Kilo / WorkBuddy）");
-    await expect(drawer).toContainText("Kilo · primary_reviewer");
-    await expect(drawer).toContainText("WorkBuddy · adversarial_reviewer");
+    await expect(drawer).toContainText("2 个自动评审席（Provider 可选）");
+    await expect(drawer).toContainText("主评审 · primary_reviewer");
+    await expect(drawer).toContainText("对抗评审 · adversarial_reviewer");
     await expect(drawer).toContainText("C0 在 dual 模式下受阻");
     await expect(drawer).toContainText("候选写入不代表 R2 或保护已启用");
     await expect(drawer).not.toContainText("ch reviewer setup");
@@ -202,15 +222,25 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     await expect(page.locator(".reviewer-registration-seat")).toHaveCount(2);
     const reviewerSeats = page.locator(".reviewer-registration-seat");
     await expect(reviewerSeats.nth(0).locator("legend")).toHaveText(
-      "Kilo · primary_reviewer"
+      "主评审 · primary_reviewer"
     );
     await expect(reviewerSeats.nth(1).locator("legend")).toHaveText(
-      "WorkBuddy · adversarial_reviewer"
+      "对抗评审 · adversarial_reviewer"
     );
-    await expect(page.locator("#reviewer-register-0-agent")).toHaveValue("kilo");
-    await expect(page.locator("#reviewer-register-1-agent")).toHaveValue("workbuddy");
-    await expect(page.locator("#reviewer-register-0-execution")).toHaveValue("http-json");
-    await expect(page.locator("#reviewer-register-1-execution")).toHaveValue("command");
+    await expect(page.locator("#reviewer-register-0-provider")).toHaveValue("local-agent");
+    await expect(page.locator("#reviewer-register-1-provider")).toHaveValue(
+      "vendor-managed-agent"
+    );
+    await expect(page.locator("#reviewer-register-0-runner_location")).toHaveValue("local");
+    await expect(page.locator("#reviewer-register-1-runner_location")).toHaveValue("remote");
+    await expect(page.locator("#reviewer-register-0-agent")).toHaveValue(
+      "local-agent-primary"
+    );
+    await expect(page.locator("#reviewer-register-1-agent")).toHaveValue(
+      "vendor-agent-adversarial"
+    );
+    await expect(page.locator("#reviewer-register-0-execution")).toHaveValue("command");
+    await expect(page.locator("#reviewer-register-1-execution")).toHaveValue("http-json");
     for (const index of [0, 1]) {
       await expect(page.locator(`#reviewer-register-${index}-execution option`)).toHaveText([
         "命令（自动评审）",
@@ -222,11 +252,28 @@ test.describe("dual-seat reviewer onboarding UI", () => {
         "工具托管"
       ]);
     }
+    await expect(page.locator("#reviewer-register-0-keygen-actions")).toBeVisible();
+    await expect(page.locator("#reviewer-register-1-keygen-actions")).toBeHidden();
+    await expect(page.locator("#reviewer-register-0-remote-invite")).toBeHidden();
+    await expect(page.locator("#reviewer-register-1-remote-invite")).toBeVisible();
+    await expect(page.locator("#reviewer-register-1-remote-invite-payload")).toHaveValue(
+      /seat=adversarial_reviewer/
+    );
+    const providerOptions = page.locator("#reviewer-register-0-provider option");
+    await expect(providerOptions).toContainText([
+      "本地 / 自托管 Agent 框架",
+      "Kilo CLI（本机 Agent 框架模板）",
+      "OpenClaw（本机 Agent 框架模板）",
+      "Hermes（本机 Agent 框架模板）",
+      "供应商托管 Agent API",
+      "Kilo Cloud（供应商托管 Agent 模板）",
+      "WorkBuddy Managed Agent（供应商托管 Agent 模板）",
+      "Raw-model API（base URL + model + key；低保障 / 可选，非 Agent 框架）",
+      "自定义适配器"
+    ]);
     await expect(page.locator(".reviewer-registration-form .reviewer-c0-blocked")).toContainText(
       "C0 在 dual 模式下受阻"
     );
-    await expect(page.locator(".reviewer-registration-seat-list")).toContainText("Kilo");
-    await expect(page.locator(".reviewer-registration-seat-list")).toContainText("WorkBuddy");
     await expect(page.locator('.identity-wizard input[type="password"]')).toHaveCount(0);
     await expect(page.locator("#reviewer-register-0-public_key")).toBeVisible();
     await expect(page.locator("#reviewer-register-0-public_key_file")).toHaveAttribute(
@@ -283,8 +330,8 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       "adversarial_reviewer"
     ]);
     expect(previewPlan.seats.map((item) => item.agent)).toEqual(["kilo", "workbuddy"]);
-    expect(previewPlan.seats[0].execution).toBe("http-json");
-    expect(previewPlan.seats[1].execution).toBe("command");
+    expect(previewPlan.seats[0].execution).toBe("command");
+    expect(previewPlan.seats[1].execution).toBe("http-json");
     const publicKeys = requests[0].public_keys as Array<{
       seat: string;
       public_key: string;
@@ -296,9 +343,9 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     const root = fixture.ready.root as string;
     expect(existsSync(path.join(root, ".change-harness", "reviewer-plan.json"))).toBe(false);
     const drawer = page.locator("#drawer");
-    await expect(drawer).toContainText("2 个自动评审席（Kilo / WorkBuddy）");
-    await expect(drawer).toContainText("Kilo · primary_reviewer");
-    await expect(drawer).toContainText("WorkBuddy · adversarial_reviewer");
+    await expect(drawer).toContainText("2 个自动评审席（Provider 可选）");
+    await expect(drawer).toContainText("主评审 · primary_reviewer");
+    await expect(drawer).toContainText("对抗评审 · adversarial_reviewer");
     await expect(drawer).toContainText(keyId(PUBLIC_KEY_A));
     await expect(drawer).toContainText(keyId(PUBLIC_KEY_B));
     await expect(drawer).toContainText("C0 在 dual 模式下受阻");
@@ -373,6 +420,203 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     }
   });
 
+  test("generates per-seat reviewer keys, autofills public keys, shows status, and never exposes private keys", async ({
+    page
+  }) => {
+    await openIdentityStep(page, fixture.ready.url);
+    await page.locator("#reviewer-assurance").selectOption("dual");
+    await expect(page.locator(".reviewer-registration-seat")).toHaveCount(2);
+
+    const details = page.locator(
+      ".reviewer-registration-seat details.reviewer-seat-advanced"
+    );
+    await expect(details).toHaveCount(2);
+    for (let index = 0; index < 2; index += 1) {
+      expect(
+        await details.nth(index).evaluate((node) => (node as HTMLDetailsElement).open)
+      ).toBe(false);
+    }
+    await expect(page.locator('.identity-wizard input[type="password"]')).toHaveCount(0);
+    await expect(page.locator('[data-private-key-input]')).toHaveCount(0);
+
+    const keygenRequests: Array<Record<string, unknown>> = [];
+    const reviewerRequests: Array<Record<string, unknown>> = [];
+    const reviewerBodies: string[] = [];
+    page.on("request", (request) => {
+      if (!request.url().includes("/actions/") || request.method() !== "POST") return;
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      if (request.url().includes("/actions/reviewer-keygen")) keygenRequests.push(body);
+      if (request.url().includes("/actions/reviewers")) {
+        reviewerRequests.push(body);
+        reviewerBodies.push(request.postData() ?? "");
+      }
+    });
+    const keygenResponse = async () =>
+      page.waitForResponse(
+        (response) =>
+          response.url().includes("/actions/reviewer-keygen") &&
+          response.request().method() === "POST"
+      );
+
+    await expect(page.locator("#reviewer-register-1-keygen-actions")).toBeHidden();
+    await expect(page.locator("#reviewer-register-1-remote-invite")).toBeVisible();
+    await page.locator("#reviewer-register-1-runner_location").selectOption("local");
+    await expect(page.locator("#reviewer-register-1-remote-invite")).toBeHidden();
+    await expect(page.locator("#reviewer-register-1-keygen-actions")).toBeVisible();
+    const keygen0 = page.locator("#reviewer-register-0-keygen");
+    await expect(keygen0).toHaveText("生成本机 reviewer 密钥");
+    await expect(keygen0).toBeVisible();
+
+    const firstResponsePromise = keygenResponse();
+    await keygen0.click();
+    const firstResponse = await firstResponsePromise;
+    expect(firstResponse.status()).toBe(200);
+    const firstBody = (await firstResponse.json()) as Record<string, unknown>;
+    expect(Object.keys(firstBody).sort()).toEqual(["key_id", "public_key", "status"]);
+    expect(firstBody.status).toBe("generated");
+    expect(JSON.stringify(firstBody)).not.toContain("PRIVATE KEY");
+    await expect(page.locator("#reviewer-register-0-public_key")).toHaveValue(
+      /^-----BEGIN PUBLIC KEY-----\n/
+    );
+    const status0 = page.locator("#reviewer-register-0-keygen-status");
+    await expect(status0).toBeVisible();
+    await expect(status0).toHaveText("公钥已生成（私钥由本机 SecretStore 保管，不显示）");
+    await expect(page.locator("#reviewer-register-0-keygen-replace-wrap")).toBeVisible();
+    await expect(page.locator("#reviewer-register-0-key-status")).toContainText(
+      "公钥已生成"
+    );
+    expect(keygenRequests).toHaveLength(1);
+    expect(keygenRequests[0]).toEqual({ seat: "primary_reviewer", replace: false });
+    expect(
+      await details.nth(0).evaluate((node) => (node as HTMLDetailsElement).open)
+    ).toBe(false);
+
+    await keygen0.click();
+    await expect(page.locator("#reviewer-register-0-keygen-error")).toContainText(
+      "确认替换/轮换"
+    );
+    expect(keygenRequests).toHaveLength(1);
+
+    await page.locator("#reviewer-register-0-keygen-replace").check();
+    const replaceResponsePromise = keygenResponse();
+    await keygen0.click();
+    const replaceResponse = await replaceResponsePromise;
+    expect(replaceResponse.status()).toBe(200);
+    const replaceBody = (await replaceResponse.json()) as Record<string, unknown>;
+    expect(Object.keys(replaceBody).sort()).toEqual(["key_id", "public_key", "status"]);
+    expect(replaceBody.status).toBe("replaced");
+    expect(JSON.stringify(replaceBody)).not.toContain("PRIVATE KEY");
+    await expect.poll(() => keygenRequests.length).toBe(2);
+    expect(keygenRequests[1]).toEqual({ seat: "primary_reviewer", replace: true });
+    await expect(status0).toHaveText("公钥已生成（私钥由本机 SecretStore 保管，不显示）");
+
+    const secondResponsePromise = keygenResponse();
+    await page.locator("#reviewer-register-1-keygen").click();
+    const secondResponse = await secondResponsePromise;
+    expect(secondResponse.status()).toBe(200);
+    const secondBody = (await secondResponse.json()) as Record<string, unknown>;
+    expect(Object.keys(secondBody).sort()).toEqual(["key_id", "public_key", "status"]);
+    expect(secondBody.status).toBe("generated");
+    await expect.poll(() => keygenRequests.length).toBe(3);
+    expect(keygenRequests[2]).toEqual({ seat: "adversarial_reviewer", replace: false });
+    await expect(page.locator("#reviewer-register-1-keygen-status")).toHaveText(
+      "公钥已生成（私钥由本机 SecretStore 保管，不显示）"
+    );
+
+    const pub0 = await page.locator("#reviewer-register-0-public_key").inputValue();
+    const pub1 = await page.locator("#reviewer-register-1-public_key").inputValue();
+    const agent0 = await page
+      .locator("#reviewer-register-0-agent")
+      .evaluate((node) => (node as HTMLInputElement).value);
+    const agent1 = await page
+      .locator("#reviewer-register-1-agent")
+      .evaluate((node) => (node as HTMLInputElement).value);
+    expect(pub0).toMatch(/^-----BEGIN PUBLIC KEY-----\n/);
+    expect(pub1).toMatch(/^-----BEGIN PUBLIC KEY-----\n/);
+    expect(pub0).toBe(String(replaceBody.public_key));
+    expect(pub1).toBe(String(secondBody.public_key));
+    expect(pub0).not.toBe(pub1);
+    expect(keyId(pub0)).toBe(String(replaceBody.key_id));
+    expect(keyId(pub1)).toBe(String(secondBody.key_id));
+    expect(JSON.stringify(keygenRequests)).not.toContain("PRIVATE KEY");
+    expect(JSON.stringify([firstBody, replaceBody, secondBody])).not.toContain(
+      "PRIVATE KEY"
+    );
+    for (let index = 0; index < 2; index += 1) {
+      expect(
+        await details.nth(index).evaluate((node) => (node as HTMLDetailsElement).open)
+      ).toBe(false);
+    }
+    expect(await page.content()).not.toContain("PRIVATE KEY");
+
+    await page.getByRole("button", { name: "预览 Reviewer 注册", exact: true }).click();
+    await expect(page.locator("#drawer")).toBeVisible();
+    expect(reviewerRequests).toHaveLength(1);
+    expect(reviewerRequests[0].preview).toBe(true);
+    const publicKeys = reviewerRequests[0].public_keys as Array<{
+      seat: string;
+      public_key: string;
+    }>;
+    expect(publicKeys).toHaveLength(2);
+    expect(publicKeys.map((item) => item.public_key)).toEqual([pub0, pub1]);
+    expect(reviewerBodies[0]).not.toContain("PRIVATE KEY");
+    const drawer = page.locator("#drawer");
+    await expect(drawer).toContainText(keyId(pub0));
+    await expect(drawer).toContainText(keyId(pub1));
+    await expect(drawer).toContainText("公钥校验通过");
+    await expect(drawer).not.toContainText("ch reviewer setup");
+    await expect(drawer).not.toContainText("ch reviewer add");
+    const root = fixture.ready.root as string;
+    expect(existsSync(path.join(root, ".change-harness", "reviewer-plan.json"))).toBe(false);
+
+    await page.getByRole("button", { name: "确认写入 Reviewer 计划与公钥", exact: true }).click();
+    await expect(page.locator("#drawer")).toBeHidden();
+    await expect.poll(() => reviewerRequests.length).toBe(2);
+    expect(reviewerRequests[1].preview).toBe(false);
+    expect(reviewerBodies[1]).not.toContain("PRIVATE KEY");
+    await expect(page.locator(".reviewer-write-feedback")).toContainText(
+      "评审计划/公钥已写入，保护尚未生效"
+    );
+    expect(
+      readFileSync(path.join(root, "root", "reviewer-pubkeys", `${agent0}.pub`), "utf8")
+    ).toBe(pub0);
+    expect(
+      readFileSync(path.join(root, "root", "reviewer-pubkeys", `${agent1}.pub`), "utf8")
+    ).toBe(pub1);
+
+    const repoStack = [root];
+    while (repoStack.length) {
+      const current = repoStack.pop() as string;
+      if (!existsSync(current)) continue;
+      for (const entry of readdirSync(current, { withFileTypes: true })) {
+        if (entry.name === ".git") continue;
+        const full = path.join(current, entry.name);
+        if (entry.isDirectory()) repoStack.push(full);
+        else if (entry.isFile()) {
+          expect(readFileSync(full, "utf8")).not.toContain("PRIVATE KEY");
+        }
+      }
+    }
+
+    const stateDir = fixture.ready.state_dir as string;
+    const secretDir = path.join(stateDir, "secrets");
+    const secretFiles = readdirSync(secretDir).filter((name) => name.endsWith(".secret"));
+    expect(secretFiles).toHaveLength(2);
+    for (const file of secretFiles) {
+      const full = path.join(secretDir, file);
+      expect(readFileSync(full, "utf8")).toContain("PRIVATE KEY");
+      if (process.platform !== "win32") {
+        expect(statSync(full).mode & 0o777).toBe(0o600);
+      }
+    }
+    if (process.platform !== "win32") {
+      expect(statSync(secretDir).mode & 0o777).toBe(0o700);
+      expect(statSync(path.join(stateDir, "reviewer-keys.json")).mode & 0o777).toBe(0o600);
+    }
+    const metadata = readFileSync(path.join(stateDir, "reviewer-keys.json"), "utf8");
+    expect(metadata).not.toContain("PRIVATE KEY");
+  });
+
   test("rejects private key paste and file upload before any request or write", async ({
     page
   }) => {
@@ -422,6 +666,98 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     await expect(page.locator('.identity-wizard input[type="password"]')).toHaveCount(0);
   });
 
+  test("provider picker separates local agent, vendor-managed API, and optional raw-model modes without forcing metadata", async ({
+    page
+  }) => {
+    await openIdentityStep(page, fixture.ready.url);
+    await page.locator("#reviewer-assurance").selectOption("dual");
+    await expect(page.locator(".reviewer-registration-seat")).toHaveCount(2);
+
+    await expect(page.locator("#reviewer-register-0-provider")).toHaveValue("local-agent");
+    await expect(page.locator("#reviewer-register-0-owner")).toHaveAttribute("aria-required", "true");
+    await expect(page.locator("#reviewer-register-0-agent")).toHaveAttribute("aria-required", "true");
+    for (const optionalField of [
+      "vendor",
+      "model_family",
+      "framework",
+      "context",
+      "signing"
+    ]) {
+      await expect(
+        page.locator(`#reviewer-register-0-${optionalField}`)
+      ).not.toHaveAttribute("required", "");
+      await expect(
+        page.locator(`#reviewer-register-0-${optionalField}`)
+      ).toHaveAttribute("aria-required", "false");
+    }
+    await expect(page.locator("#reviewer-register-0-keygen-actions")).toBeVisible();
+    await expect(page.locator("#reviewer-register-0-remote-invite")).toBeHidden();
+    await expect(page.locator("#reviewer-register-0-keygen-hint")).toContainText(
+      "本机 / 自托管 runner"
+    );
+    await expect(page.locator("#reviewer-register-0-provider-hint")).toContainText(
+      "不询问模型端点或密钥"
+    );
+
+    await page.locator("#reviewer-register-0-provider").selectOption("local-agent-kilo-cli");
+    await expect(page.locator("#reviewer-register-0-seat")).toHaveValue("primary_reviewer");
+    await expect(page.locator("#reviewer-register-0-provider")).toHaveValue(
+      "local-agent-kilo-cli"
+    );
+    await expect(page.locator("#reviewer-register-0-agent")).toHaveValue(
+      "kilo-cli-primary"
+    );
+    await expect(page.locator("#reviewer-register-0-vendor")).toHaveValue("kilo");
+    await expect(page.locator("#reviewer-register-0-framework")).toHaveValue("kilo-cli");
+    await expect(page.locator("#reviewer-register-0-execution")).toHaveValue("command");
+    await expect(page.locator("#reviewer-register-0-runner_location")).toHaveValue("local");
+    await expect(page.locator("#reviewer-register-0-keygen-actions")).toBeVisible();
+    await expect(page.locator("#reviewer-register-0-remote-invite")).toBeHidden();
+
+    await page.locator("#reviewer-register-0-provider").selectOption(
+      "vendor-managed-kilo-cloud"
+    );
+    await expect(page.locator("#reviewer-register-0-agent")).toHaveValue(
+      "kilo-cloud-primary"
+    );
+    await expect(page.locator("#reviewer-register-0-model_family")).toHaveValue(
+      "vendor-managed"
+    );
+    await expect(page.locator("#reviewer-register-0-execution")).toHaveValue("http-json");
+    await expect(page.locator("#reviewer-register-0-runner_location")).toHaveValue(
+      "remote"
+    );
+    await expect(page.locator("#reviewer-register-0-keygen-actions")).toBeHidden();
+    await expect(page.locator("#reviewer-register-0-remote-invite")).toBeVisible();
+    await expect(page.locator("#reviewer-register-0-provider-hint")).toContainText(
+      "模型由供应商管理"
+    );
+    await expect(page.locator("#reviewer-register-0-provider-hint")).toContainText(
+      "安全输入/keyring"
+    );
+
+    await page.locator("#reviewer-register-0-provider").selectOption("raw-model-api");
+    await expect(page.locator("#reviewer-register-0-provider")).toHaveValue("raw-model-api");
+    await expect(page.locator("#reviewer-register-0-execution")).toHaveValue("http-json");
+    await expect(page.locator("#reviewer-register-0-runner_location")).toHaveValue("local");
+    await expect(page.locator("#reviewer-register-0-provider-hint")).toContainText("低保障");
+    await expect(page.locator("#reviewer-register-0-provider-hint")).toContainText(
+      "不是 Agent 框架"
+    );
+    await expect(page.locator("#reviewer-register-0-keygen-actions")).toBeVisible();
+    await expect(page.locator("#reviewer-register-0-remote-invite")).toBeHidden();
+
+    await page.locator("#reviewer-register-0-provider").selectOption("local-agent-openclaw");
+    await expect(page.locator("#reviewer-register-0-agent")).toHaveValue(
+      "openclaw-primary"
+    );
+    await expect(page.locator("#reviewer-register-0-vendor")).toHaveValue("openclaw");
+    await expect(page.locator("#reviewer-register-0-framework")).toHaveValue("openclaw");
+    await expect(page.locator("#reviewer-register-0-keygen-actions")).toBeVisible();
+    await expect(page.locator("#reviewer-register-1-remote-invite")).toBeVisible();
+    await expect(page.locator("#reviewer-register-1-keygen-actions")).toBeHidden();
+  });
+
   test("default triple identity reviewer form stays three seats with triple-only human options", async ({
     page
   }) => {
@@ -435,9 +771,11 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       "对抗评审 · adversarial_reviewer",
       "契约评审 · contracts_reviewer"
     ]);
-    await expect(reviewerSeats.nth(0)).not.toContainText("Kilo");
-    await expect(reviewerSeats.nth(1)).not.toContainText("WorkBuddy");
     for (const index of [0, 1, 2]) {
+      await expect(reviewerSeats.nth(index).locator("legend")).not.toContainText("Kilo");
+      await expect(reviewerSeats.nth(index).locator("legend")).not.toContainText(
+        "WorkBuddy"
+      );
       await expect(page.locator(`#reviewer-register-${index}-execution option`)).toHaveText([
         "命令",
         "HTTP JSON",
@@ -450,7 +788,32 @@ test.describe("dual-seat reviewer onboarding UI", () => {
         "工具托管",
         "建议（仅人工/导入证明）"
       ]);
+      for (const optionalField of [
+        "vendor",
+        "model_family",
+        "framework",
+        "context"
+      ]) {
+        await expect(
+          page.locator(`#reviewer-register-${index}-${optionalField}`)
+        ).not.toHaveAttribute("required", "");
+        await expect(
+          page.locator(`#reviewer-register-${index}-${optionalField}`)
+        ).toHaveAttribute("aria-required", "false");
+      }
     }
+    await expect(page.locator("#reviewer-register-0-provider")).toHaveValue("local-agent");
+    await expect(page.locator("#reviewer-register-1-provider")).toHaveValue(
+      "vendor-managed-agent"
+    );
+    await expect(page.locator("#reviewer-register-2-provider")).toHaveValue("custom");
+    await expect(page.locator("#reviewer-register-0-provider option")).toContainText([
+      "本地 / 自托管 Agent 框架",
+      "OpenClaw（本机 Agent 框架模板）",
+      "Hermes（本机 Agent 框架模板）",
+      "供应商托管 Agent API",
+      "Raw-model API（base URL + model + key；低保障 / 可选，非 Agent 框架）"
+    ]);
     await expect(page.locator(".reviewer-c0-blocked")).toHaveCount(0);
     await expect(page.locator(".identity-wizard")).toContainText(
       "C0 仍需要 3 个独立评审席与 root（3-of-3）"
