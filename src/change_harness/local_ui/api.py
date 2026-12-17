@@ -28,6 +28,10 @@ from ..cli import onboard as onboard_module
 from ..review import r3 as r3_module
 from ..review import reviewer_onboarding
 from .. import setup as _core
+from ..hosts.environment_sync import (
+    ADMISSION_SECRET_NAMES,
+    ENVIRONMENT_SYNC_STATUS_SCHEMA,
+)
 from ..hosts.gerrit_identity import GERRIT_CAPABILITIES, GERRIT_ROLE_CONTRACTS
 from ..hosts.github_identity import (
     GITHUB_CAPABILITIES,
@@ -631,18 +635,6 @@ APP_SECRET_HANDOFF = {
         "CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY",
     ),
 }
-ADMISSION_SECRET_NAMES = (
-    "CHANGE_HARNESS_APP_ID",
-    "CHANGE_HARNESS_INSTALLATION_ID",
-    "CHANGE_HARNESS_APP_PRIVATE_KEY",
-    "CHANGE_HARNESS_EVIDENCE_KEY",
-    "CHANGE_HARNESS_EVIDENCE_PASSWORD",
-    "CHANGE_HARNESS_PERMIT_KEY",
-    "CHANGE_HARNESS_PERMIT_PASSWORD",
-    "CHANGE_HARNESS_MERGER_APP_ID",
-    "CHANGE_HARNESS_MERGER_INSTALLATION_ID",
-    "CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY",
-)
 APP_CREATE_URL = "https://github.com/settings/apps/new"
 APP_SETUP_DOCS = (
     "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/"
@@ -1353,6 +1345,34 @@ def _identity_host_guidance(host: str, role: str) -> dict[str, Any] | None:
     return None
 
 
+def _default_environment_sync_status(host: str) -> dict[str, Any]:
+    available = host == "github"
+    return {
+        "schema": ENVIRONMENT_SYNC_STATUS_SCHEMA,
+        "host": host,
+        "repository": None,
+        "environment": "admission",
+        "deployment_branch": None,
+        "state": "unavailable" if not available else "unknown",
+        "status": "unavailable" if not available else "unknown",
+        "available": available,
+        "can_preview": False,
+        "can_confirm": False,
+        "requires_local_github_auth": available,
+        "preview_required": True,
+        "verified": False,
+        "protected": False,
+        "protection_claimed": False,
+        "secret_names": list(ADMISSION_SECRET_NAMES),
+        "secret_mapping": [],
+        "available_secret_names": [],
+        "missing_secret_names": list(ADMISSION_SECRET_NAMES),
+        "required_missing_secret_names": list(ADMISSION_SECRET_NAMES),
+        "blockers": [],
+        "last_sync": None,
+    }
+
+
 def build_setup_identity(
     context: UiContext,
     protection: Mapping[str, Any],
@@ -1360,6 +1380,7 @@ def build_setup_identity(
     *,
     host: str = "unknown",
     identity_records: Mapping[str, Any] | None = None,
+    environment_sync: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     apps = _parse_apps(context.root / "root" / "apps.yaml")
     by_role = {str(app.get("role")): app for app in apps if app.get("role")}
@@ -1706,6 +1727,11 @@ def build_setup_identity(
                 "label": "打开 GitHub 环境设置" if settings_url else "打开环境文档",
                 "url": settings_url or ADMISSION_DOCS,
             },
+            "sync": (
+                dict(environment_sync)
+                if isinstance(environment_sync, Mapping)
+                else _default_environment_sync_status(host)
+            ),
         },
         "reviewers": {
             "overall_state": reviewers.get("overall_state"),
@@ -3343,6 +3369,7 @@ def build_setup(
     entry: workspace_module.RepoEntry,
     *,
     identity_records: Mapping[str, Any] | None = None,
+    environment_sync: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     context, protection = _protection_context(entry)
     checks = protection.get("checks", {})
@@ -3449,6 +3476,7 @@ def build_setup(
         reviewers,
         host=host_for_entry(entry),
         identity_records=identity_records,
+        environment_sync=environment_sync,
     )
     if reviewers.get("error"):
         identity_tasks.append(

@@ -451,7 +451,7 @@ GitHub 路径限制与事实：
 | `reviewers` | object | `ui-reviewers/v0.1`；`assurance`、`reviewer_count`、`required_seats`、`dual_supported`、`single_supported:false`、`c0_blocked`、`limitation`、`overall_state`、`plan_present`；`seats[]` 含 public-key 状态与测试状态 |
 | `identity` | object | `setup-identity/v0.1`：`host`, `host_capabilities`, `apps[]`, `apps_status`, `environment`, `reviewers`, `order`, `refresh_command`, `protected:false`；由 setup 数据驱动向导，JS 不解析文件 |
 | `identity.apps[]` | array[2] | `role`, `status`, `local_status`, `provisioner_status`, `slug`, `app_id`, `installation_id`, `permissions`, `host_permissions`, `next_action`, `blockers`, `guidance`, `secret_refs`, `secret_handoff`；无 secret 值 |
-| `identity.environment` | object | `id/name=admission`, `status`, `deployment_branch=main`, `admin_bypass=must_be_disabled`, `secret_names[10]`, `checklist[]`, `next_action` |
+| `identity.environment` | object | `id/name=admission`, `status`, `deployment_branch=main`, `admin_bypass=must_be_disabled`, `secret_names[10]`, `checklist[]`, `next_action`, `sync`（不透明 `change-harness/environment-sync-status/v0.1`：本地映射/缺失/最近审计状态；无 secret 值，且始终 `verified/protected=false`） |
 | `identity.reviewers` | object | `assurance`, `reviewer_count`, `required_seats`（triple 3 / dual 2）, `dual_supported:true`, `single_supported:false`, `c0_blocked`, `c0_requires_triple:true`, `limitation`, `seats[]`（public_key_state、valid、状态/测试反馈）, `next_action` |
 | `protection` | object | `protection/v0.1` |
 | `refresh_command` | string | `ch protection refresh` |

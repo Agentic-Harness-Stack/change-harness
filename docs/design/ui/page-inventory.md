@@ -164,7 +164,10 @@ Reviewer “默认 triple（3 个独立评审席）；可选择 dual（2 个自�
 （`setup-identity/v0.1`：host、capabilities、apps[]、apps_status、environment、reviewers、
 order、refresh_command、protected:false）；`identity.apps[]` 含 status/local_status/
 provisioner_status/permissions/host_permissions/next_action/blockers/guidance/secret_refs/
-secret_handoff（只有引用）；`identity.environment` 含 admission checklist 与 secret names；
+secret_handoff（只有引用）；`identity.environment` 含 admission checklist、secret names 与只读不透明 `sync`
+状态（`change-harness/environment-sync-status/v0.1`，无 secret 值，不声称受保护/已验证）；
+后端预览/确认 API `POST .../identity/environment/sync` 与只读状态
+`GET .../identity/environment` 供后续 UI 使用，本次不改前端资产；
 `identity.reviewers` 含 required_seats=3、dual_supported=false、limitation、seats[] 公钥状态
 与命令；`r3.ready/blockers`；`adoption.coverage...`；准备阶段额外只读复用 detection 的
 `verification.*` 与可选 `runner.*`。不接收 secret 值。`POST .../identity/begin` 只接受
