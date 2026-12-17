@@ -176,11 +176,11 @@ This section is deliberately explicit; it is not the normative target.
 - `src/change_harness/root/grants.py` has a separate non-delegable
   `PROTECTED_PATH_PATTERNS` barrier; it does not yet equal the canonical C0-C
   manifest.
-- C0-S is not routed: `policy/roles.py` has `C0` (0 reviewers + per-change
-  root) but no C0-S profile; the `c0_delegation` verifier branch is disabled, no
-  shipped policy contains a `c0_delegation` key, and the legacy branch does not
-  independently verify signatures/quorum. A contract guard fails if a shipped
-  policy enables it.
+- `policy/roles.py` now routes `C0` with 2 reviewers + per-change root and
+  verifier/adjudicator/merger roles; there is no separate C0-Scoped profile.
+  No shipped policy declares `c0_approval`; the legacy `c0_delegation` branch is
+  guarded off and does not independently verify signatures/quorum. The live C0
+  path still lacks an active root and required verdict, so C0 is not live.
 - The live ruleset requires only `test`, `test-311`, and `ledger-integrity`;
   it does not require the verdict/root-approval check and still has an
   `always` bypass. C0 is therefore a **declared** control, not live

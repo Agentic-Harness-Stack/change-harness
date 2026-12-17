@@ -359,8 +359,9 @@ Quorum rules:
   the other seat. A C0-scoped standing grant or C0 grant route is rejected;
   “C0-scoped seat” means a seat role, not a delegated C0 scope. Break-glass is explicit root action with
   incident/freeze record.
-- The current live C0 path has 0 reviewers; the target is root + two scoped
-  seats. Until that closes, C0 is target-only in this contract.
+- `policy/roles.py` now routes C0 as per-change root + two reviewers, but no
+  shipped policy enables `c0_approval`, no active root exists, and required
+  verdict is not live. C0 remains target-only in this contract until that closes.
 - regulated/enterprise profiles may require human seats by policy.
 - R3 with a standing grant: the grant binds scope/paths/risk/epoch/
   required_seats; the permit and seat proofs bind candidate/policy/evidence.

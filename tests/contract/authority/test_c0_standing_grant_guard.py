@@ -32,7 +32,7 @@ class C0StandingGrantGuardTests(unittest.TestCase):
         self.assertFalse(c0["auto_merge"])
         self.assertIn("C0", roles._RISK_PROFILES)
         self.assertNotIn("C0-Scoped", roles._RISK_PROFILES)
-        self.assertEqual(roles._RISK_PROFILES["C0"].reviewers, 0)
+        self.assertEqual(roles._RISK_PROFILES["C0"].reviewers, 2)
 
     def test_legacy_c0_delegation_is_not_a_target_completion(self) -> None:
         # The legacy branch may remain in the tree for migration, but it is not

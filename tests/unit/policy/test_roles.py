@@ -133,12 +133,12 @@ class RoleRoutingTests(unittest.TestCase):
             available_reviewers=(make_reviewer("amy"), make_reviewer("bob")),
         )
 
-        self.assertEqual(plan.required_reviewers, 0)
-        self.assertEqual(plan.selected_reviewers, ())
+        self.assertEqual(plan.required_reviewers, 2)
+        self.assertEqual(len(plan.selected_reviewers), 2)
         self.assertTrue(plan.root_required)
-        self.assertFalse(plan.verifier_required)
-        self.assertFalse(plan.adjudicator_required)
-        self.assertFalse(plan.merger_required)
+        self.assertTrue(plan.verifier_required)
+        self.assertTrue(plan.adjudicator_required)
+        self.assertTrue(plan.merger_required)
         self.assertTrue(any("auto-merge" in reason for reason in plan.reasons))
 
     def test_selection_is_deterministic_sorted_by_principal(self) -> None:
