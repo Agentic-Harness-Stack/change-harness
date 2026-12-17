@@ -1516,8 +1516,30 @@ class LocalIdentityService:
                     for item in blockers
                     if "installation requires a human click" not in str(item)
                 ]
+            apps_recorded = bool(record.get("apps_recorded"))
+            apps_error = record.get("apps_error")
+            try:
+                from .api import record_provisioned_app_metadata
+
+                metadata = updated.get("metadata") or {}
+                slug = metadata.get("app_slug")
+                app_id = metadata.get("app_id")
+                if isinstance(slug, str) and app_id is not None:
+                    record_provisioned_app_metadata(
+                        Path(str(getattr(entry, "path", "") or "")),
+                        role=role,
+                        slug=slug,
+                        app_id=app_id,
+                        installation_id=installation_id,
+                    )
+                    apps_recorded = True
+                    apps_error = None
+            except Exception:  # noqa: BLE001 - keep the reconciled identity state
+                apps_error = "root/apps.yaml metadata could not be recorded automatically"
             record = dict(record)
             record["result"] = updated
+            record["apps_recorded"] = apps_recorded
+            record["apps_error"] = apps_error
             records[role] = record
             self._save_state(repo_id, records)
         return {"schema": BEGIN_SCHEMA, "result": updated, "changed": True}
