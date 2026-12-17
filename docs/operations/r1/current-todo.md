@@ -1,6 +1,6 @@
 # R1 current status and TODO
 
-Status: **working snapshot**, 2026-12-17. This is a coordination checklist, not
+Status: **working snapshot**, 2026-12-17 (synced after #1037/#1039). This is a coordination checklist, not
 an authorization, root ceremony, or live-enforcement claim.
 
 Related: [R1 plan](../root/r1-design-partner-plan.md),
@@ -29,25 +29,31 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 - `ui-browser` / `ui-cross-browser` use a venv and are push/manual;
 - verdict provenance / signed permits, required-check App binding, host-neutral
   identity provisioner, and UI/identity flows merged;
-- policy allowlist includes `runner_capability.py`.
+- C0 per-change target branch wired (#1001), two-reviewer + root routing added
+  (#1039), and approval binding/nonce/replay hardening added (#1037); no shipped
+  policy enables `c0_approval` yet;
+- policy allowlist includes `runner_capability.py`;
+- ECS CI now has 3 online runners and a required-checks run passed on ECS
+  (`run 49956444437`: test/test-311/ledger-integrity/quality/node-gate/
+  service-authority/promotion-check all success).
 
 ## 3. Current blockers
 
 ### Infrastructure
 
-- ECS runners are online and can run full tests (~2209 tests in ~55s observed);
-- ECS egress to `github.com` is intermittent: many jobs fail at
-  `actions/checkout` with `Connection timed out`/`Empty reply`;
-- required checks passed once on ECS (`run 49256837722`), but main CI runs can
-  still fail at checkout; infrastructure fix is required (proxy/egress).
+- ECS CI is operational on `ecs-anolis-1/2/3`; required checks passed on ECS
+  (`run 49956444437`);
+- earlier `actions/checkout` GitHub timeouts are resolved/monitor-only now;
+  if they recur, check ECS proxy/egress before touching workflow code;
+- rapid consecutive main pushes still cancel older `ci` runs via concurrency.
 
 ### Phase 0 code gates
 
 | Gate | Status |
 |---|---|
-| C0Approval v2 (root threshold + two C0 seats, verified independence) | pending |
-| remove `c0_delegation` / old root-only approval path | pending |
-| nonce replay store for C0 approval | pending |
+| C0Approval v2 target branch + two-seat/root route + binding | **partial**: #1001/#1039/#1037 merged; no shipped policy enables it |
+| remove `c0_delegation` / old root-only approval path | pending (`verify.py` still has `_c0_delegation_errors`) |
+| nonce replay store for C0 approval | target binding/nonce tests landed in #1037; production policy activation pending |
 | persistent lease/fencing + takeover/reconcile | pending |
 | isolated test result channel + base-controlled test/config inputs | partial; D-15 remains |
 | root-pinned ledger key + default event signing | pending |
@@ -69,10 +75,12 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 
 ### P0
 
-1. Fix ECS egress/proxy; verify with `curl -I https://github.com` and
-   `git ls-remote`; rerun main CI.
+1. Keep ECS CI green (currently operational); monitor checkout network after
+   bulk main pushes.
 2. Assign implementation owner and complete Phase 0 gates in
-   [Phase 0 spec](../../design/verification/phase0-implementation-spec.md).
+   [Phase 0 spec](../../design/verification/phase0-implementation-spec.md):
+   remove `c0_delegation`, enable only the target C0Approval path, lease/fencing,
+   test isolation, root-pinned ledger, receipts, R1 routing.
 3. Provide R1 repo/trustees/C0 seats/reviewer inputs.
 4. Run 2-of-3 root ceremony (ADR 0037 bootstrap), then C0 drill.
 5. Enable R1 observe → shadow → enforce only after code gates + review gate.
@@ -96,7 +104,7 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 |---|---:|
 | Design contract/assurance | high; internal P0/P1 largely closed |
 | Public v1 profile/schemas/fixtures | v1 draft published; no external adopter |
-| ECS CI | works when network works; network is flaky |
-| Phase 0 code | partial primitives; key gates pending |
+| ECS CI | operational on 3 ECS runners; required checks passed |
+| Phase 0 code | C0 target branch/routing/binding merged; key gates pending |
 | R1 path B execution | plan/checklist/spec only; no ceremony/live |
 | Live enforcement | 0% |
