@@ -404,7 +404,7 @@ jobs:
           python3 tools/retry_cmd.py -- git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git archive origin/main | tar -x -C "$RUNNER_TEMP/main"
       - name: Fetch the ledger branch
-        run: python3 tools/retry_cmd.py -- git fetch --depth=1 origin +refs/heads/ledger:refs/remotes/origin/ledger
+        run: python3 tools/retry_cmd.py -- git fetch --no-tags origin +refs/heads/ledger:refs/remotes/origin/ledger
       - name: Check the ledger chain and anchors
         # This PR's checker is authoritative; main's is run for comparison only.
         #
