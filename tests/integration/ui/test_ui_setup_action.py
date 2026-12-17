@@ -394,6 +394,31 @@ class UiSetupActionTests(unittest.TestCase):
         self.assertEqual(error["error"]["code"], "ui.setup.invalid")
         self.assertIn("base-ref", error["error"]["message"])
 
+    def test_self_hosted_refuses_all_new_consumer_mutations(self) -> None:
+        write(
+            self.root / "root" / "self-hosted.json",
+            '{"schema": "change-harness/self-hosted-root/v0.1"}\n',
+        )
+        before = self.snapshot()
+        cases = (
+            ("/identity/reconcile", {"role": "adjudicator"}),
+            ("/identity/begin", {"role": "adjudicator"}),
+            ("/identity/environment/sync", {"preview": True}),
+            (
+                "/actions/ci-binding",
+                {"preview": True, "workflow": "ci.yml", "job": "test"},
+            ),
+            ("/actions/repair-config", {"preview": True}),
+        )
+        for suffix, payload in cases:
+            with self.subTest(suffix=suffix):
+                status, error = self.request(
+                    payload, path=f"/api/v1/repos/{self.repo_id}{suffix}"
+                )
+                self.assertEqual(status, 409, error)
+                self.assertEqual(error["error"]["code"], "ui.setup.unavailable")
+        self.assertEqual(self.snapshot(), before)
+
     def test_self_hosted_instance_refuses_setup_and_hides_the_form(self) -> None:
         write(self.root / "root" / "self-hosted.json", '{"schema": "change-harness/self-hosted-root/v0.1"}\n')
         before = self.snapshot()

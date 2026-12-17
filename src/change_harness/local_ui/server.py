@@ -82,6 +82,7 @@ from .api import (
     build_repo_home,
     build_setup,
     build_status,
+    _setup_is_consumer,
     build_trust,
     build_workspace_summary,
     ci_binding_preview_plan,
@@ -808,8 +809,26 @@ class UiHandler(BaseHTTPRequestHandler):
         document["protected_branch"] = plan.branch
         self._send_json(HTTPStatus.OK, document)
 
+    def _reject_non_consumer(self, repo_id: str) -> bool:
+        try:
+            context, _ = self.server.context_for(repo_id)
+        except Exception:
+            return False
+        if _setup_is_consumer(context):
+            return False
+        self._send_json(
+            HTTPStatus.CONFLICT,
+            self._error(
+                "ui.setup.unavailable",
+                "setup is available only for consumer repositories; this deployment instance is read-only",
+            ),
+        )
+        return True
+
     def _post_identity_reconcile(self, repo_id: str) -> None:
         if not self._origin_allowed():
+            return
+        if self._reject_non_consumer(repo_id):
             return
         body = self._read_json_body()
         if body is None:
@@ -880,6 +899,8 @@ class UiHandler(BaseHTTPRequestHandler):
 
     def _post_identity_begin(self, repo_id: str) -> None:
         if not self._origin_allowed():
+            return
+        if self._reject_non_consumer(repo_id):
             return
         body = self._read_json_body()
         if body is None:
@@ -990,6 +1011,8 @@ class UiHandler(BaseHTTPRequestHandler):
 
     def _post_environment_sync(self, repo_id: str) -> None:
         if not self._origin_allowed():
+            return
+        if self._reject_non_consumer(repo_id):
             return
         body = self._read_json_body()
         if body is None:
@@ -1260,6 +1283,8 @@ class UiHandler(BaseHTTPRequestHandler):
 
     def _post_ci_binding(self, repo_id: str) -> None:
         if not self._origin_allowed():
+            return
+        if self._reject_non_consumer(repo_id):
             return
         body = self._read_json_body()
         if body is None:
@@ -1697,6 +1722,8 @@ class UiHandler(BaseHTTPRequestHandler):
 
     def _post_repair_config(self, repo_id: str) -> None:
         if not self._origin_allowed():
+            return
+        if self._reject_non_consumer(repo_id):
             return
         body = self._read_json_body()
         if body is None:
