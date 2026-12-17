@@ -6852,6 +6852,8 @@
       return el("a", {
         class: className,
         href: action.url,
+        target: "_blank",
+        rel: "noopener noreferrer",
         text: action.label || "打开外部页面",
       });
     }

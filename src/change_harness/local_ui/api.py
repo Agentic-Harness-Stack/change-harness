@@ -1464,11 +1464,11 @@ def build_setup_identity(
         create_label = create_labels[role]
         guidance = _identity_host_guidance(host, role)
         if host == "github":
-            if status == "consent_pending" and pending_callback and result.get("consent_url"):
+            if status == "consent_pending":
                 next_action = {
-                    "kind": "external",
-                    "label": create_label,
-                    "url": result.get("consent_url"),
+                    "kind": "begin",
+                    "label": "继续创建身份",
+                    "role": role,
                 }
             elif status == "created" and pending_callback and result.get("consent_url"):
                 next_action = {
