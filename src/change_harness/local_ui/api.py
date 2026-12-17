@@ -8,6 +8,7 @@ token: the console is an observation surface, not an admission authority.
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import hmac
 import json
@@ -4284,6 +4285,690 @@ def apply_scaffold(
     document["safe_action"] = "scaffold"
     document["writes_repository"] = not preview
     return document
+
+
+CONFIG_REPAIR_SCHEMA = "change-harness/ui-config-repair/v0.1"
+_VERIFICATION_PROFILE_SCHEMA = "change-harness/verification-profile/v0.1"
+_PROFILE_REPAIR_MAX_BYTES = 256_000
+_PROFILE_PHASE_RULES: dict[str, tuple[str, str]] = {
+    "static": ("static", "REPLACE_WITH_STATIC_COMMAND"),
+    "test": ("test", "REPLACE_WITH_TEST_COMMAND"),
+    "tests": ("test", "REPLACE_WITH_TEST_COMMAND"),
+    "build": ("build", "REPLACE_WITH_BUILD_COMMAND"),
+}
+_SUPPORTED_PROFILE_PATHS = frozenset(
+    {"change-harness.profile.json", ".change-harness/profile.json"}
+)
+
+
+class ConfigRepairError(ValueError):
+    """A safe, browser-facing config repair action failure."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+RepairActionError = ConfigRepairError
+
+
+@dataclass(frozen=True)
+class _ConfigRepairState:
+    relative: str
+    base_digest: str
+    changes: tuple[dict[str, Any], ...]
+    manual_blockers: tuple[dict[str, Any], ...]
+    profile_blockers: tuple[dict[str, Any], ...]
+    payload: bytes | None
+    already_repaired: bool
+    confirmable: bool
+    profile_blocked: bool
+    suggestions: dict[str, str]
+
+
+def _is_supported_profile_relative(relative: str) -> bool:
+    if relative in _SUPPORTED_PROFILE_PATHS:
+        return True
+    if not relative.startswith("profiles/") or not relative.endswith(".json"):
+        return False
+    parts = relative.split("/")
+    if len(parts) < 2 or len(parts[-1]) <= len(".json"):
+        return False
+    return all(part not in {"", ".", ".."} for part in parts)
+
+
+def _config_repair_profile_relative(context: UiContext) -> str:
+    if context.config is None and (context.root / "change-harness.yaml").is_file():
+        raise ConfigRepairError(
+            "ui.repair.invalid_config",
+            "change-harness.yaml could not be loaded safely; fix it manually "
+            "before config repair",
+        )
+    profile = context.config.profile if context.config is not None else "auto"
+    if profile in (None, "auto"):
+        relative = "profiles/change-harness.json"
+    else:
+        if not isinstance(profile, str):
+            raise ConfigRepairError(
+                "ui.repair.invalid_profile_path", "profile path is invalid"
+            )
+        raw = profile.strip()
+        if not raw or any(char in raw for char in "\r\n\0"):
+            raise ConfigRepairError(
+                "ui.action.unsafe_path",
+                "profile path must stay inside the repository",
+            )
+        normalized = raw.replace("\\", "/")
+        if normalized.startswith("/") or re.match(r"^[A-Za-z]:/", normalized):
+            raise ConfigRepairError(
+                "ui.action.unsafe_path",
+                "profile path must stay inside the repository",
+            )
+        parts = [part for part in normalized.split("/") if part not in {"", "."}]
+        if not parts or any(part == ".." for part in parts):
+            raise ConfigRepairError(
+                "ui.action.unsafe_path",
+                "profile path must stay inside the repository",
+            )
+        relative = "/".join(parts)
+        if not _is_supported_profile_relative(relative):
+            raise ConfigRepairError(
+                "ui.repair.unsupported_profile",
+                "config repair only supports verification profile JSON paths",
+            )
+    try:
+        _write_target(context.root, relative)
+    except PreviewTokenError as exc:
+        raise ConfigRepairError(exc.code, exc.message) from None
+    return relative
+
+
+def _reportable_repair_value(value: Any, root: Path) -> str:
+    if not isinstance(value, str):
+        return "<redacted>"
+    text = value.strip()
+    if not text:
+        return ""
+    if (
+        any(char in text for char in "\r\n\0")
+        or detection_module._SECRET_LIKE.search(text)
+        or detection_module._ABSOLUTE_PATH.search(text)
+    ):
+        return "<redacted>"
+    redacted = _redact(text, root)
+    if (
+        detection_module._SECRET_LIKE.search(redacted)
+        or detection_module._ABSOLUTE_PATH.search(redacted)
+    ):
+        return "<redacted>"
+    return redacted[:300]
+
+
+def _repair_safe_relative_path(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip().replace("\\", "/")
+    if not text or text.startswith("/") or re.match(r"^[A-Za-z]:/", text):
+        return None
+    parts = [part for part in text.split("/") if part not in {"", "."}]
+    if not parts or any(part == ".." for part in parts):
+        return None
+    return "/".join(parts)
+
+
+def _verified_repair_suggestion(
+    detection_document: Mapping[str, Any], kind: str
+) -> str | None:
+    verification = detection_document.get("verification")
+    if not isinstance(verification, Mapping):
+        return None
+    suggestions = verification.get("suggestions")
+    if not isinstance(suggestions, Mapping):
+        return None
+    values = suggestions.get(kind)
+    if not isinstance(values, (list, tuple)):
+        return None
+    pattern = {
+        "static": detection_module._STATIC_COMMAND,
+        "test": detection_module._TEST_COMMAND,
+        "build": detection_module._BUILD_COMMAND,
+    }.get(kind)
+    for value in values:
+        if not isinstance(value, str):
+            continue
+        safe = detection_module._safe_command(value)
+        if safe is None or detection_module._has_placeholder(safe):
+            continue
+        if pattern is not None and pattern.search(safe) is None:
+            continue
+        return safe
+    return None
+
+
+def _repair_blocker(
+    path: str,
+    *,
+    code: str,
+    message: str,
+    field: str | None = None,
+    phase: str | None = None,
+    tokens: list[str] | None = None,
+    before: str | None = None,
+    after: str | None = None,
+    placeholder: str | None = None,
+) -> dict[str, Any]:
+    blocker: dict[str, Any] = {
+        "path": path,
+        "kind": "manual",
+        "action": "manual",
+        "manual": True,
+        "blocked": True,
+        "classification": "manual",
+        "code": code,
+        "tokens": list(tokens or []),
+        "message": message,
+    }
+    if field is not None:
+        blocker["field"] = field
+    if phase is not None:
+        blocker["phase"] = phase
+    if before is not None:
+        blocker["before"] = before
+    if after is not None:
+        blocker["after"] = after
+    if placeholder is not None:
+        blocker["placeholder"] = placeholder
+    return blocker
+
+
+def _collect_placeholders(
+    value: Any, prefix: str, found: list[tuple[str, str, list[str]]]
+) -> None:
+    if isinstance(value, str):
+        tokens = detection_module._placeholder_tokens(value)
+        if tokens:
+            found.append((prefix, value, tokens))
+        return
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            key_text = str(key)
+            child = f"{prefix}.{key_text}" if prefix else key_text
+            if isinstance(key, str):
+                key_tokens = detection_module._placeholder_tokens(key)
+                if key_tokens:
+                    found.append((child, key, key_tokens))
+            _collect_placeholders(item, child, found)
+        return
+    if isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _collect_placeholders(item, f"{prefix}[{index}]", found)
+
+
+def _compute_config_repair(
+    entry: workspace_module.RepoEntry, context: UiContext
+) -> _ConfigRepairState:
+    root = context.root.resolve()
+    relative = _config_repair_profile_relative(context)
+    try:
+        target = _write_target(root, relative)
+    except PreviewTokenError as exc:
+        raise ConfigRepairError(exc.code, exc.message) from None
+    if target.is_symlink():
+        raise ConfigRepairError(
+            "ui.action.unsafe_path",
+            f"refusing to write through a symlink: {relative}",
+        )
+    if not target.exists():
+        raise ConfigRepairError(
+            "ui.repair.profile_missing",
+            f"verification profile not found: {relative}",
+        )
+    if not target.is_file():
+        raise ConfigRepairError(
+            "ui.repair.invalid_profile",
+            f"verification profile is not a file: {relative}",
+        )
+    try:
+        original_bytes = target.read_bytes()
+    except OSError:
+        raise ConfigRepairError(
+            "ui.repair.invalid_profile",
+            f"cannot read verification profile: {relative}",
+        ) from None
+    if len(original_bytes) > _PROFILE_REPAIR_MAX_BYTES:
+        raise ConfigRepairError(
+            "ui.repair.invalid_profile",
+            f"verification profile is too large: {relative}",
+        )
+    try:
+        text = original_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ConfigRepairError(
+            "ui.repair.invalid_profile",
+            f"verification profile is not UTF-8: {relative}",
+        ) from None
+    try:
+        document = json.loads(text)
+    except json.JSONDecodeError:
+        raise ConfigRepairError(
+            "ui.repair.invalid_profile",
+            f"verification profile is not valid JSON: {relative}",
+        ) from None
+    if (
+        not isinstance(document, dict)
+        or document.get("schema") != _VERIFICATION_PROFILE_SCHEMA
+    ):
+        raise ConfigRepairError(
+            "ui.repair.unsupported_profile",
+            f"{relative} is not a change-harness verification profile",
+        )
+    phases = document.get("phases")
+    if not isinstance(phases, Mapping):
+        raise ConfigRepairError(
+            "ui.repair.invalid_profile",
+            f"verification profile has no phases object: {relative}",
+        )
+    try:
+        detection_document = detection_module.build_detection(context, entry)
+    except Exception as exc:  # noqa: BLE001 - safe action failure
+        raise ConfigRepairError(
+            "ui.repair.detection_failed",
+            f"repository detection failed ({exc.__class__.__name__})",
+        ) from None
+    suggestions: dict[str, str] = {}
+    for kind in ("static", "test", "build"):
+        chosen = _verified_repair_suggestion(detection_document, kind)
+        if chosen is not None:
+            suggestions[kind] = chosen
+
+    secret_like = bool(detection_module._SECRET_LIKE.search(text))
+    changes: list[dict[str, Any]] = []
+    profile_blockers: list[dict[str, Any]] = []
+    manual_blockers: list[dict[str, Any]] = []
+    change_section = detection_document.get("change_harness")
+    template_issues = (
+        change_section.get("template_issues")
+        if isinstance(change_section, Mapping)
+        else None
+    )
+    if isinstance(template_issues, (list, tuple)):
+        for issue in template_issues:
+            if not isinstance(issue, Mapping):
+                continue
+            issue_path = _repair_safe_relative_path(issue.get("path"))
+            if issue_path is None or issue_path == relative:
+                continue
+            raw_tokens = issue.get("tokens")
+            tokens = (
+                [
+                    token
+                    for token in raw_tokens
+                    if isinstance(token, str)
+                    and detection_module._PLACEHOLDER.fullmatch(token)
+                ][:50]
+                if isinstance(raw_tokens, (list, tuple))
+                else []
+            )
+            manual_blockers.append(
+                _repair_blocker(
+                    issue_path,
+                    code="template_placeholder",
+                    tokens=tokens,
+                    message=(
+                        f"{issue_path} still contains template placeholders; "
+                        "fix it manually; config repair does not modify this file"
+                    ),
+                )
+            )
+    secret_scan_paths: set[str] = set()
+    for candidate_relative, candidate_path in detection_module._template_scan_paths(
+        root, context
+    ):
+        safe_relative = _repair_safe_relative_path(candidate_relative)
+        if (
+            safe_relative is None
+            or safe_relative == relative
+            or safe_relative in secret_scan_paths
+        ):
+            continue
+        candidate_text = detection_module._read_text(candidate_path)
+        if candidate_text is None or not detection_module._SECRET_LIKE.search(
+            candidate_text
+        ):
+            continue
+        secret_scan_paths.add(safe_relative)
+        manual_blockers.append(
+            _repair_blocker(
+                safe_relative,
+                code="secret_like_content",
+                message=(
+                    f"{safe_relative} contains secret-like material; "
+                    "config repair does not modify it; review it manually"
+                ),
+            )
+        )
+
+    updated = copy.deepcopy(document)
+    handled_command_fields: set[str] = set()
+    for raw_phase in sorted(phases, key=lambda item: str(item)):
+        if not isinstance(raw_phase, str):
+            continue
+        phase_value = phases.get(raw_phase)
+        if not isinstance(phase_value, Mapping):
+            continue
+        field = f"phases.{raw_phase}.command"
+        command_value = phase_value.get("command")
+        tokens = detection_module._placeholder_tokens(command_value)
+        if not tokens:
+            continue
+        handled_command_fields.add(field)
+        before_value = _reportable_repair_value(command_value, root)
+        stripped = command_value.strip() if isinstance(command_value, str) else None
+        rule = _PROFILE_PHASE_RULES.get(raw_phase)
+        if rule is None:
+            profile_blockers.append(
+                _repair_blocker(
+                    relative,
+                    field=field,
+                    phase=raw_phase,
+                    code="manual_placeholder",
+                    tokens=tokens,
+                    before=before_value,
+                    message=(
+                        f"{field} contains placeholder tokens that config repair "
+                        "cannot replace; edit it manually"
+                    ),
+                )
+            )
+            continue
+        kind, expected = rule
+        if stripped != expected:
+            profile_blockers.append(
+                _repair_blocker(
+                    relative,
+                    field=field,
+                    phase=raw_phase,
+                    code="placeholder_only",
+                    tokens=tokens,
+                    before=before_value,
+                    placeholder=expected,
+                    message=(
+                        f"{field} is not an exact {expected} placeholder; "
+                        "config repair replaces only exact placeholder commands"
+                    ),
+                )
+            )
+            continue
+        suggestion = suggestions.get(kind)
+        if suggestion is None:
+            profile_blockers.append(
+                _repair_blocker(
+                    relative,
+                    field=field,
+                    phase=raw_phase,
+                    code="missing_suggestion",
+                    tokens=tokens,
+                    before=before_value,
+                    placeholder=expected,
+                    message=(
+                        f"no verified detected {kind} command suggestion is "
+                        f"available for {field}; edit it manually"
+                    ),
+                )
+            )
+            continue
+        if secret_like:
+            continue
+        changes.append(
+            {
+                "path": relative,
+                "field": field,
+                "phase": raw_phase,
+                "command_kind": kind,
+                "placeholder": expected,
+                "before": command_value,
+                "after": suggestion,
+                "action": "replace",
+                "source": "detected_verification_suggestion",
+                "blocked": False,
+            }
+        )
+        updated_phases = updated.get("phases")
+        if isinstance(updated_phases, dict):
+            updated_phase = updated_phases.get(raw_phase)
+            if isinstance(updated_phase, dict):
+                updated_phase["command"] = suggestion
+
+    existing_fields: list[tuple[str, str, list[str]]] = []
+    _collect_placeholders(document, "", existing_fields)
+    for field_path, value, tokens in existing_fields:
+        if field_path in handled_command_fields:
+            continue
+        profile_blockers.append(
+            _repair_blocker(
+                relative,
+                field=field_path,
+                code="manual_placeholder",
+                tokens=tokens,
+                before=_reportable_repair_value(value, root),
+                message=(
+                    f"{field_path} contains placeholder tokens; config repair "
+                    "only replaces exact phase command placeholders"
+                ),
+            )
+        )
+
+    if secret_like:
+        profile_blockers.append(
+            _repair_blocker(
+                relative,
+                code="secret_like_content",
+                message=(
+                    f"{relative} contains secret-like material; config repair "
+                    "refuses to modify it; review it manually"
+                ),
+            )
+        )
+        changes = []
+
+    changes.sort(key=lambda item: (str(item.get("field")), str(item.get("phase"))))
+    profile_blockers.sort(
+        key=lambda item: (
+            str(item.get("path") or ""),
+            str(item.get("field") or ""),
+            str(item.get("code") or ""),
+            str(item.get("message") or ""),
+        )
+    )
+    manual_blockers.extend(profile_blockers)
+    manual_blockers.sort(
+        key=lambda item: (
+            str(item.get("path") or ""),
+            str(item.get("field") or ""),
+            str(item.get("code") or ""),
+            str(item.get("message") or ""),
+        )
+    )
+
+    payload: bytes | None = None
+    if changes:
+        newline = "\n" if text.endswith("\n") else ""
+        rendered = json.dumps(updated, indent=2, ensure_ascii=False) + newline
+        payload = rendered.encode("utf-8")
+    profile_blocked = bool(profile_blockers) or secret_like
+    confirmable = not secret_like and (bool(changes) or not profile_blockers)
+    already_repaired = not changes and not profile_blockers and not secret_like
+    return _ConfigRepairState(
+        relative=relative,
+        base_digest=_digest_bytes(original_bytes),
+        changes=tuple(changes),
+        manual_blockers=tuple(manual_blockers),
+        profile_blockers=tuple(profile_blockers),
+        payload=payload,
+        already_repaired=already_repaired,
+        confirmable=confirmable,
+        profile_blocked=profile_blocked,
+        suggestions=suggestions,
+    )
+
+
+def _config_repair_plan(state: _ConfigRepairState) -> PreviewPlan:
+    writes: tuple[PreviewWrite, ...] = ()
+    if state.payload is not None and state.changes:
+        writes = (
+            PreviewWrite(
+                relative=state.relative,
+                payload=state.payload,
+                base_digest=state.base_digest,
+            ),
+        )
+    return PreviewPlan(writes=writes, digest=preview_plan_digest(writes))
+
+
+def _config_repair_document(
+    entry: workspace_module.RepoEntry,
+    state: _ConfigRepairState,
+    *,
+    preview: bool,
+    changed: bool,
+    written: list[str],
+    manual_blockers: list[dict[str, Any]] | None = None,
+    already_repaired: bool | None = None,
+    profile_blocked: bool | None = None,
+    confirmable: bool | None = None,
+) -> dict[str, Any]:
+    blockers = list(
+        manual_blockers if manual_blockers is not None else state.manual_blockers
+    )
+    changes = [dict(change) for change in state.changes]
+    before = {str(change["field"]): change["before"] for change in changes}
+    after = {str(change["field"]): change["after"] for change in changes}
+    repaired = state.already_repaired if already_repaired is None else already_repaired
+    allowed = state.confirmable if confirmable is None else confirmable
+    profile_blocked_value = (
+        state.profile_blocked if profile_blocked is None else profile_blocked
+    )
+    if changed:
+        status = "applied"
+    elif not allowed:
+        status = "blocked"
+    elif changes:
+        status = "ready"
+    else:
+        status = "no_changes"
+    return {
+        "schema": CONFIG_REPAIR_SCHEMA,
+        "repo": entry.to_document(redact_path=True, include_remote=False),
+        "profile": state.relative,
+        "profile_path": state.relative,
+        "preview": preview,
+        "writes_repository": bool(changed and written),
+        "would_write": [state.relative] if preview and changes else [],
+        "written": list(written),
+        "changed": changed,
+        "applied": changed,
+        "idempotent": bool(not changed and repaired),
+        "already_repaired": repaired,
+        "confirmable": allowed,
+        "status": status,
+        "blocked": bool(blockers),
+        "profile_blocked": profile_blocked_value,
+        "changes": changes,
+        "before": before,
+        "after": after,
+        "manual_blockers": blockers,
+        "remaining_manual_blockers": [dict(item) for item in blockers],
+        "suggestions": dict(state.suggestions),
+        "safe_action": "repair-config",
+        "network": False,
+    }
+
+
+def preview_repair_config_action(
+    entry: workspace_module.RepoEntry,
+    context: UiContext | None = None,
+) -> tuple[dict[str, Any], PreviewPlan]:
+    if context is None:
+        context = build_context(Path(entry.path), entry.full_name)
+    state = _compute_config_repair(entry, context)
+    plan = _config_repair_plan(state)
+    document = _config_repair_document(
+        entry, state, preview=True, changed=False, written=[]
+    )
+    return document, plan
+
+
+def build_repair_plan(
+    entry: workspace_module.RepoEntry,
+    context: UiContext | None = None,
+) -> dict[str, Any]:
+    document, _plan = preview_repair_config_action(entry, context)
+    return document
+
+
+def repair_config_preview_plan(
+    entry: workspace_module.RepoEntry,
+    context: UiContext | None = None,
+) -> PreviewPlan:
+    if context is None:
+        context = build_context(Path(entry.path), entry.full_name)
+    return _config_repair_plan(_compute_config_repair(entry, context))
+
+
+def write_repair_config_action(
+    entry: workspace_module.RepoEntry,
+    context: UiContext | None = None,
+    *,
+    plan: PreviewPlan | None = None,
+) -> dict[str, Any]:
+    if context is None:
+        context = build_context(Path(entry.path), entry.full_name)
+    state = _compute_config_repair(entry, context)
+    if not state.confirmable:
+        raise ConfigRepairError(
+            "ui.repair.blocked",
+            "config repair is blocked by manual placeholders or secret-like content",
+        )
+    if not state.changes or state.payload is None:
+        return _config_repair_document(
+            entry,
+            state,
+            preview=False,
+            changed=False,
+            written=[],
+            already_repaired=True,
+        )
+    expected_plan = _config_repair_plan(state)
+    if plan is not None and plan.digest != expected_plan.digest:
+        raise PreviewTokenError(
+            "ui.action.preview_invalid",
+            "the preview changed; run preview again before writing",
+        )
+    active_plan = expected_plan if plan is None else plan
+    try:
+        written = write_preview_plan(context.root, active_plan)
+    except PreviewTokenError:
+        raise
+    except OSError as exc:
+        raise ConfigRepairError(
+            "ui.repair.write_failed", "config repair write failed"
+        ) from exc
+    try:
+        post_state = _compute_config_repair(entry, context)
+    except ConfigRepairError:
+        post_state = state
+    return _config_repair_document(
+        entry,
+        state,
+        preview=False,
+        changed=True,
+        written=written,
+        manual_blockers=list(post_state.manual_blockers),
+        already_repaired=post_state.already_repaired,
+        profile_blocked=post_state.profile_blocked,
+        confirmable=post_state.confirmable,
+    )
 
 
 def api_routes() -> dict[str, Callable[[UiContext], dict[str, Any]]]:

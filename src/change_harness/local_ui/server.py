@@ -53,6 +53,7 @@ from .api import (
     ERROR_SCHEMA,
     AppRegistrationError,
     CiBindingActionError,
+    ConfigRepairError,
     PreviewPlan,
     PreviewTokenError,
     UiContext,
@@ -82,6 +83,7 @@ from .api import (
     ci_binding_preview_plan,
     confirm_ci_binding_action,
     preview_ci_binding_action,
+    preview_repair_config_action,
     resolve_ci_binding_action,
     SetupActionError,
     issue_preview_token,
@@ -90,6 +92,7 @@ from .api import (
     reviewer_preview_plan,
     setup_preview_plan,
     verify_preview_token,
+    write_repair_config_action,
     write_reviewer_action,
     write_setup_action,
 )
@@ -103,10 +106,10 @@ STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/assets/styles.css": ("styles.css", "text/css; charset=utf-8"),
 }
 REPO_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance|ci-binding))?$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance|ci-binding|repair-plan))?$"
 )
 ACTION_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding|reviewers)$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding|reviewers|repair-config)$"
 )
 IDENTITY_BEGIN_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/begin$"
@@ -410,6 +413,33 @@ class UiHandler(BaseHTTPRequestHandler):
                 observer=self.ui_server.ci_observer,
                 context=context,
             )
+        elif section == "repair-plan":
+            if query:
+                return (
+                    self._error(
+                        "ui.repair.invalid_query",
+                        "repair-plan accepts no query parameters",
+                    ),
+                    HTTPStatus.BAD_REQUEST,
+                )
+            try:
+                document, plan = preview_repair_config_action(entry, context)
+            except (ConfigRepairError, PreviewTokenError) as exc:
+                return self._error(exc.code, exc.message), HTTPStatus.BAD_REQUEST
+            except Exception:  # noqa: BLE001 - report a safe action failure
+                return (
+                    self._error("ui.repair.failed", "config repair preview failed"),
+                    HTTPStatus.BAD_REQUEST,
+                )
+            if document.get("confirmable") and plan is not None:
+                token, expires_at = issue_preview_token(
+                    self.ui_server.preview_secret,
+                    entry.repo_id,
+                    plan,
+                )
+                document["preview_token"] = token
+                document["preview_expires_at"] = expires_at
+            return document, HTTPStatus.OK
         else:
             return self._error("ui.route.not_found", path), HTTPStatus.NOT_FOUND
         return document, self._status_for(document)
@@ -483,6 +513,8 @@ class UiHandler(BaseHTTPRequestHandler):
                 self._post_ci_binding(action.group(1))
             elif action.group(2) == "reviewers":
                 self._post_reviewers(action.group(1))
+            elif action.group(2) == "repair-config":
+                self._post_repair_config(action.group(1))
             else:
                 self._post_scaffold(action.group(1))
             return
@@ -1470,6 +1502,234 @@ class UiHandler(BaseHTTPRequestHandler):
                 )
             return
         self._send_json(HTTPStatus.OK, document)
+
+    def _post_repair_config(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        for key in body:
+            key_text = str(key)
+            if key_text == "preview_token":
+                continue
+            lowered = key_text.lower()
+            if any(
+                marker in lowered
+                for marker in (
+                    "private",
+                    "secret",
+                    "password",
+                    "credential",
+                    "token",
+                )
+            ):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.repair.secret_material",
+                        "config repair requests never accept secret material",
+                    ),
+                )
+                return
+        unknown = set(body) - {
+            "preview",
+            "preview_token",
+            "profile",
+            "profile_path",
+            "path",
+        }
+        if unknown:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.repair.invalid",
+                    "unsupported config repair request fields: "
+                    + ", ".join(sorted(str(key) for key in unknown)),
+                ),
+            )
+            return
+        requested_profile: str | None = None
+        for key in ("profile", "profile_path", "path"):
+            if key not in body:
+                continue
+            value = body.get(key)
+            if not isinstance(value, str) or not value.strip():
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.repair.invalid",
+                        "config repair profile path must be a non-empty string",
+                    ),
+                )
+                return
+            normalized = value.strip().replace("\\", "/")
+            while normalized.startswith("./"):
+                normalized = normalized[2:]
+            if (
+                not normalized
+                or normalized.startswith("/")
+                or re.match(r"^[A-Za-z]:/", normalized)
+                or any(part == ".." for part in normalized.split("/"))
+            ):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.action.unsafe_path",
+                        "profile path must stay inside the repository",
+                    ),
+                )
+                return
+            if requested_profile is not None and normalized != requested_profile:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.repair.invalid",
+                        "conflicting config repair profile paths",
+                    ),
+                )
+                return
+            requested_profile = normalized
+        if "preview" in body and not isinstance(body.get("preview"), bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.repair.invalid_preview",
+                    "config repair preview must be a JSON boolean",
+                ),
+            )
+            return
+        if "preview" not in body and "preview_token" not in body:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.repair.invalid_preview",
+                    "config repair preview must be a JSON boolean",
+                ),
+            )
+            return
+        preview = body.get("preview") is True
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        context = build_context(Path(entry.path), entry.full_name)
+        if preview:
+            try:
+                document, plan = preview_repair_config_action(entry, context)
+            except (ConfigRepairError, PreviewTokenError) as exc:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(exc.code, exc.message),
+                )
+                return
+            except Exception:  # noqa: BLE001 - report a safe action failure
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error("ui.repair.failed", "config repair preview failed"),
+                )
+                return
+            if (
+                requested_profile is not None
+                and requested_profile != document.get("profile")
+            ):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.repair.unsupported_profile",
+                        "config repair only targets the supported verification profile path",
+                    ),
+                )
+                return
+            if document.get("confirmable") and plan is not None:
+                token, expires_at = issue_preview_token(
+                    self.ui_server.preview_secret,
+                    entry.repo_id,
+                    plan,
+                )
+                document["preview_token"] = token
+                document["preview_expires_at"] = expires_at
+            self._send_json(HTTPStatus.OK, document)
+            return
+        supplied = body.get("preview_token")
+        if not isinstance(supplied, str) or not supplied:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.action.preview_required",
+                    "confirming a config repair requires a preview token; run preview first",
+                ),
+            )
+            return
+        try:
+            document, plan = preview_repair_config_action(entry, context)
+        except (ConfigRepairError, PreviewTokenError) as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - report a safe action failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.repair.failed", "config repair preview failed"),
+            )
+            return
+        if (
+            requested_profile is not None
+            and requested_profile != document.get("profile")
+        ):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.repair.unsupported_profile",
+                    "config repair only targets the supported verification profile path",
+                ),
+            )
+            return
+        try:
+            verify_preview_token(
+                self.ui_server.preview_secret,
+                supplied,
+                entry.repo_id,
+                plan,
+            )
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        if not document.get("confirmable"):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.repair.blocked",
+                    "config repair is blocked by manual placeholders or secret-like content",
+                ),
+            )
+            return
+        try:
+            applied = write_repair_config_action(entry, context, plan=plan)
+        except (ConfigRepairError, PreviewTokenError) as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - report a safe action failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.repair.failed", "config repair write failed"),
+            )
+            return
+        self._send_json(HTTPStatus.OK, applied)
 
     def _scaffold_failed(self, exc: Exception) -> None:
         self._send_json(
