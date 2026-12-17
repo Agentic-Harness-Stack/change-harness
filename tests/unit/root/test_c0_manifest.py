@@ -72,6 +72,19 @@ class C0ManifestTests(unittest.TestCase):
         errors = verify_c0_manifest(self.manifest, self.repo, lambda p, s: False)
         self.assertTrue(any("signature" in e for e in errors))
 
+    def test_manifest_file_loader_and_invalid_json(self) -> None:
+        from change_harness.root.c0_manifest import verify_c0_manifest_file
+
+        path = self.repo / "root" / "c0.lock"
+        path.write_text(__import__("json").dumps(self.manifest), encoding="utf-8")
+        self.assertEqual(
+            verify_c0_manifest_file(path, self.repo, lambda payload, sig: True),
+            [],
+        )
+        path.write_text("{not-json", encoding="utf-8")
+        errors = verify_c0_manifest_file(path, self.repo, lambda payload, sig: True)
+        self.assertTrue(any("unreadable" in error for error in errors))
+
     def test_kernel_path_must_be_listed(self) -> None:
         bad = dict(self.manifest)
         bad["c0_paths"] = [self.manifest["c0_paths"][1]]

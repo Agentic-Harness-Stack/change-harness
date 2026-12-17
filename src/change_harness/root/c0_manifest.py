@@ -21,6 +21,31 @@ def canonical_payload(manifest: dict[str, Any]) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
 
 
+def load_c0_manifest(path: Path) -> tuple[dict[str, Any] | None, list[str]]:
+    """Load a manifest JSON object without verifying its signature."""
+    if not path.is_file():
+        return None, [f"manifest not found: {path}"]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, [f"manifest is unreadable: {exc}"]
+    if not isinstance(data, dict):
+        return None, ["manifest must be a JSON object"]
+    return data, []
+
+
+def verify_c0_manifest_file(
+    path: Path,
+    repo: Path,
+    verify_signature: SignatureVerifier,
+    **kwargs: Any,
+) -> list[str]:
+    manifest, errors = load_c0_manifest(path)
+    if errors or manifest is None:
+        return errors
+    return verify_c0_manifest(manifest, repo, verify_signature, **kwargs)
+
+
 def verify_c0_manifest(
     manifest: dict[str, Any],
     repo: Path,

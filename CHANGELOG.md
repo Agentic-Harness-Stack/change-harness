@@ -23,6 +23,8 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Added
 
+- Add fail-closed C0 manifest file loading (`load_c0_manifest` /
+  `verify_c0_manifest_file`) on top of the validated manifest schema.
 - Add the pinned C0-C manifest validator and unit tests. It validates the
   target schema/hash/kernel/merge/oracle/threshold rules with injected signature
   verification; no root-signed manifest or lock split is live.
