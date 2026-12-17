@@ -9434,7 +9434,7 @@
     const host = String(identity.host || "unknown");
     const hostNote =
       host === "github"
-        ? "GitHub：使用 App Manifest Flow 自动创建身份；GitHub 仍会要求你点击一次 Install。"
+        ? "GitHub：使用 GitHub App 清单流程（App Manifest Flow）创建身份；GitHub 仍会要求你点击一次 Install（安装）。"
         : host === "gitlab"
         ? "GitLab：没有 GitHub App Manifest 对应流程；请按各角色卡片中的 bot/service account、token、webhook 与 protected variables 指南手动配置。"
         : host === "gerrit"
@@ -9456,7 +9456,7 @@
         "div",
         { class: "callout", attrs: { role: "note" } },
         el("strong", { text: "本页不接收私钥、令牌或密码，也不会声称保护已生效。" }),
-        " App 权限由角色配置固定：adjudicator 只写 verdict 检查，merger 可写内容并合并但没有 checks:write；两者使用独立的 secret 引用。"
+        " App 权限由角色配置固定：adjudicator（准入 App）只写 verdict 检查，merger（合并 App）可写内容并合并但没有 checks:write（检查写入）权限；两者使用独立的 secret 引用（只保存名称，不保存密钥值）。"
       ),
       el(
         "section",
@@ -9467,7 +9467,7 @@
           el("h3", { id: "identity-create-heading", text: "先创建两个独立身份" }),
           el("p", {
             class: "muted small",
-            text: "adjudicator 与 merger 使用各自的主操作、权限配置和 secret 引用，不能复用同一个身份。",
+            text: "adjudicator（准入 App）与 merger（合并 App）使用各自的主操作、权限配置和 secret 引用，不能复用同一个身份。",
           })
         ),
         el(
