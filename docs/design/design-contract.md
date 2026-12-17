@@ -1060,14 +1060,18 @@ Blocked:
 
 - D5 public “constitutional” claim until root ceremony, C0 drill, and approval.
 
-Implementation blockers for C0 (code owner, not design):
+Implementation status for C0 (code owner, target-only):
 
-- the current verifier still has a policy-driven `c0_delegation` path and the
-  published `root-approval` schema is root-only; both must be removed/replaced
-  by `C0Approval` v2 (root threshold + two seats) before C0 is live;
-- the standing-grant schema lacks epoch/root-manifest binding and verified
-  independence; R3 grants must not be usable for C0 or after rotation;
-- these are code/schema blockers. This document does not claim they are fixed.
+- **landed:** the target `c0_approval` branch/binding, two-seat + root routing,
+  durable nonce store, legacy `c0_delegation` rejection, and the C0-Critical
+  manifest validator (#1001/#1037/#1039/#1045/#1053/#1061);
+- **not live:** no shipped policy enables `c0_approval`; root-approval/lock
+  split, root-signed manifests/registry, freeze/reissue wiring, and C0 drill
+  remain target;
+- **remaining blockers:** lease/fencing, isolated test/config inputs,
+  root-pinned ledger key/default signing, Decision/LandingReceipt DSSE, R1
+  routing, and the standing-grant epoch/trust-domain gap;
+- these remain implementation blockers. This document does not claim C0 live.
 
 Not live (design target):
 
