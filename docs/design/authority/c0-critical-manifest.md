@@ -1,9 +1,10 @@
 # C0-Critical manifest and lock split (target design)
 
 Status: **target design**, 2026-12-13. This page specifies the P2 C0-C manifest
-and the split between the root C0 lock and the non-root R2 integrity lock. It is
-not live: the reference repository still has no active root, and
-`root/gates.lock` remains the conservative monolith.
+and the split between the root C0 lock and the non-root R2 integrity lock. The
+validation module `src/change_harness/root/c0_manifest.py` exists and is pinned,
+but it is not wired, no root-signed manifest exists, and `root/gates.lock`
+remains the conservative monolith.
 
 The authority model is [C0 definition](c0-definition.md). This page must not
 redefine C0; it defines how C0-C is enumerated and how pinning stops implying
@@ -204,7 +205,15 @@ approved manifest.
 The preview is a design aid, not a manifest. It must not be copied into
 `root/c0.lock` without the root ceremony and the C0Approval path.
 
-## 9. Open decisions
+## 9. Implementation status (2026-12-17)
+
+- `src/change_harness/root/c0_manifest.py` validates the target schema,
+  threshold >=2, kernel/merge/oracle binding, path hashes and signature via an
+  injected verifier.
+- No root-signed C0-C manifest, `root/c0.lock`, R2 lock or live wiring exists.
+- Unit tests cover valid/path hash/missing/threshold/signature/kernel failures.
+
+## 10. Open decisions
 
 - Exact kernel boundary and entrypoint.
 - Hidden oracle runner/image ownership.
