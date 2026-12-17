@@ -74,7 +74,9 @@ test.describe("real local console", () => {
     await expect(overview.locator(".hero .status-pill")).toHaveText("配置中");
     await expect(overview.locator(".blocker-list > li")).toHaveCount(3);
     await expect(overview.locator(".summary-card")).toHaveCount(3);
-    await expect(overview.getByRole("button", { name: "继续接入", exact: true })).toBeVisible();
+    await expect(
+      overview.getByRole("button", { name: "下一步：完成 App 身份创建与安装", exact: true })
+    ).toBeVisible();
 
     await expectNoHorizontalScroll(page, "local overview");
   });
