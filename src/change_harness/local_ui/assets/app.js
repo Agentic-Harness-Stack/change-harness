@@ -185,6 +185,9 @@
     setupAdoption: null,
     setupDetection: null,
     setupCiGuidance: null,
+    repairPlanByRepo: {},
+    repairErrors: {},
+    repairSuccess: {},
     ciBindingByRepo: {},
     ciBindingErrors: {},
     environmentSyncAuth: {},
@@ -2159,6 +2162,34 @@
   function configurationCheckSection(document, configuration) {
     const items = configuration.blocking;
     const optional = configuration.optional;
+    const repoId =
+      document?.repo?.repo_id || document?.repo?.id || state.activeId || "";
+    const repairPlan = currentRepairPlan(document);
+    const repairState = repairPlanState(repairPlan);
+    const repairError = repoId ? state.repairErrors[repoId] || "" : "";
+    const repairSuccess = repoId ? state.repairSuccess[repoId] || null : null;
+    const repairNode = configurationRepairNode(
+      repairPlan,
+      repairState,
+      repairError,
+      repairSuccess
+    );
+    const repairButton = el("button", {
+      id: "repair-config-preview",
+      class: "btn btn-secondary btn-small",
+      type: "button",
+      text: "应用检测到的 CI 命令",
+      disabled: repairState.canApply ? null : "disabled",
+      attrs: {
+        "aria-disabled": repairState.canApply ? "false" : "true",
+        "aria-describedby": repairState.canApply
+          ? null
+          : "repair-config-disabled-reason",
+      },
+      onclick: repairState.canApply
+        ? (event) => previewRepairConfig(repoId, event.currentTarget)
+        : null,
+    });
     const suggestionsNode = configurationSuggestionNodes(configuration.suggestions);
     const ciButton = el("button", {
       class: "btn btn-secondary btn-small",
@@ -2234,9 +2265,11 @@
             class: "muted small configuration-suggestions-empty",
             text: "未检测到可用的 CI 建议命令；不会自动编造命令。请完成 CI 绑定与观测，或按配置检查项修改。",
           }),
+      repairNode,
       el(
         "div",
         { class: "configuration-actions" },
+        repairButton,
         ciButton,
         el("button", {
           class: "btn btn-ghost btn-small",
@@ -2252,6 +2285,554 @@
         })
       )
     );
+  }
+
+  function repairPlanDocument(raw) {
+    const available = Boolean(
+      raw &&
+        typeof raw === "object" &&
+        !Array.isArray(raw) &&
+        raw.schema !== "change-harness/ui-error/v0.1"
+    );
+    if (!available) {
+      return {
+        available: false,
+        errorCode:
+          raw && raw.error && typeof raw.error.code === "string"
+            ? raw.error.code
+            : "",
+        profile: "",
+        status: "unavailable",
+        confirmable: false,
+        already_repaired: false,
+        profile_blocked: false,
+        blocked: false,
+        changed: false,
+        applied: false,
+        writes_repository: false,
+        would_write: [],
+        written: [],
+        changes: [],
+        manual_blockers: [],
+        remaining_manual_blockers: [],
+        preview_token: "",
+        preview_expires_at: null,
+      };
+    }
+    const changes = array(raw.changes)
+      .filter((item) => item && typeof item === "object" && !Array.isArray(item))
+      .map((item) => ({
+        path: typeof item.path === "string" ? item.path : "",
+        field: typeof item.field === "string" ? item.field : "",
+        phase: typeof item.phase === "string" ? item.phase : "",
+        command_kind:
+          typeof item.command_kind === "string" ? item.command_kind : "",
+        placeholder:
+          typeof item.placeholder === "string" ? item.placeholder : "",
+        before: typeof item.before === "string" ? item.before : "",
+        after: typeof item.after === "string" ? item.after : "",
+        source: typeof item.source === "string" ? item.source : "",
+      }))
+      .filter((item) => item.field && item.after);
+    const rawBlockers = Array.isArray(raw.remaining_manual_blockers)
+      ? raw.remaining_manual_blockers
+      : Array.isArray(raw.manual_blockers)
+        ? raw.manual_blockers
+        : [];
+    const blockers = rawBlockers
+      .filter((item) => item && typeof item === "object" && !Array.isArray(item))
+      .map((item) => ({
+        path: typeof item.path === "string" ? item.path : "",
+        field: typeof item.field === "string" ? item.field : "",
+        phase: typeof item.phase === "string" ? item.phase : "",
+        code: typeof item.code === "string" ? item.code : "",
+        tokens: array(item.tokens).filter(
+          (token) => typeof token === "string" && token
+        ),
+        before: typeof item.before === "string" ? item.before : "",
+        placeholder:
+          typeof item.placeholder === "string" ? item.placeholder : "",
+      }));
+    const status = ["ready", "blocked", "no_changes", "applied"].includes(
+      raw.status
+    )
+      ? raw.status
+      : "blocked";
+    return {
+      available: true,
+      errorCode: "",
+      profile:
+        typeof raw.profile === "string" && raw.profile
+          ? raw.profile
+          : typeof raw.profile_path === "string" && raw.profile_path
+            ? raw.profile_path
+            : "profiles/change-harness.json",
+      status,
+      confirmable: raw.confirmable === true,
+      already_repaired: raw.already_repaired === true,
+      profile_blocked: raw.profile_blocked === true,
+      blocked: raw.blocked === true,
+      changed: raw.changed === true,
+      applied: raw.applied === true,
+      writes_repository: raw.writes_repository === true,
+      would_write: array(raw.would_write).filter(
+        (item) => typeof item === "string" && item
+      ),
+      written: array(raw.written).filter(
+        (item) => typeof item === "string" && item
+      ),
+      changes,
+      manual_blockers: blockers,
+      remaining_manual_blockers: blockers,
+      preview_token:
+        typeof raw.preview_token === "string" ? raw.preview_token : "",
+      preview_expires_at:
+        typeof raw.preview_expires_at === "string"
+          ? raw.preview_expires_at
+          : null,
+    };
+  }
+
+  function currentRepairPlan(document) {
+    const repoId =
+      (document && document.repo && (document.repo.repo_id || document.repo.id)) ||
+      state.activeId ||
+      "";
+    if (!repoId) return repairPlanDocument(null);
+    return repairPlanDocument(state.repairPlanByRepo[repoId]);
+  }
+
+  function repairPlanState(plan) {
+    const document = plan || repairPlanDocument(null);
+    const blockers = array(document.remaining_manual_blockers);
+    if (!document.available) {
+      return {
+        canApply: false,
+        reason: document.errorCode
+          ? repairErrorText({ code: document.errorCode })
+          : "尚未读取验证命令修复计划；请重新检查。",
+      };
+    }
+    if (document.confirmable === true && document.changes.length > 0) {
+      return { canApply: true, reason: "" };
+    }
+    if (
+      document.status === "no_changes" ||
+      (document.already_repaired && document.changes.length === 0)
+    ) {
+      return {
+        canApply: false,
+        reason: "没有需要自动替换的模板占位验证命令。",
+      };
+    }
+    const missingSuggestion = blockers.some(
+      (item) => item.code === "missing_suggestion"
+    );
+    if (missingSuggestion) {
+      return {
+        canApply: false,
+        reason:
+          "未检测到已校验的 CI 建议命令；不会自动编造命令，请手动修复验证命令或先完成 CI 绑定与观测。",
+      };
+    }
+    if (document.profile_blocked) {
+      return {
+        canApply: false,
+        reason:
+          "验证配置仍含无法自动替换的占位或疑似密钥内容；需要人工处理。",
+      };
+    }
+    return {
+      canApply: false,
+      reason:
+        "当前没有可自动应用的已验证 CI 命令；不会自动编造命令或修改其他文件。",
+    };
+  }
+
+  function repairBlockerText(blocker) {
+    if (!blocker || typeof blocker !== "object") {
+      return "配置项仍需人工处理。";
+    }
+    const path = typeof blocker.path === "string" ? blocker.path : "";
+    const field = typeof blocker.field === "string" ? blocker.field : "";
+    const tokens = array(blocker.tokens).filter(
+      (token) => typeof token === "string" && token
+    );
+    const tokenText = tokens.length
+      ? `（${tokens.slice(0, 5).join("、")}${tokens.length > 5 ? "…" : ""}）`
+      : "";
+    if (blocker.code === "template_placeholder") {
+      if (/(?:^|\/)apps\.yaml$/.test(path)) {
+        return `${path || "root/apps.yaml"} 中的 App 条目仍是模板占位${tokenText}；需人工修复，自动修复不会修改该文件。`;
+      }
+      return `${path || "其他配置文件"} 仍包含模板占位${tokenText}；需人工修复，自动修复不会修改该文件。`;
+    }
+    if (blocker.code === "secret_like_content") {
+      return `${path || field || "配置文件"} 含疑似密钥内容；自动修复拒绝修改，请手动检查（不会显示具体值）。`;
+    }
+    if (blocker.code === "missing_suggestion") {
+      const kind =
+        field.includes("tests") || field.includes("test")
+          ? "测试"
+          : field.includes("static")
+            ? "静态检查"
+            : field.includes("build")
+              ? "构建"
+              : "验证";
+      return `${field || "验证命令"} 没有已校验的${kind}命令建议；不会自动编造命令，请手动修复。`;
+    }
+    if (blocker.code === "placeholder_only") {
+      return `${field || path || "验证命令"} 不是精确占位命令；自动修复只替换精确占位，需手动编辑。`;
+    }
+    if (blocker.code === "manual_placeholder") {
+      return `${field || path || "配置项"} 仍含模板占位${tokenText}；自动修复只替换精确的 phase 命令占位，需手动编辑。`;
+    }
+    return `${path || field || "配置项"} 仍需人工处理${tokenText}；自动修复不会修改它。`;
+  }
+
+  function repairErrorText(error) {
+    const code = error && error.code ? String(error.code) : "";
+    const labels = {
+      "ui.repair.invalid_config":
+        "无法读取 change-harness.yaml，自动修复不会猜测配置；请先在终端修正。",
+      "ui.repair.invalid_profile":
+        "验证配置档案无法读取或不是有效 JSON；请先在终端修正。",
+      "ui.repair.invalid_profile_path": "验证配置档案路径无效；未写入任何文件。",
+      "ui.repair.unsupported_profile":
+        "自动修复只支持验证配置档案中的命令字段；不会修改 root/、App 或策略文件。",
+      "ui.repair.profile_missing":
+        "未找到验证配置档案；不会自动创建文件或推测验证命令。",
+      "ui.repair.detection_failed":
+        "仓库检测失败，无法确认可用的 CI 命令建议；未写入任何文件。",
+      "ui.repair.invalid_query": "修复计划请求无效；请重新检查后重试。",
+      "ui.repair.invalid_preview":
+        "修复预览请求格式无效；未写入任何文件。",
+      "ui.repair.invalid": "修复请求无效；未写入任何文件。",
+      "ui.repair.secret_material":
+        "请求被拒绝：自动修复不会接收密钥、令牌或密码输入。",
+      "ui.repair.blocked":
+        "验证配置仍被人工占位或疑似密钥内容阻塞；未写入任何文件。",
+      "ui.repair.write_failed":
+        "写入验证配置失败；未确认文件已更新，请重新检查。",
+      "ui.repair.failed":
+        "修复验证命令失败；未确认任何文件已写入，请重新检查。",
+      "ui.action.preview_required":
+        "需要先预览并取得确认令牌，再确认修复验证命令。",
+      "ui.action.preview_invalid":
+        "预览令牌无效、已过期或修复计划已变化；未写入任何文件，请重新预览。",
+      "ui.action.unsafe_path":
+        "验证配置路径无效或不安全；未写入任何文件。",
+    };
+    return (
+      labels[code] ||
+      "修复验证命令未完成；未确认任何文件已写入，请重新检查。"
+    );
+  }
+
+  function configurationRepairNode(plan, repairState, errorMessage, success) {
+    const document = plan || repairPlanDocument(null);
+    const blockers = array(document.remaining_manual_blockers);
+    const changesPreview = document.changes.length
+      ? el(
+          "ul",
+          { class: "configuration-repair-changes" },
+          ...document.changes.map((change) =>
+            el(
+              "li",
+              { dataset: { repairField: change.field } },
+              el("code", { text: change.field }),
+              el("span", { class: "muted", text: " → " }),
+              el("code", { text: change.after })
+            )
+          )
+        )
+      : null;
+    return el(
+      "div",
+      {
+        class: "configuration-repair",
+        dataset: {
+          repairState: document.available ? document.status : "unavailable",
+          repairConfirmable: document.confirmable ? "true" : "false",
+          repairChanges: String(document.changes.length),
+        },
+      },
+      el(
+        "div",
+        { class: "configuration-repair-head" },
+        el("strong", { text: "修复验证命令" }),
+        el("span", {
+          class: "muted small",
+          text: " · 只替换验证配置档案中精确占位的 phase 命令；不修改 root/、App 或密钥",
+        })
+      ),
+      changesPreview,
+      repairState.canApply
+        ? el("p", {
+            class: "muted small",
+            text: `将应用 ${document.changes.length} 个已校验的检测命令；先预览再确认，预览不会写入文件。`,
+          })
+        : el("p", {
+            class: "muted small configuration-repair-reason",
+            id: "repair-config-disabled-reason",
+            text: repairState.reason,
+          }),
+      blockers.length
+        ? el("p", {
+            class: "muted small configuration-repair-blockers-note",
+            text: `仍有 ${blockers.length} 项人工阻塞项（如 root/apps.yaml 模板占位）；修复不会修改这些文件，完成前不会启用 R2/真实保护。`,
+          })
+        : null,
+      errorMessage
+        ? el(
+            "div",
+            {
+              class: "notice notice-danger",
+              id: "repair-config-error",
+              attrs: { role: "alert" },
+            },
+            el("strong", { text: "修复验证命令未完成" }),
+            el("div", { text: errorMessage })
+          )
+        : null,
+      success
+        ? el(
+            "div",
+            {
+              class: "notice notice-info",
+              id: "repair-config-success",
+              attrs: { role: "status" },
+            },
+            el("strong", { text: "验证命令已写入" }),
+            el("div", { text: success.message })
+          )
+        : null
+    );
+  }
+
+  function openRepairConfigPreviewDrawer(repoId, rawDocument) {
+    const plan = repairPlanDocument(rawDocument);
+    const profile = plan.profile || "profiles/change-harness.json";
+    const changes = plan.changes;
+    const blockers = plan.remaining_manual_blockers;
+    const token = plan.preview_token;
+    const canConfirm =
+      plan.confirmable === true && Boolean(token) && changes.length > 0;
+    const confirm = el("button", {
+      id: "repair-config-confirm",
+      class: "btn btn-primary",
+      type: "button",
+      text: "确认修复验证命令",
+      disabled: canConfirm ? null : "disabled",
+      attrs: { "aria-disabled": canConfirm ? "false" : "true" },
+      onclick: canConfirm
+        ? () => confirmRepairConfig(repoId, token, confirm)
+        : null,
+    });
+    const changeNodes = changes.length
+      ? changes.map((change) =>
+          el(
+            "article",
+            {
+              class: "repair-change",
+              dataset: { repairField: change.field },
+            },
+            el(
+              "div",
+              { class: "repair-change-head" },
+              el("strong", { text: change.field || "验证命令" }),
+              el("span", {
+                class: "muted small",
+                text: change.phase ? ` · 阶段 ${change.phase}` : "",
+              })
+            ),
+            el(
+              "p",
+              { class: "small repair-change-line" },
+              el("span", { class: "muted", text: "当前：" }),
+              el("code", { class: "repair-before", text: change.before })
+            ),
+            el(
+              "p",
+              { class: "small repair-change-line" },
+              el("span", { class: "muted", text: "替换为：" }),
+              el("code", { class: "repair-after", text: change.after })
+            )
+          )
+        )
+      : [el("p", { class: "muted small", text: "没有可应用的精确占位命令替换。" })];
+    const blockerNodes = blockers.length
+      ? el(
+          "ul",
+          { class: "repair-blockers" },
+          ...blockers.map((blocker) =>
+            el("li", {
+              dataset: { repairBlocker: blocker.code || "manual" },
+              text: repairBlockerText(blocker),
+            })
+          )
+        )
+      : el("p", {
+          class: "muted small",
+          text: "没有剩余人工阻塞项；仍需完成 CI 绑定与保护检查后才可能受保护。",
+        });
+    const wouldWrite = plan.would_write.length
+      ? plan.would_write.join("、")
+      : profile;
+    openDrawer("预览修复验证命令", [
+      notice(
+        "预览不会写入任何文件",
+        "确认只会替换验证配置档案中的精确占位命令字段；不会修改 root/、App、环境密钥或业务代码，也不会启用 R2/真实保护或声称保护生效。",
+        "warn"
+      ),
+      drawerSection(
+        "修复范围",
+        kv([
+          ["验证配置档案", el("code", { text: profile })],
+          ["确认后写入", el("code", { text: wouldWrite })],
+          [
+            "替换字段",
+            `${changes.length} 个精确占位命令（仅 phase command）`,
+          ],
+          ["不会修改", "root/、App、环境密钥、业务代码与保护设置"],
+        ])
+      ),
+      drawerSection("精确替换（前 → 后）", ...changeNodes),
+      drawerSection(
+        "剩余人工阻塞项（不会自动修改）",
+        blockers.length
+          ? notice(
+              "仍有剩余人工阻塞项",
+              `仍有 ${blockers.length} 项人工阻塞项；完成这些项与 CI 绑定前，R2/真实保护保持关闭。`,
+              "warn"
+            )
+          : null,
+        blockerNodes
+      ),
+      drawerSection(
+        "确认修复",
+        el("p", {
+          class: "small",
+          text: `确认令牌只对本次预览的验证配置与替换计划有效，截止 ${formatTime(plan.preview_expires_at)}。页面不会显示或接收令牌、私钥或密码。`,
+        }),
+        confirm
+      ),
+    ]);
+  }
+
+  async function previewRepairConfig(repoId, button) {
+    if (!repoId) {
+      toast("无法确定当前仓库；未预览修复验证命令。");
+      return;
+    }
+    const original = button ? button.textContent : "";
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "正在预览…";
+    }
+    try {
+      const document = await apiRequest(
+        `/api/v1/repos/${repoId}/actions/repair-config`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ preview: true }),
+        }
+      );
+      delete state.repairErrors[repoId];
+      delete state.repairSuccess[repoId];
+      const plan = repairPlanDocument(document);
+      if (!plan.available || !plan.confirmable || !plan.changes.length) {
+        const message =
+          repairPlanState(plan).reason ||
+          "当前没有可自动应用的验证命令修复；未写入任何文件。";
+        state.repairErrors[repoId] = message;
+        toast(message);
+        await refreshCurrent();
+        return;
+      }
+      if (!plan.preview_token) {
+        const message =
+          "预览未返回确认令牌，未写入任何文件；请重新检查后再预览。";
+        state.repairErrors[repoId] = message;
+        toast(message);
+        await refreshCurrent();
+        return;
+      }
+      openRepairConfigPreviewDrawer(repoId, document);
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法预览修复验证命令");
+        return;
+      }
+      const message = repairErrorText(error);
+      state.repairErrors[repoId] = message;
+      toast(message);
+      await refreshCurrent();
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.textContent = original;
+      }
+    }
+  }
+
+  async function confirmRepairConfig(repoId, token, button) {
+    if (typeof token !== "string" || !token) {
+      const message = "需要先预览并取得确认令牌，再确认修复验证命令。";
+      state.repairErrors[repoId] = message;
+      closeDrawer();
+      toast(message);
+      await refreshCurrent();
+      return;
+    }
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "正在应用…";
+    }
+    try {
+      const document = await apiRequest(
+        `/api/v1/repos/${repoId}/actions/repair-config`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ preview: false, preview_token: token }),
+        }
+      );
+      const plan = repairPlanDocument(document);
+      const written = array(document?.written).filter(
+        (item) => typeof item === "string" && item
+      );
+      const remaining = plan.remaining_manual_blockers.length;
+      const message =
+        plan.changed === false
+          ? "验证配置已是最新，没有需要写入的更改；仍需完成人工阻塞项与 CI 绑定，保护尚未生效。"
+          : `验证命令已写入${written.length ? ` ${written.join("、")}` : ""}；仍需处理 ${remaining} 项人工阻塞项并完成 CI 绑定，保护尚未生效。`;
+      delete state.repairErrors[repoId];
+      state.repairSuccess[repoId] = {
+        written,
+        remaining,
+        changed: plan.changed !== false,
+        message,
+      };
+      closeDrawer();
+      toast(message);
+      await refreshCurrent();
+    } catch (error) {
+      if (isAuthError(error)) {
+        closeDrawer();
+        setFatalFromError(error, "无法确认修复验证命令");
+        return;
+      }
+      const message = repairErrorText(error);
+      state.repairErrors[repoId] = message;
+      closeDrawer();
+      toast(message);
+      await refreshCurrent();
+    }
   }
 
   function openCiSuggestionsDrawer(configuration) {
@@ -9911,13 +10492,15 @@
         };
         renderDetectionLoading(fallbackRepo);
         try {
-          const [document, ciGuidance, ciBinding] = await Promise.all([
+          const [document, ciGuidance, ciBinding, repairPlan] = await Promise.all([
             apiRequest(`/api/v1/repos/${parsed.repoId}/detection`),
             optionalApi(`/api/v1/repos/${parsed.repoId}/ci-guidance`),
             optionalApi(`/api/v1/repos/${parsed.repoId}/ci-binding`),
+            optionalApi(`/api/v1/repos/${parsed.repoId}/repair-plan`),
           ]);
           if (sequence !== state.routeSeq) return;
           state.ciBindingByRepo[parsed.repoId] = ciBinding;
+          state.repairPlanByRepo[parsed.repoId] = repairPlan;
           renderDetection(document, fallbackRepo, ciGuidance);
         } catch (error) {
           if (sequence !== state.routeSeq) return;
@@ -9928,19 +10511,22 @@
         state.setupStep = ["prepare", "identity", "root", "verify"].includes(parsed.step)
           ? parsed.step
           : null;
-        const [document, adoption, detection, ciGuidance, ciBinding] = await Promise.all([
-          apiRequest(`/api/v1/repos/${parsed.repoId}/setup`),
-          optionalApi(`/api/v1/repos/${parsed.repoId}/adoption`),
-          optionalApi(`/api/v1/repos/${parsed.repoId}/detection`),
-          optionalApi(`/api/v1/repos/${parsed.repoId}/ci-guidance`),
-          optionalApi(`/api/v1/repos/${parsed.repoId}/ci-binding`),
-        ]);
+        const [document, adoption, detection, ciGuidance, ciBinding, repairPlan] =
+          await Promise.all([
+            apiRequest(`/api/v1/repos/${parsed.repoId}/setup`),
+            optionalApi(`/api/v1/repos/${parsed.repoId}/adoption`),
+            optionalApi(`/api/v1/repos/${parsed.repoId}/detection`),
+            optionalApi(`/api/v1/repos/${parsed.repoId}/ci-guidance`),
+            optionalApi(`/api/v1/repos/${parsed.repoId}/ci-binding`),
+            optionalApi(`/api/v1/repos/${parsed.repoId}/repair-plan`),
+          ]);
         if (sequence !== state.routeSeq) return;
         state.setupAdoption = adoption;
         state.setupDetection =
           detection && detection.schema === DETECTION_SCHEMA ? detection : null;
         state.setupCiGuidance = ciGuidance;
         state.ciBindingByRepo[parsed.repoId] = ciBinding;
+        state.repairPlanByRepo[parsed.repoId] = repairPlan;
         renderSetup(document, adoption);
       } else if (parsed.area === "evidence") {
         const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/evidence`);

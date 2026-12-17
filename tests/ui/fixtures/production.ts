@@ -33,13 +33,15 @@ export const test = base.extend<UiFixtures>({
         const text = message.text();
         if (
           text.includes("status of 404") &&
-          /\/api\/v1\/repos\/[^/]+\/(detection|ci-guidance|ci-binding)$/.test(message.location().url ?? "")
+          /\/api\/v1\/repos\/[^/]+\/(detection|ci-guidance|ci-binding|repair-plan)$/.test(
+            message.location().url ?? ""
+          )
         ) {
           return;
         }
         if (
           text.includes("status of 400") &&
-          /\/api\/v1\/repos\/[^/]+\/(identity\/environment\/sync|actions\/ci-binding)$/.test(
+          /\/api\/v1\/repos\/[^/]+\/(identity\/environment\/sync|actions\/ci-binding|actions\/repair-config|repair-plan)$/.test(
             message.location().url ?? ""
           )
         ) {
