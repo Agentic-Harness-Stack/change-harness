@@ -480,8 +480,9 @@ class IdentityProvisioningFlowTests(_ServerBase):
         card = self.setup_document()["identity"]["apps"][0]
         self.assertEqual(card["status"], "consent_pending")
         self.assertTrue(card["pending_callback"])
-        self.assertEqual(card["next_action"]["kind"], "external")
-        self.assertEqual(card["next_action"]["url"], started["consent_url"])
+        self.assertEqual(card["next_action"]["kind"], "begin")
+        self.assertEqual(card["next_action"]["label"], "继续创建身份")
+        self.assertEqual(card["next_action"]["role"], "adjudicator")
 
         status, headers, body = self.callback(
             {"code": "restart-code", "state": state}
