@@ -811,7 +811,7 @@ class UiHandler(BaseHTTPRequestHandler):
 
     def _reject_non_consumer(self, repo_id: str) -> bool:
         try:
-            context, _ = self.server.context_for(repo_id)
+            context, _ = self.ui_server.context_for(repo_id)
         except Exception:
             return False
         if _setup_is_consumer(context):

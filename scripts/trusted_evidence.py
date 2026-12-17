@@ -1729,8 +1729,8 @@ def main() -> int:
                             )
                         except GrantAuthorityError as exc:
                             gate_errors.append(f"standing grant invalid: {exc}")
-                if not gate_errors and risk in {"R3", "C0"} and args.grant_id is None:
-                    gate_errors.append("--grant-id is required for R3/C0 admission")
+                if not gate_errors and risk == "R3" and args.grant_id is None:
+                    gate_errors.append("--grant-id is required for R3 admission")
             if gate_errors:
                 errors.extend(gate_errors)
             else:

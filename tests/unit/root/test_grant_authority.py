@@ -24,7 +24,7 @@ class GrantAuthorityTests(unittest.TestCase):
             "scopes": [
                 {
                     "paths": ["tests/**"],
-                    "risk": "C0-SCOPED",
+                    "risk": "R3",
                     "required_seats": ["primary", "adversarial"],
                 }
             ],
@@ -57,6 +57,7 @@ class GrantAuthorityTests(unittest.TestCase):
             authority(
                 "g-1",
                 {
+                    "risk": "R3",
                     "paths": ["tests/test_gate.py"],
                     "seats": self.seats,
                     "now": datetime(2026, 6, 1, tzinfo=UTC),
@@ -71,25 +72,26 @@ class GrantAuthorityTests(unittest.TestCase):
         self.assertFalse(
             authority(
                 "other",
-                {"paths": ["tests/x.py"], "seats": self.seats, "now": now, "quorum_ok": True},
+                {"risk": "R3", "paths": ["tests/x.py"], "seats": self.seats, "now": now, "quorum_ok": True},
             )
         )
         self.assertFalse(
             authority(
                 "g-1",
-                {"paths": ["tests/x.py"], "seats": [], "now": now, "quorum_ok": True},
+                {"risk": "R3", "paths": ["tests/x.py"], "seats": [], "now": now, "quorum_ok": True},
             )
         )
         self.assertFalse(
             authority(
                 "g-1",
-                {"paths": ["src/app.py"], "seats": self.seats, "now": now, "quorum_ok": True},
+                {"risk": "R3", "paths": ["src/app.py"], "seats": self.seats, "now": now, "quorum_ok": True},
             )
         )
         self.assertFalse(
             authority(
                 "g-1",
                 {
+                    "risk": "R3",
                     "paths": ["tests/x.py"],
                     "seats": self.seats,
                     "now": datetime(2028, 1, 1, tzinfo=UTC),
@@ -108,6 +110,19 @@ class GrantAuthorityTests(unittest.TestCase):
         with self.assertRaises(GrantAuthorityError):
             GrantAuthority(other, self.bundle, verifier=lambda _p, _s: True)
 
+
+    def test_rejects_c0_and_missing_risk_context(self) -> None:
+        authority = self.authority()
+        now = datetime(2026, 6, 1, tzinfo=UTC)
+        base = {
+            "paths": ["tests/test_gate.py"],
+            "seats": self.seats,
+            "now": now,
+            "quorum_ok": True,
+        }
+        self.assertFalse(authority("g-1", {**base, "risk": "C0"}))
+        self.assertFalse(authority("g-1", base))
+        self.assertFalse(authority("g-1", {**base, "risk": "R2"}))
 
 if __name__ == "__main__":
     unittest.main()

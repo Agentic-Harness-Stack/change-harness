@@ -5,7 +5,7 @@
   "valid_from": "2026-11-23T00:00:00Z",
   "valid_until": "2027-02-28T23:59:59Z",
   "scopes": [
-    {"paths": ["docs/design/**", "docs/reviews/**", "templates/hosts/**"], "risk": "C0-scoped", "required_seats": ["qianwen", "workbuddy"]}
+    {"paths": ["docs/design/**", "docs/reviews/**", "templates/hosts/**"], "risk": "R3", "required_seats": ["qianwen", "workbuddy"]}
   ],
   "forbidden_paths": ["root/**", ".github/**", "scripts/**", "gate/**", "src/**", "spec/**", "policies/**"]
 }

@@ -511,7 +511,7 @@ class AdmissionRootTests(unittest.TestCase):
 
         self.assertTrue(decision.ok, decision.reasons)
 
-    def test_c0_requires_grant(self) -> None:
+    def test_c0_standing_grant_is_rejected(self) -> None:
         alpha = make_attestation(attestation_id="att-alpha")
         beta = make_attestation(
             attestation_id="att-beta",
@@ -535,9 +535,9 @@ class AdmissionRootTests(unittest.TestCase):
 
         self.assertFalse(decision.ok)
         self.assertFalse(decision.authorizes_merge)
-        self.assertTrue(any("grant" in reason for reason in decision.reasons))
+        self.assertTrue(any("per-change root approval" in reason for reason in decision.reasons))
 
-    def test_c0_with_grant_is_admitted_without_merge_authority(self) -> None:
+    def test_c0_with_grant_is_still_rejected(self) -> None:
         alpha = make_attestation(attestation_id="att-alpha")
         beta = make_attestation(
             attestation_id="att-beta",
@@ -560,9 +560,9 @@ class AdmissionRootTests(unittest.TestCase):
             grant_verifier=lambda grant_id: grant_id == GRANT,
         )
 
-        self.assertTrue(decision.ok)
+        self.assertFalse(decision.ok)
         self.assertFalse(decision.authorizes_merge)
-        self.assertTrue(decision.quorum is not None and decision.quorum.ok)
+        self.assertTrue(any("per-change root approval" in reason for reason in decision.reasons))
 
 
 class AdmissionVerificationTests(unittest.TestCase):

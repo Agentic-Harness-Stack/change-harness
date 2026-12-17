@@ -23,7 +23,7 @@ from .verify import digest
 _MISSING = object()
 _FALLBACK_REPO = "change-harness"
 _QUORUM_RISKS = frozenset({"R1", "R2", "R3", "C0"})
-_ROOT_RISKS = frozenset({"R3", "C0"})
+_GRANT_RISKS = frozenset({"R3"})
 _RISK_RANK = {"R0": 0, "R1": 1, "R2": 2, "R3": 3, "C0": 4}
 
 
@@ -426,7 +426,9 @@ def admit(
             )
 
     quorum_ok = bool(quorum_result is not None and quorum_result.ok)
-    if request.risk in _ROOT_RISKS:
+    if request.risk == "C0":
+        failures.append("C0 requires per-change root approval, not a standing grant")
+    elif request.risk in _GRANT_RISKS:
         if not request.grant_id:
             failures.append(f"{request.risk} requires a grant_id for root authority")
         elif not callable(grant_verifier):

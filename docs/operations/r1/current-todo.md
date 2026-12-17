@@ -53,7 +53,7 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 |---|---|
 | C0Approval v2 target branch + two-seat/root route + binding | **partial**: #1001/#1039/#1037/#1045 merged; no shipped policy enables it |
 | C0-Critical manifest validator | **done**: #1061/#1078 merged; manifest is not root-signed/live |
-| standing C0 grant authority | **pending cleanup**: `root/grants.py`/`grant_authority.py` still expose C0 grant path; C0 should be rejected, grants R3-only |
+| standing C0 grant authority | **done**: C0/C0-scoped grants rejected by load/authority/admission; grants are R3-only |
 | remove `c0_delegation` / old root-only approval path | **done**: policy load rejects `c0_delegation`; verifier legacy branch removed |
 | nonce replay store for C0 approval | durable file-backed `FileNonceStore` merged in #1045; production policy activation pending |
 | persistent lease/fencing + takeover/reconcile | pending |
@@ -81,9 +81,8 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
    bulk main pushes.
 2. Assign implementation owner and complete Phase 0 gates in
    [Phase 0 spec](../../design/verification/phase0-implementation-spec.md):
-   reject C0 standing-grant authority (R3-only grants), enable only the target
-   C0Approval policy, lease/fencing, test isolation, root-pinned ledger,
-   receipts, R1 routing.
+   enable only the target C0Approval policy, lease/fencing, test isolation,
+   root-pinned ledger, receipts, R1 routing (R3-only grant rejection is done).
 3. Provide R1 repo/trustees/C0 seats/reviewer inputs.
 4. Run 2-of-3 root ceremony (ADR 0037 bootstrap), then C0 drill.
 5. Enable R1 observe → shadow → enforce only after code gates + review gate.

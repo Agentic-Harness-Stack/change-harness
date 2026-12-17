@@ -1068,9 +1068,8 @@ Implementation status for C0 (code owner, target-only):
 - **not live:** no shipped policy enables `c0_approval`; root-approval/lock
   split, root-signed manifests/registry, freeze/reissue wiring, and C0 drill
   remain target;
-- **remaining blockers:** legacy standing C0 grant authority still exists in
-  `root/grants.py` / `root/grant_authority.py` and must reject C0 (R3-only);
-  lease/fencing, isolated test/config inputs, root-pinned ledger key/default
+- **remaining blockers:** lease/fencing, isolated test/config inputs,
+  root-pinned ledger key/default
   signing, Decision/LandingReceipt DSSE, R1 routing, and the standing-grant
   epoch/trust-domain gap;
 - these remain implementation blockers. This document does not claim C0 live.

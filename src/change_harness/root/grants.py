@@ -1,4 +1,8 @@
-"""Standing C0 grants for delegated agent execution."""
+"""Standing R3 grants for delegated agent execution."""
+
+# Standing grants are R3-only. C0 changes always require per-change root
+# approval; any grant document that claims a C0/C0-scoped/C0-critical scope is
+# rejected.
 
 from __future__ import annotations
 
@@ -160,6 +164,13 @@ def _match(path: str, pattern: str) -> bool:
     return fnmatch.fnmatchcase(path, pattern)
 
 
+def _reject_c0_scope_risks(grants: dict[str, Any]) -> None:
+    for scope in grants.get("scopes", []):
+        risk = scope.get("risk") if isinstance(scope, dict) else None
+        if isinstance(risk, str) and risk.upper() in {"C0", "C0-SCOPED", "C0-CRITICAL"}:
+            raise GrantError("standing grants cover R3 only; C0 scope is rejected")
+
+
 def load_grants(path: Path | str) -> dict[str, Any]:
     data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if data.get("schema") != "change-harness/standing-grant/v0.1":
@@ -168,10 +179,11 @@ def load_grants(path: Path | str) -> dict[str, Any]:
         raise GrantError("grant_id and valid_until are required")
     if not data.get("scopes"):
         raise GrantError("grant scopes are required")
+    _reject_c0_scope_risks(data)
     return data
 
 
-def authorize_c0(
+def authorize_r3_grant(
     grants: dict[str, Any],
     paths: list[str],
     now: datetime | None = None,
@@ -180,7 +192,9 @@ def authorize_c0(
     quorum_ok: bool | None = None,
     seats: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, str]:
-    """Decide whether a standing grant covers this C0 change.
+    """Decide whether a standing R3 grant covers this change.
+
+    C0 scopes are never delegable through a standing grant.
 
     ``seats`` is the attested quorum the caller extracted: one record per
     required seat, each carrying ``seat``, ``principal`` and ``key_id``.
@@ -188,6 +202,10 @@ def authorize_c0(
     key id -- otherwise one agent could occupy the whole quorum by itself.
     """
 
+    try:
+        _reject_c0_scope_risks(grants)
+    except GrantError as exc:
+        return False, str(exc)
     if not grants.get("signature"):
         return False, "standing grant signature is missing"
     if signature_verified is not True:
@@ -229,12 +247,6 @@ def authorize_c0(
             for pattern in scope.get("paths", [])
         ):
             return False, f"path is not covered by a standing grant: {path}"
-    for scope in grants.get("scopes", []):
-        if str(scope.get("risk", "")).upper() != "C0-SCOPED":
-            continue
-        scope_seats = scope.get("required_seats") or required_seats
-        if len(set(scope_seats)) < 2:
-            return False, "C0-scoped grant requires at least two distinct seats"
     seat_error = _seat_independence_error(required_seats, seats)
     if seat_error is not None:
         return False, seat_error
@@ -290,7 +302,7 @@ def verify_grant(
         verified = False
     if not verified:
         return False, "standing grant signature failed"
-    return authorize_c0(
+    return authorize_r3_grant(
         grants,
         paths,
         now=now,
