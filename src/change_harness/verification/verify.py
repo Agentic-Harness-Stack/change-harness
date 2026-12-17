@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import posixpath
 import re
 import subprocess
 from datetime import UTC, datetime
@@ -18,48 +17,6 @@ from ..evidence.canonical import digest
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _TREE_RE = re.compile(r"^[0-9a-f]{40}$")
 _QUORUM_RISKS = frozenset({"R1", "R2", "R3"})
-
-#: Paths a standing grant may never delegate, restated in the verifier itself.
-#: This is intentionally a separate copy of the rules in ``grants``: the two
-#: barriers must be able to fail independently, so deleting one does not
-#: silently remove the other.
-_NON_DELEGABLE_PREFIXES = (
-    "root/",
-    ".github/",
-    "spec/",
-    "policies/",
-    "gate/",
-    "src/change_harness/verify.py",
-    "src/change_harness/verification/verify.py",
-    "src/change_harness/grants.py",
-    "src/change_harness/root/grants.py",
-    "src/change_harness/r3_seats.py",
-    "src/change_harness/review/r3_seats.py",
-    "src/change_harness/hidden_tests.py",
-    "src/change_harness/verification/hidden_tests.py",
-    "src/change_harness/review_policy.py",
-    "src/change_harness/review/review_policy.py",
-    "scripts/ops/build_action_bundle.py",
-)
-
-
-def _resolve_for_barriers(path: str) -> str:
-    """The resolved form of ``path``, for prefix barriers only.
-
-    A barrier that compares names must compare the destination: "a/../root/x"
-    and "root/x" are the same file, and only one of the two spellings starts
-    with "root/". This is a private copy of the grant module's helper on
-    purpose - see the comment at its call site.
-    """
-
-    cleaned = path.replace("\\", "/")
-    while cleaned.startswith("./"):
-        cleaned = cleaned[2:]
-    cleaned = cleaned.lstrip("/")
-    if not cleaned:
-        return cleaned
-    return posixpath.normpath(cleaned)
-
 
 _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
@@ -1615,7 +1572,13 @@ def verify_documents(
                 # mean "a grant was evaluated and passed". Without a policy no
                 # grant was evaluated, so nothing admits this change, and the
                 # root-approval reasons below are the whole verdict.
-                if isinstance(delegation_policy, dict) and "c0_approval" in delegation_policy:
+                if isinstance(delegation_policy, dict) and "c0_delegation" in delegation_policy:
+                    delegation_errors = [
+                        C0_APPROVAL_ERROR,
+                        "C0 delegation is forbidden; use per-change C0 approval",
+                    ]
+                    admitted_by_grant = False
+                elif isinstance(delegation_policy, dict) and "c0_approval" in delegation_policy:
                     delegation_errors = _c0_per_change_errors(
                         delegation_policy,
                         live_bindings,
@@ -1625,23 +1588,6 @@ def verify_documents(
                         changed_paths=root_approval_paths,
                         classify=root_approval_classify,
                     )
-                    admitted_by_grant = not delegation_errors
-                elif isinstance(delegation_policy, dict):
-                    delegation_errors = _c0_delegation_errors(
-                        bundle,
-                        permit,
-                        now=current,
-                        base_policy=delegation_policy,
-                        changed_paths=root_approval_paths,
-                        base_tree=base_tree,
-                        root_approval_paths=root_approval_paths,
-                    )
-                    # ``_c0_delegation_errors`` returns empty only on admission,
-                    # and it is called only when a policy supplied a delegation.
-                    # "No policy to evaluate" is the ``else`` arm below, which sets
-                    # this False explicitly - so an empty list here is an
-                    # admission, and reading the permit on top of it would add a
-                    # condition that can never be false.
                     admitted_by_grant = not delegation_errors
                 else:
                     # No policy, so no grant was evaluated. Nothing admits the
@@ -1991,119 +1937,6 @@ def _c0_per_change_errors(
             "root_threshold": int(config.get("root_threshold", 2)),
             "seat_threshold": int(config.get("seat_threshold", 2)),
             "payload_digest": hashlib.sha256(c0_module.canonical_payload(payload)).hexdigest(),
-        }
-    )
-    return []
-
-
-def _c0_delegation_errors(
-    bundle: dict[str, Any],
-    permit: dict[str, Any],
-    *,
-    now: datetime,
-    base_policy: dict[str, Any] | None,
-    changed_paths: list[str] | None,
-    base_tree: Path | None,
-    root_approval_paths: list[str] | None,
-) -> list[str]:
-    """The second legitimate C0 path: a signed standing grant plus a quorum.
-
-    Called only when no root approval was supplied. Every failure returns the
-    exact ``C0_APPROVAL_ERROR`` string with the delegation reason appended, so
-    "delegation was refused" reads the same to the caller as "no approval"
-    while still naming why. Returns ``[]`` and records metadata on the permit
-    when a grant legitimately admits the change.
-    """
-
-    from ..root import grants as grants_module
-
-    delegation = base_policy.get("c0_delegation") if isinstance(base_policy, dict) else None
-    if not isinstance(delegation, dict):
-        return [C0_APPROVAL_ERROR, "C0 delegation is not declared by policy"]
-
-    grant = delegation.get("grant")
-    seats = delegation.get("seats")
-    if not isinstance(grant, dict):
-        return [C0_APPROVAL_ERROR, "C0 delegation has no standing grant"]
-    if not isinstance(seats, list) or not all(isinstance(item, dict) for item in seats):
-        return [C0_APPROVAL_ERROR, "C0 delegation has no attested seats"]
-
-    paths = list(changed_paths or root_approval_paths or [])
-    if not paths and base_tree is not None:
-        try:
-            paths = git_changed_paths(
-                Path(base_tree),
-                cast(str, permit.get("base_sha")),
-                cast(str, permit.get("head_sha")),
-            )
-        except (RuntimeError, OSError) as exc:
-            return [
-                C0_APPROVAL_ERROR,
-                f"C0 delegation changed paths could not be recomputed: {exc}",
-            ]
-    if not paths:
-        return [C0_APPROVAL_ERROR, "C0 delegation has no changed paths to cover"]
-
-    # Defence in depth, and deliberately *not* by calling the grant module's
-    # helper: a one-line deletion inside ``grants.py`` would then silently
-    # remove both checks at once. This table is the verifier's own copy, so
-    # removing either barrier leaves the other in place.
-    #
-    # Both copies must resolve ``..`` first. The grant module normalises at its
-    # own entry point, so a traversal that reaches the grant module is already
-    # caught there - but this copy is exactly what runs when that module's
-    # guard is the thing that broke, so it cannot rely on the other side.
-    for path in paths:
-        resolved = _resolve_for_barriers(path)
-        for protected in _NON_DELEGABLE_PREFIXES:
-            if resolved == protected or resolved.startswith(protected):
-                return [
-                    C0_APPROVAL_ERROR,
-                    f"protected C0 path is not delegable: {path} ({protected})",
-                ]
-    for path in paths:
-        if path.replace("\\", "/").endswith(".policy.json"):
-            return [
-                C0_APPROVAL_ERROR,
-                f"protected C0 path is not delegable: {path} (*.policy.json)",
-            ]
-
-    def _verify_signature(candidate: Any) -> bool:
-        # The policy is data that may be serialised into a report or hashed
-        # into a digest, so a callable is the exception rather than the rule.
-        # A verifier that does not want to carry code sets ``signature_valid``
-        # to the answer it already obtained; the protocol is otherwise
-        # unchanged.
-        declared = delegation.get("signature_valid")
-        if isinstance(declared, bool):
-            return declared
-        verifier = delegation.get("signature_verifier")
-        if not callable(verifier):
-            return False
-        try:
-            return verifier(candidate) is True
-        except Exception:
-            return False
-
-    try:
-        ok, reason = grants_module.verify_grant(
-            grant,
-            paths,
-            _verify_signature,
-            now=now,
-            quorum_ok=delegation.get("quorum_ok"),
-            seats=cast(list[dict[str, Any]], seats),
-        )
-    except grants_module.GrantError as exc:
-        return [C0_APPROVAL_ERROR, f"C0 delegation grant cannot be evaluated: {exc}"]
-    if not ok:
-        return [C0_APPROVAL_ERROR, f"C0 delegation refused: {reason}"]
-
-    permit.setdefault("delegation", {}).update(
-        {
-            "path": "standing-grant",
-            "grant_id": grant.get("grant_id"),
-            "reason": reason,
         }
     )
     return []

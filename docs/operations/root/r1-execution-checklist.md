@@ -34,7 +34,7 @@ valid for this checklist.
 | Gate | Evidence required | Owner | Status |
 |---|---|---|---|
 | C0Approval v2 root threshold + two seats | test transcript | engineering | pending |
-| `c0_delegation` removed | grep/test | engineering | pending |
+| `c0_delegation` removed | grep/test | engineering | done |
 | root-approval schema v2 + nonce replay store | schema + replay test | engineering | pending |
 | persistent lease/fencing + takeover deadline | model/contract test | engineering | pending |
 | post-forge reconciliation | crash/retry test | engineering | pending |
