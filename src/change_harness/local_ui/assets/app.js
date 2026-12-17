@@ -185,7 +185,7 @@
   ];
   const REVIEWER_RUNNER_LOCATION_OPTIONS = [
     ["local", "本机 / 自托管 runner（后端生成并保管 reviewer 密钥）"],
-    ["remote", "远端 runner / 供应商（邀请加入，由远端生成并仅返回公钥）"],
+    ["remote", "高级：远端 runner / 供应商（邀请加入，由远端生成密钥）"],
   ];
   const SETUP_REVIEWER_FIELDS = [
     ["owner", "负责人"],
@@ -5204,13 +5204,12 @@
     };
     const executionCandidate = pick("execution");
     const signingCandidate = pick("signing");
-    const runnerLocation = ["local", "remote"].includes(
-      String(found.runner_location || "")
-    )
-      ? String(found.runner_location)
-      : preset && preset.defaultRunner
+    const runnerLocation =
+      preset && preset.defaultRunner
         ? String(preset.defaultRunner)
-        : "local";
+        : ["local", "remote"].includes(String(found.runner_location || ""))
+          ? String(found.runner_location)
+          : "local";
     return {
       seat: seatDef.seat,
       provider: providerId,
