@@ -3606,3 +3606,8 @@ td code {
   color: var(--muted);
   font-size: 0.9rem;
 }
+
+.reviewer-key-fields.is-local-runner [data-setup-field-wrap$="-public_key"],
+.reviewer-key-fields.is-local-runner [data-setup-field-wrap$="-public_key_file"] {
+  display: none;
+}

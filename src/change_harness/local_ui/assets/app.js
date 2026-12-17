@@ -119,7 +119,7 @@
         "供应商托管 Agent API：选择/授权供应商并提供 agent/workspace/enterprise 标识与凭据；模型由供应商管理，不作为必填用户字段；API 凭据只通过本机安全输入/keyring 管理。",
       execution: "http-json",
       signing: "runtime",
-      defaultRunner: "remote",
+      defaultRunner: "local",
       agent: "vendor-agent-{role}",
       principal: "agent:vendor-agent-{role}",
       vendor: "vendor-managed",
@@ -135,7 +135,7 @@
         "供应商托管 Agent 模板：Kilo Cloud 模型由供应商管理，不作为必填字段；通过本地安全输入/keyring 提供凭据与标识。",
       execution: "http-json",
       signing: "runtime",
-      defaultRunner: "remote",
+      defaultRunner: "local",
       agent: "kilo-cloud-{role}",
       principal: "agent:kilo-cloud-{role}",
       vendor: "kilo",
@@ -151,7 +151,7 @@
         "供应商托管 Agent 模板：WorkBuddy Managed Agent 模型由供应商管理，不作为必填字段；通过本地安全输入/keyring 提供 enterprise/agent 标识与凭据。",
       execution: "http-json",
       signing: "runtime",
-      defaultRunner: "remote",
+      defaultRunner: "local",
       agent: "workbuddy-managed-{role}",
       principal: "agent:workbuddy-managed-{role}",
       vendor: "workbuddy",
@@ -8914,7 +8914,9 @@
           : keyPresent
             ? "公钥已导入"
             : "公钥未导入";
-      const statusErrors = array(statusSeat.errors);
+      const statusErrors = array(statusSeat.errors).filter(
+        (error) => !/^missing reviewer seat/i.test(String(error || ""))
+      );
       const runnerLocation = reviewer.runner_location === "remote" ? "remote" : "local";
       const keygenReplaceId = `reviewer-register-${seatIndex}-keygen-replace`;
       const keygenStatus = el("small", {
@@ -9127,7 +9129,11 @@
         ),
         el(
           "div",
-          { class: "reviewer-key-fields" },
+          {
+            class: `reviewer-key-fields${
+              runnerLocation === "local" ? " is-local-runner" : ""
+            }`,
+          },
           setupTextAreaField(
             `reviewer-register-${seatIndex}-public_key`,
             "公钥（仅公钥 PEM 或 base64）",
