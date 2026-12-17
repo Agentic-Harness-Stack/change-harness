@@ -2475,6 +2475,35 @@ td code {
   outline-offset: 1px;
 }
 
+.field textarea,
+.field input[type="file"] {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.field textarea {
+  min-height: 76px;
+  padding: 8px 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  resize: vertical;
+}
+
+.field textarea:focus,
+.field input[type="file"]:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.field input[type="file"] {
+  height: auto;
+  padding: 7px 9px;
+}
+
 .dialog-actions {
   display: flex;
   align-items: center;
@@ -2591,6 +2620,87 @@ td code {
   margin-top: 10px;
 }
 
+.setup-seat-grid.is-dual {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.setup-seat-note {
+  margin: 0 0 6px;
+}
+
+.reviewer-registration-form {
+  margin-top: 12px;
+}
+
+.reviewer-assurance-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.reviewer-registration-seat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.reviewer-registration-seat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.reviewer-registration-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 2px;
+}
+
+.reviewer-registration-status p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.reviewer-seat-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.reviewer-key-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.reviewer-key-fields .setup-field {
+  margin-top: 8px;
+}
+
+.reviewer-file-note {
+  min-height: 1.2em;
+  overflow-wrap: anywhere;
+}
+
+.reviewer-c0-blocked {
+  margin: 10px 0;
+}
+
+.reviewer-write-feedback {
+  margin: 2px 0;
+}
+
+.reviewer-trust-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.seat-grid[data-assurance="dual"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .setup-seat {
   min-width: 0;
   margin: 0;
@@ -2705,7 +2815,8 @@ td code {
 }
 
 .setup-field.is-invalid .input,
-.setup-field.is-invalid .select {
+.setup-field.is-invalid .select,
+.setup-field.is-invalid textarea {
   border-color: var(--danger);
   box-shadow: 0 0 0 1px var(--danger);
 }
@@ -3140,7 +3251,11 @@ td code {
 
 @media (max-width: 760px) {
   .setup-form-grid,
-  .setup-seat-grid {
+  .setup-seat-grid,
+  .setup-seat-grid.is-dual,
+  .reviewer-seat-fields,
+  .reviewer-key-fields,
+  .seat-grid[data-assurance="dual"] {
     grid-template-columns: minmax(0, 1fr);
   }
 }

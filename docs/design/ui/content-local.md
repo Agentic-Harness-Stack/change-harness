@@ -240,8 +240,12 @@
 | refresh detail | `快照缺失或过期时不会显示“已受保护”。` | — |
 | 命令按钮 | `复制检查命令` / `复制命令` | — |
 | 重查 | `我已执行，重新检查` | — |
-| Reviewer | `Reviewer 三席` / `只读状态；公钥导入、测试和 root 签名都在终端完成。页面不接收私钥或 token。` | — |
-| Reviewer 空 | `还没有 reviewer plan` / `先运行：ch reviewer setup --plan reviewer-plan.json；再按每个 seat 的交接命令导入 .pub。` | — |
+| Reviewer | `Reviewer 公钥与席位` / `支持 triple（3 席，默认）与 dual（2 个自动评审席 Kilo / WorkBuddy）；在页面登记评审计划与公钥，不接收私钥，不创建 root/App。` | — |
+| Reviewer 空 | `尚未写入 Reviewer 评审计划` / `选择 assurance 并填写席位；预览只校验不写入，确认后写入评审计划与公钥。` | — |
+| Reviewer 保障模式 | `triple · 3 个评审席（默认）` / `dual · 2 个自动评审席（Kilo / WorkBuddy）` / `single 未受支持；若未来支持也仅限 R1/pilot，不能用于 R2。` | — |
+| Reviewer C0 | `C0 在 dual 模式下受阻：C0 仍需要 3 个独立评审席与 root（3-of-3）。` | — |
+| Reviewer 公钥 | `公钥（仅公钥 PEM 或 base64）` / `从文件读取公钥（.pub / 文本公钥）` / 只接受 `.pub`，不接收或保存私钥。 | — |
+| Reviewer 反馈 | `待公钥` / `待测试` / `评审计划/公钥已写入，保护尚未生效` | — |
 | Reviewer 未注册 | `未注册 principal` | — |
 | Reviewer 公钥 | `公钥已导入` / `公钥未导入` | — |
 | Reviewer 未规划 | `未规划 adapter` | — |

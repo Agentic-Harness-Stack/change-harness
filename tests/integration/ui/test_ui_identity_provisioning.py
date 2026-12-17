@@ -270,13 +270,25 @@ class IdentitySetupDocumentTests(_ServerBase):
         )
         self.assertFalse(env["verified"])
         reviewers = identity["reviewers"]
+        self.assertEqual(reviewers["assurance"], "triple")
+        self.assertEqual(reviewers["reviewer_count"], 3)
         self.assertEqual(reviewers["required_seats"], 3)
-        self.assertFalse(reviewers["dual_supported"])
-        self.assertIn("3 个独立评审席", reviewers["limitation"])
+        self.assertTrue(reviewers["dual_supported"])
+        self.assertFalse(reviewers["single_supported"])
+        self.assertFalse(reviewers["c0_blocked"])
+        self.assertTrue(reviewers["c0_requires_triple"])
+        self.assertIn("默认 triple", reviewers["limitation"])
         self.assertIn("dual", reviewers["limitation"])
+        self.assertIn("C0", reviewers["limitation"])
+        self.assertIn("R1/pilot", reviewers["limitation"])
         self.assertEqual(len(reviewers["seats"]), 3)
+        serialized_reviewers = json.dumps(reviewers, ensure_ascii=False)
+        self.assertNotIn("ch reviewer setup", serialized_reviewers)
+        self.assertNotIn("ch reviewer add", serialized_reviewers)
         for seat in reviewers["seats"]:
             self.assertEqual(seat["public_key_state"], "missing")
+            self.assertEqual(seat["commands"], [])
+            self.assertNotIn("next_action", seat)
         self.assertNotIn(
             "已受保护",
             json.dumps(identity, ensure_ascii=False),
