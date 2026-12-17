@@ -2409,6 +2409,14 @@ def _overview_next_action(
         or state in {protection_module.STATE_PROTECTED, "self-hosted"}
     ):
         return None
+    current_phase = str(setup.get("current_phase") or "")
+    if current_phase == "prepare":
+        return {
+            "label": "下一步：完成接入准备",
+            "detail": "先确认验证命令并生成接入配置；准备完成后才创建两个 App 身份。",
+            "target": "setup",
+            "kind": "navigate",
+        }
     identity = setup.get("identity")
     if not isinstance(identity, Mapping):
         return None
