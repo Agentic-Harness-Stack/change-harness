@@ -67,7 +67,7 @@ class EnvironmentSyncUiAssetContractTests(unittest.TestCase):
             "environmentSyncAuthState(repoId, sync)",
             "environmentSyncBlockerTexts(sync)",
             "environmentSyncSecretRows(sync)",
-            "本地可用 ${availableCount}/${rows.length || 10} 个映射 secret，缺失 ${missingCount} 个",
+            "App 凭据 ${appAvailableCount}/6 已准备；签名密钥",
             "不接收或显示 secret 值",
             "预览环境同步",
             'id: "environment-sync-preview"',
@@ -104,6 +104,7 @@ class EnvironmentSyncUiAssetContractTests(unittest.TestCase):
             "environmentSecretReasonText(entry.reason)",
             'label = "可用"',
             'label = "缺失"',
+            'label = "待后续签名步骤"',
             'label = "已同步"',
             "identitySecretHint(name)",
         ):
@@ -186,12 +187,12 @@ class EnvironmentSyncUiAssetContractTests(unittest.TestCase):
         self.assertNotIn("protected_branch", preview)
         drawer = function_block(self.script, "environmentSyncPreviewDrawer")
         for needle in (
-            '"预览 admission 环境与密钥同步"',
+            '"预览 admission 环境与 App 凭据同步"',
             "预览只读，确认后才会写入",
             "不会声称 verified、protected 或 R2 已启用",
             "确认前仍有阻塞",
-            "缺失的 secret（不会编造）",
-            "将写入的 secret 名称",
+            "签名密钥",
+            "将写入的 App 凭据",
             "environmentActionText(document.environment_action)",
             "branchPolicyActionText(policies.action)",
             'id: "environment-sync-confirm"',
@@ -208,7 +209,7 @@ class EnvironmentSyncUiAssetContractTests(unittest.TestCase):
         for needle in (
             "preview: false, preview_token: token",
             "environmentSyncErrorText(error)",
-            "部分同步完成",
+            "App 凭据已同步",
             "保护尚未验证",
             "已同步",
             "await refreshCurrent()",
@@ -276,11 +277,11 @@ class EnvironmentSyncUiAssetContractTests(unittest.TestCase):
             "environment-sync-preview",
             "environment-sync-confirm",
             "environment-sync-auth",
-            "预览 admission 环境与密钥同步",
+            "预览 admission 环境与 App 凭据同步",
             "未检测到已登录的本机 GitHub CLI",
             "缺少必需的 App 环境密钥",
             "环境设置保持不变",
-            "部分同步",
+            "待 Root / 签名阶段生成",
             "environment-sync-",
             'getByText("保护已生效", { exact: true })',
         ):

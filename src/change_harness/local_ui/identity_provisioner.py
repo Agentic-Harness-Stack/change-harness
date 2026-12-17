@@ -1526,13 +1526,13 @@ class LocalIdentityService:
 
                 metadata = updated.get("metadata") or {}
                 slug = metadata.get("app_slug")
-                app_id = metadata.get("app_id")
-                if isinstance(slug, str) and app_id is not None:
+                recorded_app_id = metadata.get("app_id")
+                if isinstance(slug, str) and recorded_app_id is not None:
                     record_provisioned_app_metadata(
                         Path(str(getattr(entry, "path", "") or "")),
                         role=role,
                         slug=slug,
-                        app_id=app_id,
+                        app_id=recorded_app_id,
                         installation_id=installation_id,
                     )
                     apps_recorded = True

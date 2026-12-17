@@ -289,7 +289,6 @@ jobs:
         run: npm test
 
   ui-browser:
-    if: github.event_name == 'push'
     continue-on-error: true
     # Playwright + axe harness for the UI v2 static prototype and the real
     # local (`ch ui`) and Remote UI (`services/control-plane`) production
@@ -347,9 +346,14 @@ jobs:
       - name: Install test dependencies
         working-directory: tests/ui
         run: npm ci
-      - name: Install Chromium with system dependencies
+      - name: Install Chromium (with system dependencies when allowed)
         working-directory: tests/ui
-        run: npx playwright install --with-deps chromium
+        run: |
+          if [ -n "${{ vars.CI_RUNNER_LABELS }}" ] && ! sudo -n true 2>/dev/null; then
+            npx playwright install chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
       - name: Browser suite
         working-directory: tests/ui
         run: npm test
@@ -411,9 +415,14 @@ jobs:
       - name: Install test dependencies
         working-directory: tests/ui
         run: npm ci
-      - name: Install Firefox and WebKit with system dependencies
+      - name: Install Firefox and WebKit (with system dependencies when allowed)
         working-directory: tests/ui
-        run: npx playwright install --with-deps firefox webkit
+        run: |
+          if [ -n "${{ vars.CI_RUNNER_LABELS }}" ] && ! sudo -n true 2>/dev/null; then
+            npx playwright install firefox webkit
+          else
+            npx playwright install --with-deps firefox webkit
+          fi
       - name: Cross-browser production suite
         working-directory: tests/ui
         run: npm run test:cross-browser
