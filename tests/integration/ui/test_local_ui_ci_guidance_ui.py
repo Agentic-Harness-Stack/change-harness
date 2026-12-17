@@ -46,8 +46,9 @@ class CiGuidanceAssetContractTests(unittest.TestCase):
         )
         self.assertIn("renderDetection(document, fallbackRepo, ciGuidance)", self.script)
         self.assertIn("state.setupCiGuidance = ciGuidance", self.script)
+        self.assertIn("!setupReadOnly", self.script)
         self.assertIn(
-            'selected.id === "prepare" ? ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document)) : null',
+            "ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document))",
             self.script,
         )
 
@@ -218,8 +219,9 @@ class CiGuidanceAssetContractTests(unittest.TestCase):
         self.assertRegex(self.styles, r"\.main\s*\{[^}]*max-width:\s*880px;")
 
     def test_prepare_keeps_one_branch_input_and_reuses_the_card(self) -> None:
+        self.assertIn("!setupReadOnly", self.script)
         self.assertIn(
-            'selected.id === "prepare" ? ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document)) : null',
+            "ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document))",
             self.script,
         )
         self.assertEqual(
