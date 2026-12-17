@@ -1,4 +1,4 @@
-"""Standing C0 grants for delegated agent execution."""
+"""Standing grants for delegated R3 execution (C0 is per-change only)."""
 
 from __future__ import annotations
 
@@ -180,66 +180,14 @@ def authorize_c0(
     quorum_ok: bool | None = None,
     seats: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, str]:
-    """Decide whether a standing grant covers this C0 change.
+    """Reject C0 delegation; standing grants are R3-only.
 
-    ``seats`` is the attested quorum the caller extracted: one record per
-    required seat, each carrying ``seat``, ``principal`` and ``key_id``.
-    Every seat must be present, and no two seats may share a principal or a
-    key id -- otherwise one agent could occupy the whole quorum by itself.
+    C0 changes require per-change C0Approval (root threshold + two C0-scoped
+    seats). Keeping this entry point fail-closed prevents a legacy grant from
+    becoming a second C0 authority path.
     """
 
-    if not grants.get("signature"):
-        return False, "standing grant signature is missing"
-    if signature_verified is not True:
-        return False, "standing grant signature is not verified"
-    required_seats = grants.get("required_seats", [])
-    for scope in grants.get("scopes", []):
-        required_seats = required_seats or scope.get("required_seats", [])
-    if not required_seats:
-        return False, "standing grant has no agent quorum requirement"
-    if quorum_ok is not True:
-        return False, "standing grant requires an agent quorum"
-    current = now or datetime.now(UTC)
-    try:
-        valid_until = datetime.fromisoformat(str(grants["valid_until"]).replace("Z", "+00:00"))
-        valid_from = datetime.fromisoformat(str(grants.get("valid_from", "1970-01-01T00:00:00Z")).replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise GrantError("invalid grant validity") from exc
-    if current < valid_from or current >= valid_until:
-        return False, "grant is outside its validity window"
-    # Hard-coded first: a grant cannot reach these even when its own scopes
-    # name them. Checked before the grant-supplied forbidden list so the
-    # refusal reason always names the structural barrier. Every comparison
-    # below runs on the resolved path: a spelling with ``..`` in it describes
-    # the same file as its resolved form, and only one of the two is safe to
-    # check by name.
-    paths = [_normalize(path) for path in paths]
-    for path in paths:
-        protected = hard_protected_reason(path)
-        if protected is not None:
-            return False, f"protected C0 path is not delegable: {path} ({protected})"
-    forbidden = grants.get("forbidden_paths", [])
-    for path in paths:
-        if any(_match(path, pattern) for pattern in forbidden):
-            return False, f"forbidden C0 path: {path}"
-    for path in paths:
-        if not any(
-            _match(path, pattern)
-            for scope in grants["scopes"]
-            for pattern in scope.get("paths", [])
-        ):
-            return False, f"path is not covered by a standing grant: {path}"
-    for scope in grants.get("scopes", []):
-        if str(scope.get("risk", "")).upper() != "C0-SCOPED":
-            continue
-        scope_seats = scope.get("required_seats") or required_seats
-        if len(set(scope_seats)) < 2:
-            return False, "C0-scoped grant requires at least two distinct seats"
-    seat_error = _seat_independence_error(required_seats, seats)
-    if seat_error is not None:
-        return False, seat_error
-    return True, "authorized by standing grant"
-
+    return False, "C0 standing grants are rejected; use per-change C0Approval"
 
 def _seat_independence_error(
     required_seats: list[str],

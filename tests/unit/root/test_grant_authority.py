@@ -51,9 +51,9 @@ class GrantAuthorityTests(unittest.TestCase):
     def authority(self, verifier=lambda _payload, _signature: True) -> GrantAuthority:
         return GrantAuthority(self.grants, self.bundle, verifier=verifier)
 
-    def test_accepts_a_signed_grant_for_covered_paths(self) -> None:
+    def test_rejects_c0_authority_even_when_signed(self) -> None:
         authority = self.authority()
-        self.assertTrue(
+        self.assertFalse(
             authority(
                 "g-1",
                 {

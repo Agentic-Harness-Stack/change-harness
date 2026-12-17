@@ -7,15 +7,15 @@ except ImportError:
 
 import unittest
 from datetime import UTC, datetime
-from pathlib import Path
 
-from change_harness.root.grants import authorize_c0, load_grants, verify_grant
+from change_harness.root.grants import (
+    authorize_c0,
+    hard_protected_reason,
+    load_grants,
+    verify_grant,
+)
 
 NOW = datetime(2026, 11, 23, tzinfo=UTC)
-
-#: Every grant call needs a fully independent quorum now: one attestation per
-#: required seat, distinct principals and distinct key ids. Tests that pass no
-#: seats are asserting a refusal, which is the other half of the contract.
 SEATS = [
     {"seat": "qianwen", "principal": "agent-a", "key_id": "key-a"},
     {"seat": "workbuddy", "principal": "agent-b", "key_id": "key-b"},
@@ -35,95 +35,43 @@ class GrantTests(unittest.TestCase):
             "required_seats": ["qianwen", "workbuddy"],
         }
 
-    def test_allowed_path(self) -> None:
-        ok, reason = authorize_c0(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
-        self.assertTrue(ok, reason)
-
-    def test_forbidden_path(self) -> None:
-        ok, reason = authorize_c0(self.grant, ["root/trustees.yaml"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
-        self.assertFalse(ok)
-        # ``root/**`` is refused by the hard-coded barrier before the grant's
-        # own forbidden list is consulted, so the reason names protection.
-        self.assertIn("not delegable", reason)
-
-    def test_outside_scope(self) -> None:
-        ok, reason = authorize_c0(self.grant, ["src/core.py"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
-        self.assertFalse(ok)
-
-    def test_c0_scoped_grant_requires_two_distinct_seats(self) -> None:
-        grant = dict(self.grant)
-        grant["scopes"] = [{"paths": ["docs/**"], "risk": "C0-scoped", "required_seats": ["qianwen"]}]
+    def test_c0_standing_grant_is_rejected_even_when_valid(self) -> None:
         ok, reason = authorize_c0(
-            grant,
+            self.grant,
             ["docs/design/a.md"],
-            now=NOW,
-            signature_verified=True,
-            quorum_ok=True,
-            seats=SEATS[:1],
-        )
-        self.assertFalse(ok)
-        self.assertIn("two distinct seats", reason)
-
-    def test_normalized_forbidden_pattern_is_enforced(self) -> None:
-        grant = dict(self.grant)
-        grant["scopes"] = [{"paths": ["secrets/**"]}]
-        grant["forbidden_paths"] = ["docs/../secrets/**"]
-        ok, reason = authorize_c0(
-            grant,
-            ["secrets/token.txt"],
             now=NOW,
             signature_verified=True,
             quorum_ok=True,
             seats=SEATS,
         )
         self.assertFalse(ok)
-        self.assertIn("forbidden", reason)
+        self.assertIn("C0 standing grants are rejected", reason)
 
-    def test_expired(self) -> None:
-        ok, _ = authorize_c0(self.grant, ["docs/design/a.md"], now=datetime(2027, 3, 1, tzinfo=UTC), signature_verified=True, quorum_ok=True, seats=SEATS)
+    def test_verify_grant_is_rejected_for_c0(self) -> None:
+        ok, _ = verify_grant(
+            self.grant,
+            ["docs/design/a.md"],
+            lambda _: True,
+            now=NOW,
+            quorum_ok=True,
+            seats=SEATS,
+        )
         self.assertFalse(ok)
 
-    def test_quorum_required(self) -> None:
-        grant = dict(self.grant)
-        ok, reason = authorize_c0(grant, ["docs/design/a.md"], now=NOW, signature_verified=True)
-        self.assertFalse(ok)
-        self.assertIn("quorum", reason)
-        ok, _ = authorize_c0(grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
-        self.assertTrue(ok)
-
-    def test_unsigned_grant_is_rejected(self) -> None:
-        grant = dict(self.grant)
-        del grant["signature"]
-        ok, reason = authorize_c0(grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
-        self.assertFalse(ok)
-        self.assertIn("signature", reason)
-
-    def test_signature_required(self) -> None:
-        grant = dict(self.grant)
-        self.assertFalse(authorize_c0(grant, ["docs/design/a.md"], now=NOW, quorum_ok=True)[0])
-        ok, _ = authorize_c0(grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
-        self.assertTrue(ok)
-        self.assertTrue(verify_grant(grant, ["docs/design/a.md"], lambda _: True, now=NOW, quorum_ok=True, seats=SEATS)[0])
-        self.assertFalse(verify_grant(grant, ["docs/design/a.md"], lambda _: False, now=NOW, quorum_ok=True, seats=SEATS)[0])
-
-    def test_no_seats_is_rejected(self) -> None:
-        ok, reason = authorize_c0(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True)
-        self.assertFalse(ok)
-        self.assertIn("no attested seats", reason)
-
-    def test_one_principal_two_seats_is_rejected(self) -> None:
-        seats = [dict(SEATS[0]), {**SEATS[1], "principal": SEATS[0]["principal"]}]
-        ok, reason = authorize_c0(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=seats)
-        self.assertFalse(ok)
-        self.assertIn("distinct principals", reason)
-
-    def test_missing_required_seat_is_rejected(self) -> None:
-        ok, reason = authorize_c0(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS[:1])
-        self.assertFalse(ok)
-        self.assertIn("has no attestation", reason)
+    def test_hard_protected_reason_still_blocks_c0_paths(self) -> None:
+        for path in (
+            "root/trustees.yaml",
+            "spec/public/profile.md",
+            ".github/workflows/ci.yml",
+            "templates/hosts/../../root/x",
+        ):
+            with self.subTest(path=path):
+                self.assertIsNotNone(hard_protected_reason(path))
+        self.assertIsNone(hard_protected_reason("templates/hosts/renderer.py"))
 
     def test_load(self) -> None:
-        self.assertEqual(load_grants(repo_root() / "root" / "standing-grants.example.json")["grant_id"], "example-docs-adapters")
+        example = load_grants(repo_root() / "root" / "standing-grants.example.json")
+        self.assertEqual(example["grant_id"], "example-docs-adapters")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Root-signed standing-grant authority for gate admission."""
+"""Legacy root-signed standing-grant loader; C0 authorization is rejected (R3-only grants)."""
 
 from __future__ import annotations
 
