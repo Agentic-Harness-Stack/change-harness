@@ -369,7 +369,14 @@ class UiHandler(BaseHTTPRequestHandler):
         elif section == "home":
             document = build_repo_home(entry)
         elif section == "overview":
-            document = build_overview(entry)
+            document = build_overview(
+                entry,
+                setup=build_setup(
+                    entry,
+                    identity_records=self.ui_server.identity_records(entry),
+                    environment_sync=self.ui_server.environment_sync_status(entry),
+                ),
+            )
         elif section == "setup":
             document = build_setup(
                 entry,
