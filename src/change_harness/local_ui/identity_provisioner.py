@@ -1420,8 +1420,13 @@ class LocalIdentityService:
         """Consume a loopback GitHub callback bound to a local transaction."""
 
         pairs = parse_qsl(query_string, keep_blank_values=True)
-        keys = [key for key, _value in pairs]
-        if len(set(keys)) != len(keys):
+        state_values = [value for key, value in pairs if key == "state"]
+        if state_values and len(set(state_values)) != 1:
+            raise IdentityProvisioningError(
+                "ui.identity.callback_invalid", "conflicting duplicate state parameter"
+            )
+        other_keys = [key for key, _value in pairs if key != "state"]
+        if len(set(other_keys)) != len(other_keys):
             raise IdentityProvisioningError(
                 "ui.identity.callback_invalid", "duplicate callback parameter"
             )

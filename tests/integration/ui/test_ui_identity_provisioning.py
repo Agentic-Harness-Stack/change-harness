@@ -620,14 +620,19 @@ class IdentityProvisioningFlowTests(_ServerBase):
         self.assertEqual(status, 400)
         self.assertEqual(json.loads(body)["error"]["code"], "ui.identity.state_invalid")
         status, _headers, body = self.request(
-            "/identity/callback?" + urlencode({"code": "x", "state": state}) + f"&state={state}",
+            "/identity/callback?" + urlencode({"code": "x", "state": state}) + "&state=wrong-state",
             token=None,
             method="GET",
         )
         self.assertEqual(status, 400)
         self.assertEqual(json.loads(body)["error"]["code"], "ui.identity.callback_invalid")
-        # The state was not consumed by the rejected attempts.
-        status, headers, body = self.callback({"code": "ok-code", "state": state})
+        # GitHub appends the same state again on install callbacks; identical
+        # duplicates are safe, conflicting duplicates are rejected.
+        status, headers, body = self.request(
+            "/identity/callback?" + urlencode({"code": "ok-code", "state": state}) + f"&state={state}",
+            token=None,
+            method="GET",
+        )
         self.assertEqual(status, 302, body)
         self.assertEqual(len(self.transport.requests), 1)
 
