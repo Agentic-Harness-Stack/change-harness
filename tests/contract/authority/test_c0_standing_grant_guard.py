@@ -34,12 +34,11 @@ class C0StandingGrantGuardTests(unittest.TestCase):
         self.assertNotIn("C0-Scoped", roles._RISK_PROFILES)
         self.assertEqual(roles._RISK_PROFILES["C0"].reviewers, 2)
 
-    def test_legacy_c0_delegation_is_not_a_target_completion(self) -> None:
-        # The legacy branch may remain in the tree for migration, but it is not
-        # reachable from a shipped policy and is not a completed C0 path.
+    def test_legacy_c0_delegation_is_removed(self) -> None:
         verify = (REPO / "src/change_harness/verification/verify.py").read_text()
-        self.assertIn("_c0_delegation_errors", verify)
-        self.assertIn("C0 delegation has no standing grant", verify)
+        self.assertNotIn("_c0_delegation_errors", verify)
+        self.assertNotIn("C0 delegation has no standing grant", verify)
+        self.assertIn("C0 delegation is forbidden", verify)
 
 
 if __name__ == "__main__":

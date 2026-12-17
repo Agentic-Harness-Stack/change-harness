@@ -690,6 +690,11 @@ def load_policy(path: Path | str, _seen: frozenset[Path] | None = None) -> dict[
     if "packages" in policy:
         _validate_packages_shape(policy["packages"])
 
+    if "c0_delegation" in policy:
+        raise PolicyError(
+            "policy field c0_delegation is forbidden; use per-change c0_approval"
+        )
+
     return policy
 
 
