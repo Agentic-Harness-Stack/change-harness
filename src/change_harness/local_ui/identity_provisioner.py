@@ -1397,6 +1397,8 @@ class LocalIdentityService:
                 "result": result.to_dict(),
                 "consent_url": result.consent_url,
                 "callback_url": result.callback_url,
+                "manifest": begin.manifest,
+                "manifest_action": begin.manifest_action,
             }
         adapter = self._gitlab if host == "gitlab" else self._gerrit
         try:
