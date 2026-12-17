@@ -6893,16 +6893,17 @@
       button.disabled = true;
       button.textContent = "正在准备 GitHub 授权…";
     }
-    const tabName = `ch-identity-${role}-${Date.now()}`;
-    const authTab = window.open("about:blank", tabName);
+    const authTab = window.open("about:blank", "_blank");
     try {
-      const document = await apiRequest(`/api/v1/repos/${repoId}/identity/begin`, {
+      const beginDocument = await apiRequest(`/api/v1/repos/${repoId}/identity/begin`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role }),
       });
       const url =
-        document && typeof document.consent_url === "string" ? document.consent_url : "";
+        beginDocument && typeof beginDocument.consent_url === "string"
+          ? beginDocument.consent_url
+          : "";
       if (!url) {
         if (authTab) authTab.close();
         toast("身份创建未返回授权地址；请查看阻塞原因。");
@@ -6922,27 +6923,36 @@
         return;
       }
       const manifest =
-        document && typeof document.manifest === "object" && document.manifest
-          ? document.manifest
+        beginDocument &&
+        typeof beginDocument.manifest === "object" &&
+        beginDocument.manifest
+          ? beginDocument.manifest
           : null;
       const manifestAction =
-        document && typeof document.manifest_action === "string"
-          ? document.manifest_action
+        beginDocument && typeof beginDocument.manifest_action === "string"
+          ? beginDocument.manifest_action
           : "";
       if (manifest && manifestAction) {
-        const form = document.createElement("form");
-        form.method = "POST";
-        form.action = manifestAction;
-        form.target = tabName;
-        form.style.display = "none";
-        const input = document.createElement("input");
-        input.type = "hidden";
-        input.name = "manifest";
-        input.value = JSON.stringify(manifest);
-        form.appendChild(input);
-        document.body.appendChild(form);
-        form.submit();
-        form.remove();
+        try {
+          const tabDoc = authTab.document;
+          tabDoc.open();
+          tabDoc.write("<!doctype html><html><body></body></html>");
+          tabDoc.close();
+          const form = tabDoc.createElement("form");
+          form.method = "POST";
+          form.action = manifestAction;
+          form.style.display = "none";
+          const input = tabDoc.createElement("input");
+          input.type = "hidden";
+          input.name = "manifest";
+          input.value = JSON.stringify(manifest);
+          form.appendChild(input);
+          tabDoc.body.appendChild(form);
+          form.submit();
+        } catch (_) {
+          authTab.opener = null;
+          authTab.location.href = url;
+        }
         authTab.opener = null;
       } else {
         authTab.opener = null;
