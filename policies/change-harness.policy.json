@@ -173,7 +173,10 @@
     "uv.lock",
     "yarn.lock",
     "examples/**",
-    "templates/**"
+    "templates/**",
+    "src/change_harness/runner_capability.py",
+    "src/change_harness/hosts/environment_sync.py",
+    "src/change_harness/hosts/github_admin.py"
   ],
   "r1": [
     "tests/**"

@@ -214,10 +214,11 @@ Acceptance for the design: no C0 standing grant is accepted; C0-S cannot expand
 C0-C or lower `default_risk`; R3 grants cannot cover C0; a C0 change without
 the per-change root threshold plus two distinct C0-scoped seats fails closed.
 
-`src/change_harness/root/c0_approval.py` now contains the per-change approval
-rules (two root proofs, two distinct C0-scoped seats, expiry, nonce replay,
-wrong payload). It is pinned but **not wired into `verify.py`/`roles.py`** and
-no shipped policy enables it. It does not make C0 live.
+`src/change_harness/root/c0_approval.py` contains the per-change approval rules
+(two root proofs, two distinct C0-scoped seats, expiry, nonce replay, wrong
+payload). `verify.py` has a `c0_approval` policy branch that requires a verified
+live binding; **no shipped policy declares it**, so the default path is
+unchanged. It is not live C0.
 
 ## Migration order
 

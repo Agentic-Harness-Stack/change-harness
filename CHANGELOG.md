@@ -23,6 +23,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Added
 
+- Wire a target-only `c0_approval` branch into the verifier. It requires a
+  verified live binding (payload, C0Proofs, signature verifier, nonce store);
+  no shipped policy declares it, so existing behavior is unchanged. Add unit
+  tests and keep the no-policy guard fail-closed.
 - Add the pinned `src/change_harness/root/c0_approval.py` per-change C0
   approval verifier and unit tests: root threshold + two distinct C0-scoped
   seats, expiry and nonce replay. It is not wired into live verification and
