@@ -15,6 +15,8 @@ workflow from `main`.
 | `tests/e2e/` | end-to-end admission and runtime flows |
 | `tests/workflows/` | workflow/action contract tests (documented subject-specific exception) |
 | `tests/package/` | packaging/build contract tests (documented subject-specific exception) |
+| `tests/ui/` | Playwright prototype + production console specs; requires Node/Playwright deps |
+| `tests/formal/` | bounded formal landing model; not a live implementation proof |
 | `tests/fixtures/` | shared fixture data |
 | `services/control-plane/tests/` | service-local tests with their own discovery manifest |
 
@@ -45,6 +47,13 @@ PYTHONPATH=src:scripts:tests python3 -m unittest discover -s tests/e2e
 PYTHONPATH=src:scripts:tests python3 -m unittest discover -s tests/workflows
 ```
 
+UI browser specs:
+
+```bash
+npm --prefix tests/ui ci
+npm --prefix tests/ui run test:production
+```
+
 Service-local suite (install the package extras first):
 
 ```bash
@@ -70,8 +79,14 @@ Release validation runs all four suites: root, service-local, Node and hidden.
 
 Root suite: three tests require real root/cosign material and one requires an
 establishments/ directory; service suite: one FastAPI-absence test is not
-applicable when the server extra is installed. Any other skip is unexpected and
+applicable when the server extra is installed. Optional tooling skips (ruff/mypy
+absent) depend on the installed test extras. Any other skip is unexpected and
 must be fixed or explicitly documented.
+
+The release-matrix `local` profile (root=4, service=1) and `ci` profile (root=4,
+service=0) are checkout profiles. The manual `v02-acceptance.yml` workflow uses
+its explicit hosted acceptance override `root=14,service=2`; keep that profile
+and this document in sync when optional/material skips change.
 
 ## Service tests
 
@@ -119,15 +134,15 @@ Mutation status: the bounded `local_ui/workspace.py`, `root/c0_approval.py`
 and `verification/permit.py` mutmut audit is reproducible and trusted for those
 modules. The focused run proves the tests import the generated `mutants/` tree
 (`test_mutation_import_provenance`), kills a known UTC mutant, and reports
-**1378 killed / 60 survived / 0 no-tests** out of 1438 generated mutants
-(workspace: 659/53; C0 approval: 169/4; permit: 550/3). Workspace survivors are
-triaged as equivalent or unreachable on the covered paths, C0's four are
-equivalent `Z`-normalization mutants on Python 3.12, and permit's three are
-equivalent missing-risk-class default mutants. Commands, proof mutants and the
-full survivor triage are in `tests/mutation/README.md`. This remains a bounded
-module audit, not a whole-project mutation score. Mutation stays an optional
-extra (`pip install "mutmut>=3.10,<4"`; see the `mutation` extra) and is never a
-normal test dependency.
+**1417 killed / 64 survived / 0 no-tests** out of 1481 generated mutants
+(workspace: 659/53; C0 approval: 208/8; permit: 550/3). Workspace survivors are
+triaged as equivalent or unreachable on the covered paths, C0's eight are
+equivalent `Z`-normalization and UTF-8 encoding mutants on Python 3.12, and
+permit's three are equivalent missing-risk-class default mutants. Commands,
+proof mutants and the full survivor triage are in `tests/mutation/README.md`.
+This remains a bounded module audit, not a whole-project mutation score.
+Mutation stays an optional extra (`pip install "mutmut>=3.10,<4"`; see the
+`mutation` extra) and is never a normal test dependency.
 
 ## Release matrix
 

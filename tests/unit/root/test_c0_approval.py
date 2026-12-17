@@ -6,7 +6,9 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
+from change_harness.root import c0_approval
 from change_harness.root.c0_approval import (
     C0Proof,
     FileNonceStore,
@@ -371,6 +373,19 @@ class C0ApprovalTests(unittest.TestCase):
             self.assertEqual(len(entries), 2)
             self.assertTrue(all(len(entry.name) == 64 for entry in entries))
             self.assertFalse((root.parent / "escape").exists())
+            for entry in entries:
+                self.assertEqual(entry.read_text(encoding="utf-8"), "consumed\n")
+                self.assertEqual(entry.stat().st_mode & 0o777, 0o600)
+
+    def test_file_nonce_store_creates_nested_directory_and_fsyncs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "nested" / "nonces"
+            with mock.patch.object(c0_approval.os, "fsync") as fsync:
+                store = FileNonceStore(target)
+                self.assertTrue(target.is_dir())
+                self.assertTrue(store.consume("nonce-1"))
+                fsync.assert_called_once()
+            self.assertFalse(store.consume("nonce-1"))
 
 if __name__ == "__main__":
     unittest.main()
