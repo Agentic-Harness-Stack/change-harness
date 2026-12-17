@@ -236,6 +236,8 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/host_contract.py",
     "src/change_harness/hosts/__init__.py",
     "src/change_harness/hosts/ci_binding.py",
+    "src/change_harness/hosts/environment_sync.py",
+    "src/change_harness/hosts/github_admin.py",
     "src/change_harness/hosts/consumer_config.py",
     "src/change_harness/hosts/forge.py",
     "src/change_harness/hosts/gerrit.py",
