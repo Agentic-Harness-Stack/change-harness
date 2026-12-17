@@ -379,7 +379,9 @@ class IdentityProvisioningFlowTests(_ServerBase):
 
         status, headers, body = self.callback({"code": "good-code", "state": state})
         self.assertEqual(status, 302, body)
-        self.assertIn(f"/#/r/{self.repo_id}/setup?step=identity", headers["Location"])
+        location = headers["Location"]
+        self.assertTrue(location.startswith("/#token="))
+        self.assertIn(f"&next=/r/{self.repo_id}/setup?step=identity", location)
         self.assertNotIn("good-code", headers["Location"])
         self.assertEqual(self.transport.requests, [("POST", "https://api.github.com/app-manifests/good-code/conversions")])
         self.assertNotIn(ADJUDICATOR_SECRETS[0], body.decode("utf-8", "replace"))
@@ -442,7 +444,9 @@ class IdentityProvisioningFlowTests(_ServerBase):
             {"installation_id": "99999", "setup_action": "install", "state": state}
         )
         self.assertEqual(status, 302, body)
-        self.assertIn(f"/#/r/{self.repo_id}/setup?step=identity", headers["Location"])
+        location = headers["Location"]
+        self.assertTrue(location.startswith("/#token="))
+        self.assertIn(f"&next=/r/{self.repo_id}/setup?step=identity", location)
         setup = self.setup_document()
         identity = setup["identity"]
         card = identity["apps"][0]
@@ -488,7 +492,9 @@ class IdentityProvisioningFlowTests(_ServerBase):
             {"code": "restart-code", "state": state}
         )
         self.assertEqual(status, 302, body)
-        self.assertIn(f"/#/r/{self.repo_id}/setup?step=identity", headers["Location"])
+        location = headers["Location"]
+        self.assertTrue(location.startswith("/#token="))
+        self.assertIn(f"&next=/r/{self.repo_id}/setup?step=identity", location)
         card = self.setup_document()["identity"]["apps"][0]
         self.assertEqual(card["status"], "created")
         self.assertTrue(card["pending_callback"])
@@ -517,7 +523,9 @@ class IdentityProvisioningFlowTests(_ServerBase):
             }
         )
         self.assertEqual(status, 302, body)
-        self.assertIn(f"/#/r/{self.repo_id}/setup?step=identity", headers["Location"])
+        location = headers["Location"]
+        self.assertTrue(location.startswith("/#token="))
+        self.assertIn(f"&next=/r/{self.repo_id}/setup?step=identity", location)
         card = self.setup_document()["identity"]["apps"][0]
         self.assertEqual(card["status"], "installed")
         self.assertFalse(card["pending_callback"])

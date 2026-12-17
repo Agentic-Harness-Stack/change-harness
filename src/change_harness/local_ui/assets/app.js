@@ -10771,6 +10771,7 @@
   async function init() {
     const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
     const fromHash = hash.get("token");
+    const nextRoute = hash.get("next");
     if (fromHash) {
       state.token = fromHash;
       try {
@@ -10779,7 +10780,13 @@
         /* ignore */
       }
       try {
-        history.replaceState(null, "", location.pathname);
+        history.replaceState(
+          null,
+          "",
+          nextRoute && nextRoute.startsWith("/r/")
+            ? `${location.pathname}#${nextRoute}`
+            : location.pathname
+        );
       } catch {
         /* ignore */
       }
