@@ -244,5 +244,81 @@ class RoleRoutingTests(unittest.TestCase):
                     route_change("R1", **overrides)
 
 
+    def test_validation_messages_and_boundaries(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"^principal must be a non-empty string$"):
+            Reviewer(" ", "v", "m", "f", "c")
+        with self.assertRaisesRegex(ValueError, r"^vendor must be a non-empty string$"):
+            Reviewer("a", "", "m", "f", "c")
+        with self.assertRaisesRegex(ValueError, r"^seat must be an iterable$"):
+            Reviewer("a", "v", "m", "f", "c", seats="primary")
+        with self.assertRaisesRegex(ValueError, r"^seat must be a non-empty string$"):
+            Reviewer("a", "v", "m", "f", "c", seats=("",))
+        with self.assertRaisesRegex(ValueError, r"^risk must be a string$"):
+            RolePlan(1, 0, (), True, True, True, False, ())  # type: ignore[arg-type]
+        with self.assertRaisesRegex(ValueError, r"^unknown risk: 'R4'$"):
+            RolePlan("R4", 0, (), True, True, True, False, ())
+        with self.assertRaisesRegex(ValueError, r"^required_reviewers must be an integer$"):
+            RolePlan("R1", True, (), True, True, True, False, ())
+        with self.assertRaisesRegex(ValueError, r"^required_reviewers must be non-negative$"):
+            RolePlan("R1", -1, (), True, True, True, False, ())
+        with self.assertRaisesRegex(ValueError, r"^selected_reviewers must be an iterable$"):
+            RolePlan("R1", 1, "bad", True, True, True, False, ())  # type: ignore[arg-type]
+        with self.assertRaisesRegex(ValueError, r"^selected_reviewers must contain Reviewer instances$"):
+            RolePlan("R1", 1, (object(),), True, True, True, False, ())  # type: ignore[arg-type]
+        reviewer = make_reviewer("amy")
+        with self.assertRaisesRegex(ValueError, r"^selected_reviewers must have distinct principals$"):
+            RolePlan("R1", 2, (reviewer, reviewer), True, True, True, False, ())
+        with self.assertRaisesRegex(ValueError, r"^selected_reviewers exceeds required_reviewers$"):
+            RolePlan("R1", 0, (reviewer,), True, True, True, False, ())
+        for field in ("verifier_required", "adjudicator_required", "merger_required", "root_required"):
+            values = {
+                "verifier_required": True,
+                "adjudicator_required": True,
+                "merger_required": True,
+                "root_required": False,
+            }
+            values[field] = "yes"
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(ValueError, rf"^{field} must be a bool$"):
+                    RolePlan("R1", 1, (), **values, reasons=())  # type: ignore[arg-type]
+        with self.assertRaisesRegex(ValueError, r"^reason must be an iterable$"):
+            RolePlan("R1", 0, (), True, True, True, False, "bad")  # type: ignore[arg-type]
+        with self.assertRaisesRegex(ValueError, r"^reason must be a non-empty string$"):
+            RolePlan("R1", 0, (), True, True, True, False, ("",))
+
+    def test_role_plan_normalizes_and_exposes_exact_fields(self) -> None:
+        plan = RolePlan(" r1 ", 0, (), True, True, True, False, ["reason"])  # type: ignore[arg-type]
+        self.assertEqual(plan.risk, "R1")
+        self.assertEqual(plan.selected_reviewers, ())
+        self.assertEqual(plan.reasons, ("reason",))
+        reviewer = Reviewer("a", "v", "m", "f", "c", seats=["primary"])  # type: ignore[arg-type]
+        self.assertEqual(reviewer.seats, frozenset({"primary"}))
+        selected = RolePlan("R1", 1, [reviewer], True, True, True, False, ())  # type: ignore[arg-type]
+        self.assertEqual(selected.selected_reviewers, (reviewer,))
+        zero = route_change("R1", available_reviewers=(), required_reviewers=0)
+        self.assertEqual(zero.required_reviewers, 1)
+        r0 = route_change("R0", available_reviewers=(), required_reviewers=0)
+        self.assertEqual(r0.required_reviewers, 0)
+
+    def test_exact_route_rejection_and_shortfall_messages(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"^available_reviewers must be an iterable$"):
+            route_change("R1", available_reviewers="bad")  # type: ignore[arg-type]
+        with self.assertRaisesRegex(ValueError, r"^available_reviewers must contain Reviewer instances$"):
+            route_change("R1", available_reviewers=(object(),))  # type: ignore[arg-type]
+        amy = make_reviewer("amy")
+        with self.assertRaisesRegex(ValueError, r"^duplicate reviewer principal: amy$"):
+            route_change("R1", available_reviewers=(amy, amy))
+        with self.assertRaisesRegex(ValueError, r"^required_reviewers must be an integer$"):
+            route_change("R1", available_reviewers=(), required_reviewers=True)  # type: ignore[arg-type]
+        with self.assertRaisesRegex(ValueError, r"^required_reviewers must be non-negative$"):
+            route_change("R1", available_reviewers=(), required_reviewers=-1)
+        with self.assertRaisesRegex(ValueError, r"^R0 requires 0 reviewers$"):
+            route_change("R0", available_reviewers=(), required_reviewers=1)
+        short = route_change("R2", available_reviewers=(amy,))
+        self.assertIn("reviewer shortfall: required 2, selected 1, missing 1.", short.reasons)
+        exact = route_change("R2", available_reviewers=(amy, make_reviewer("bob")))
+        self.assertEqual(len(exact.selected_reviewers), 2)
+        self.assertFalse(any("shortfall" in reason for reason in exact.reasons))
+
 if __name__ == "__main__":
     unittest.main()
