@@ -261,6 +261,7 @@ test.describe("GitHub identity wizard", () => {
     });
     expect(installed.status()).toBe(302);
 
+    await page.goto("about:blank");
     await gotoLocalConsole(page, fixture.ready.url);
     await openIdentityFromConsole(page);
     await expect(adjudicator.locator(".status-pill")).toHaveText("已安装，未验证权限");
@@ -269,7 +270,7 @@ test.describe("GitHub identity wizard", () => {
     await expect(page.locator(".step-panel").getByText("已受保护", { exact: true })).toHaveCount(0);
     await expect(page.locator(".step-panel").getByText("保护已生效", { exact: true })).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "下一步：配置 admission 环境", exact: true })
+      page.getByRole("button", { name: "下一步：创建合并身份", exact: true })
     ).toBeVisible();
     const installedApps = readFileSync(
       path.join(fixtureValue<string>(fixture, "root"), "root", "apps.yaml"),
