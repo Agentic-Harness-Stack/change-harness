@@ -277,12 +277,12 @@ class VerificationPackageTests(unittest.TestCase):
                 with self.subTest(module=name, symbol=symbol):
                     self.assertIs(getattr(legacy, symbol), getattr(canonical, symbol))
 
-    def test_shims_expose_private_helpers(self) -> None:
+    def test_removed_c0_delegation_helper_is_not_reintroduced(self) -> None:
         legacy = importlib.import_module("change_harness.verify")
         canonical = importlib.import_module("change_harness.verification.verify")
-        self.assertIs(
-            legacy._NON_DELEGABLE_PREFIXES, canonical._NON_DELEGABLE_PREFIXES
-        )
+        self.assertFalse(hasattr(canonical, "_NON_DELEGABLE_PREFIXES"))
+        with self.assertRaises(AttributeError):
+            _ = legacy._NON_DELEGABLE_PREFIXES
 
     def test_verification_modules_do_not_import_custody_cli_or_the_service(self) -> None:
         for path in sorted(VERIFICATION.glob("*.py")):
