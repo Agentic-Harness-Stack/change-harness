@@ -89,7 +89,8 @@ listening there is reused outside CI.
 ### Real local console (`ch ui`)
 
 `production/local-console.spec.ts`, `production/local-empty.spec.ts`,
-`production/local-detection.spec.ts`, and `production/local-ci-guidance.spec.ts`
+`production/local-detection.spec.ts`, `production/local-ci-guidance.spec.ts`,
+`production/ci-binding.spec.ts`, and `production/environment-sync.spec.ts`
 start the real CLI as a subprocess against a throwaway git checkout and parse the
 loopback URL and bearer token it prints:
 
@@ -111,6 +112,8 @@ lands. They assert:
 | Instance Operations | Real `GET /api/v1/meta` and R3 checks; bind/network/read-only boundary. |
 | Detection / verification | Read-only automatic “验证配置（自动）” summary on detection and Prepare: populated/missing fields, `ready:false`, missing test (`R0/shadow` guidance), runner unbound/incompatible, local-unhosted, source badges, collapsed advanced details, and no branch/input duplication. |
 | CI 验证 guidance | Read-only “CI 验证” summary on detection and Prepare: existing checks with `待绑定`/`已有候选` and no protection claims; missing CI actions `生成推荐验证工作流`/`使用外部 CI`/`稍后配置`; missing without tests shows `R0/shadow，R2 不启用` and offers no workflow; GitLab candidate prerequisites/requires; Gerrit unsupported guidance with no fake generate button; preview drawer shows path/full YAML/warning `预览不会写入任何文件`, copy without writes, and write action only when `write_supported` and a backend write action are present. |
+| CI binding and observation | `ci-binding.spec.ts` starts the real server with offline CI/env fakes: candidate checks stay separate from observed checks with exact repo/branch/head SHA; preview→confirm uses a token and local state only; observation shows real fake check-run evidence; no-auth shows Chinese `等待 GitHub 认证` without claiming observed; transport errors are Chinese without raw codes/markers; GitLab and no-candidate states hide bind and show concrete blockers; no protection/R2 claims. |
+| Admission environment sync | `environment-sync.spec.ts` starts the real server with offline CI/env fakes and markers: secret names show available/missing/synced; local GitHub CLI auth is `预览时检查` then `可用`/`不可用`; preview→confirm uses a token, reruns idempotently, handles missing signing secrets as `部分同步`, disables confirm when a required App secret is missing, disables preview on GitLab, and never leaks secret values or claims protection/R2. |
 | Repositories and Help | Real `/api/v1/workspace` table and `/api/v1/meta` help/terms page, with no checkout path or session token in the rendered view. |
 | Empty repository | A valid git checkout with no `change-harness.yaml`; real `unconfigured` state and empty-page behavior. |
 | Keyboard | Skip link, Enter navigation, Escape dialogs, restored focus; sidebar controls keep accessible names when collapsed. |

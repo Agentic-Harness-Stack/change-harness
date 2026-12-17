@@ -195,8 +195,17 @@ ch protection status [--json]
   无写入、确认、缺失 auth/repo/branch/identity/secret、命令失败、无 secret 泄露与幂等重跑；
   `tests/unit/hosts/test_environment_secret_sync.py` 与
   `tests/unit/hosts/test_github_admin_transport.py` 覆盖 domain 与 `gh` transport。
+- `tests/integration/ui/test_local_ui_ci_binding_ui.py` 与
+  `tests/integration/ui/test_local_ui_environment_sync_ui.py`：前端契约守卫（候选/观测
+  分离、中文 auth/错误、预览令牌、环境同步状态、无 secret 输入/泄露、无虚假保护声明）。
 - `tests/ui/production/identity-wizard.spec.ts`：真实向导顺序、两个主行动、无输入框、
   状态与无 protected claim。
+- `tests/ui/production/ci-binding.spec.ts`：真实服务器 + 离线 fake：候选 vs 观测、绑定/观测、
+  无 auth、错误、GitLab 不支持与无候选阻塞、无 secret/保护/claim 泄露。
+- `tests/ui/production/environment-sync.spec.ts`：真实服务器 + 离线 fake：secret 名称
+  可用/缺失/已同步、预览/确认与幂等重跑、缺签名密钥部分同步、缺必需 App 密钥禁用确认、
+  无 gh auth 中文指引、非 GitHub 禁用、无 secret 值/文件泄露、无保护/R2 声明。
+- `tests/ui/fixtures/ci_sync_ui_fixture.py`：CI/env 离线 fake 与 marker 校验夹具。
 - `tests/unit/admission/test_protection.py`：状态派生、快照读写、过期、无 secret。
 - `ch onboard`/docs 测试继续通过。
 - Playwright（target；当前仓库没有该套件）：桌面/移动、当前仓库、切换、抽屉、中文、无 console error。

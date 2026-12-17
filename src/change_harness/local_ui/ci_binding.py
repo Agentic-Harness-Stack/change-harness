@@ -898,6 +898,7 @@ def _preview_document(
     job = str(binding["job"])
     names = list(binding["expected_check_names"])
     digest = binding_digest(binding)
+    local_head = _head_sha(Path(entry.path))
     return {
         "schema": ACTION_SCHEMA,
         "safe_action": "ci-binding",
@@ -910,6 +911,7 @@ def _preview_document(
         "workflow": workflow,
         "job": job,
         "expected_check_names": names,
+        "local_head_sha": local_head,
         "candidate_check_names": _candidate_check_names(
             context, Path(entry.path), _workflow_candidates(Path(entry.path))
         ),
@@ -1070,6 +1072,7 @@ def build_ci_binding(
     support = host_ci_support(platform)
     candidates = _workflow_candidates(root)
     candidate_names = _candidate_check_names(context, root, candidates)
+    local_head = _head_sha(root)
     document = _base_document(
         context=context,
         entry=entry,
@@ -1078,6 +1081,7 @@ def build_ci_binding(
         candidates=candidates,
         candidate_names=candidate_names,
     )
+    document["local_head_sha"] = local_head
     if not support.get("binding_supported"):
         reason = str(support.get("reason") or "CI binding is unsupported for this host")
         document["status"] = "unbound"
@@ -1143,7 +1147,7 @@ def build_ci_binding(
             return document
         selected_head = head_sha.strip().lower()
     else:
-        selected_head = _head_sha(root)
+        selected_head = local_head
     if selected_head is None:
         reason = "no local HEAD commit SHA is available for check-run observation"
         document["status"] = "bound"

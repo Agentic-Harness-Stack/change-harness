@@ -329,7 +329,7 @@ test.describe("verification configuration card", () => {
     await expect(verificationValue(page, "runner")).toContainText("尚未绑定 runner");
     await expect(block.locator("input, textarea, select")).toHaveCount(0);
     await expect(block.getByRole("button", { name: "使用检测到的 CI 命令", exact: true })).toBeDisabled();
-    await expect(block.getByRole("button", { name: "绑定现有 CI/runner", exact: true })).toBeVisible();
+    await expect(block.getByRole("button", { name: "配置 CI 绑定", exact: true })).toBeVisible();
     await expect(block.getByRole("button", { name: "重新检查", exact: true })).toBeVisible();
   });
 
@@ -480,13 +480,13 @@ test.describe("verification configuration card", () => {
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
 
-    await block.getByRole("button", { name: "绑定现有 CI/runner", exact: true }).click();
-    await expect(page.locator("#drawer-title")).toHaveText("绑定现有 CI/runner");
-    await expect(drawer).toContainText("本页不会直接绑定 runner");
-    await expect(drawer).toContainText("本页不会在浏览器中执行绑定");
-    await expect(drawer).toContainText("ch doctor");
-    await page.keyboard.press("Escape");
+    await block.getByRole("button", { name: "配置 CI 绑定", exact: true }).click();
     await expect(drawer).toBeHidden();
+    const bindingCard = page.locator("#ci-binding-card");
+    await expect(bindingCard).toBeVisible();
+    await expect(bindingCard.getByRole("heading", { name: "CI 绑定与观测", exact: true })).toBeVisible();
+    await expect(bindingCard).toContainText("候选检查（本地检测，非观测证据）");
+    await expect(bindingCard).toContainText("不代表分支保护");
 
     const beforeRefresh = detectionCalls;
     await block.getByRole("button", { name: "重新检查", exact: true }).click();
