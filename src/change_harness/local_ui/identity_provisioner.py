@@ -1479,7 +1479,8 @@ class LocalIdentityService:
                     "ui.identity.missing_private_key",
                     "local App private key reference is invalid",
                 ) from exc
-            pem = self.secrets.read(reference)
+            reader = getattr(self.secrets, "read", None)
+            pem = reader(reference) if callable(reader) else None
             if not pem:
                 raise IdentityProvisioningError(
                     "ui.identity.missing_private_key",

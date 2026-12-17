@@ -1463,6 +1463,7 @@ def build_setup_identity(
         )
         create_label = create_labels[role]
         guidance = _identity_host_guidance(host, role)
+        next_action: dict[str, Any] | None
         if host == "github":
             if status == "consent_pending":
                 next_action = {
