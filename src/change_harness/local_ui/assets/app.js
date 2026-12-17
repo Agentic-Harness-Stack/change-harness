@@ -6978,6 +6978,33 @@
     }
   }
 
+  async function reconcileIdentity(repoId, role, button) {
+    const original = button ? button.textContent : "我已安装，检查安装状态";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在检查 GitHub 安装状态…";
+    }
+    try {
+      await apiRequest(`/api/v1/repos/${repoId}/identity/reconcile`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role }),
+      });
+      toast("已检查 GitHub 安装状态。");
+      await refreshCurrent();
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法检查 GitHub 安装状态");
+        return;
+      }
+      toast(identityErrorText(error));
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
   function identityCardShell({
     id,
     index,
@@ -7097,6 +7124,24 @@
             {},
             ...blockers.map((item) => el("li", { text: identityBlockerText(item) }))
           )
+        )
+      );
+    }
+    if (
+      host === "github" &&
+      ["created", "installed"].includes(String(card.status || ""))
+    ) {
+      children.push(
+        el(
+          "div",
+          { class: "identity-card-actions identity-reconcile-actions" },
+          el("button", {
+            class: "btn btn-ghost btn-small",
+            type: "button",
+            text: "我已安装，检查安装状态",
+            onclick: (event) =>
+              reconcileIdentity(repoId, role, event.currentTarget),
+          })
         )
       );
     }

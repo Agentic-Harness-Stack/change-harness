@@ -114,6 +114,9 @@ ACTION_ROUTE = re.compile(
 IDENTITY_BEGIN_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/begin$"
 )
+IDENTITY_RECONCILE_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/reconcile$"
+)
 IDENTITY_ENVIRONMENT_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/environment$"
 )
@@ -499,6 +502,10 @@ class UiHandler(BaseHTTPRequestHandler):
         if identity_begin is not None:
             self._post_identity_begin(identity_begin.group(1))
             return
+        identity_reconcile = IDENTITY_RECONCILE_ROUTE.fullmatch(path)
+        if identity_reconcile is not None:
+            self._post_identity_reconcile(identity_reconcile.group(1))
+            return
         environment_sync = IDENTITY_ENVIRONMENT_SYNC_ROUTE.fullmatch(path)
         if environment_sync is not None:
             self._post_environment_sync(environment_sync.group(1))
@@ -757,6 +764,76 @@ class UiHandler(BaseHTTPRequestHandler):
             self._scaffold_failed(exc)
             return
         document["protected_branch"] = plan.branch
+        self._send_json(HTTPStatus.OK, document)
+
+    def _post_identity_reconcile(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.identity.invalid", "identity request must be an object"),
+            )
+            return
+        for key in body:
+            lowered = str(key).lower()
+            if any(
+                marker in lowered
+                for marker in ("private", "secret", "password", "credential", "token")
+            ):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.identity.secret_material",
+                        "identity requests never accept secret material",
+                    ),
+                )
+                return
+        if set(body) - {"role"}:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.identity.invalid", "unsupported identity request fields"),
+            )
+            return
+        role = body.get("role")
+        if not isinstance(role, str) or role not in {"adjudicator", "merger"}:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.identity.invalid_role", "role must be adjudicator or merger"
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        try:
+            document = self.ui_server.identity.reconcile_installation(entry, role)
+        except IdentityProvisioningError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - safe operator-facing failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.identity.reconcile_failed",
+                    "could not check the GitHub installation state",
+                ),
+            )
+            return
         self._send_json(HTTPStatus.OK, document)
 
     def _post_identity_begin(self, repo_id: str) -> None:

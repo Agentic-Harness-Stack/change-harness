@@ -1,0 +1,201 @@
+"""Resolve a GitHub App installation from the locally held App key.
+
+The install callback is the preferred path, but a user can install from the
+GitHub App settings page without the local loopback callback firing. This
+module reconciles that state by authenticating as the App itself and checking
+which installation can see the target repository. It never returns or logs
+the private key, App JWT, access token, or repository credentials.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping
+from typing import Any
+
+API_BASE = "https://api.github.com"
+_HTTP = Callable[[str, str, Mapping[str, str], bytes | None], tuple[int, Any]]
+
+
+class InstallationLookupError(ValueError):
+    """Safe failure while reconciling a GitHub App installation."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _b64url(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def _app_jwt(app_id: str, private_key_pem: str, *, now: float | None = None) -> str:
+    issued = int(now if now is not None else time.time())
+    header = _b64url(
+        json.dumps({"alg": "RS256", "typ": "JWT"}, separators=(",", ":")).encode()
+    )
+    payload = _b64url(
+        json.dumps(
+            {"iat": issued - 60, "exp": issued + 600, "iss": str(app_id)},
+            separators=(",", ":"),
+        ).encode()
+    )
+    signing_input = f"{header}.{payload}".encode("ascii")
+    key_path = ""
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", delete=False, prefix="ch-app-key-", suffix=".pem"
+        ) as handle:
+            handle.write(private_key_pem)
+            key_path = handle.name
+        os.chmod(key_path, 0o600)
+        try:
+            completed = subprocess.run(
+                ["openssl", "dgst", "-sha256", "-sign", key_path],
+                input=signing_input,
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise InstallationLookupError(
+                "ui.identity.lookup_signing_failed",
+                "could not sign GitHub App request",
+            ) from exc
+        if completed.returncode != 0 or not completed.stdout:
+            raise InstallationLookupError(
+                "ui.identity.lookup_signing_failed",
+                "could not sign GitHub App request",
+            )
+        return f"{header}.{payload}.{_b64url(completed.stdout)}"
+    finally:
+        if key_path:
+            try:
+                os.unlink(key_path)
+            except OSError:
+                pass
+
+
+def _urllib_http(
+    method: str, url: str, headers: Mapping[str, str], body: bytes | None
+) -> tuple[int, Any]:
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers=dict(headers),
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            raw = response.read()
+            status = int(getattr(response, "status", 200))
+    except urllib.error.HTTPError as exc:
+        status = int(exc.code)
+        raw = exc.read()
+    except (OSError, ValueError) as exc:
+        raise InstallationLookupError(
+            "ui.identity.lookup_unreachable",
+            "could not reach GitHub to check the installation",
+        ) from exc
+    if not raw:
+        return status, None
+    try:
+        return status, json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return status, None
+
+
+def _api_headers(auth: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {auth}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "change-harness-local-console",
+    }
+
+
+def find_installation(
+    app_id: str,
+    private_key_pem: str,
+    repository: str,
+    *,
+    http: _HTTP | None = None,
+    jwt: str | None = None,
+    now: float | None = None,
+) -> str:
+    """Return the installation id that can access ``repository``.
+
+    The caller must already have a valid App key; this function only performs
+    read-only GitHub API calls and returns a numeric id.
+    """
+
+    if not isinstance(app_id, str) or not app_id.isdigit():
+        raise InstallationLookupError(
+            "ui.identity.invalid_app_id", "App ID must be numeric"
+        )
+    if not isinstance(repository, str) or "/" not in repository:
+        raise InstallationLookupError(
+            "ui.identity.invalid_repository", "repository must be owner/name"
+        )
+    request = http or _urllib_http
+    token = jwt or _app_jwt(app_id, private_key_pem, now=now)
+    status, payload = request(
+        "GET",
+        f"{API_BASE}/app/installations?per_page=100",
+        _api_headers(token),
+        None,
+    )
+    if status != 200 or not isinstance(payload, list):
+        raise InstallationLookupError(
+            "ui.identity.lookup_failed",
+            "GitHub did not return App installations",
+        )
+    for item in payload:
+        if not isinstance(item, Mapping) or str(item.get("app_id")) != str(app_id):
+            continue
+        installation_id = item.get("id")
+        if isinstance(installation_id, bool) or not isinstance(installation_id, int):
+            continue
+        status, token_payload = request(
+            "POST",
+            f"{API_BASE}/app/installations/{installation_id}/access_tokens",
+            _api_headers(token),
+            b"{}",
+        )
+        if status not in {200, 201} or not isinstance(token_payload, Mapping):
+            continue
+        installation_token = token_payload.get("token")
+        if not isinstance(installation_token, str) or not installation_token:
+            continue
+        status, repo_payload = request(
+            "GET",
+            f"{API_BASE}/installation/repositories?per_page=100",
+            _api_headers(installation_token),
+            None,
+        )
+        if status != 200 or not isinstance(repo_payload, Mapping):
+            continue
+        repositories = repo_payload.get("repositories")
+        if not isinstance(repositories, list):
+            continue
+        for repo in repositories:
+            if (
+                isinstance(repo, Mapping)
+                and str(repo.get("full_name", "")).lower() == repository.lower()
+            ):
+                return str(installation_id)
+    raise InstallationLookupError(
+        "ui.identity.installation_not_found",
+        "no installation of this App can access the repository yet",
+    )
+
+
+__all__ = ["InstallationLookupError", "find_installation"]
