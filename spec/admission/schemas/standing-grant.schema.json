@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://changeharness.dev/spec/v0.1/standing-grant.schema.json",
   "title": "Standing Grant v0.1",
-  "description": "Root-authorized standing grant for delegated C0 execution. Loaded by change_harness.grants.load_grants and signed outside this document.",
+  "description": "Root-authorized standing grant for delegated R3 execution (C0 is never grant-covered). Loaded by change_harness.grants.load_grants and signed outside this document.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "grant_id", "valid_until", "scopes"],

@@ -6,7 +6,7 @@ table misses it, and "docs/design/../../.github/w" is still inside scope
 "docs/design/**" by prefix. Either half alone would be survivable; together
 they are a standing grant that admits paths it explicitly forbids.
 
-These tests go through ``authorize_c0`` (the single entry the verifier uses)
+These tests go through ``authorize_r3_grant`` (the single entry the verifier uses)
 and assert on the *refusal reason*, so a fix that refuses for an unrelated
 cause does not pass by accident.
 """
@@ -22,7 +22,7 @@ BASE_GRANT: dict[str, object] = {
     "grant_id": "traversal-probe",
     "valid_from": "2026-11-01T00:00:00Z",
     "valid_until": "2027-02-28T23:59:59Z",
-    "scopes": [{"paths": ["docs/design/**", "templates/hosts/**"], "risk": "C0-scoped"}],
+    "scopes": [{"paths": ["docs/design/**", "templates/hosts/**"], "risk": "R3"}],
     "forbidden_paths": ["root/**", ".github/**", "scripts/**"],
     "signature": "detached",
     "required_seats": ["qianwen", "workbuddy"],
@@ -37,8 +37,8 @@ SEATS = [
 def _authorize(paths: list[str], scopes: list[str] | None = None) -> tuple[bool, str]:
     grant = dict(BASE_GRANT)
     if scopes is not None:
-        grant["scopes"] = [{"paths": scopes, "risk": "C0-scoped"}]
-    return grants_module.authorize_c0(
+        grant["scopes"] = [{"paths": scopes, "risk": "R3"}]
+    return grants_module.authorize_r3_grant(
         grant,
         paths,
         signature_verified=True,

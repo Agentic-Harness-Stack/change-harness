@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from . import root_sign
-from .grants import GrantError, authorize_c0, load_grants
+from .grants import GrantError, authorize_r3_grant, load_grants
 
 
 class GrantAuthorityError(ValueError):
@@ -48,7 +48,7 @@ class GrantAuthority:
             raise GrantAuthorityError(
                 f"standing grant signature is not trusted: {result.detail}"
             )
-        # authorize_c0 consumes the inline signature marker; the actual root
+        # authorize_r3_grant consumes the inline signature marker; the actual root
         # signature is the verified sidecar above.
         grants["signature"] = {
             "bundle": str(bundle),
@@ -65,6 +65,8 @@ class GrantAuthority:
         if not isinstance(grant_id, str) or grant_id != self.grant_id:
             return False
         if not isinstance(context, Mapping):
+            return False
+        if str(context.get("risk", "")).upper() != "R3":
             return False
         paths = context.get("paths")
         if not isinstance(paths, (list, tuple)) or not all(
@@ -88,7 +90,7 @@ class GrantAuthority:
         if not isinstance(quorum_ok, bool):
             return False
         try:
-            allowed, _ = authorize_c0(
+            allowed, _ = authorize_r3_grant(
                 self.document,
                 list(paths),
                 now=now,

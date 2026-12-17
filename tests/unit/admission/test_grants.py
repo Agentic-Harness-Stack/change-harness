@@ -5,11 +5,13 @@ try:
 except ImportError:
     from paths import repo_root
 
+import json
+import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from change_harness.root.grants import authorize_c0, load_grants, verify_grant
+from change_harness.root.grants import authorize_r3_grant, load_grants, verify_grant
 
 NOW = datetime(2026, 11, 23, tzinfo=UTC)
 
@@ -36,39 +38,46 @@ class GrantTests(unittest.TestCase):
         }
 
     def test_allowed_path(self) -> None:
-        ok, reason = authorize_c0(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
+        ok, reason = authorize_r3_grant(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
         self.assertTrue(ok, reason)
 
     def test_forbidden_path(self) -> None:
-        ok, reason = authorize_c0(self.grant, ["root/trustees.yaml"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
+        ok, reason = authorize_r3_grant(self.grant, ["root/trustees.yaml"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
         self.assertFalse(ok)
         # ``root/**`` is refused by the hard-coded barrier before the grant's
         # own forbidden list is consulted, so the reason names protection.
         self.assertIn("not delegable", reason)
 
     def test_outside_scope(self) -> None:
-        ok, reason = authorize_c0(self.grant, ["src/core.py"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
+        ok, reason = authorize_r3_grant(self.grant, ["src/core.py"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
         self.assertFalse(ok)
 
-    def test_c0_scoped_grant_requires_two_distinct_seats(self) -> None:
+    def test_c0_scoped_grant_is_rejected(self) -> None:
         grant = dict(self.grant)
-        grant["scopes"] = [{"paths": ["docs/**"], "risk": "C0-scoped", "required_seats": ["qianwen"]}]
-        ok, reason = authorize_c0(
+        grant["scopes"] = [
+            {"paths": ["docs/**"], "risk": "C0-scoped", "required_seats": ["qianwen", "workbuddy"]}
+        ]
+        ok, reason = authorize_r3_grant(
             grant,
             ["docs/design/a.md"],
             now=NOW,
             signature_verified=True,
             quorum_ok=True,
-            seats=SEATS[:1],
+            seats=SEATS,
         )
         self.assertFalse(ok)
-        self.assertIn("two distinct seats", reason)
+        self.assertIn("R3 only", reason)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c0-grant.json"
+            path.write_text(json.dumps(grant), encoding="utf-8")
+            with self.assertRaisesRegex(Exception, "R3 only"):
+                load_grants(path)
 
     def test_normalized_forbidden_pattern_is_enforced(self) -> None:
         grant = dict(self.grant)
         grant["scopes"] = [{"paths": ["secrets/**"]}]
         grant["forbidden_paths"] = ["docs/../secrets/**"]
-        ok, reason = authorize_c0(
+        ok, reason = authorize_r3_grant(
             grant,
             ["secrets/token.txt"],
             now=NOW,
@@ -80,45 +89,45 @@ class GrantTests(unittest.TestCase):
         self.assertIn("forbidden", reason)
 
     def test_expired(self) -> None:
-        ok, _ = authorize_c0(self.grant, ["docs/design/a.md"], now=datetime(2027, 3, 1, tzinfo=UTC), signature_verified=True, quorum_ok=True, seats=SEATS)
+        ok, _ = authorize_r3_grant(self.grant, ["docs/design/a.md"], now=datetime(2027, 3, 1, tzinfo=UTC), signature_verified=True, quorum_ok=True, seats=SEATS)
         self.assertFalse(ok)
 
     def test_quorum_required(self) -> None:
         grant = dict(self.grant)
-        ok, reason = authorize_c0(grant, ["docs/design/a.md"], now=NOW, signature_verified=True)
+        ok, reason = authorize_r3_grant(grant, ["docs/design/a.md"], now=NOW, signature_verified=True)
         self.assertFalse(ok)
         self.assertIn("quorum", reason)
-        ok, _ = authorize_c0(grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
+        ok, _ = authorize_r3_grant(grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
         self.assertTrue(ok)
 
     def test_unsigned_grant_is_rejected(self) -> None:
         grant = dict(self.grant)
         del grant["signature"]
-        ok, reason = authorize_c0(grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
+        ok, reason = authorize_r3_grant(grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
         self.assertFalse(ok)
         self.assertIn("signature", reason)
 
     def test_signature_required(self) -> None:
         grant = dict(self.grant)
-        self.assertFalse(authorize_c0(grant, ["docs/design/a.md"], now=NOW, quorum_ok=True)[0])
-        ok, _ = authorize_c0(grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
+        self.assertFalse(authorize_r3_grant(grant, ["docs/design/a.md"], now=NOW, quorum_ok=True)[0])
+        ok, _ = authorize_r3_grant(grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
         self.assertTrue(ok)
         self.assertTrue(verify_grant(grant, ["docs/design/a.md"], lambda _: True, now=NOW, quorum_ok=True, seats=SEATS)[0])
         self.assertFalse(verify_grant(grant, ["docs/design/a.md"], lambda _: False, now=NOW, quorum_ok=True, seats=SEATS)[0])
 
     def test_no_seats_is_rejected(self) -> None:
-        ok, reason = authorize_c0(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True)
+        ok, reason = authorize_r3_grant(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True)
         self.assertFalse(ok)
         self.assertIn("no attested seats", reason)
 
     def test_one_principal_two_seats_is_rejected(self) -> None:
         seats = [dict(SEATS[0]), {**SEATS[1], "principal": SEATS[0]["principal"]}]
-        ok, reason = authorize_c0(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=seats)
+        ok, reason = authorize_r3_grant(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=seats)
         self.assertFalse(ok)
         self.assertIn("distinct principals", reason)
 
     def test_missing_required_seat_is_rejected(self) -> None:
-        ok, reason = authorize_c0(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS[:1])
+        ok, reason = authorize_r3_grant(self.grant, ["docs/design/a.md"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS[:1])
         self.assertFalse(ok)
         self.assertIn("has no attestation", reason)
 

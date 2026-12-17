@@ -41,7 +41,7 @@ PUBLIC = {
     "grants": (
         "GrantError",
         "PROTECTED_PATH_PATTERNS",
-        "authorize_c0",
+        "authorize_r3_grant",
         "hard_protected_reason",
         "load_grants",
         "verify_grant",

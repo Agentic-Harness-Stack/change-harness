@@ -26,5 +26,5 @@ Only `*.example.*` files are shippable templates, and
 - `trust-policy.json` / `trust-policy.bundle`: root-signed trust policy.
 - `gates.lock`: pinned gate/schema/public-key digests.
 - `trusted-evidence.pub` / `trusted-permit.pub`: verifier keys.
-- `standing-grants.example.json`: example C0-scoped grant, not a live root artifact.
+- `standing-grants.example.json`: example R3-scoped grant, not a live root artifact.
 - `lightweight-policy.example.json`: template for the lightweight GitHub-hosted layout; a consumer's root-signed `lightweight-policy.json` replaces the split `trust-policy.json` + `gates.lock` — see [Lightweight enforce](../docs/design/history/lightweight-enforce.md).
