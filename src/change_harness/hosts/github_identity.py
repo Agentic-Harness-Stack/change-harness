@@ -253,15 +253,12 @@ def build_github_manifest(
     )
 
 
-def build_manifest_create_url(
-    manifest: GitHubAppManifest,
+def build_manifest_create_action(
     *,
     owner: str | None,
     owner_kind: str,
     state: str,
 ) -> str:
-    """Return the GitHub URL that prefills and creates the App."""
-
     if owner_kind == "user":
         base = f"{GITHUB_WEB_BASE}/settings/apps/new"
     elif owner_kind == "organization":
@@ -273,13 +270,25 @@ def build_manifest_create_url(
         )
     else:
         raise ValueError("owner_kind must be user or organization")
+    return f"{base}?{urlencode({'state': state})}"
+
+
+def build_manifest_create_url(
+    manifest: GitHubAppManifest,
+    *,
+    owner: str | None,
+    owner_kind: str,
+    state: str,
+) -> str:
+    """Return the legacy GET URL; prefer the POST action + manifest body."""
+
     payload = json.dumps(
         manifest.to_payload(),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
     )
-    return f"{base}?{urlencode({'state': state, 'manifest': payload})}"
+    return f"{build_manifest_create_action(owner=owner, owner_kind=owner_kind, state=state)}&{urlencode({'manifest': payload})}"
 
 
 @dataclass(frozen=True)
@@ -543,7 +552,16 @@ class GitHubIdentityProvisioner:
             callback_url=request.redirect_uri,
             blockers=(),
         )
-        return BeginIdentity(result=result, transaction=transaction)
+        return BeginIdentity(
+            result=result,
+            transaction=transaction,
+            manifest=manifest.to_payload(),
+            manifest_action=build_manifest_create_action(
+                owner=request.owner,
+                owner_kind=request.owner_kind,
+                state=transaction.state,
+            ),
+        )
 
     def complete(self, callback: IdentityCallback) -> IdentityResult:
         if not isinstance(callback, IdentityCallback):
@@ -916,6 +934,7 @@ __all__ = [
     "MERGER_APP_PERMISSIONS",
     "ManifestConversion",
     "build_github_manifest",
+    "build_manifest_create_action",
     "build_manifest_create_url",
     "github_grants",
     "github_permissions_for_role",

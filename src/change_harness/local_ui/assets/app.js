@@ -6893,7 +6893,8 @@
       button.disabled = true;
       button.textContent = "正在准备 GitHub 授权…";
     }
-    const authTab = window.open("about:blank", "_blank");
+    const tabName = `ch-identity-${role}-${Date.now()}`;
+    const authTab = window.open("about:blank", tabName);
     try {
       const document = await apiRequest(`/api/v1/repos/${repoId}/identity/begin`, {
         method: "POST",
@@ -6920,8 +6921,33 @@
         }
         return;
       }
-      authTab.opener = null;
-      authTab.location.href = url;
+      const manifest =
+        document && typeof document.manifest === "object" && document.manifest
+          ? document.manifest
+          : null;
+      const manifestAction =
+        document && typeof document.manifest_action === "string"
+          ? document.manifest_action
+          : "";
+      if (manifest && manifestAction) {
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = manifestAction;
+        form.target = tabName;
+        form.style.display = "none";
+        const input = document.createElement("input");
+        input.type = "hidden";
+        input.name = "manifest";
+        input.value = JSON.stringify(manifest);
+        form.appendChild(input);
+        document.body.appendChild(form);
+        form.submit();
+        form.remove();
+        authTab.opener = null;
+      } else {
+        authTab.opener = null;
+        authTab.location.href = url;
+      }
       if (button && button.isConnected) {
         button.disabled = false;
         button.textContent = original;

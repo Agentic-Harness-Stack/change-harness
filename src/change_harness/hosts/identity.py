@@ -1072,6 +1072,8 @@ class BeginIdentity:
 
     result: IdentityResult
     transaction: ConsentTransaction | None = None
+    manifest: Mapping[str, Any] | None = None
+    manifest_action: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.result, IdentityResult):
