@@ -1621,6 +1621,9 @@ def verify_documents(
                         live_bindings,
                         now=current,
                         permit=permit,
+                        bundle=bundle,
+                        changed_paths=root_approval_paths,
+                        classify=root_approval_classify,
                     )
                     admitted_by_grant = not delegation_errors
                 elif isinstance(delegation_policy, dict):
@@ -1875,21 +1878,32 @@ def _c0_per_change_errors(
     *,
     now: datetime,
     permit: dict[str, Any],
+    bundle: dict[str, Any],
+    changed_paths: list[str] | None,
+    classify: Any,
 ) -> list[str]:
-    """Verify the target per-change C0Approval from a verified live binding.
+    """Verify the target per-change C0Approval against the current change.
 
     Policy declares only thresholds. The payload, proofs, nonce store and
     signature verifier are supplied by the live binding; policy JSON never
-    carries a boolean signature claim.
+    carries a boolean signature claim. Every payload binding field must match
+    the current bundle/permit, and a durable nonce store is mandatory so this
+    branch can never accept a replayed approval or another change's approval.
     """
+    from . import root_approval as approval_module
     from ..root import c0_approval as c0_module
 
-    config = base_policy.get("c0_approval") if isinstance(base_policy, dict) else None
+    if not isinstance(base_policy, dict):
+        return [C0_APPROVAL_ERROR, "C0 approval is not declared by policy"]
+    config = base_policy.get("c0_approval")
     if not isinstance(config, dict):
         return [C0_APPROVAL_ERROR, "C0 approval is not declared by policy"]
     binding = (live_bindings or {}).get("c0_approval")
     if not isinstance(binding, dict):
         return [C0_APPROVAL_ERROR, "C0 approval has no verified live binding"]
+    nonce_store = binding.get("nonce_store")
+    if nonce_store is None or not callable(getattr(nonce_store, "consume", None)):
+        return [C0_APPROVAL_ERROR, "C0 approval has no nonce store"]
     payload = binding.get("payload")
     proofs = binding.get("proofs")
     verifier = binding.get("verify_signature")
@@ -1899,6 +1913,67 @@ def _c0_per_change_errors(
         return [C0_APPROVAL_ERROR, "C0 approval proofs are malformed"]
     if not callable(verifier):
         return [C0_APPROVAL_ERROR, "C0 approval has no signature verifier"]
+
+    subject = bundle.get("subject") if isinstance(bundle, dict) else None
+    if not isinstance(subject, dict):
+        return [C0_APPROVAL_ERROR, "C0 approval requires the current evidence bundle"]
+    permit_digest = permit.get("policy_digest")
+    bundle_policy = bundle.get("policy")
+    bundle_digest = bundle_policy.get("bundle_digest") if isinstance(bundle_policy, dict) else None
+    if permit_digest != bundle_digest:
+        return [C0_APPROVAL_ERROR, "C0 approval permit policy does not match the bundle"]
+    expected_fields = {
+        "repo": bundle.get("repo"),
+        "base_sha": subject.get("base_sha"),
+        "head_sha": subject.get("head_sha"),
+        "candidate_tree": permit.get("result_tree_sha"),
+        "policy_digest": permit_digest,
+        "epoch": permit.get("epoch"),
+    }
+    bound_errors = [
+        f"C0 approval payload {name} does not match the current change"
+        for name, expected in expected_fields.items()
+        if expected is None or payload.get(name) != expected
+    ]
+    if bound_errors:
+        return [C0_APPROVAL_ERROR, *bound_errors]
+
+    if changed_paths is None:
+        return [C0_APPROVAL_ERROR, "C0 approval cannot bind c0_paths_digest without changed paths"]
+    try:
+        path_classifier = classify or approval_module.default_classifier(base_policy)
+        expected_c0_digest = approval_module.c0_paths_digest(
+            base_policy,
+            path_classifier,
+            list(changed_paths),
+        )
+    except Exception:
+        return [C0_APPROVAL_ERROR, "C0 approval cannot bind c0_paths_digest"]
+    if payload.get("c0_paths_digest") != expected_c0_digest:
+        return [
+            C0_APPROVAL_ERROR,
+            "C0 approval payload c0_paths_digest does not match the current change",
+        ]
+
+    evidence_errors: list[str] = []
+    for field, section in (
+        ("evidence_collection_digest", "evidence_collection"),
+        ("evidence_summary_digest", "evidence_summary"),
+    ):
+        expected = bundle.get(field)
+        if expected is None and section in bundle:
+            expected = digest(bundle[section])
+        if not isinstance(expected, str):
+            evidence_errors.append(
+                f"C0 approval cannot bind {field}: current bundle lacks it"
+            )
+        elif payload.get(field) != expected:
+            evidence_errors.append(
+                f"C0 approval payload {field} does not match the current change"
+            )
+    if evidence_errors:
+        return [C0_APPROVAL_ERROR, *evidence_errors]
+
     errors = c0_module.verify_c0_approval(
         payload,
         proofs,
@@ -1906,7 +1981,7 @@ def _c0_per_change_errors(
         root_threshold=int(config.get("root_threshold", 2)),
         seat_threshold=int(config.get("seat_threshold", 2)),
         now=now,
-        nonce_store=binding.get("nonce_store"),
+        nonce_store=nonce_store,
     )
     if errors:
         return [C0_APPROVAL_ERROR, *errors]
