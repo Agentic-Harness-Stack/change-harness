@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 _INDEPENDENCE_FIELDS = ("vendor", "model_family", "framework", "context")
-_FIXED_ZERO_REVIEW_RISKS = frozenset({"R0", "C0"})
+_FIXED_ZERO_REVIEW_RISKS = frozenset({"R0"})
 
 
 def _text(value: object, name: str) -> str:
@@ -151,14 +151,15 @@ _RISK_PROFILES = {
         ),
     ),
     "C0": _RiskProfile(
-        0,
-        False,
-        False,
-        False,
+        2,
+        True,
+        True,
+        True,
         True,
         (
-            "C0 requires 0 reviewers.",
+            "C0 requires 2 C0-scoped reviewers.",
             "root approval is required.",
+            "verifier, adjudicator, and merger are required.",
             "C0 does not auto-merge.",
         ),
     ),

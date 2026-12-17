@@ -23,6 +23,9 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Added
 
+- Route C0 through two reviewers plus per-change root in `roles.py`; update
+  role/readiness docs. No shipped `c0_approval` policy or active root exists, so
+  C0 remains non-live.
 - Wire a target-only `c0_approval` branch into the verifier. It requires a
   verified live binding (payload, C0Proofs, signature verifier, nonce store);
   no shipped policy declares it, so existing behavior is unchanged. Add unit
