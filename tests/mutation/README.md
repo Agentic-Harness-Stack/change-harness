@@ -1,4 +1,4 @@
-# Bounded mutation audit: workspace, C0 approval and permit
+# Bounded mutation audit: workspace, C0 approval, permit and roles
 
 Status: reproducible bounded audit. This is **not** a whole-project mutation
 score and it does not gate CI.
@@ -9,11 +9,13 @@ score and it does not gate CI.
   - `src/change_harness/local_ui/workspace.py`
   - `src/change_harness/root/c0_approval.py`
   - `src/change_harness/verification/permit.py`
+  - `src/change_harness/policy/roles.py`
 - Selected tests: `tests/unit/test_mutation_import_provenance.py`,
   `tests/unit/test_local_ui_workspace.py`,
   `tests/unit/test_local_ui_workspace_behavior.py`,
   `tests/unit/root/test_c0_approval.py`,
-  `tests/unit/admission/test_permit.py`
+  `tests/unit/admission/test_permit.py`,
+  `tests/unit/policy/test_roles.py`
 - Production source, workflows and pins are unchanged. The C0 approval test
   file was extended for the rejection paths described below.
 
@@ -28,7 +30,7 @@ This proof closes that gap before any survivor is read:
 
 1. mutmut copies the package and `tests/` into `mutants/` and runs pytest with
    its working directory there.
-2. `tests/unit/test_mutation_import_provenance.py` asserts that all three selected
+2. `tests/unit/test_mutation_import_provenance.py` asserts that all four selected
    modules are imported from the source beside the copied test file, and that
    they are inside `CHANGE_HARNESS_MUTATION_ROOT` when that variable is set. A
    checkout or installed-package import fails the guard.
@@ -65,6 +67,7 @@ only_mutate = [
   "src/change_harness/local_ui/workspace.py",
   "src/change_harness/root/c0_approval.py",
   "src/change_harness/verification/permit.py",
+  "src/change_harness/policy/roles.py",
 ]
 pytest_add_cli_args_test_selection = [
   "tests/unit/test_mutation_import_provenance.py",
@@ -72,6 +75,7 @@ pytest_add_cli_args_test_selection = [
   "tests/unit/test_local_ui_workspace_behavior.py",
   "tests/unit/root/test_c0_approval.py",
   "tests/unit/admission/test_permit.py",
+  "tests/unit/policy/test_roles.py",
 ]
 ```
 
@@ -94,8 +98,8 @@ Combined bounded run:
 
 | Status | Count |
 |---|---:|
-| Generated mutants | 1481 |
-| Killed | **1417** |
+| Generated mutants | 1718 |
+| Killed | **1654** |
 | Survived | **64** |
 | No tests | 0 |
 | Timeouts | 0 |
@@ -108,7 +112,8 @@ Per-module results:
 | `local_ui/workspace.py` | 712 | 659 | 53 | 92.6% |
 | `root/c0_approval.py` | 216 | 208 | 8 | 96.3% |
 | `verification/permit.py` | 553 | 550 | 3 | 99.5% |
-| **Combined** | **1481** | **1417** | **64** | **95.7%** |
+| `policy/roles.py` | 237 | 237 | 0 | 100% |
+| **Combined** | **1718** | **1654** | **64** | **96.3%** |
 
 The workspace first run killed 252 / 594 with 311 survivors and 31 no-test
 mutants; the behavior tests moved it to 546 / 594 with no no-test mutants. The
@@ -116,8 +121,10 @@ current workspace has newer `_remote_url`/`_display_path` code (712 mutants):
 the new URL/display tests moved that extension from 151 survivors to 53. The C0
 extension moved from 108 / 173 killed with 65 survivors to 169 / 173 killed.
 Permit started at 447 / 553 killed with 106 survivors and finished at 550 / 553
-with 3 survivors. All improvements are measured after the provenance guard
-passed, so they are test-strength changes, not import-path artifacts.
+with 3 survivors. Roles started at 173 / 237 killed with 64 survivors and
+finished at 237 / 237 with no survivors. All improvements are measured after
+the provenance guard passed, so they are test-strength changes, not import-path
+artifacts.
 
 ## Survivor triage
 
@@ -167,6 +174,14 @@ mode `0600`, nested-directory creation, `fsync`, duplicate rejection, empty nonc
 rejection, and traversal-safe naming. The module is a verifier primitive behind
 an explicit policy opt-in, so this audit does not claim live admission coverage.
 
+
+### `policy/roles.py` (0)
+
+No survivors after the role validation/boundary tests. The added tests pin
+exact validation messages, bool/negative counts, exact shortfall messages,
+field normalization, direct `RolePlan` invariants and `Reviewer` seat
+coercion. This module is provider-neutral routing only; no live admission claim
+is implied.
 
 ### `verification/permit.py` (3)
 
@@ -263,8 +278,11 @@ needed:
 - R0 skipping digest-format validation while R1 rejects malformed artifacts;
 - admission authority defaults and mismatch behavior.
 
+`tests/unit/policy/test_roles.py` adds the roles validation coverage described
+above.
+
 `tests/unit/test_mutation_import_provenance.py` is the trust guard described
-above and also stays in the normal suite, where it pins that all three checkout
+above and also stays in the normal suite, where it pins that all four checkout
 modules are imported.
 
 ## Tool blocker

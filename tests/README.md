@@ -130,12 +130,12 @@ When any of these lands, add a tiered test under `tests/unit`, `tests/contract`
 or `tests/integration` and remove its row. Do not add a passing test for absent
 behavior.
 
-Mutation status: the bounded `local_ui/workspace.py`, `root/c0_approval.py`
-and `verification/permit.py` mutmut audit is reproducible and trusted for those
-modules. The focused run proves the tests import the generated `mutants/` tree
+Mutation status: the bounded `local_ui/workspace.py`, `root/c0_approval.py`,
+`verification/permit.py` and `policy/roles.py` mutmut audit is reproducible and
+trusted for those modules. The focused run proves the tests import the generated `mutants/` tree
 (`test_mutation_import_provenance`), kills a known UTC mutant, and reports
-**1417 killed / 64 survived / 0 no-tests** out of 1481 generated mutants
-(workspace: 659/53; C0 approval: 208/8; permit: 550/3). Workspace survivors are
+**1654 killed / 64 survived / 0 no-tests** out of 1718 generated mutants
+(workspace: 659/53; C0 approval: 208/8; permit: 550/3; roles: 237/0). Workspace survivors are
 triaged as equivalent or unreachable on the covered paths, C0's eight are
 equivalent `Z`-normalization and UTF-8 encoding mutants on Python 3.12, and
 permit's three are equivalent missing-risk-class default mutants. Commands,
