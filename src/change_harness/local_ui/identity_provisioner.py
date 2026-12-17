@@ -1453,9 +1453,12 @@ class LocalIdentityService:
                     "ui.identity.missing", "create the App identity first"
                 )
             result = dict(record["result"])
-            if result.get("status") in {"installed", "verified"}:
-                return {"schema": BEGIN_SCHEMA, "result": result, "changed": False}
-            if result.get("status") not in {"created", "consent_pending"}:
+            if result.get("status") not in {
+                "created",
+                "consent_pending",
+                "installed",
+                "verified",
+            }:
                 raise IdentityProvisioningError(
                     "ui.identity.reconcile_not_ready",
                     "the App must be created before checking installation",
