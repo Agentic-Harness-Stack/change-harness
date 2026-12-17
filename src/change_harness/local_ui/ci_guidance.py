@@ -661,8 +661,7 @@ def build_ci_guidance(
         )
 
     reason = (
-        "host platform could not be determined from the repository remote or "
-        "config; no default CI is generated. Bind an external CI system instead."
+        "无法从仓库 remote 或配置确定托管平台，因此未生成默认 CI；请改为绑定外部 CI 系统。"
     )
     if test_command is None:
         reason = f"{reason} {no_test_reason}"

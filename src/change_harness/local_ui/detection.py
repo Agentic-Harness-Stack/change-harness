@@ -1361,11 +1361,11 @@ def _verification_requirements(
         )
     for phase_key, field, tokens in profile_placeholder_phases:
         message = (
-            f"profile {phase_key} command is still a placeholder: "
-            + ", ".join(tokens)
+            f"验证配置的 {phase_key} 命令仍是占位符："
+            + "、".join(tokens)
         )
         add_missing("placeholder_command", field, message, blocking=True)
-        add_reason(f"profile {phase_key} command is still a placeholder")
+        add_reason(f"验证配置的 {phase_key} 命令仍是占位符")
     for phase_key, field, kind in profile_invalid_phases:
         if kind == "missing":
             message = f"profile {phase_key} phase has no command"
@@ -1378,7 +1378,7 @@ def _verification_requirements(
 
     runtime_reason: str | None = None
     if runtime["language"] == "unknown":
-        runtime_reason = "unknown project language"
+        runtime_reason = "无法识别项目语言"
         add_missing(
             "unknown_language",
             "runtime.language",

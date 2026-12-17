@@ -514,7 +514,7 @@ class VerificationRequirementTests(unittest.TestCase):
         )
         self.assertEqual(document["matrix"], [])
         self.assertFalse(document["ready"])
-        self.assertIn("unknown project language", document["reason"])
+        self.assertIn("无法识别项目语言", document["reason"])
 
     def test_absolute_and_secret_like_ci_commands_are_dropped(self) -> None:
         self.write(
@@ -719,7 +719,7 @@ class VerificationRequirementTests(unittest.TestCase):
         )
         self.assertIn(("missing_test_command", "commands.test"), missing_pairs)
         self.assertTrue(verification["reason"])
-        self.assertIn("placeholder", verification["reason"])
+        self.assertIn("占位符", verification["reason"])
         self.assertNotIn(str(self.root), json.dumps(document))
 
     def test_pptforge_ci_provides_suggestions_without_absolute_paths(self) -> None:
