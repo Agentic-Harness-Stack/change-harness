@@ -94,9 +94,9 @@ Combined bounded run:
 
 | Status | Count |
 |---|---:|
-| Generated mutants | 1438 |
-| Killed | **1378** |
-| Survived | **60** |
+| Generated mutants | 1481 |
+| Killed | **1417** |
+| Survived | **64** |
 | No tests | 0 |
 | Timeouts | 0 |
 | Suspicious | 0 |
@@ -106,9 +106,9 @@ Per-module results:
 | Module | Generated | Killed | Survived | Kill ratio |
 |---|---:|---:|---:|---:|
 | `local_ui/workspace.py` | 712 | 659 | 53 | 92.6% |
-| `root/c0_approval.py` | 173 | 169 | 4 | 97.7% |
+| `root/c0_approval.py` | 216 | 208 | 8 | 96.3% |
 | `verification/permit.py` | 553 | 550 | 3 | 99.5% |
-| **Combined** | **1438** | **1378** | **60** | **95.8%** |
+| **Combined** | **1481** | **1417** | **64** | **95.7%** |
 
 The workspace first run killed 252 / 594 with 311 survivors and 31 no-test
 mutants; the behavior tests moved it to 546 / 594 with no no-test mutants. The
@@ -150,20 +150,22 @@ covered paths. The audit does not claim all remaining mutants are proven
 equivalent for every possible input, only that the bounded audit found no
 actionable test gap on the exercised contracts.
 
-### `root/c0_approval.py` (4)
+### `root/c0_approval.py` (8)
 
-The four survivors are all the same no-op normalization mutation in the
-`expires_at` and `issued_at` parsing:
+Four survivors are the no-op `Z` normalization mutation in the `expires_at` and
+`issued_at` parsing:
 
 - `x_verify_c0_approval__mutmut_43`, `44` (`expires_at`);
 - `x_verify_c0_approval__mutmut_55`, `56` (`issued_at`).
 
-The mutants replace `"Z"` with a non-matching token. Python 3.12
-`datetime.fromisoformat` already accepts a trailing `Z`, so the mutant and the
-original parse the same bytes. `test_zulu_timestamps_are_accepted` covers the
-original behavior; the mutants are equivalent on this interpreter. The module
-is an unwired verifier primitive, so this audit does not claim live admission
-coverage.
+Python 3.12 `datetime.fromisoformat` already accepts a trailing `Z`, so the
+mutants parse the same bytes. The other four survivors are `FileNonceStore`
+encoding variants in `consume` (`UTF-8` vs `utf-8`, `encoding=None`, and default
+`fdopen` encoding): on the UTF-8 locale under test they produce the same durable
+file content. Tests assert the 64-hex hashed filename, `consumed\n` content,
+mode `0600`, nested-directory creation, `fsync`, duplicate rejection, empty nonce
+rejection, and traversal-safe naming. The module is a verifier primitive behind
+an explicit policy opt-in, so this audit does not claim live admission coverage.
 
 
 ### `verification/permit.py` (3)
@@ -206,6 +208,7 @@ C0 approval ids use the prefix `change_harness.root.c0_approval.`:
 
 ```text
 x_verify_c0_approval: 43, 44, 55, 56
+xǁFileNonceStoreǁconsume: 7, 23, 26, 30
 ```
 
 Permit ids use the prefix `change_harness.verification.permit.`:
@@ -244,7 +247,10 @@ needed:
 - duplicate root key ids/public keys, duplicate seat key ids/public keys/ids/
   principals, and a seat proof lacking seat/principal;
 - a nonce store bound to the payload nonce, so two different approvals can both
-  be consumed and a replay is still rejected.
+  be consumed and a replay is still rejected;
+- a durable `FileNonceStore` across instances, atomic duplicate rejection,
+  hashed filenames, `0600` mode/content/fsync, nested directory creation, empty
+  nonce rejection and path-traversal-safe naming.
 
 `tests/unit/admission/test_permit.py` adds the permit rejection/boundary paths:
 
