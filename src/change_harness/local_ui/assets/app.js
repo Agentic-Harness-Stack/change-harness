@@ -7312,7 +7312,12 @@
   }
 
   function environmentSyncMeta(sync) {
-    const syncState = String((sync && (sync.state || sync.status)) || "unknown");
+    const lastSyncState = sync?.last_sync && typeof sync.last_sync === "object"
+      ? sync.last_sync.status
+      : "";
+    const syncState = String(
+      (sync && (sync.state || sync.status || lastSyncState)) || "unknown"
+    );
     const table = {
       unavailable: { label: "不可同步", tone: "skip" },
       unknown: { label: "状态未知", tone: "skip" },
@@ -7417,7 +7422,10 @@
 
   function environmentSyncSecretRows(sync) {
     if (!sync || sync.available !== true) return [];
-    const syncState = String(sync.state || sync.status || "unknown");
+    const lastSyncState = sync?.last_sync && typeof sync.last_sync === "object"
+      ? sync.last_sync.status
+      : "";
+    const syncState = String(sync.state || sync.status || lastSyncState || "unknown");
     if (["blocked", "unavailable", "unknown"].includes(syncState)) return [];
     const mapping = array(sync?.secret_mapping).filter(
       (item) => item && typeof item === "object" && typeof item.name === "string"
@@ -7727,8 +7735,9 @@
   function environmentSyncPanel(environment, index, repoId) {
     const env = environment || {};
     const sync = env.sync && typeof env.sync === "object" ? env.sync : {};
-    const syncState = String(sync.state || sync.status || "unknown");
-    const meta = environmentSyncMeta(sync);
+    const lastSyncForState = sync.last_sync && typeof sync.last_sync === "object" ? sync.last_sync : null;
+    const syncState = String(sync.state || sync.status || (lastSyncForState && lastSyncForState.status) || "unknown");
+    const meta = environmentSyncMeta({ ...sync, state: syncState });
     const auth = environmentSyncAuthState(repoId, sync);
     const blockers = environmentSyncBlockerTexts(sync);
     const rows = environmentSyncSecretRows(sync);
@@ -7744,7 +7753,10 @@
     ).length;
     const lastSync = sync.last_sync && typeof sync.last_sync === "object" ? sync.last_sync : null;
     const lastStatusLabel = environmentSyncMeta({ state: lastSync ? lastSync.status : "" }).label;
-    const errorMessage = repoId ? state.environmentSyncErrors[repoId] || "" : "";
+    const lastSyncSucceeded =
+      lastSync && ["partial", "synced"].includes(String(lastSync.status || ""));
+    const errorMessage =
+      repoId && !lastSyncSucceeded ? state.environmentSyncErrors[repoId] || "" : "";
     const canPreview = sync.available === true && sync.can_preview === true;
     const previewButton = el("button", {
       id: "environment-sync-preview",
@@ -7766,7 +7778,7 @@
         class: "identity-status-line",
         text:
           sync.available === true && rows.length
-            ? `App 凭据 ${appAvailableCount}/6 已准备；签名密钥${
+            ? `${["partial", "synced"].includes(syncState) ? "admission 环境已同步，" : ""}App 凭据 ${appAvailableCount}/6 已准备；签名密钥${
                 signingPendingCount
                   ? ` ${signingPendingCount} 项待 Root / 签名阶段生成`
                   : "已准备"
