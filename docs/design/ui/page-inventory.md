@@ -110,7 +110,7 @@ UI 只做安全本地写入。
 **Layout zones**：page head → repo head + state badge/classification → 安全边界 notice
 →（可选）已有配置 reconcile → 准备阶段唯一“保护分支（base branch）”输入 →
 只读“验证配置（自动）”、“CI 验证”与“CI 绑定与观测”卡片 → 四阶段 accordion → Step 2 单列身份向导
-（最大 880px：两个身份卡片 → admission 环境卡片 → Reviewer 公钥与席位卡片）→ 末尾
+（最大 880px：两个身份卡片 → admission 环境卡片 → Reviewer 公钥与席位卡片〔每席 Provider/适配器与密钥归属选择 + 本机 runner “生成本机 reviewer 密钥” / 远端邀请加入 + 折叠高级元数据〕）→ 末尾
 secondary“重新检查保护状态” → 其他阶段 task list → Reviewer 公钥与席位 card → R3 就绪 card
 → 采纳计划 card。已完成阶段折叠，当前阶段默认展开；验证卡片不在表单内，不新增
 branch 输入或 profile/check 确认控件。
@@ -160,7 +160,7 @@ secondary。模板占位显示“模板占位，未安装/未验证”，不算�
 也不会声称保护已生效”；身份主行动“创建准入身份 / 创建合并身份”；GitHub 状态
 “模板占位，未安装/未验证 / 已创建，等待安装点击 / 已安装，未验证权限”；安装
 “打开 GitHub 完成安装”；environment 只读 checklist（main / no admin bypass / 10 secrets）；
-Reviewer “默认 triple（3 个独立评审席）；可选择 dual（2 个自动评审席，R2 最低 2 席 / 2-of-2）；C0 在 dual 模式下受阻”；scaffold 确认
+Reviewer “默认 triple（3 个独立评审席）；可选择 dual（2 个自动评审席，R2 最低 2 席 / 2-of-2）；C0 在 dual 模式下受阻” / “生成本机 reviewer 密钥” / “公钥已生成（私钥由本机 SecretStore 保管，不显示）” / “确认替换/轮换该席位已有公钥与本机密钥（replace）”；scaffold 确认
 “不会创建 App、不会上传密钥、不会生成 root 密钥、不会修改 GitHub 设置”；错误恢复 =
 重新预览 / 复制命令 / 刷新。
 
@@ -174,8 +174,10 @@ secret_handoff（只有引用）；`identity.environment` 含 admission checklis
 本地 UI 的 admission 环境卡片嵌入同步面板，显示 10 个 secret 名称的可用/缺失/已同步状态、
 本机 GitHub CLI 认证状态与阻塞项，先预览再确认调用 `POST .../identity/environment/sync`
 （`preview_token` 绑定，幂等重跑，无 secret 值）；`GET .../identity/environment` 只读状态；
-`identity.reviewers` 含 required_seats=3、dual_supported=false、limitation、seats[] 公钥状态
-与命令；`r3.ready/blockers`；`adoption.coverage...`；准备阶段额外只读复用 detection 的
+`identity.reviewers` 含 required_seats（triple 3 / dual 2）、dual_supported=true、limitation、seats[] 公钥状态
+与反馈；`POST .../actions/reviewer-keygen` body 仅 `{seat, replace?}`，响应仅
+`public_key/key_id/status`（私钥只进本机 SecretStore，不写仓库/浏览器/日志；已有公钥/本机密钥需
+显式 replace；重复密钥材料、无效/缺少 OpenSSL 失败关闭中文错误）；`r3.ready/blockers`；`adoption.coverage...`；准备阶段额外只读复用 detection 的
 `verification.*` 与可选 `runner.*`。不接收 secret 值。`POST .../identity/begin` 只接受
 role（可选 owner_kind/owner）并拒绝 secret 字段；`GET /identity/callback` 为 loopback
 一次性 state 回调；`POST .../actions/apps` 是兼容的非 secret 登记预览/写入动作（token
@@ -183,8 +185,13 @@ role（可选 owner_kind/owner）并拒绝 secret 字段；`GET /identity/callba
 
 **Handoff**：阶段 1 是 local safe write；阶段 2 身份由 GitHub Manifest Flow + loopback
 callback + 本地 SecretStore 引用完成，仍需人类点击 Install；GitLab/Gerrit 只展示真实
-指南/合同；environment/reviewer 与 root 仍是 terminal/docs；root/App 私钥/secret 永远
-没有浏览器输入框。回调成功后自动记录非 secret 元数据并回到 `setup?step=identity`；
+指南/合同；environment/reviewer 其余动作与 root 仍是 terminal/docs；Provider/适配器为可选列表
+（本地/自托管 Agent 框架、供应商托管 Agent API、可选低保障 Raw-model API、自定义 + 可选模板）；
+本地/自托管 runner 的 reviewer 密钥由每席按钮触发后端 OpenSSL 生成，私钥只进本机 SecretStore
+（0600，仓库外），浏览器只拿公钥/key_id/status；远端 runner/供应商通过非 secret 邀请/加入流程
+仅返回 `.pub` 公钥；已有公钥须显式替换/轮换；vendor/model_family/framework/context/signing 由
+Provider 预设派生并默认折叠，不强制用户填写；root/App 及 reviewer 私钥/口令/secret 永远没有
+浏览器输入框。回调成功后自动记录非 secret 元数据并回到 `setup?step=identity`；
 `重新检查状态` 触发 workspace/route 刷新。
 
 **Responsive**：身份向导单列 max-width 880px；≤880px reviewer/seat/命令块单列换行；

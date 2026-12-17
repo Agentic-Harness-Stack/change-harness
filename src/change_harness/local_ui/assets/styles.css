@@ -2785,6 +2785,45 @@ td code {
   overflow-wrap: anywhere;
 }
 
+.reviewer-keygen-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.reviewer-keygen-actions .setup-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+}
+
+.reviewer-keygen-status {
+  color: var(--ok, #1a7f37);
+  overflow-wrap: anywhere;
+}
+
+.reviewer-keygen-error {
+  overflow-wrap: anywhere;
+}
+
+.reviewer-remote-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--line, #d0d7de);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.reviewer-remote-invite p {
+  margin: 0;
+}
+
 .reviewer-c0-blocked {
   margin: 10px 0;
 }

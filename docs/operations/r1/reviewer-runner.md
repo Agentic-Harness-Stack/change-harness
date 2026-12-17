@@ -24,8 +24,12 @@ root signing. Those stay with the reviewer owner and the offline root holder.
 ## Prerequisites
 
 - Python 3.12 and this repository (or an installed `ch`) for the wizard.
-- `cosign` on `PATH` for `--generate-key`. The repository pins the supported
-  version in `upstream/pins.yaml`; see `docs/operations/history/cosign-3.1.6-upgrade.md`.
+- `cosign` on `PATH` for the CLI `--generate-key` path. The repository pins the
+  supported version in `upstream/pins.yaml`; see
+  `docs/operations/history/cosign-3.1.6-upgrade.md`.
+- `openssl` on `PATH` for the local console per-seat keygen button (no cosign
+  required for that path). If OpenSSL is unavailable, the UI fails closed with
+  a Chinese error and writes nothing.
 - `COSIGN_PASSWORD` exported for non-interactive key generation and for the
   reviewer signing job. Never pass a password as a command-line argument.
 - A protected CI environment or protected variables for the reviewer private
@@ -59,6 +63,50 @@ is the lowercase hex SHA-256 of those raw bytes, matching
 Adding an existing agent requires `--force`. A duplicate seat, principal, or
 `key_id` is refused even with `--force`. Use `--keys-dir` only when the public
 keys live somewhere other than `root/reviewer-pubkeys`.
+
+## Generate a key pair from the local console (local / self-hosted runners)
+
+The local console Step 2 reviewer card is provider-agnostic and lets the user
+choose an adapter/provider per seat (optional presets/templates such as
+OpenClaw, Hermes, Kilo CLI, Kilo Cloud, WorkBuddy Managed Agent, custom; no
+fixed vendor requirement):
+
+1. **Local/self-hosted agent framework** (command): user selects/detects the
+   agent command; model/API key are configured inside that agent and Change
+   Harness does not ask for model endpoint/key.
+2. **Vendor-managed agent API** (http-json): user authorizes/selects provider
+   and supplies agent/workspace/enterprise identifiers + credential only via
+   local secure input/keyring; model is vendor-managed and not a required user
+   field.
+3. **Optional raw-model API**: base URL + model + key; stateless model reviewer,
+   not an agent framework, labeled lower-assurance/optional and not the default.
+
+For a local/self-hosted runner seat, the card offers **“生成本机 reviewer 密钥”**:
+
+- The backend invokes its internal OpenSSL helper to generate a fresh ECDSA
+  P-256 key pair for that seat. Users do not install cosign for this path.
+- The private key is written only to the local SecretStore (currently a 0600
+  file fallback under the console state directory, outside the repository, with
+  0700 directory permissions). It is never returned to the browser, logged in
+  responses, written to repository files, or displayed in the UI.
+- The response contains only `public_key`, `key_id`, and `status`; the UI fills
+  the public-key field and shows
+  `公钥已生成（私钥由本机 SecretStore 保管，不显示）`. Preview/confirm then
+  writes only the reviewer plan, roster, and public key.
+- For a remote runner / vendor-managed provider (`runner_location=remote`), the
+  local keygen button is hidden and the page shows a non-secret invite/join
+  handoff (`reviewer-join: ...`): the remote runner generates its own key and
+  returns only the `.pub` public key; the adopter never receives the private
+  key.
+- If the seat already has a published public key or a local key, generation is
+  refused until the operator explicitly confirms replace/rotation; generated
+  key material must be unique per seat. Missing/invalid OpenSSL fails closed.
+- Metadata such as vendor/model_family/framework/context/signing is derived from
+  provider presets or folded into advanced settings rather than forced on
+  users. Existing `.pub` paste/file import remains available as a public-key
+  fallback; the page still never accepts private keys, passphrases, or provider
+  tokens in the plan form. Credential secure input/keyring and raw-model
+  endpoint/model persistence remain follow-up adapter work outside this slice.
 
 ## Generate a key pair outside the repository
 
@@ -307,7 +355,7 @@ for the verdict path to consume.
 
 - The wizard does not execute reviewer agents, provision runners, or manage
   model credentials.
-- There is no managed reviewer pool, hosted key custody, or automatic key
+- There is no managed reviewer pool, hosted key custody, or automatic remote key
   rotation; each seat owner keeps and rotates its own key outside the repo.
 - The wizard does not root-sign, pin, or publish the registry candidate.
 - The templates are not active workflows and may need adaptation to the

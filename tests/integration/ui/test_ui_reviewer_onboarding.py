@@ -439,8 +439,8 @@ class ReviewerOnboardingActionTests(ReviewerOnboardingServerBase):
         self.assertEqual(
             [(item["seat"], item["label"]) for item in reviewers["seats"]],
             [
-                ("primary_reviewer", "Kilo"),
-                ("adversarial_reviewer", "WorkBuddy"),
+                ("primary_reviewer", "主 reviewer"),
+                ("adversarial_reviewer", "对抗 reviewer"),
             ],
         )
         for item in reviewers["seats"]:
@@ -792,8 +792,8 @@ class SetupPlanDualSeatTests(ReviewerOnboardingServerBase):
         self.assertEqual(
             [(item["seat"], item["label"]) for item in reviewers["seats"]],
             [
-                ("primary_reviewer", "Kilo"),
-                ("adversarial_reviewer", "WorkBuddy"),
+                ("primary_reviewer", "主 reviewer"),
+                ("adversarial_reviewer", "对抗 reviewer"),
             ],
         )
 
@@ -814,10 +814,16 @@ class ReviewerUiAssetContractTests(unittest.TestCase):
             '"reviewer-assurance"',
             "SETUP_ASSURANCE_OPTIONS",
             '["triple", "triple · 3 个评审席（默认）"]',
-            '["dual", "dual · 2 个自动评审席（Kilo / WorkBuddy）"]',
+            '["dual", "dual · 2 个自动评审席（provider 可选）"]',
             "SETUP_DUAL_SEATS",
-            'label: "Kilo"',
-            'label: "WorkBuddy"',
+            "REVIEWER_PROVIDER_PRESETS",
+            'id: "local-agent"',
+            'id: "vendor-managed-agent"',
+            'id: "raw-model-api"',
+            'id: "local-agent-kilo-cli"',
+            'id: "vendor-managed-kilo-cloud"',
+            'id: "vendor-managed-workbuddy"',
+            "SETUP_REVIEWER_REQUIRED_FIELDS",
             "REVIEWER_SINGLE_ASSURANCE_NOTE",
             "R1/pilot",
             "不能用于 R2",
@@ -840,8 +846,13 @@ class ReviewerUiAssetContractTests(unittest.TestCase):
             '["tool-held", "工具托管"]',
             "assuranceMeta.executionOptions",
             "assuranceMeta.signingOptions",
-            'defaultAgent: "kilo"',
-            'defaultAgent: "workbuddy"',
+            'defaultReviewerProviderFor',
+            'return "local-agent"',
+            'return "vendor-managed-agent"',
+            "reviewerProviderField",
+            "reviewerRunnerLocationField",
+            "applyReviewerProviderPreset",
+            "remote-invite",
             "不会自动创建 human 或 import 席位",
         ):
             with self.subTest(needle=needle):
@@ -889,6 +900,20 @@ class ReviewerUiAssetContractTests(unittest.TestCase):
             "待测试",
             "reviewerWriteFeedbackNode",
             "评审计划/公钥已写入，保护尚未生效",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.script)
+        self.assertIn(
+            'SETUP_REVIEWER_REQUIRED_FIELDS = new Set(["owner", "agent", "principal"])',
+            self.script,
+        )
+        for needle in (
+            "reviewer-keygen",
+            "REVIEWER_KEYGEN_MESSAGE",
+            "function generateReviewerKey",
+            "remote-invite",
+            "Provider / 适配器",
+            "密钥与 runner 归属",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.script)

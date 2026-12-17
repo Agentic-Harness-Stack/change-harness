@@ -41,9 +41,151 @@
     verify: "启用必需检查，运行正/反验证，并生成保护快照。",
   };
   const SETUP_REVIEWER_SEATS = [
-    { seat: "primary_reviewer", label: "主评审" },
-    { seat: "adversarial_reviewer", label: "对抗评审" },
-    { seat: "contracts_reviewer", label: "契约评审" },
+    { seat: "primary_reviewer", label: "主评审", roleLabel: "主评审" },
+    { seat: "adversarial_reviewer", label: "对抗评审", roleLabel: "对抗评审" },
+    { seat: "contracts_reviewer", label: "契约评审", roleLabel: "契约评审" },
+  ];
+  const SETUP_DUAL_SEATS = SETUP_REVIEWER_SEATS.slice(0, 2);
+  const REVIEWER_PROVIDER_PRESETS = [
+    {
+      id: "local-agent",
+      adapterKind: "local-agent",
+      label: "本地 / 自托管 Agent 框架（command；模型与 API key 由 Agent 内管理）",
+      description:
+        "本地 / 自托管 Agent 框架：选择或检测 agent command；模型与 API key 在该 Agent 内配置，Change Harness 不询问模型端点或密钥。",
+      execution: "command",
+      signing: "runtime",
+      defaultRunner: "local",
+      agent: "local-agent-{role}",
+      principal: "agent:local-agent-{role}",
+      vendor: "local-agent",
+      model_family: "agent-managed",
+      framework: "local-agent",
+      context: "{seat}",
+    },
+    {
+      id: "local-agent-kilo-cli",
+      adapterKind: "local-agent",
+      label: "Kilo CLI（本机 Agent 框架模板）",
+      description:
+        "本机 Agent 框架模板：用户选择/检测 Kilo CLI 命令；模型与 API key 在 Kilo CLI 内配置，不在此表单询问。",
+      execution: "command",
+      signing: "runtime",
+      defaultRunner: "local",
+      agent: "kilo-cli-{role}",
+      principal: "agent:kilo-cli-{role}",
+      vendor: "kilo",
+      model_family: "agent-managed",
+      framework: "kilo-cli",
+      context: "{seat}",
+    },
+    {
+      id: "local-agent-openclaw",
+      adapterKind: "local-agent",
+      label: "OpenClaw（本机 Agent 框架模板）",
+      description:
+        "本机 Agent 框架模板：用户选择/检测 OpenClaw 命令；模型与 API key 在 OpenClaw 内配置，不在此表单询问。",
+      execution: "command",
+      signing: "runtime",
+      defaultRunner: "local",
+      agent: "openclaw-{role}",
+      principal: "agent:openclaw-{role}",
+      vendor: "openclaw",
+      model_family: "agent-managed",
+      framework: "openclaw",
+      context: "{seat}",
+    },
+    {
+      id: "local-agent-hermes",
+      adapterKind: "local-agent",
+      label: "Hermes（本机 Agent 框架模板）",
+      description:
+        "本机 Agent 框架模板：用户选择/检测 Hermes 命令；模型与 API key 在 Hermes 内配置，不在此表单询问。",
+      execution: "command",
+      signing: "runtime",
+      defaultRunner: "local",
+      agent: "hermes-{role}",
+      principal: "agent:hermes-{role}",
+      vendor: "hermes",
+      model_family: "agent-managed",
+      framework: "hermes",
+      context: "{seat}",
+    },
+    {
+      id: "vendor-managed-agent",
+      adapterKind: "vendor-managed",
+      label: "供应商托管 Agent API（http-json；模型由供应商管理）",
+      description:
+        "供应商托管 Agent API：选择/授权供应商并提供 agent/workspace/enterprise 标识与凭据；模型由供应商管理，不作为必填用户字段；API 凭据只通过本机安全输入/keyring 管理。",
+      execution: "http-json",
+      signing: "runtime",
+      defaultRunner: "remote",
+      agent: "vendor-agent-{role}",
+      principal: "agent:vendor-agent-{role}",
+      vendor: "vendor-managed",
+      model_family: "vendor-managed",
+      framework: "vendor-managed-agent",
+      context: "{seat}",
+    },
+    {
+      id: "vendor-managed-kilo-cloud",
+      adapterKind: "vendor-managed",
+      label: "Kilo Cloud（供应商托管 Agent 模板）",
+      description:
+        "供应商托管 Agent 模板：Kilo Cloud 模型由供应商管理，不作为必填字段；通过本地安全输入/keyring 提供凭据与标识。",
+      execution: "http-json",
+      signing: "runtime",
+      defaultRunner: "remote",
+      agent: "kilo-cloud-{role}",
+      principal: "agent:kilo-cloud-{role}",
+      vendor: "kilo",
+      model_family: "vendor-managed",
+      framework: "kilo-cloud",
+      context: "{seat}",
+    },
+    {
+      id: "vendor-managed-workbuddy",
+      adapterKind: "vendor-managed",
+      label: "WorkBuddy Managed Agent（供应商托管 Agent 模板）",
+      description:
+        "供应商托管 Agent 模板：WorkBuddy Managed Agent 模型由供应商管理，不作为必填字段；通过本地安全输入/keyring 提供 enterprise/agent 标识与凭据。",
+      execution: "http-json",
+      signing: "runtime",
+      defaultRunner: "remote",
+      agent: "workbuddy-managed-{role}",
+      principal: "agent:workbuddy-managed-{role}",
+      vendor: "workbuddy",
+      model_family: "vendor-managed",
+      framework: "workbuddy-managed-agents",
+      context: "{seat}",
+    },
+    {
+      id: "raw-model-api",
+      adapterKind: "raw-model",
+      label: "Raw-model API（base URL + model + key；低保障 / 可选，非 Agent 框架）",
+      description:
+        "可选的低保障 raw-model API：base URL + model + key；这是无状态模型评审，不是 Agent 框架，不建议作为默认。凭据只通过本机安全输入/keyring 管理。",
+      execution: "http-json",
+      signing: "runtime",
+      defaultRunner: "local",
+      agent: "raw-model-{role}",
+      principal: "agent:raw-model-{role}",
+      vendor: "raw-model",
+      model_family: "raw-model",
+      framework: "raw-model-api",
+      context: "{seat}",
+    },
+    {
+      id: "custom",
+      adapterKind: "custom",
+      label: "自定义适配器（手动维护高级元数据）",
+      description:
+        "自定义适配器：高级元数据可手动维护；密钥仍遵守本机生成或远端邀请/加入规则，不在表单接收私钥。",
+    },
+  ];
+  const REVIEWER_RUNNER_LOCATION_OPTIONS = [
+    ["local", "本机 / 自托管 runner（后端生成并保管 reviewer 密钥）"],
+    ["remote", "远端 runner / 供应商（邀请加入，由远端生成并仅返回公钥）"],
   ];
   const SETUP_REVIEWER_FIELDS = [
     ["owner", "负责人"],
@@ -60,6 +202,7 @@
     ["framework", "框架"],
     ["context", "上下文"],
   ];
+  const SETUP_REVIEWER_REQUIRED_FIELDS = new Set(["owner", "agent", "principal"]);
   const SETUP_EXECUTION_OPTIONS = [
     ["command", "命令"],
     ["http-json", "HTTP JSON"],
@@ -83,35 +226,7 @@
   ];
   const SETUP_ASSURANCE_OPTIONS = [
     ["triple", "triple · 3 个评审席（默认）"],
-    ["dual", "dual · 2 个自动评审席（Kilo / WorkBuddy）"],
-  ];
-  const SETUP_DUAL_SEATS = [
-    {
-      seat: "primary_reviewer",
-      label: "Kilo",
-      roleLabel: "主评审",
-      defaultAgent: "kilo",
-      defaultPrincipal: "agent:kilo",
-      defaultVendor: "kilo",
-      defaultModelFamily: "deepseek",
-      defaultFramework: "kilo-cloud",
-      defaultContext: "pptforge-primary",
-      defaultExecution: "http-json",
-      defaultSigning: "runtime",
-    },
-    {
-      seat: "adversarial_reviewer",
-      label: "WorkBuddy",
-      roleLabel: "对抗评审",
-      defaultAgent: "workbuddy",
-      defaultPrincipal: "agent:workbuddy",
-      defaultVendor: "workbuddy",
-      defaultModelFamily: "workbuddy-managed",
-      defaultFramework: "workbuddy-managed-agents",
-      defaultContext: "pptforge-adversarial",
-      defaultExecution: "command",
-      defaultSigning: "runtime",
-    },
+    ["dual", "dual · 2 个自动评审席（provider 可选）"],
   ];
   const REVIEWER_ASSURANCE_META = {
     triple: {
@@ -124,7 +239,7 @@
       seats: SETUP_DUAL_SEATS,
       executionOptions: SETUP_AUTOMATED_EXECUTION_OPTIONS,
       signingOptions: SETUP_AUTOMATED_SIGNING_OPTIONS,
-      label: "dual（2 个自动评审席：Kilo / WorkBuddy）",
+      label: "dual（2 个自动评审席 · provider 可选）",
     },
   };
   const REVIEWER_SINGLE_ASSURANCE_NOTE =
@@ -134,6 +249,7 @@
     "C0 在 dual 模式下受阻：C0 仍需要 3 个独立评审席与 root（3-of-3）；" +
     "dual 只有 2 个席位，不能用于 C0 或 R3。R2 最低 2 席，但这不代表已启用 R2 或仓库受保护。";
   const REVIEWER_PUBLIC_KEY_FILE_LIMIT = 64 * 1024;
+  const REVIEWER_KEYGEN_MESSAGE = "公钥已生成（私钥由本机 SecretStore 保管，不显示）";
   const SETUP_SECRET_PATTERNS = [
     /PRIVATE KEY/i,
     /-----BEGIN /i,
@@ -4684,7 +4800,7 @@
       !document.plan_present && !document.error
         ? notice(
             "尚未配置 Reviewer 计划",
-            "请在接入步骤 2 的“Reviewer 公钥与席位”页面选择 assurance、填写席位并预览写入；“Kilo / WorkBuddy”dual 与默认 triple 均在该页面完成，无需 CLI。",
+            "请在接入步骤 2 的“Reviewer 公钥与席位”页面选择 assurance、席位与 Provider/适配器并预览写入；dual 与默认 triple 均在该页面完成，无需 CLI。",
             "info"
           )
         : null,
@@ -4905,6 +5021,146 @@
     return merged;
   }
 
+  function reviewerProviderPreset(providerId) {
+    return (
+      REVIEWER_PROVIDER_PRESETS.find((preset) => preset.id === providerId) || null
+    );
+  }
+
+  function reviewerRoleToken(seatName) {
+    const token = String(seatName || "")
+      .replace(/_reviewer$/, "")
+      .replace(/[^A-Za-z0-9_-]/g, "");
+    return token || "reviewer";
+  }
+
+  function reviewerPresetValue(value, seatName) {
+    return String(value || "")
+      .replaceAll("{role}", reviewerRoleToken(seatName))
+      .replaceAll("{seat}", String(seatName || ""));
+  }
+
+  function defaultReviewerProviderFor(seatName) {
+    if (seatName === "primary_reviewer") return "local-agent";
+    if (seatName === "adversarial_reviewer") return "vendor-managed-agent";
+    return "custom";
+  }
+
+  function reviewerDerivedFallback(reviewer, key) {
+    const role = reviewerRoleToken(reviewer?.seat);
+    const values = {
+      agent: `custom-flow-${role}`,
+      principal: `agent:custom-flow-${role}`,
+      vendor: "custom",
+      model_family: "custom",
+      framework: "custom",
+      context: String(reviewer?.seat || "seat"),
+      execution: "command",
+      signing: "runtime",
+    };
+    return values[key] || "";
+  }
+
+  function detectReviewerProvider(found, seatName) {
+    const explicit = String(found.provider || "");
+    if (explicit && reviewerProviderPreset(explicit)) return explicit;
+    for (const preset of REVIEWER_PROVIDER_PRESETS) {
+      if (preset.id === "custom") continue;
+      if (
+        String(found.vendor || "") === reviewerPresetValue(preset.vendor, seatName) &&
+        String(found.model_family || "") ===
+          reviewerPresetValue(preset.model_family, seatName) &&
+        String(found.framework || "") === reviewerPresetValue(preset.framework, seatName) &&
+        String(found.execution || "") === String(preset.execution || "") &&
+        String(found.signing || "") === String(preset.signing || "")
+      ) {
+        return preset.id;
+      }
+    }
+    return "custom";
+  }
+
+  function applyReviewerProviderPreset(reviewer, providerId) {
+    const preset = reviewerProviderPreset(providerId);
+    if (!preset) {
+      reviewer.provider = "custom";
+      return;
+    }
+    reviewer.provider = preset.id;
+    if (preset.id === "custom") return;
+    for (const key of [
+      "agent",
+      "principal",
+      "vendor",
+      "model_family",
+      "framework",
+      "context",
+      "execution",
+      "signing",
+    ]) {
+      if (Object.prototype.hasOwnProperty.call(preset, key)) {
+        reviewer[key] = reviewerPresetValue(preset[key], reviewer.seat);
+      }
+    }
+    if (preset.defaultRunner) {
+      reviewer.runner_location = preset.defaultRunner;
+    }
+  }
+
+  function reviewerProviderOptions() {
+    return REVIEWER_PROVIDER_PRESETS.map((preset) => [preset.id, preset.label]);
+  }
+
+  function markReviewerProviderCustom(reviewer, prefix, index) {
+    if (!reviewer || reviewer.provider === "custom") return;
+    reviewer.provider = "custom";
+    const select = document.getElementById(`${prefix}-${index}-provider`);
+    if (select) select.value = "custom";
+  }
+
+  function reviewerProviderField(prefix, index, reviewer, document) {
+    const selected =
+      reviewerProviderPreset(reviewer.provider) ||
+      reviewerProviderPreset("custom") ||
+      REVIEWER_PROVIDER_PRESETS[REVIEWER_PROVIDER_PRESETS.length - 1];
+    return setupSelectField(
+      `${prefix}-${index}-provider`,
+      "Provider / 适配器",
+      selected.id,
+      reviewerProviderOptions(),
+      (value) => {
+        applyReviewerProviderPreset(reviewer, value);
+        renderSetup(document);
+      },
+      {
+        hint:
+          `${selected.description || ""} 从 Provider/适配器列表选择；Kilo / WorkBuddy 等仅为可选模板，不是固定供应商要求。` +
+          "模型、供应商、框架等元数据由预设自动填入并折叠在高级设置，通常无需填写。",
+      }
+    );
+  }
+
+  function reviewerRunnerLocationField(prefix, index, reviewer, document) {
+    return setupSelectField(
+      `${prefix}-${index}-runner_location`,
+      "密钥与 runner 归属",
+      reviewer.runner_location === "remote" ? "remote" : "local",
+      REVIEWER_RUNNER_LOCATION_OPTIONS,
+      (value) => {
+        reviewer.runner_location = value === "remote" ? "remote" : "local";
+        if (reviewer.runner_location === "remote") {
+          reviewer.public_key_keygen_status = "";
+          reviewer.public_key_keygen_replace = false;
+        }
+        renderSetup(document);
+      },
+      {
+        hint:
+          "本机 / 自托管 runner 由本机后端生成并保管 reviewer 密钥；远端 runner / 供应商通过邀请/加入流程由远端生成密钥并仅返回公钥。",
+      }
+    );
+  }
+
   function reviewerSeatRowFor(seatDef, found, assurance) {
     const meta = reviewerAssuranceMeta(assurance);
     const allowedExecution = meta.executionOptions.some(
@@ -4913,43 +5169,74 @@
     const allowedSigning = meta.signingOptions.some(
       ([value]) => value === found.signing
     );
-    const preset = assurance === "dual" ? seatDef : null;
+    const hasExplicitFields = [
+      "agent",
+      "principal",
+      "vendor",
+      "model_family",
+      "framework",
+      "context",
+      "execution",
+      "signing",
+    ].some((key) => String(found[key] || "").trim() !== "");
+    const providerId =
+      found.provider && reviewerProviderPreset(String(found.provider))
+        ? String(found.provider)
+        : hasExplicitFields
+          ? detectReviewerProvider(found, seatDef.seat)
+          : defaultReviewerProviderFor(seatDef.seat);
+    const preset = reviewerProviderPreset(providerId);
+    const presetValue = (key) =>
+      preset && preset[key] ? reviewerPresetValue(preset[key], seatDef.seat) : "";
+    const pick = (key) => {
+      const explicit = String(found[key] || "").trim();
+      if (explicit) return String(found[key]);
+      const fromPreset = presetValue(key);
+      if (fromPreset) return fromPreset;
+      if (
+        ["agent", "principal", "vendor", "model_family", "framework", "context", "execution", "signing"].includes(
+          key
+        )
+      ) {
+        return reviewerDerivedFallback({ seat: seatDef.seat }, key);
+      }
+      return "";
+    };
+    const executionCandidate = pick("execution");
+    const signingCandidate = pick("signing");
+    const runnerLocation = ["local", "remote"].includes(
+      String(found.runner_location || "")
+    )
+      ? String(found.runner_location)
+      : preset && preset.defaultRunner
+        ? String(preset.defaultRunner)
+        : "local";
     return {
       seat: seatDef.seat,
+      provider: providerId,
+      runner_location: runnerLocation,
       owner: String(found.owner || ""),
-      agent: String(found.agent || (preset ? preset.defaultAgent : "")),
-      principal: String(found.principal || (preset ? preset.defaultPrincipal : "")),
-      vendor: String(found.vendor || (preset ? preset.defaultVendor || "" : "")),
-      model_family: String(
-        found.model_family || (preset ? preset.defaultModelFamily || "" : "")
-      ),
-      framework: String(
-        found.framework || (preset ? preset.defaultFramework || "" : "")
-      ),
-      context: String(found.context || (preset ? preset.defaultContext || "" : "")),
-      execution: (() => {
-        const presetExecution =
-          preset && meta.executionOptions.some(([value]) => value === preset.defaultExecution)
-            ? String(preset.defaultExecution)
-            : "";
-        if (
-          presetExecution &&
-          String(found.framework || "") === String(preset?.defaultFramework || "") &&
-          String(found.execution || "") === "command" &&
-          presetExecution !== "command"
-        ) {
-          return presetExecution;
-        }
-        return allowedExecution ? String(found.execution) : presetExecution || "command";
-      })(),
-      signing: allowedSigning
-        ? String(found.signing)
-        : preset && meta.signingOptions.some(([value]) => value === preset.defaultSigning)
-          ? String(preset.defaultSigning)
+      agent: pick("agent"),
+      principal: pick("principal"),
+      vendor: pick("vendor"),
+      model_family: pick("model_family"),
+      framework: pick("framework"),
+      context: pick("context"),
+      execution:
+        meta.executionOptions.some(([value]) => value === executionCandidate)
+          ? executionCandidate
+          : meta.executionOptions.some(([value]) => value === "command")
+            ? "command"
+            : String(meta.executionOptions[0]?.[0] || "command"),
+      signing:
+        meta.signingOptions.some(([value]) => value === signingCandidate)
+          ? signingCandidate
           : "runtime",
       public_key: String(found.public_key || ""),
       public_key_source: String(found.public_key_source || ""),
       public_key_error: String(found.public_key_error || ""),
+      public_key_keygen_status: String(found.public_key_keygen_status || ""),
+      public_key_keygen_replace: false,
     };
   }
 
@@ -5040,6 +5327,8 @@
         context: seat.context || "",
         execution: seat.execution || "",
         signing: seat.signing || "",
+        provider: seat.provider || "",
+        runner_location: seat.runner_location || "",
       }));
       state.reviewerDraft = {
         assurance,
@@ -5148,6 +5437,12 @@
     if (message) node.focus({ preventScroll: false });
   }
 
+  function reviewerPlanValue(reviewer, key) {
+    const explicit = String(reviewer?.[key] ?? "").trim();
+    if (explicit) return explicit;
+    return reviewerDerivedFallback(reviewer, key);
+  }
+
   function setupPlanFromDraft(repoFullName, draft) {
     const assurance = normalizeReviewerAssurance(draft.assurance);
     return {
@@ -5164,15 +5459,15 @@
       reviewer_count: draft.reviewers.length,
       reviewers: draft.reviewers.map((reviewer) => ({
         seat: reviewer.seat,
-        owner: reviewer.owner.trim(),
-        agent: reviewer.agent.trim(),
-        principal: reviewer.principal.trim(),
-        vendor: reviewer.vendor.trim(),
-        model_family: reviewer.model_family.trim(),
-        framework: reviewer.framework.trim(),
-        context: reviewer.context.trim(),
-        execution: reviewer.execution,
-        signing: reviewer.signing,
+        owner: String(reviewer.owner || "").trim(),
+        agent: reviewerPlanValue(reviewer, "agent"),
+        principal: reviewerPlanValue(reviewer, "principal"),
+        vendor: reviewerPlanValue(reviewer, "vendor"),
+        model_family: reviewerPlanValue(reviewer, "model_family"),
+        framework: reviewerPlanValue(reviewer, "framework"),
+        context: reviewerPlanValue(reviewer, "context"),
+        execution: reviewerPlanValue(reviewer, "execution"),
+        signing: reviewerPlanValue(reviewer, "signing"),
       })),
     };
   }
@@ -5239,6 +5534,7 @@
         );
       }
       for (const [key, label] of SETUP_REVIEWER_FIELDS) {
+        if (!SETUP_REVIEWER_REQUIRED_FIELDS.has(key)) continue;
         if (!String(reviewer?.[key] || "").trim()) {
           errors.push(
             setupValidationError(
@@ -5502,15 +5798,15 @@
       reviewer_count: draft.seats.length,
       seats: draft.seats.map((reviewer) => ({
         seat: reviewer.seat,
-        owner: reviewer.owner.trim(),
-        agent: reviewer.agent.trim(),
-        principal: reviewer.principal.trim(),
-        vendor: reviewer.vendor.trim(),
-        model_family: reviewer.model_family.trim(),
-        framework: reviewer.framework.trim(),
-        context: reviewer.context.trim(),
-        execution: reviewer.execution,
-        signing: reviewer.signing,
+        owner: String(reviewer.owner || "").trim(),
+        agent: reviewerPlanValue(reviewer, "agent"),
+        principal: reviewerPlanValue(reviewer, "principal"),
+        vendor: reviewerPlanValue(reviewer, "vendor"),
+        model_family: reviewerPlanValue(reviewer, "model_family"),
+        framework: reviewerPlanValue(reviewer, "framework"),
+        context: reviewerPlanValue(reviewer, "context"),
+        execution: reviewerPlanValue(reviewer, "execution"),
+        signing: reviewerPlanValue(reviewer, "signing"),
       })),
     };
   }
@@ -5707,6 +6003,183 @@
       : "预览失败，未写入任何文件。请检查表单后重试。";
   }
 
+  function reviewerKeygenErrorText(error) {
+    const code = error && error.code ? String(error.code) : "";
+    const raw = error instanceof Error ? error.message : String(error || "");
+    if (code === "ui.reviewer.keygen_unavailable") {
+      return "无法生成本机 reviewer 密钥：本机密钥生成依赖不可用（需要 OpenSSL 生成 ECDSA P-256 密钥）。未写入任何文件或返回私钥。";
+    }
+    if (code === "ui.reviewer.keygen_failed") {
+      return "无法生成本机 reviewer 密钥：生成器返回无效密钥；已失败关闭，未保存或返回任何私钥。";
+    }
+    if (code === "ui.reviewer.key_exists") {
+      return "该评审席已有公钥或本机密钥；请先勾选“确认替换/轮换该席位已有公钥与本机密钥（replace）”后再生成，未覆盖任何内容。";
+    }
+    if (code === "ui.reviewer.key_duplicate") {
+      return "生成的 reviewer 密钥与已有公钥重复；已拒绝覆盖，未保存任何私钥。";
+    }
+    if (code === "ui.reviewer.key_state_invalid") {
+      return "本机 reviewer 密钥状态记录损坏或不可写；已失败关闭，未生成或覆盖任何密钥。";
+    }
+    if (code === "ui.reviewer.key_store_failed") {
+      return "无法把 reviewer 私钥写入本机 SecretStore；未返回或写入仓库任何私钥。";
+    }
+    if (code === "ui.reviewer.secret_material") {
+      return "本机 reviewer 密钥生成不接受私钥、口令或令牌字段；私钥只由后端生成并保存在本机 SecretStore。";
+    }
+    if (code === "ui.reviewer.invalid_replace") {
+      return "请求格式无效：replace 必须是布尔值；请刷新页面后重试。";
+    }
+    if (code === "ui.reviewer.invalid") {
+      if (hasCjk(raw)) return raw;
+      return "评审席或请求字段无效；未生成本机 reviewer 密钥，未写入任何文件。";
+    }
+    return reviewerErrorText(error, "preview");
+  }
+
+  function clearReviewerKeygenFeedback(seatIndex) {
+    const statusNode = window.document.getElementById(
+      `reviewer-register-${seatIndex}-keygen-status`
+    );
+    if (statusNode) {
+      statusNode.textContent = "";
+      statusNode.hidden = true;
+    }
+    const errorNode = window.document.getElementById(
+      `reviewer-register-${seatIndex}-keygen-error`
+    );
+    if (errorNode) {
+      errorNode.textContent = "";
+      errorNode.hidden = true;
+    }
+  }
+
+  async function generateReviewerKey(repoId, seatIndex, document, button) {
+    const draft = state.reviewerDraft;
+    if (!draft || !Array.isArray(draft.seats)) return;
+    const reviewer = draft.seats[seatIndex];
+    if (!reviewer) return;
+    const statusSeats = array(
+      document?.identity?.reviewers?.seats || document?.reviewers?.seats
+    );
+    const statusSeat =
+      statusSeats.find((item) => item && item.seat === reviewer.seat) || {};
+    if (String(reviewer.runner_location || "local") === "remote") {
+      const message =
+        "该席位为远端 runner / 供应商模式：请使用邀请/加入流程让远端生成密钥并仅返回公钥，本机不生成私钥。";
+      const errorNode = window.document.getElementById(
+        `reviewer-register-${seatIndex}-keygen-error`
+      );
+      if (errorNode) {
+        errorNode.textContent = message;
+        errorNode.hidden = false;
+      } else {
+        showReviewerFormError(message);
+      }
+      return;
+    }
+    const draftKeyPresent = String(reviewer.public_key || "").trim() !== "";
+    const existingKey = Boolean(
+      statusSeat.key_present ||
+        statusSeat.public_key_state === "present" ||
+        draftKeyPresent
+    );
+    const replaceBox = window.document.getElementById(
+      `reviewer-register-${seatIndex}-keygen-replace`
+    );
+    const replace = existingKey && Boolean(replaceBox && replaceBox.checked);
+    const errorNode = window.document.getElementById(
+      `reviewer-register-${seatIndex}-keygen-error`
+    );
+    if (errorNode) {
+      errorNode.hidden = true;
+      errorNode.textContent = "";
+    }
+    if (existingKey && !replace) {
+      const message =
+        "该评审席已有公钥或本机密钥；请先勾选“确认替换/轮换该席位已有公钥与本机密钥（replace）”后再生成，未覆盖任何内容。";
+      if (errorNode) {
+        errorNode.textContent = message;
+        errorNode.hidden = false;
+      } else {
+        showReviewerFormError(message);
+      }
+      return;
+    }
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在生成本机密钥…";
+    }
+    try {
+      const result = await apiRequest(
+        `/api/v1/repos/${repoId}/actions/reviewer-keygen`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ seat: reviewer.seat, replace }),
+        }
+      );
+      const publicKey =
+        result && typeof result.public_key === "string" ? result.public_key : "";
+      const problem = reviewerPublicKeyError(publicKey);
+      if (!publicKey || problem) {
+        const failure = new Error(problem || "generated reviewer public key is empty");
+        failure.code = "ui.reviewer.keygen_failed";
+        throw failure;
+      }
+      reviewer.public_key = publicKey;
+      reviewer.public_key_error = "";
+      reviewer.public_key_source = "keygen";
+      reviewer.public_key_keygen_status = String(result.status || "generated");
+      reviewer.public_key_keygen_replace = false;
+      if (replaceBox) replaceBox.checked = false;
+      state.reviewerPreview = null;
+      const textarea = window.document.getElementById(
+        `reviewer-register-${seatIndex}-public_key`
+      );
+      if (textarea) textarea.value = publicKey;
+      const note = window.document.getElementById(
+        `reviewer-register-${seatIndex}-public_key_file-note`
+      );
+      if (note) note.textContent = "";
+      const statusLine = window.document.getElementById(
+        `reviewer-register-${seatIndex}-key-status`
+      );
+      if (statusLine) {
+        statusLine.textContent = "公钥已生成（待预览写入） · 测试：待公钥";
+      }
+      const statusNode = window.document.getElementById(
+        `reviewer-register-${seatIndex}-keygen-status`
+      );
+      if (statusNode) {
+        statusNode.textContent = REVIEWER_KEYGEN_MESSAGE;
+        statusNode.hidden = false;
+      }
+      const replaceWrap = window.document.getElementById(
+        `reviewer-register-${seatIndex}-keygen-replace-wrap`
+      );
+      if (replaceWrap) replaceWrap.hidden = false;
+      toast("本机 reviewer 密钥已生成；公钥已填入表单，私钥仅保存在本机 SecretStore。");
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法生成本机 reviewer 密钥");
+        return;
+      }
+      const message = reviewerKeygenErrorText(error);
+      if (errorNode) {
+        errorNode.textContent = message;
+        errorNode.hidden = false;
+      } else {
+        showReviewerFormError(message);
+      }
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = "生成本机 reviewer 密钥";
+      }
+    }
+  }
+
   function reviewerErrorText(error, mode) {
     const code = error && error.code ? String(error.code) : "";
     const raw = error instanceof Error ? error.message : String(error || "");
@@ -5803,7 +6276,7 @@
     const labels = {
       "root key custody/public key": "Root 密钥托管与公钥交接（仅离线/终端）",
       "three reviewer public keys and runner owners": "三位评审人的公钥与 runner 负责人",
-      "two reviewer public keys and runner owners": "两位评审人（Kilo / WorkBuddy）的公钥与 runner 负责人",
+      "two reviewer public keys and runner owners": "两位评审人的公钥与 runner 负责人",
       "adjudicator/merger App installation": "安装 adjudicator/merger App（仅操作员）",
       "root signature on registry and grant": "Root 对 seat registry 与 standing grant 的离线签名",
       "ruleset apply with root C0 approval": "在 root C0 批准后应用 ruleset",
@@ -6091,7 +6564,7 @@
       {
         hint:
           `${REVIEWER_SINGLE_ASSURANCE_NOTE} 默认 triple（3 席）；选择 dual 会显示 ` +
-          "2 个自动评审席（Kilo / WorkBuddy），不会自动创建 human/import 席位。",
+          "2 个自动评审席（Provider/适配器可选），不会自动创建 human/import 席位。",
       }
     );
 
@@ -6186,6 +6659,8 @@
               attrs: { "aria-readonly": "true" },
             })
           ),
+          reviewerProviderField("setup-reviewer", index, reviewer, document),
+          reviewerRunnerLocationField("setup-reviewer", index, reviewer, document),
           ...SETUP_REVIEWER_FIELDS.map(([key, label]) =>
             setupTextField(
               `setup-reviewer-${index}-${key}`,
@@ -6193,7 +6668,9 @@
               reviewer[key],
               (value) => {
                 reviewer[key] = value;
-              }
+                markReviewerProviderCustom(reviewer, "setup-reviewer", index);
+              },
+              { required: SETUP_REVIEWER_REQUIRED_FIELDS.has(key) }
             )
           ),
           setupSelectField(
@@ -6203,7 +6680,9 @@
             assuranceMeta.executionOptions,
             (value) => {
               reviewer.execution = value;
-            }
+              markReviewerProviderCustom(reviewer, "setup-reviewer", index);
+            },
+            { required: false }
           ),
           setupSelectField(
             `setup-reviewer-${index}-signing`,
@@ -6212,7 +6691,9 @@
             assuranceMeta.signingOptions,
             (value) => {
               reviewer.signing = value;
-            }
+              markReviewerProviderCustom(reviewer, "setup-reviewer", index);
+            },
+            { required: false }
           )
         );
       })
@@ -6293,7 +6774,7 @@
         class: "setup-form-subhead",
         text:
           assurance === "dual"
-            ? "2 个自动评审席（Kilo / WorkBuddy）"
+            ? "2 个自动评审席（Provider 可选）"
             : "3 个评审席（默认 triple）",
       }),
       el(
@@ -6612,7 +7093,7 @@
       drawerSection("策略摘要", kv(policyRows)),
       drawerSection(
         assurance === "dual"
-          ? "2 个自动评审席（Kilo / WorkBuddy）"
+          ? "2 个自动评审席（Provider 可选）"
           : "3 个评审席（默认 triple）",
         ...reviewerSections
       ),
@@ -7989,7 +8470,7 @@
   function reviewerTestFeedback(seat) {
     const state = String(seat?.state || "identity_pending");
     if (state === "identity_pending") {
-      return "待公钥：在下方粘贴或读取 .pub 公钥后确认写入；公钥留空时可先写入评审计划与邀请。";
+      return "待公钥：可点击“生成本机 reviewer 密钥”自动生成并填入公钥，或粘贴/读取已有 .pub 公钥后确认写入；公钥留空时可先写入评审计划与邀请。";
     }
     if (state === "test_pending") {
       return "公钥已注册，尚待离线测试；测试通过且 root 离线签名前不会进入 ready。";
@@ -8337,7 +8818,7 @@
       ),
       drawerSection(
         assurance === "dual"
-          ? "2 个自动评审席（Kilo / WorkBuddy）"
+          ? "2 个自动评审席（Provider 可选）"
           : "3 个评审席（默认 triple）",
         ...seatSections
       ),
@@ -8399,7 +8880,7 @@
       {
         hint:
           `${REVIEWER_SINGLE_ASSURANCE_NOTE} 默认 triple（3 席）；选择 dual 只显示 ` +
-          "2 个自动评审席（Kilo / WorkBuddy），不会自动创建 human/import 席位。",
+          "2 个自动评审席（Provider/适配器可选），不会自动创建 human/import 席位。",
       }
     );
     const error = el("div", {
@@ -8419,14 +8900,131 @@
       const seatDef = meta.seats[seatIndex] || { seat: reviewer.seat, label: reviewer.seat };
       const statusSeat = statusBySeat.get(reviewer.seat) || {};
       const stateValue = String(statusSeat.state || "identity_pending");
-      const keyPresent = Boolean(statusSeat.key_present);
+      const keyPresent = Boolean(
+        statusSeat.key_present || statusSeat.public_key_state === "present"
+      );
       const draftKeyPresent = String(reviewer.public_key || "").trim() !== "";
-      const publicKeyText = draftKeyPresent
-        ? "公钥待确认写入"
-        : keyPresent
-          ? "公钥已导入"
-          : "公钥未导入";
+      const keygenDone = ["generated", "replaced"].includes(
+        String(reviewer.public_key_keygen_status || "")
+      );
+      const publicKeyText = keygenDone
+        ? "公钥已生成（待预览写入）"
+        : draftKeyPresent
+          ? "公钥待确认写入"
+          : keyPresent
+            ? "公钥已导入"
+            : "公钥未导入";
       const statusErrors = array(statusSeat.errors);
+      const runnerLocation = reviewer.runner_location === "remote" ? "remote" : "local";
+      const keygenReplaceId = `reviewer-register-${seatIndex}-keygen-replace`;
+      const keygenStatus = el("small", {
+        id: `reviewer-register-${seatIndex}-keygen-status`,
+        class: "reviewer-keygen-status small",
+        attrs: { role: "status", "aria-live": "polite" },
+        hidden: keygenDone ? null : "hidden",
+        text: keygenDone ? REVIEWER_KEYGEN_MESSAGE : "",
+      });
+      const keygenError = el("small", {
+        id: `reviewer-register-${seatIndex}-keygen-error`,
+        class: "field-error reviewer-keygen-error",
+        attrs: { role: "alert" },
+        hidden: "hidden",
+      });
+      const keygenReplaceBox = el("input", {
+        id: keygenReplaceId,
+        type: "checkbox",
+        checked: reviewer.public_key_keygen_replace ? "checked" : null,
+        onchange: (event) => {
+          reviewer.public_key_keygen_replace = event.target.checked;
+        },
+      });
+      const keygenReplaceWrap = el(
+        "label",
+        {
+          id: `reviewer-register-${seatIndex}-keygen-replace-wrap`,
+          class: "setup-check reviewer-keygen-replace",
+          attrs: { for: keygenReplaceId },
+          hidden: keyPresent || draftKeyPresent ? null : "hidden",
+        },
+        keygenReplaceBox,
+        el("span", {
+          class: "small",
+          text: "确认替换/轮换该席位已有公钥与本机密钥（replace）",
+        })
+      );
+      const keygenButton = el("button", {
+        id: `reviewer-register-${seatIndex}-keygen`,
+        class: "btn btn-secondary btn-small reviewer-keygen-button",
+        type: "button",
+        text: "生成本机 reviewer 密钥",
+        attrs: {
+          "data-reviewer-keygen": "true",
+          "aria-describedby": `reviewer-register-${seatIndex}-keygen-hint`,
+        },
+        onclick: () =>
+          generateReviewerKey(repoId, seatIndex, document, keygenButton),
+      });
+      const keygenActions = el(
+        "div",
+        {
+          id: `reviewer-register-${seatIndex}-keygen-actions`,
+          class: "reviewer-keygen-actions",
+          hidden: runnerLocation === "remote" ? "hidden" : null,
+        },
+        keygenButton,
+        el("small", {
+          id: `reviewer-register-${seatIndex}-keygen-hint`,
+          class: "muted small setup-hint",
+          text:
+            "用于本机 / 自托管 runner：后端生成 ECDSA P-256 密钥，私钥只保存在本机 SecretStore（0600），不显示、不进入仓库或浏览器；已有公钥时必须勾选明确替换/轮换。",
+        }),
+        keygenReplaceWrap,
+        keygenStatus,
+        keygenError
+      );
+      const remoteInvitePayload =
+        `reviewer-join: repo=${repoId}; seat=${reviewer.seat}; ` +
+        `agent=${reviewer.agent || ""}; principal=${reviewer.principal || ""}; ` +
+        `execution=${reviewer.execution || ""}; signing=${reviewer.signing || ""}`;
+      const remoteInvitePayloadNode = el("textarea", {
+        id: `reviewer-register-${seatIndex}-remote-invite-payload`,
+        class: "input",
+        rows: 2,
+        readonly: "readonly",
+      });
+      remoteInvitePayloadNode.value = remoteInvitePayload;
+      const remoteInvite = el(
+        "div",
+        {
+          id: `reviewer-register-${seatIndex}-remote-invite`,
+          class: "reviewer-remote-invite",
+          attrs: { role: "note" },
+          hidden: runnerLocation === "local" ? "hidden" : null,
+        },
+        el("strong", {
+          text: "邀请/加入：由远端 runner 或供应商生成并保管 reviewer 密钥",
+        }),
+        el("p", {
+          class: "small",
+          text:
+            "远端 runner / 供应商 API 模式：本机不生成也不接收私钥。通过邀请/加入流程让远端 runner 自行生成密钥并仅返回 .pub 公钥，" +
+            "收到后填入下方公钥字段或读取 .pub 文件；绝不粘贴或上传私钥。Provider API 凭据只应通过本机安全输入/keyring 管理，不在此表单、响应或仓库中回显。",
+        }),
+        el(
+          "label",
+          {
+            class: "field setup-field",
+            attrs: {
+              for: `reviewer-register-${seatIndex}-remote-invite-payload`,
+            },
+          },
+          el("span", {
+            class: "field-label",
+            text: "非 secret 邀请信息（可交给远端 runner）",
+          }),
+          remoteInvitePayloadNode
+        )
+      );
       return el(
         "fieldset",
         {
@@ -8447,6 +9045,7 @@
           { class: "reviewer-registration-status" },
           badge(reviewerStateLabel(stateValue), reviewerStateTone(stateValue)),
           el("span", {
+            id: `reviewer-register-${seatIndex}-key-status`,
             class: "small",
             text: `${publicKeyText} · 测试：${reviewerStateLabel(stateValue)}`,
           }),
@@ -8476,15 +9075,16 @@
               readonly: "readonly",
               attrs: { "aria-readonly": "true" },
             })
-          )
+          ),
+          reviewerProviderField("reviewer-register", seatIndex, reviewer, document),
+          reviewerRunnerLocationField("reviewer-register", seatIndex, reviewer, document)
         ),
         el(
           "details",
           { class: "reviewer-seat-advanced" },
           el("summary", {
-            text: assurance === "dual"
-              ? "高级设置（已按 Kilo / WorkBuddy 自动填好，通常无需修改）"
-              : "高级设置（身份、模型、执行与签名，通常无需修改）",
+            text:
+              "高级设置（按所选 Provider 模板自动填好，通常无需修改；身份、模型、执行与签名均在此折叠）",
           }),
           el(
             "div",
@@ -8496,7 +9096,9 @@
                 reviewer[key],
                 (value) => {
                   reviewer[key] = value;
-                }
+                  markReviewerProviderCustom(reviewer, "reviewer-register", seatIndex);
+                },
+                { required: SETUP_REVIEWER_REQUIRED_FIELDS.has(key) }
               )
             ),
             setupSelectField(
@@ -8506,7 +9108,9 @@
               meta.executionOptions,
               (value) => {
                 reviewer.execution = value;
-              }
+                markReviewerProviderCustom(reviewer, "reviewer-register", seatIndex);
+              },
+              { required: false }
             ),
             setupSelectField(
               `reviewer-register-${seatIndex}-signing`,
@@ -8515,7 +9119,9 @@
               meta.signingOptions,
               (value) => {
                 reviewer.signing = value;
-              }
+                markReviewerProviderCustom(reviewer, "reviewer-register", seatIndex);
+              },
+              { required: false }
             )
           )
         ),
@@ -8530,6 +9136,8 @@
               reviewer.public_key = value;
               reviewer.public_key_error = "";
               reviewer.public_key_source = "";
+              reviewer.public_key_keygen_status = "";
+              clearReviewerKeygenFeedback(seatIndex);
               const note = window.document.getElementById(
                 `reviewer-register-${seatIndex}-public_key_file-note`
               );
@@ -8541,9 +9149,11 @@
               placeholder: "-----BEGIN PUBLIC KEY-----...",
               attrs: { "data-public-key-input": "true" },
               hint:
-                "只接受 .pub 公钥内容；不要粘贴或上传私钥。留空可先写入评审计划与邀请，稍后在页面注册公钥。",
+                "本机 runner 可点击“生成本机 reviewer 密钥”自动填入公钥；远端 runner 仅返回 .pub 公钥后粘贴/读取；只接受 .pub 公钥内容；不要粘贴或上传私钥。留空可先写入评审计划与邀请，稍后在页面注册公钥。",
             }
           ),
+          keygenActions,
+          remoteInvite,
           setupPublicKeyFileField(
             `reviewer-register-${seatIndex}-public_key_file`,
             "从文件读取公钥（.pub / 文本公钥）",
@@ -8564,6 +9174,8 @@
                 reviewer.public_key = "";
                 reviewer.public_key_error = "公钥文件过大（最多 64 KiB）。";
                 reviewer.public_key_source = file.name;
+                reviewer.public_key_keygen_status = "";
+                clearReviewerKeygenFeedback(seatIndex);
                 if (textarea) textarea.value = "";
                 if (note) note.textContent = `已拒绝 ${file.name}：公钥文件过大（最多 64 KiB）。`;
                 return;
@@ -8575,6 +9187,8 @@
                 reviewer.public_key = "";
                 reviewer.public_key_error = "无法读取公钥文件。";
                 reviewer.public_key_source = file.name;
+                reviewer.public_key_keygen_status = "";
+                clearReviewerKeygenFeedback(seatIndex);
                 if (textarea) textarea.value = "";
                 if (note) note.textContent = `无法读取 ${file.name}。`;
                 return;
@@ -8584,6 +9198,8 @@
                 reviewer.public_key = "";
                 reviewer.public_key_error = problem;
                 reviewer.public_key_source = file.name;
+                reviewer.public_key_keygen_status = "";
+                clearReviewerKeygenFeedback(seatIndex);
                 if (textarea) textarea.value = "";
                 if (note) note.textContent = `已拒绝 ${file.name}：${problem}`;
                 return;
@@ -8591,6 +9207,8 @@
               reviewer.public_key = content;
               reviewer.public_key_error = "";
               reviewer.public_key_source = file.name;
+              reviewer.public_key_keygen_status = "";
+              clearReviewerKeygenFeedback(seatIndex);
               if (textarea) textarea.value = content;
               if (note) note.textContent = `已读取公钥文件：${file.name}`;
             },
@@ -8636,7 +9254,7 @@
         id: "reviewer-form-security",
         class: "muted small setup-form-security",
         text:
-          "只提交评审计划字段与公钥（.pub）。永远不要输入、粘贴或上传私钥、令牌或密码；页面不保存私钥。",
+          "只提交评审计划字段与公钥（.pub）。点击“生成本机 reviewer 密钥”时私钥只写入本机 SecretStore，不返回页面；永远不要输入、粘贴或上传私钥、令牌或密码。",
       }),
       el(
         "p",
@@ -8666,7 +9284,7 @@
           class: "setup-form-subhead",
           text:
             assurance === "dual"
-              ? "2 个自动评审席（Kilo / WorkBuddy）"
+              ? "2 个自动评审席（Provider 可选）"
               : "3 个评审席（默认 triple）",
         }
       ),
@@ -8716,7 +9334,7 @@
         class: "identity-status-line",
         text: ready
           ? `${draft.seats.length} 个评审席均已通过身份、测试与 canary 检查。`
-          : "页面支持 triple（3 席，默认）与 dual（2 个自动评审席）；在下方填写席位、粘贴/读取公钥并预览写入。只接收公钥，不接收私钥，也不创建 root/App。",
+          : "页面支持 triple（3 席，默认）与 dual（2 个自动评审席）；可点击每席“生成本机 reviewer 密钥”自动填入公钥（私钥由本机 SecretStore 保管，不显示），也可粘贴/读取已有 .pub 公钥后预览写入。只接收公钥，不接收私钥，也不创建 root/App。",
       }),
       el("p", { class: "identity-limitation", text: data.limitation || "" }),
       reviewerWriteFeedbackNode(state.reviewerWriteResults[repoId]),
@@ -8727,7 +9345,7 @@
       !data.plan_present && !data.error
         ? notice(
             "尚未写入 Reviewer 评审计划",
-            "选择 assurance 并填写下方席位；预览只校验不写入，确认后写入评审计划与公钥。默认 triple（3 席）；dual 为 2 个自动评审席（Kilo / WorkBuddy）。",
+            "选择 assurance、Provider/适配器与密钥归属并填写下方席位；本机 runner 可点击每席“生成本机 reviewer 密钥”自动填入公钥，远端 runner 通过邀请/加入仅返回 .pub 公钥；预览只校验不写入，确认后写入评审计划与公钥。默认 triple（3 席）；dual 为 2 个自动评审席（provider 可选）。",
             "info"
           )
         : null,
@@ -8752,7 +9370,7 @@
       index,
       title: "Reviewer 公钥与席位",
       purpose:
-        "支持 triple（3 席，默认）与 dual（2 个自动评审席 Kilo / WorkBuddy）；在页面登记评审计划与公钥，不接收私钥，不创建 root/App，也不声称已启用 R2 或仓库受保护。",
+        "支持 triple（3 席，默认）与 dual（2 个自动评审席，provider/适配器可选）；在页面登记评审计划与公钥，本机 runner 可由后端生成并保管密钥，远端 runner 通过邀请/加入仅返回公钥；不接收私钥，不创建 root/App，也不声称已启用 R2 或仓库受保护。",
       card: {
         status: ready ? "verified" : "unverified",
         role: "reviewers",
@@ -9927,8 +10545,8 @@
           "ol",
           { class: "steps" },
           el("li", { text: "进入接入步骤 2 的“Reviewer 公钥与席位”。" }),
-          el("li", { text: "选择 assurance（默认 triple 3 席；dual 为 2 个自动评审席 Kilo / WorkBuddy），填写各席位字段。" }),
-          el("li", { text: "粘贴或读取 .pub 公钥并先预览，再确认写入评审计划与 roster。" }),
+          el("li", { text: "选择 assurance（默认 triple 3 席；dual 为 2 个自动评审席）以及每席 Provider/适配器与密钥归属。" }),
+          el("li", { text: "本机 runner 可点击“生成本机 reviewer 密钥”自动填入公钥；远端 runner 通过邀请/加入仅返回 .pub 公钥，再填入或读取公钥并先预览，最后确认写入评审计划与 roster。" }),
           el("li", { text: "每个席位仍需测试与 root 离线签名；完成后重新检查状态。" })
         )
       ),
@@ -10017,7 +10635,7 @@
             {
               text:
                 assurance === "dual"
-                  ? `dual：2 个自动评审席（Kilo / WorkBuddy），已列出 ${seats.length} 席，${readySeats} 席已就绪；R2 最低 2 席，C0 仍需要 3 席并在 dual 下受阻。公钥注册在接入步骤 2 页面完成，不自动创建 human/import 席位。`
+                  ? `dual：2 个自动评审席（Provider/适配器可选），已列出 ${seats.length} 席，${readySeats} 席已就绪；R2 最低 2 席，C0 仍需要 3 席并在 dual 下受阻。公钥注册在接入步骤 2 页面完成，不自动创建 human/import 席位。`
                   : `triple（默认）：3 个独立评审席，已列出 ${seats.length} 席，${readySeats} 席已就绪；R2 最低 2 席，C0 需要 3-of-3。公钥注册在接入步骤 2 页面完成。`,
             }
           )

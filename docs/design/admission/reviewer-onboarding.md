@@ -7,8 +7,13 @@ state file, fixture adapters in `ch reviewer test` that check findings,
 binding, and a DSSE signature, setup-page reviewer cards backed by the same
 status, root-handoff commands in status, an HTTP/JSON fixture adapter for
 reviewers that return findings plus a signed attestation, and
-human/import-attestation validation for existing signed results. The interactive
-setup and live canary are still target.
+human/import-attestation validation for existing signed results. The local
+console can generate a per-seat reviewer key pair for local/self-hosted runner
+adapters while keeping the private half only in the local SecretStore; the
+browser receives only `public_key`, `key_id`, and `status`. Provider/agent
+selection is a user-selectable adapter list (with optional presets/templates,
+not hardcoded vendor requirements). The interactive setup and live canary are
+still target.
 
 Scope: make it easy for an adopter to bring an existing reviewer (an agent, a
 hosted API, a human, or an already signing producer) into the seat registry
@@ -59,7 +64,12 @@ guided integration path.
   (independence claimed; verified only where evidence supports it) without editing
   YAML or reading the attestation schema.
 - The reviewer owner can keep the private key, model credential, runner, and
-  provider account; the adopter receives only a public key and a status.
+  provider account; the adopter receives only a public key and a status. For a
+  local/self-hosted runner, the local console may generate and manage that
+  private key in the local SecretStore instead of asking the user to paste or
+  upload a `.pub` key; for a remote runner/vendor-managed provider, the remote
+  side generates its own key and returns only the public key via an invite/join
+  flow.
 - The tool makes the mechanical steps explicit and testable:
   seat plan, identity handoff, runtime adapter, fixture test, root signing,
   live canary.
@@ -75,7 +85,11 @@ guided integration path.
 ### Non-goals
 
 - Hosting or operating a reviewer pool.
-- Storing reviewer private keys, provider tokens, or model credentials.
+- Storing reviewer private keys in the repository, hosted service, or a shared
+  store, or storing provider tokens/model credentials. The local console may
+  keep a locally generated runner private key only in the local SecretStore
+  (restrictive permissions, outside the checkout); it is never written to the
+  repository, browser, response, or log.
 - Provisioning reviewer accounts, API keys, WeChat/SSO sessions, or vendor
   Agents.
 - Automating a browser or a personal WeChat login as reviewer authority.
@@ -123,7 +137,7 @@ workspace.
 |---|---|---|
 | Seat roster and public-key import | `ch reviewer add` | wizard and noninteractive API |
 | Three-seat readiness | `ch reviewer status` | status with state machine and per-seat remediation |
-| Key generation | `--generate-key` on the reviewer host | same, but wizard emits a handoff package |
+| Key generation | `--generate-key` on the reviewer host (cosign); local console per-seat keygen uses OpenSSL and the local SecretStore (no cosign required) | same, plus wizard handoff for remote owners |
 | Unsigned registry | `ch reviewer status --write-registry` | same, with digest and root handoff |
 | Root signature | manual offline ceremony | unchanged; no tool signing |
 | Runner template | GitHub/GitLab templates | generated from an adapter recipe with minimal placeholders |
@@ -131,7 +145,7 @@ workspace.
 | Seat plan | plan-based `ch reviewer setup --plan` validates and emits handoff; setup UI shows the configured seat cards | interactive setup flow |
 | Fixture test | command, HTTP/JSON, human, and import-attestation paths write local state and verify findings/binding/signature | richer diagnostics and live canary |
 | Live canary | manual pilot | `ch reviewer test --live` after registry signing |
-| UI | read-only setup cards for the configured seats, with state and copyable commands | richer recheck/actions and interactive mutations |
+| UI | Step 2 reviewer cards with per-seat public-key state, preview/confirm plan write, and per-seat “生成本机 reviewer 密钥” local keygen for local runners | richer recheck/actions and interactive mutations |
 | Vendor integrations | none | adapter packs, starting with a WorkBuddy HTTP recipe |
 
 The existing operations runbook
@@ -244,8 +258,32 @@ declared:
   production boundary.
 
 The wizard must refuse to generate a private key inside the adopter checkout.
-It may offer to generate one on a reviewer-owned host only after a clear
-ownership check.
+The UI distinguishes three adapter classes through a provider/adapter picker
+(optional presets/templates only, not fixed defaults):
+
+1. **Local/self-hosted agent framework** (for example OpenClaw, Hermes, Kilo
+   CLI): the user selects/detects the agent command; model and API key are
+   configured inside that agent, and Change Harness does not ask for a model
+   endpoint or key. The local console backend may generate the key pair with
+   its internal OpenSSL helper and store the private half only in the local
+   SecretStore outside the checkout; only the public key is returned to the
+   form.
+2. **Vendor-managed agent API** (for example Kilo Cloud, WorkBuddy Managed
+   Agent): the user authorizes/selects the provider and supplies
+   agent/workspace/enterprise identifiers plus a credential only through local
+   secure input/keyring; the model is vendor-managed and is not a required user
+   field. If the runner is local, the local backend generates/signs the reviewer
+   key; if provider/runner is remote, use the invite/join flow and only the
+   public key returns.
+3. **Optional raw-model API**: base URL + model + key; this is a stateless model
+   reviewer rather than an agent framework and is explicitly labeled
+   lower-assurance/optional, not the default.
+
+Metadata such as vendor/model_family/framework/context/signing is derived from
+the provider preset or folded into advanced settings rather than forced on
+users. The local console never asks for or returns private key material. A seat
+that already has a public key requires an explicit replace/rotation confirmation
+before keygen will overwrite anything.
 
 ### 5.3 Runtime adapter
 
@@ -427,9 +465,11 @@ API; the new commands are orchestration on top.
 
 ## 8. UI surface
 
-The local console’s “接入 → 身份与凭据” Step 2 shows the three seat cards (`primary_reviewer`, `adversarial_reviewer`, `contracts_reviewer`) with public-key state (`公钥已导入` / `公钥未导入`), reviewer state, owner/principal, and copyable invite/import commands. The page never accepts a private key or token. Current UI limitation: it always requires 3 independent seats; dual (2-seat) support is not implemented, and the UI states this limitation explicitly alongside the cards. Risk-profile-specific seat counts in the plan contract remain a backend/future target until the UI learns them.
+The local console’s “接入 → 身份与凭据” Step 2 shows reviewer seat cards with public-key state (`公钥已导入` / `公钥未导入` / `公钥已生成`), reviewer state, and owner/principal metadata in a collapsed advanced section. It supports triple (3 seats) and dual (2 automated, provider-selectable seats; dual shows the C0 blocked note). Each seat has a provider/adapter picker (local/self-hosted agent framework, vendor-managed agent API, optional lower-assurance raw-model API, custom, plus optional templates such as OpenClaw/Hermes/Kilo CLI/Kilo Cloud/WorkBuddy Managed Agent) and a key/runner ownership selector. For a local/self-hosted runner, the seat offers **“生成本机 reviewer 密钥”**: the backend generates a fresh ECDSA P-256 key pair per seat via the internal OpenSSL helper (cosign is not required), stores the private key only in the local SecretStore (0600 file fallback outside the repository), and returns only `public_key`, `key_id`, and `status`. The UI fills the seat public-key field automatically and shows `公钥已生成（私钥由本机 SecretStore 保管，不显示）` without any private-key input or CLI instruction. For a remote runner/vendor-managed provider, the card hides local keygen, shows a non-secret invite/join handoff (`reviewer-join: ...`) and expects only the remote-generated public key (paste/read `.pub`). The existing preview/confirm write flow then writes only the public key/plan; preview remains read-only.
 
-The local console flow is `ch reviewer setup --plan reviewer-plan.json` followed by per-seat `ch reviewer add --root . --public-key ./handoff/<agent>.pub`; the page shows each seat’s public-key state and command handoff, not a key input.
+If a seat already has a published public key or a local seat secret, keygen refuses duplicate/overwrite (`ui.reviewer.key_exists`) unless the UI’s explicit replace/rotation confirmation sends `replace: true`; generated key material must also be unique per seat (`ui.reviewer.key_duplicate`). Missing/invalid OpenSSL or invalid generated material fails closed with a clear Chinese error and writes nothing. Metadata fields such as vendor/model_family/framework/context/signing are derived from provider presets or folded into advanced settings rather than forced on users; `.pub` paste/read remains a public-key fallback. The page never accepts a private key, passphrase, token, or provider credential. Remaining design assumption: vendor-managed agent/workspace/enterprise identifiers and credentials use a dedicated local secure input/keyring flow, and raw-model base URL/model/key fields are not yet persisted in the reviewer plan schema; both stay outside this slice's keygen path and are documented as follow-up adapter work. Risk-profile-specific seat counts beyond triple/dual remain a backend/future target.
+
+If a seat already has a published public key or a local seat secret, keygen refuses duplicate/overwrite (`ui.reviewer.key_exists`) unless the UI’s explicit replace/rotation confirmation sends `replace: true`; generated key material must also be unique per seat (`ui.reviewer.key_duplicate`). Missing/invalid OpenSSL or invalid generated material fails closed with a clear Chinese error and writes nothing. Existing `.pub` paste/read remains available as a public-key fallback, but the page never accepts a private key, passphrase, token, or provider credential. Advanced vendor/model/framework/context metadata stays collapsed by default. Risk-profile-specific seat counts beyond triple/dual remain a backend/future target.
 
 ```text
 adversarial_reviewer                          [需处理]
@@ -526,9 +566,13 @@ This path must still pass the fixture/live canary and exact binding checks.
 - **Authority boundary:** only the root signature on the seat registry grants a
   seat. A wizard, plan, key import, or test result never does.
 - **Key custody:** reviewer private keys stay with the reviewer owner
-  (runtime or external signer). The adopter imports only public keys. The tool
-  does not become a reviewer signer except in explicit mode A, which is
-  single-seat and risk-labeled.
+  (runtime or external signer). The adopter imports only public keys. The
+  local console may generate a local runner key only into the local
+  SecretStore outside the checkout; it never returns/logs the private key or a
+  passphrase, never puts it in the repository or browser, and requires explicit
+  replace/rotation for an existing seat key. The tool does not become a remote
+  reviewer signer except in explicit mode A, which is single-seat and
+  risk-labeled.
 - **Provider credentials:** model/provider tokens belong to the reviewer owner
   and are never read by `setup`, `status`, or the core verifier.
 - **Test is not evidence:** fixture attestations are marked test-only and cannot
@@ -570,7 +614,9 @@ A deployment is reviewer-onboarding-ready only when:
    independent/security, C0 two C0-scoped plus root) and each has an owner,
    execution shape, signing mode, public key, and immutable key id;
 2. no private key or provider token was entered into the adopter workspace or
-   UI;
+   UI; a locally generated runner key exists only in the local SecretStore
+   (restrictive permissions, outside the repository) and never in responses or
+   logs;
 3. all configured fixture tests pass;
 4. the registry candidate is shown and root-signed; printing a candidate digest from `root_handoff` is target;
 5. all required live canaries pass;

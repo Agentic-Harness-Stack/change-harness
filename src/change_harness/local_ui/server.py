@@ -13,10 +13,12 @@ Design constraints:
   registry (``POST /api/v1/workspace/repos`` / ``active``), an explicitly
   previewed local scaffold (``POST .../actions/scaffold``), non-secret App
   registration entries in ``root/apps.yaml`` (``POST .../actions/apps``),
-  secret-free setup candidates (``POST .../actions/setup``), and reviewer
-  plans plus public-key roster entries (``POST .../actions/reviewers``); all
+  secret-free setup candidates (``POST .../actions/setup``), reviewer
+  plans plus public-key roster entries (``POST .../actions/reviewers``),
+  and local per-seat reviewer key generation into the injected SecretStore
+  (``POST .../actions/reviewer-keygen``); all
   require the bearer token, a same-origin request, ``application/json``, and a
-  bounded body. Every write additionally requires the short-lived HMAC
+  bounded body. Every repository write additionally requires the short-lived HMAC
   ``preview_token`` returned by its preview, bound to the repo and the
   previewed write set. Admission environment secret sync is preview-only until
   a matching token is confirmed, then uses the injected local admin transport
@@ -47,8 +49,10 @@ from .ci_binding import default_ci_binding_state_dir
 from .identity_provisioner import (
     IdentityProvisioningError,
     LocalIdentityService,
+    LocalSecretStore,
     default_identity_state_dir,
 )
+from .reviewer_keys import ReviewerKeyError, ReviewerKeyService
 from .api import (
     ERROR_SCHEMA,
     AppRegistrationError,
@@ -109,7 +113,10 @@ REPO_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance|ci-binding|repair-plan))?$"
 )
 ACTION_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding|reviewers|repair-config)$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding|reviewers|reviewer-keygen|repair-config)$"
+)
+REVIEWER_KEYGEN_NESTED_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/reviewers/keygen$"
 )
 IDENTITY_BEGIN_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/begin$"
@@ -160,6 +167,9 @@ class UiServer(ThreadingHTTPServer):
         identity_transport: Any = None,
         identity_inspector: Any = None,
         identity_clock: Any = None,
+        reviewer_keygen: Any = None,
+        reviewer_secret_store: Any = None,
+        reviewer_state_dir: Path | str | None = None,
         ci_state_dir: Path | str | None = None,
         ci_transport: Any = None,
         ci_token_provider: Any = None,
@@ -198,6 +208,22 @@ class UiServer(ThreadingHTTPServer):
             clock=identity_clock,
             environment_admin_transport=environment_admin_transport,
             environment_signing_secret_references=environment_signing_secret_references,
+        )
+        reviewer_state = (
+            Path(reviewer_state_dir).expanduser()
+            if reviewer_state_dir is not None
+            else state_dir
+        )
+        if reviewer_secret_store is not None:
+            reviewer_store = reviewer_secret_store
+        elif reviewer_state_dir is not None:
+            reviewer_store = LocalSecretStore(reviewer_state / "secrets")
+        else:
+            reviewer_store = self.identity.secrets
+        self.reviewer_keys = ReviewerKeyService(
+            state_dir=reviewer_state,
+            secret_store=reviewer_store,
+            keygen=reviewer_keygen,
         )
         self.ci_state_dir = (
             Path(ci_state_dir).expanduser()
@@ -520,6 +546,10 @@ class UiHandler(BaseHTTPRequestHandler):
         if environment_sync is not None:
             self._post_environment_sync(environment_sync.group(1))
             return
+        nested_keygen = REVIEWER_KEYGEN_NESTED_ROUTE.fullmatch(path)
+        if nested_keygen is not None:
+            self._post_reviewer_keygen(nested_keygen.group(1))
+            return
         action = ACTION_ROUTE.fullmatch(path)
         if action is not None:
             if action.group(2) == "setup":
@@ -530,6 +560,8 @@ class UiHandler(BaseHTTPRequestHandler):
                 self._post_ci_binding(action.group(1))
             elif action.group(2) == "reviewers":
                 self._post_reviewers(action.group(1))
+            elif action.group(2) == "reviewer-keygen":
+                self._post_reviewer_keygen(action.group(1))
             elif action.group(2) == "repair-config":
                 self._post_repair_config(action.group(1))
             else:
@@ -1590,6 +1622,79 @@ class UiHandler(BaseHTTPRequestHandler):
             return
         self._send_json(HTTPStatus.OK, document)
 
+    def _post_reviewer_keygen(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        for key in body:
+            key_text = str(key)
+            if key_text in {"seat", "replace"}:
+                continue
+            lowered = key_text.lower()
+            if any(
+                marker in lowered
+                for marker in ("private", "secret", "password", "credential", "token")
+            ):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(
+                        "ui.reviewer.secret_material",
+                        "本机 reviewer 密钥生成不接受私钥、口令或令牌字段；私钥只由后端生成并写入本机 SecretStore。",
+                    ),
+                )
+                return
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.reviewer.invalid",
+                    "不支持的 reviewer 密钥生成请求字段，未生成任何密钥。",
+                ),
+            )
+            return
+        seat = body.get("seat")
+        if not isinstance(seat, str) or not seat.strip():
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.reviewer.invalid", "缺少评审席名称（seat），未生成任何密钥。"),
+            )
+            return
+        replace = body.get("replace", False)
+        if not isinstance(replace, bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.reviewer.invalid_replace",
+                    "replace 必须是 JSON 布尔值，未生成任何密钥。",
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        try:
+            document = self.ui_server.reviewer_keys.generate(
+                repo_id,
+                Path(entry.path),
+                seat,
+                replace=replace,
+            )
+        except ReviewerKeyError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
     def _post_repair_config(self, repo_id: str) -> None:
         if not self._origin_allowed():
             return
@@ -2099,6 +2204,9 @@ def create_server(
     identity_transport: Any = None,
     identity_inspector: Any = None,
     identity_clock: Any = None,
+    reviewer_keygen: Any = None,
+    reviewer_secret_store: Any = None,
+    reviewer_state_dir: Path | str | None = None,
     ci_state_dir: Path | str | None = None,
     ci_transport: Any = None,
     ci_token_provider: Any = None,
@@ -2123,6 +2231,9 @@ def create_server(
         identity_transport=identity_transport,
         identity_inspector=identity_inspector,
         identity_clock=identity_clock,
+        reviewer_keygen=reviewer_keygen,
+        reviewer_secret_store=reviewer_secret_store,
+        reviewer_state_dir=reviewer_state_dir,
         ci_state_dir=ci_state_dir,
         ci_transport=ci_transport,
         ci_token_provider=ci_token_provider,

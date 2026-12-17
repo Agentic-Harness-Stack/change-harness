@@ -94,7 +94,7 @@ URL 不做浏览器端 GitHub token 处理；私有仓库使用本机 git creden
 | 阶段 | 任务 | 操作 |
 |---|---|---|
 | 1 准备 | 检测仓库、确认验证命令、写入本地脚手架 | UI 安全动作：预览并写入 |
-| 2 身份与凭据 | 创建准入身份 / 创建合并身份（host-neutral；GitHub Manifest Flow，GitLab/Gerrit 指南），随后 admission environment 与 reviewer 公钥 | 两个身份主行动；环境/评审/Install 交接；末尾 secondary 重新检查 |
+| 2 身份与凭据 | 创建准入身份 / 创建合并身份（host-neutral；GitHub Manifest Flow，GitLab/Gerrit 指南），随后 admission environment 与 reviewer 公钥/本机 reviewer 密钥生成 | 两个身份主行动；环境/评审/Install 交接；每席“生成本机 reviewer 密钥”自动填入公钥（私钥仅本机 SecretStore）；末尾 secondary 重新检查 |
 | 3 Root 与密钥 | signing key、离线 root ceremony、导入验证 | 终端/离线交接 |
 | 4 验证 | required check、正/反 canary、保护快照 | 终端交接 + 重新检查 |
 
@@ -152,6 +152,7 @@ ch protection status [--json]
 | GET | `/api/v1/repos/{id}/trust` | 信任元数据 |
 | POST | `/api/v1/repos/{id}/actions/scaffold` | 预览/写入本地脚手架 |
 | POST | `/api/v1/repos/{id}/actions/ci-binding` | 预览/确认非 secret CI 绑定（仅本地状态，不改仓库/不启用保护） |
+| POST | `/api/v1/repos/{id}/actions/reviewer-keygen` | 为单个本地 reviewer 席位生成 ECDSA P-256 密钥：请求仅 `seat`/`replace`；私钥只写入本机 SecretStore（0600），响应仅 `public_key`/`key_id`/`status`；已有公钥/本机密钥须 `replace:true`；无 OpenSSL 等失败关闭返回中文错误；不写仓库 |
 | GET | `/api/v1/repos/{id}/identity/environment` | 只读不透明 admission 环境/密钥同步状态（无 secret 值） |
 | POST | `/api/v1/repos/{id}/identity/environment/sync` | 预览/确认 admission 环境与映射密钥同步（`preview_token` 绑定，不使用浏览器 token/secret 值） |
 | POST | `/api/v1/workspace/repos` | 添加仓库：接受 `source` URL 或绝对路径；URL 由本机 clone |
@@ -167,9 +168,23 @@ ch protection status [--json]
 - 仓库路由只接受 workspace registry 中的 repo ID，不接受客户端路径。
 - 路径脱敏；文件读取有 symlink/大小限制；账本明确“未验证”。
 - 仓库写入只有显式预览后的本地脚手架、兼容的非 secret `root/apps.yaml` 登记动作，以及
-  GitHub 身份回调自动记录非 secret slug/App ID/Installation ID；不接收私钥/secret/root。
+  GitHub 身份回调自动记录非 secret slug/App ID/Installation ID；不接收用户输入私钥/secret/root。
   CI binding 只写仓库外的本地非 secret 状态（预览 token 确认，0600），不改仓库文件、
   不启用保护/required checks、不声称通过。
+- 本机 reviewer 密钥生成（`POST .../actions/reviewer-keygen`）由后端使用内部 OpenSSL 助手为单个
+  local/self-hosted runner 席位（provider-agnostic，适配器由用户选择）生成 ECDSA P-256 密钥对；私钥只进本地 `SecretStore`
+  （当前 0600 文件 fallback，目录 0700），绝不返回浏览器/响应/日志，绝不写入仓库；响应仅
+  `public_key`/`key_id`/`status`。已有公钥或本机密钥时必须显式 replace/rotation（`replace:true`），
+  生成材料跨席位唯一；重复、无效生成器或缺少 OpenSSL 时失败关闭并返回清晰中文错误，不覆盖
+  任何 secret/元数据、不写仓库。公钥 PEM 兼容现有 `reviewerPublicKeyError`/cosign 验证路径。
+- Reviewer UI Provider/适配器为用户可选列表与可选模板（不固定要求 Kilo/WorkBuddy 等供应商）：
+  本地/自托管 Agent 框架（command，模型/API key 由 Agent 内管理）、供应商托管 Agent API
+  （http-json，模型由供应商管理且不作为必填字段，凭据仅经本机安全输入/keyring）、可选低保障
+  Raw-model API（base URL+model+key，非 Agent 框架，非默认）；`runner_location=remote` 的席位
+  隐藏本机 keygen，使用非 secret 邀请/加入流程由远端生成并仅返回 `.pub` 公钥。高级
+  vendor/model_family/framework/context/signing 由 Provider 预设派生或折叠，不强制用户填写。
+  剩余设计假设：供应商标识/凭据的本机安全输入/keyring 流程与 raw-model endpoint/model 字段
+  尚未进入 plan schema。
 - 状态/仓库视图默认不联网；仅 GitHub Manifest loopback 回调以及显式注入只读
   `ci_transport`/`ci_token_provider` 时的 CI check-run 观测访问 GitHub API（测试用离线
   fake）；私钥等只进本地 `SecretStore` 引用（当前为 0600 文件 fallback，未接
@@ -188,6 +203,9 @@ ch protection status [--json]
 
 ## 9. 验收
 
+- `tests/integration/ui/test_ui_reviewer_keygen.py`：本机 reviewer 密钥生成 API/Service（唯一性、
+  公开字段响应、无私钥泄露、重复/显式 replace、无效/缺少 OpenSSL 失败关闭、预览无写入、
+  SecretStore 0600/0700 权限）与 Playwright reviewer-onboarding 生成/自动填充/状态/无私钥输入。
 - `tests/integration/ui/test_ui_server.py`：HTML/JS、路由、四状态、setup、evidence、scaffold、
   多 repo/IDOR、无 secret/绝对路径。
 - `tests/integration/ui/test_ui_identity_provisioning.py`：identity 数据、占位/状态转换、

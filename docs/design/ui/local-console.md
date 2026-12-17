@@ -291,7 +291,7 @@ checks；CI 验证只读取 `GET /api/v1/repos/{id}/ci-guidance`，不写仓库�
 6b. `CI 验证`：只读摘要；已有 CI 列出检查并标记“待绑定/已有候选”，未发现 CI 显示“未发现 CI”与“生成推荐验证工作流 / 使用外部 CI / 稍后配置”，unsupported（Gerrit）只引导外部 CI 且无生成按钮；候选预览抽屉展示路径、完整 YAML、前置条件、要求与“预览不会写入任何文件”；仅 `write_supported` true 且后端提供写入动作时显示写入按钮；不新增 root/reviewer/密钥或第二 branch 输入。
 6c. `CI 绑定与观测`：检测与准备阶段复用卡片；显示精确 repo/保护分支/本地 HEAD/观测 head SHA、候选检查（本地检测，非观测证据）、绑定目标/期望检查名、已观测检查与缺失检查、认证/传输状态（未验证/等待/拒绝/已调用/错误）及平台支持；动作“检查状态”“预览绑定→确认绑定”“观测检查运行/重试观测”；无支持传输、无候选或状态无效时隐藏绑定并给出中文阻塞；Errors 中文，不显示原始 reason code；无 auth 时停留在等待 GitHub 认证，绝不声称已观测/通过/保护；观测成功也仅代表该 head SHA 的 check-run。
 7. `四阶段`：四个可折叠 section；每个 phase 头部有编号、标题、状态；body 内是 task。
-8. `Reviewer 公钥与席位` 卡片：assurance 选择（默认 triple 3 席；dual 2 个自动席位 Kilo / WorkBuddy）、席位字段、公钥输入/文件、预览/确认写入；dual 下 C0 明确受阻。
+8. `Reviewer 公钥与席位` 卡片：assurance 选择（默认 triple 3 席；dual 2 个自动席位，Provider/适配器可选）、每席 Provider/适配器选择（本地/自托管 Agent 框架、供应商托管 Agent API、可选低保障 Raw-model API、自定义及可选模板如 OpenClaw/Hermes/Kilo CLI/Kilo Cloud/WorkBuddy Managed Agent）与密钥/runner 归属选择；本机 runner 有“生成本机 reviewer 密钥”（自动填入公钥并显示 `公钥已生成（私钥由本机 SecretStore 保管，不显示）`；已有公钥须显式替换/轮换），远端 runner/供应商显示非 secret 邀请/加入信息并仅接受远端返回的 `.pub` 公钥；vendor/model_family/framework/context/signing 由 Provider 预设派生并折叠在高级设置；预览/确认写入；dual 下 C0 明确受阻；不接收私钥/口令/CLI 指令。
 9. `R3 就绪` 卡片：离线预检 blockers + fix。
 10. `采纳计划` 卡片：required check 的 adopt/keep/advisory 冲突。
 
@@ -342,13 +342,38 @@ Step 2 不再渲染扁平 task list，而是渲染 `identity` 数据驱动的顺
    branch 输入；确认后幂等重跑并显示 no-protection 提示；本地保护状态仍只按保护快照
    显示已验证/未验证/检查失败，不因同步成功改称已保护。
 4. **Reviewer 公钥与席位**：提供 assurance/席位数选择（默认 triple 3 席；dual 2 个自动
-   评审席 Kilo / WorkBuddy；single 未支持，若未来支持也仅限 R1/pilot 不用于 R2）；
-   每席显示公钥状态（`公钥已导入` / `公钥未导入`）、状态、错误、缺失/测试反馈；
-   席位字段含 seat/owner/agent/principal/vendor/model_family/framework/context/
-   execution/signing，公钥输入与文件只接受 `.pub`/公钥文本（不接收私钥）。预览只读，
-   确认后写入评审计划与 roster/公钥；dual 不自动创建 human/import 席位，且明确显示
-   C0 受阻（C0 仍需要 3 席 + root）。数据契约见 `reviewers.assurance/reviewer_count/
-   required_seats/dual_supported/single_supported/c0_blocked/limitation`。
+   评审席，Provider/适配器可选；single 未支持，若未来支持也仅限 R1/pilot 不用于 R2）；
+   每席提供 Provider/适配器选择（用户可选列表 + 可选预设/模板，不是固定供应商要求）：
+   - **本地/自托管 Agent 框架**（OpenClaw/Hermes/Kilo CLI 等模板）：用户选择/检测 agent
+     command；模型与 API key 在该 Agent 内配置，Change Harness 不询问模型端点或密钥；
+   - **供应商托管 Agent API**（Kilo Cloud/WorkBuddy Managed Agent 等模板）：用户授权/选择
+     provider，提供 agent/workspace/enterprise 标识与凭据（只经本机安全输入/keyring）；
+     模型由供应商管理，不作为必填用户字段；
+   - **可选 Raw-model API**：base URL + model + key；无状态模型评审、非 Agent 框架，
+     明确标注低保障/可选且不作为默认；
+   - 自定义适配器。
+   每席同时选择密钥与 runner 归属：`local`（本机/自托管 runner）或 `remote`（远端 runner/
+   供应商，邀请/加入）。每席显示公钥状态（`公钥已导入` / `公钥未导入` / `公钥已生成`）、
+   状态、错误、缺失/测试反馈。`local` 席位提供按钮 `生成本机 reviewer 密钥`：点击调用
+   `POST /api/v1/repos/{id}/actions/reviewer-keygen`，后端用内部 OpenSSL 助手生成 ECDSA P-256
+   密钥对，私钥只存本机 SecretStore（0600，仓库外），响应只含 `public_key`/`key_id`/`status`；
+   成功后自动填入该席公钥字段并显示 `公钥已生成（私钥由本机 SecretStore 保管，不显示）`，
+   更新席状态，原有预览/确认写入流程保持不变。`remote` 席位隐藏本机 keygen，显示非 secret
+   邀请/加入信息（`reviewer-join: ...`），由远端生成密钥并仅返回 `.pub` 公钥（粘贴/读取
+   公钥 fallback）。已有公钥或本机密钥时按钮不静默复用/覆盖：必须先勾选
+   `确认替换/轮换该席位已有公钥与本机密钥（replace）` 才会发送 `replace:true`；API 同时拒绝
+   重复/未确认覆盖与非唯一密钥材料。缺少 OpenSSL 或生成失败时失败关闭并显示清晰中文错误，
+   不写 secret/元数据/仓库。高级元数据（owner/agent/principal/vendor/model_family/framework/
+   context/execution/signing）默认折叠；vendor/model_family/framework/context/signing 由
+   Provider 预设自动派生，不强制用户填写（owner/agent/principal 仍必填）。公钥输入与文件
+   fallback 只接受 `.pub`/公钥文本（不接收私钥、口令或 CLI 指令）。预览只读，确认后写入评审
+   计划与 roster/公钥；dual 不自动创建 human/import 席位，且明确显示 C0 受阻（C0 仍需要
+   3 席 + root）。数据契约见 `reviewers.assurance/reviewer_count/required_seats/
+   dual_supported/single_supported/c0_blocked/limitation`。
+   剩余设计假设：供应商 agent/workspace/enterprise 标识与 API 凭据的本机安全输入/keyring
+   流程、raw-model base URL/model/key 字段尚未进入 reviewer plan schema；Provider/runner_location
+   目前是 UI 预设元数据（重载时按 plan 元数据匹配推断，不写额外字段）；本切片提供 Provider
+   选择与密钥归属边界，凭据不进入仓库/浏览器回显。
 
 GitHub 路径限制与事实：
 
@@ -435,13 +460,13 @@ GitHub 路径限制与事实：
 | 非 GitHub 身份 | `GitLab 使用独立 bot / service account 与受保护变量` / `Gerrit 尚不支持自动创建身份` / `未检测到受支持的托管平台` | 无伪造 GitHub App/安装按钮 |
 | admission 环境 | `admission 环境` / `Deployment branch 只允许 main` / `管理员不能绕过（no admin bypass）` / `写入 10 个 CHANGE_HARNESS_* environment secrets` / `预览环境同步` / `确认同步 admission 环境与密钥` | checklist + 同步面板；不属于身份创建；不显示 secret 值，不声称保护/R2 |
 | CI 绑定文案 | `CI 绑定与观测` / `候选检查（本地检测，非观测证据）` / `已观测检查` / `检查状态` / `预览绑定` / `确认绑定` / `观测检查运行` / `配置 CI 绑定` | 不推断检查名；错误中文；代表性 caveat“不代表分支保护、R2 或合并授权” |
-| Reviewer 身份 | `Reviewer 公钥与席位` / `默认 triple（3 个独立评审席）；可选择 dual（2 个自动评审席，R2 最低 2 席 / 2-of-2）。C0 在 dual 模式下受阻。` / `公钥已导入` / `公钥未导入` / `待公钥` / `待测试` | 明确席位/dual/C0 限制，不声称保护生效 |
+| Reviewer 身份 | `Reviewer 公钥与席位` / `默认 triple（3 个独立评审席）；可选择 dual（2 个自动评审席，R2 最低 2 席 / 2-of-2）。C0 在 dual 模式下受阻。` / `公钥已导入` / `公钥未导入` / `公钥已生成` / `待公钥` / `待测试` / `生成本机 reviewer 密钥` / `公钥已生成（私钥由本机 SecretStore 保管，不显示）` / `确认替换/轮换该席位已有公钥与本机密钥（replace）` | 明确席位/dual/C0 限制，不声称保护生效；私钥不显示/不进仓库/浏览器 |
 | Root 任务 | `完成 root 签名与验证` | 离线 ceremony |
 | 验证任务 | `启用 required check` / `正 canary 合并` / `反 canary 拒绝` / `生成保护快照` | — |
 | 写按钮 | `预览并写入` | 唯一 |
 | 复制 | `复制` / `已复制` / `复制失败，请手动选择命令` | 反馈 |
 | 重查 | `重新检查保护状态` 标题 + `重新检查状态` 按钮（`btn-ghost`） | 位于向导末尾/secondary；`ch protection refresh` 只重查 |
-| Reviewer | `Reviewer 公钥与席位` / `尚未写入 Reviewer 评审计划` / 页面预览+确认写入（无 CLI onboarding） | 公钥只读/写入在步骤 2 |
+| Reviewer | `Reviewer 公钥与席位` / `尚未写入 Reviewer 评审计划` / 页面预览+确认写入（无 CLI onboarding） / 每席本机密钥生成 | 公钥写入与本地密钥生成在步骤 2；私钥只进本机 SecretStore |
 | R3 | `R3 就绪` / `只读离线预检；签名只检查是否存在，不验证，也不代表 R3 已上线。` | 防误读 |
 | 采纳 | `采纳计划` / `只读计划；应用 required check 需要另行确认。` | 只读 |
 
@@ -469,6 +494,7 @@ GitHub 路径限制与事实：
 | `refresh_command` | string | `ch protection refresh` |
 | `safe_actions` | string[] | `scaffold`/`setup`/`apps`；均在消费侧预览后写入；`apps` 仅更新非 secret App 登记字段 |
 | `plan_defaults.branch` | string | 配置显式 `branch` → 检测默认分支 → `main`；候选表单与脚手架共用 |
+| `POST .../actions/reviewer-keygen` | object | body 仅 `{seat, replace?}`（拒绝 private/secret/token 字段）；响应仅 `{public_key, key_id, status}`；`status=generated/replaced`；私钥只写本机 `SecretStore`（0600，仓库外），重复/未确认覆盖/重复密钥材料/缺少或无效 OpenSSL 返回 400 + 安全中文错误，不写仓库 |
 | `detection.verification` | object? | 准备阶段只读复用的自动检测摘要；新增 `missing[{code,field,message}]` 与 `suggestions{static,test,build,source}`；字段缺失时逐条列出“配置检查”项，不推测语言或测试命令 |
 | `detection.change_harness.template_issues` | array? | 新增 `[{field,message}]`；模板根/Apps/验证配置占位不得显示为有效 root、已安装 App 或保护 |
 | `detection.runner` | object? | 可选执行目标状态 `unbound/compatible/incompatible/unknown`；不暗示本机执行 |
@@ -516,7 +542,7 @@ Task 形状：`{id,title,why,status,action:{kind,label,command?,docs?,action?},d
   loopback 回调 → 创建/安装后自动记录非 secret 元数据；私钥只进本地 SecretStore 引用。
 - 终端：复制命令 → 操作员执行 → `重新检查状态` 重新拉取。
 - 文档：新标签打开 `github-app-setup` / `bootstrap` / `consumer-root` / `pilot`。
-- Reviewer：步骤 2 页面选择 assurance、填写席位、粘贴/读取 `.pub` 公钥、预览并确认写入评审计划与 roster；不接收私钥，不使用 CLI onboarding；测试与 root 签名仍为后续步骤。
+- Reviewer：步骤 2 页面选择 assurance、填写席位；可点击每席 `生成本机 reviewer 密钥` 由后端生成 ECDSA P-256 密钥并自动填入公钥（私钥只进本机 SecretStore，不显示/不返回/不写仓库），也可粘贴/读取已有 `.pub` 公钥，随后预览并确认写入评审计划与 roster；已有公钥须显式替换/轮换；不接收私钥/口令，不使用 CLI onboarding；测试与 root 签名仍为后续步骤。
 - 不在 UI 内导入私钥、secret、root 材料；GitHub App 只通过 Manifest Flow 创建且保留显式
   Install 点击；GitLab/Gerrit 只展示真实合同/指南，不伪造 App/安装按钮。
 
@@ -545,6 +571,11 @@ Task 形状：`{id,title,why,status,action:{kind,label,command?,docs?,action?},d
 - `tests/ui/production/identity-wizard.spec.ts` 覆盖顺序卡片、两个主行动、无输入框、
   模板/缺失/已登记/已创建/已安装状态、回调后状态/无泄露、environment/reviewer 指南、
   GitLab/Gerrit 指南、secondary recheck、无“已受保护”声明与 880px 单列/a11y。
+- `tests/integration/ui/test_ui_reviewer_keygen.py` 与
+  `tests/ui/production/reviewer-onboarding.spec.ts`：本机 reviewer 密钥生成 API/Service 测试
+  （按席唯一、仅返回 public_key/key_id/status、无响应/日志/元数据/仓库私钥泄露、重复与显式
+  replace、无效/缺少 OpenSSL 失败关闭、私有字段拒绝、预览只读、SecretStore 0600/0700）及
+  浏览器契约（生成按钮自动填公钥、状态文案、显式轮换、高级元数据折叠、无私钥输入/泄露）。
 
 - 四个 phase 顺序固定，`current_phase` 默认展开，其余折叠。
 - 同一时刻只有一个 primary 动作；所有敏感动作没有“执行”按钮，只有文档/复制命令。
