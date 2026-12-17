@@ -101,7 +101,7 @@ test.describe("admission environment secret sync", () => {
 
     const panel = page.locator(".identity-sync-panel");
     await expect(panel).toHaveAttribute("data-environment-sync-state", "ready");
-    await expect(panel).toContainText("本地可用 10/10 个映射 secret，缺失 0 个");
+    await expect(panel).toContainText("App 凭据 6/6 已准备；签名密钥已准备");
     await expect(panel.getByText("本地可用，待同步", { exact: true })).toBeVisible();
     await expect(panel).toContainText("本机 GitHub CLI 认证");
     await expect(panel.getByText("预览时检查", { exact: true })).toBeVisible();
@@ -143,14 +143,14 @@ test.describe("admission environment secret sync", () => {
 
     const drawer = page.locator("#drawer");
     await expect(drawer).toBeVisible();
-    await expect(page.locator("#drawer-title")).toHaveText("预览 admission 环境与密钥同步");
+    await expect(page.locator("#drawer-title")).toHaveText("预览 admission 环境与 App 凭据同步");
     await expect(drawer).toContainText("预览只读，确认后才会写入");
     await expect(drawer).toContainText("acme/demo");
     await expect(drawer).toContainText("admission");
     await expect(drawer).toContainText("main");
     await expect(drawer).toContainText("创建 admission 环境");
     await expect(drawer).toContainText("新增 1 条");
-    await expect(drawer).toContainText("将写入的 secret 名称");
+    await expect(drawer).toContainText("将写入的 App 凭据");
     await expect(drawer).toContainText("不会声称 verified、protected 或 R2 已启用");
     for (const name of [...APP_SECRET_NAMES, ...SIGNING_SECRET_NAMES]) {
       await expect(drawer).toContainText(name);
@@ -259,21 +259,18 @@ test("reports missing signing secrets honestly and completes a partial sync with
     await openIdentityStep(page, partialFixture);
     const panel = page.locator(".identity-sync-panel");
     await expect(panel).toHaveAttribute("data-environment-sync-state", "ready");
-    await expect(panel).toContainText("本地可用 6/10 个映射 secret，缺失 4 个");
+    await expect(panel).toContainText("App 凭据 6/6 已准备；签名密钥 4 项待 Root / 签名阶段生成");
     for (const name of SIGNING_SECRET_NAMES) {
       const row = panel.locator(`.identity-sync-secret[data-secret-name="${name}"]`);
-      await expect(row).toHaveAttribute("data-secret-status", "missing");
-      await expect(row).toContainText("缺失");
+      await expect(row).toHaveAttribute("data-secret-status", "deferred");
+      await expect(row).toContainText("待后续签名步骤");
     }
     await expect(panel.locator("#environment-sync-preview")).toBeEnabled();
     await panel.locator("#environment-sync-preview").click();
     const drawer = page.locator("#drawer");
     await expect(drawer).toBeVisible();
-    await expect(drawer).toContainText("缺失的 secret（不会编造）");
-    for (const name of SIGNING_SECRET_NAMES) {
-      await expect(drawer).toContainText(name);
-    }
-    await expect(drawer).toContainText("本地 SecretStore 中缺失");
+    await expect(drawer).toContainText("签名密钥");
+    await expect(drawer).toContainText("4 个签名密钥将在后续 Root / 签名阶段生成");
     await expect(drawer.locator("#environment-sync-confirm")).toBeEnabled();
     await drawer.locator("#environment-sync-confirm").click();
     await expect(drawer).toBeHidden();
@@ -281,10 +278,10 @@ test("reports missing signing secrets honestly and completes a partial sync with
       "data-environment-sync-state",
       "partial"
     );
-    await expect(page.locator(".identity-sync-panel")).toContainText("部分同步");
+    await expect(page.locator(".identity-sync-panel")).toContainText("待 Root / 签名阶段生成");
     for (const name of SIGNING_SECRET_NAMES) {
       const row = page.locator(`.identity-sync-secret[data-secret-name="${name}"]`);
-      await expect(row).toHaveAttribute("data-secret-status", "missing");
+      await expect(row).toHaveAttribute("data-secret-status", "deferred");
     }
     const auditFiles = syncAuditFiles(partialFixture);
     expect(auditFiles).toHaveLength(1);

@@ -7264,6 +7264,7 @@
   }
 
   const ENVIRONMENT_APP_SECRET_PATTERN = /(_APP_ID|_INSTALLATION_ID|_APP_PRIVATE_KEY)$/;
+  const ENVIRONMENT_SIGNING_SECRET_PATTERN = /_(EVIDENCE|PERMIT)_(KEY|PASSWORD)$/;
 
   function environmentSyncCodeText(code) {
     const key = String(code || "").replace(/^ui\./, "");
@@ -7449,7 +7450,12 @@
       let label = "可用";
       let tone = "skip";
       let detail = `来源：${source}`;
-      if (missing) {
+      if (missing && ENVIRONMENT_SIGNING_SECRET_PATTERN.test(name)) {
+        status = "deferred";
+        label = "待后续签名步骤";
+        tone = "skip";
+        detail = "由 Root / 签名步骤生成并托管，当前不需要用户填写。";
+      } else if (missing) {
         status = "missing";
         label = "缺失";
         tone = "warn";
@@ -7502,8 +7508,9 @@
     const add = array(policies.add).filter((name) => typeof name === "string");
     const remove = array(policies.remove).filter((item) => item !== null && item !== undefined);
     const missingRequired = missing.filter((name) => ENVIRONMENT_APP_SECRET_PATTERN.test(name));
+    const signingMissing = missing.filter((name) => ENVIRONMENT_SIGNING_SECRET_PATTERN.test(name));
     const canConfirm = document.can_confirm === true && missingRequired.length === 0;
-    const missingReasons = missing.map((name) => {
+    const missingReasons = missingRequired.map((name) => {
       const entry = entryByName.get(name);
       return `${name}：${environmentSecretReasonText(entry ? entry.reason : "")}`;
     });
@@ -7519,14 +7526,14 @@
       id: "environment-sync-confirm",
       class: "btn btn-primary",
       type: "button",
-      text: "确认同步 admission 环境与密钥",
+      text: "确认同步 admission 环境与 App 凭据",
       disabled: canConfirm ? null : "disabled",
       attrs: { "aria-disabled": canConfirm ? "false" : "true" },
       onclick: canConfirm
         ? () => confirmEnvironmentSync(repoId, token, confirm)
         : null,
     });
-    openDrawer("预览 admission 环境与密钥同步", [
+    openDrawer("预览 admission 环境与 App 凭据同步", [
       notice(
         "预览只读，确认后才会写入",
         "确认会写入 admission 环境与当前本地可用的映射 secret；浏览器不会看到或提交 secret 值，也不会声称 verified、protected 或 R2 已启用。",
@@ -7544,32 +7551,46 @@
             "分支策略",
             `当前 ${array(policies.current).length} 条 · 新增 ${add.length} 条 · 移除 ${remove.length} 条`,
           ],
-          ["将写入 secret", `${available.length} 个（只涉及名称，不显示值）`],
-          ["缺失 secret", `${missing.length} 个（不会编造）`],
+          ["App 凭据", `${available.filter((name) => ENVIRONMENT_APP_SECRET_PATTERN.test(name)).length} 个可同步（只涉及名称，不显示值）`],
+          ["签名密钥", signingMissing.length ? `${signingMissing.length} 个待后续 Root/签名步骤生成，不会编造或手填` : "已准备"],
         ])
       ),
       drawerSection(
-        "将写入的 secret 名称",
+        "将写入的 App 凭据",
         available.length
           ? el(
-              "div",
-              { class: "identity-secret-list environment-sync-preview-secrets" },
-              ...available.map((name) =>
-                el("span", { class: "identity-secret-name", text: name })
+              "details",
+              { class: "identity-sync-details" },
+              el("summary", { text: `查看 ${available.length} 个 App 凭据名称` }),
+              el(
+                "div",
+                { class: "identity-secret-list environment-sync-preview-secrets" },
+                ...available.map((name) =>
+                  el("span", { class: "identity-secret-name", text: name })
+                )
               )
             )
-          : el("p", { class: "muted small", text: "无可用 secret；不会编造或写入空值。" })
+          : el("p", { class: "muted small", text: "无可用 App 凭据；不会编造或写入空值。" })
       ),
       drawerSection(
-        "缺失的 secret（不会编造）",
-        missing.length
-          ? el(
+        "签名密钥",
+        el("p", {
+          class: "small muted",
+          text: signingMissing.length
+            ? `${signingMissing.length} 个签名密钥将在后续 Root / 签名阶段生成并托管；本步骤不需要用户填写，也不会编造缺失值。`
+            : "签名密钥已准备；本步骤不需要用户填写或显示 secret 值。",
+        })
+      ),
+      missingRequired.length
+        ? drawerSection(
+            "仍缺少的 App 凭据",
+            el(
               "ul",
               { class: "environment-sync-missing-list" },
               ...missingReasons.map((line) => el("li", { class: "small", text: line }))
             )
-          : el("p", { class: "muted small", text: "无缺失。" })
-      ),
+          )
+        : null,
       blockerTexts.length
         ? notice(
             "确认前仍有阻塞",
@@ -7676,9 +7697,8 @@
       updateEnvironmentSyncAuthNode(repoId);
       closeDrawer();
       if (document && document.status === "partial") {
-        const missing = array(document.missing_secrets);
         toast(
-          `部分同步完成；仍缺少 ${missing.length ? missing.join("、") : "部分 secret"}；不会编造缺失值，保护尚未验证。`
+          "admission 环境与 App 凭据已同步；签名密钥待后续 Root / 签名步骤生成，不会编造，保护尚未验证。"
         );
       } else {
         toast("admission 环境与映射 secret 已同步；保护尚未验证，请重新检查保护状态。");
@@ -7712,8 +7732,16 @@
     const auth = environmentSyncAuthState(repoId, sync);
     const blockers = environmentSyncBlockerTexts(sync);
     const rows = environmentSyncSecretRows(sync);
-    const availableCount = rows.filter((item) => item.status !== "missing").length;
-    const missingCount = rows.filter((item) => item.status === "missing").length;
+    const appAvailableCount = rows.filter(
+      (item) =>
+        ENVIRONMENT_APP_SECRET_PATTERN.test(item.name) &&
+        ["available", "synced"].includes(item.status)
+    ).length;
+    const signingPendingCount = rows.filter(
+      (item) =>
+        ENVIRONMENT_SIGNING_SECRET_PATTERN.test(item.name) &&
+        ["missing", "deferred"].includes(item.status)
+    ).length;
     const lastSync = sync.last_sync && typeof sync.last_sync === "object" ? sync.last_sync : null;
     const lastStatusLabel = environmentSyncMeta({ state: lastSync ? lastSync.status : "" }).label;
     const errorMessage = repoId ? state.environmentSyncErrors[repoId] || "" : "";
@@ -7738,8 +7766,11 @@
         class: "identity-status-line",
         text:
           sync.available === true && rows.length
-            ? `本地可用 ${availableCount}/${rows.length || 10} 个映射 secret，缺失 ${missingCount} 个。` +
-              "浏览器只显示名称与可用状态，不接收或显示 secret 值。"
+            ? `App 凭据 ${appAvailableCount}/6 已准备；签名密钥${
+                signingPendingCount
+                  ? ` ${signingPendingCount} 项待 Root / 签名阶段生成`
+                  : "已准备"
+              }。浏览器不接收或显示 secret 值。`
             : sync.available === true
               ? "尚无法读取映射 secret 状态；请先处理上方阻塞项。浏览器不接收或显示 secret 值。"
               : "仅 GitHub 仓库可显示 admission 环境映射 secret 状态；浏览器不接收或显示 secret 值。",
@@ -7776,23 +7807,28 @@
     if (rows.length) {
       children.push(
         el(
-          "ul",
-          { class: "identity-sync-secret-list" },
-          ...rows.map((item) =>
-            el(
-              "li",
-              {
-                class: "identity-sync-secret",
-                dataset: { secretName: item.name, secretStatus: item.status },
-              },
+          "details",
+          { class: "identity-sync-details" },
+          el("summary", { text: "高级：查看凭据检查详情（无需填写）" }),
+          el(
+            "ul",
+            { class: "identity-sync-secret-list" },
+            ...rows.map((item) =>
               el(
-                "div",
-                { class: "identity-sync-secret-head" },
-                el("code", { class: "identity-secret-name", text: item.name }),
-                badge(item.label, item.tone)
-              ),
-              el("span", { class: "muted small", text: item.hint }),
-              el("span", { class: "muted small", text: item.detail })
+                "li",
+                {
+                  class: "identity-sync-secret",
+                  dataset: { secretName: item.name, secretStatus: item.status },
+                },
+                el(
+                  "div",
+                  { class: "identity-sync-secret-head" },
+                  el("code", { class: "identity-secret-name", text: item.name }),
+                  badge(item.label, item.tone)
+                ),
+                el("span", { class: "muted small", text: item.hint }),
+                el("span", { class: "muted small", text: item.detail })
+              )
             )
           )
         )
