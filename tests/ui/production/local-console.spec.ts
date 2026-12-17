@@ -107,18 +107,23 @@ test.describe("real local console", () => {
       await expect(control).toHaveAttribute("aria-required", "true");
     }
     for (const index of [0, 1, 2]) {
-      for (const field of ["agent", "principal", "vendor", "model_family", "framework", "context"]) {
+      for (const field of ["agent", "principal"]) {
         const control = page.locator(`#setup-reviewer-${index}-${field}`);
         await expect(control).toHaveAttribute("required", "required");
         await expect(control).toHaveAttribute("aria-required", "true");
       }
+      for (const field of ["vendor", "model_family", "framework", "context"]) {
+        const control = page.locator(`#setup-reviewer-${index}-${field}`);
+        await expect(control).not.toHaveAttribute("required", "required");
+        await expect(control).toHaveAttribute("aria-required", "false");
+      }
       await expect(page.locator(`#setup-reviewer-${index}-execution`)).toHaveAttribute(
         "aria-required",
-        "true"
+        "false"
       );
       await expect(page.locator(`#setup-reviewer-${index}-signing`)).toHaveAttribute(
         "aria-required",
-        "true"
+        "false"
       );
     }
     await expect(page.locator("#setup-confirm")).toHaveAttribute("required", "required");
