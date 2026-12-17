@@ -108,9 +108,12 @@ def verify_c0_manifest(
             path = kp.get("path") if isinstance(kp, dict) else kp
             if path not in seen:
                 errors.append(f"kernel path not in c0_paths: {path}")
-    if [entry.get("path") for entry in paths if isinstance(entry, dict)] != sorted(
-        entry.get("path") for entry in paths if isinstance(entry, dict)
-    ):
+    listed_paths: list[str] = [
+        str(entry.get("path"))
+        for entry in paths
+        if isinstance(entry, dict) and isinstance(entry.get("path"), str)
+    ]
+    if listed_paths != sorted(listed_paths):
         errors.append("c0_paths must be sorted")
     signature = manifest.get("signature")
     if not isinstance(signature, dict):
