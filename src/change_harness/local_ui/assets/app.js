@@ -9671,6 +9671,7 @@
         el("strong", { text: "控制台不会在页面内接收密钥。" }),
         " App 安装、environment、root 与 canary 通过终端或浏览器交接完成；本页只展示状态、命令与验证结果。"
       ),
+      setupReadOnly ? null : nextActionPanel,
       selected.id === "prepare" &&
       !setupReadOnly &&
       (array(document.safe_actions).includes("scaffold") ||
@@ -9680,7 +9681,6 @@
       selected.id === "prepare" && !setupReadOnly
         ? verificationConfigCard(setupVerificationDocument(document))
         : null,
-      setupReadOnly ? null : nextActionPanel,
       selected.id === "prepare" && !setupReadOnly
         ? ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document))
         : null,
