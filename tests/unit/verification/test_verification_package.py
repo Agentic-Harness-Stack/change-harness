@@ -281,7 +281,7 @@ class VerificationPackageTests(unittest.TestCase):
         legacy = importlib.import_module("change_harness.verify")
         canonical = importlib.import_module("change_harness.verification.verify")
         self.assertIs(
-            legacy._NON_DELEGABLE_PREFIXES, canonical._NON_DELEGABLE_PREFIXES
+            legacy._c0_per_change_errors, canonical._c0_per_change_errors
         )
 
     def test_verification_modules_do_not_import_custody_cli_or_the_service(self) -> None:
