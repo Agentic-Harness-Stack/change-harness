@@ -109,7 +109,7 @@ UI 只做安全本地写入。
 
 **Layout zones**：page head → repo head + state badge/classification → 安全边界 notice
 →（可选）已有配置 reconcile → 准备阶段唯一“保护分支（base branch）”输入 →
-只读“验证配置（自动）”与“CI 验证”卡片 → 四阶段 accordion → Step 2 单列身份向导
+只读“验证配置（自动）”、“CI 验证”与“CI 绑定与观测”卡片 → 四阶段 accordion → Step 2 单列身份向导
 （最大 880px：两个身份卡片 → admission 环境卡片 → Reviewer 公钥与席位卡片）→ 末尾
 secondary“重新检查保护状态” → 其他阶段 task list → Reviewer 公钥与席位 card → R3 就绪 card
 → 采纳计划 card。已完成阶段折叠，当前阶段默认展开；验证卡片不在表单内，不新增
@@ -143,6 +143,11 @@ secondary。模板占位显示“模板占位，未安装/未验证”，不算�
   `installed` / `verified` / `error`；占位不算已安装；无 inspector 时最多 `installed`
   （“已安装，未验证权限”），不显示“已验证”；`identity.protected` 恒为 false；
 - identity 回调失败/state 无效/重放：安全 400 或 error blocker，不泄露 state/code/secret；
+- CI 绑定卡片：候选检查与已观测检查分离；认证/传输状态与精确 repo/branch/head SHA；
+  无 auth 显示等待 GitHub 认证且不声称已观测；不支持 host/无候选/错误显示中文具体阻塞；
+  仅在支持绑定且存在候选时显示预览绑定，确认使用预览令牌，不新增 branch/token/secret 输入；
+- admission 环境同步：本地可用/缺失/已同步 secret 名称、本机 GitHub CLI 认证（预览时检查/
+  可用/不可用）、缺少必需 App 密钥时禁用确认；无 secret 值，不声称 protected/verified/R2；
 - `pending_verification`：本地配置存在但身份未完成时提示先完成 Step 2，不把
   `ch protection refresh` 当作安装/登记；已完成身份元数据后提示完成 environment/reviewer
   交接再重查；
@@ -166,8 +171,9 @@ order、refresh_command、protected:false）；`identity.apps[]` 含 status/loca
 provisioner_status/permissions/host_permissions/next_action/blockers/guidance/secret_refs/
 secret_handoff（只有引用）；`identity.environment` 含 admission checklist、secret names 与只读不透明 `sync`
 状态（`change-harness/environment-sync-status/v0.1`，无 secret 值，不声称受保护/已验证）；
-后端预览/确认 API `POST .../identity/environment/sync` 与只读状态
-`GET .../identity/environment` 供后续 UI 使用，本次不改前端资产；
+本地 UI 的 admission 环境卡片嵌入同步面板，显示 10 个 secret 名称的可用/缺失/已同步状态、
+本机 GitHub CLI 认证状态与阻塞项，先预览再确认调用 `POST .../identity/environment/sync`
+（`preview_token` 绑定，幂等重跑，无 secret 值）；`GET .../identity/environment` 只读状态；
 `identity.reviewers` 含 required_seats=3、dual_supported=false、limitation、seats[] 公钥状态
 与命令；`r3.ready/blockers`；`adoption.coverage...`；准备阶段额外只读复用 detection 的
 `verification.*` 与可选 `runner.*`。不接收 secret 值。`POST .../identity/begin` 只接受
@@ -524,7 +530,7 @@ repo source local → 额外 `本地未托管`；检测接口失败 → 检测�
 
 **Copy matrix**：标题“验证配置（自动）”；只读说明“只读取检测结果；本页不会在
 本机运行测试或执行验证命令”；“配置检查”列出具体阻塞项并提供“使用检测到的 CI
-命令”“绑定现有 CI/runner”“重新检查”；模板 Root/App 行显示“模板占位，未验证/
+命令”“配置 CI 绑定”“重新检查”；模板 Root/App 行显示“模板占位，未验证/
 未安装”；有占位时预览按钮标注“预览并生成接入配置（仍有占位）”；不出现“需补充”、
 “保护已生效”或“测试已运行”。
 

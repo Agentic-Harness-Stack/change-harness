@@ -142,7 +142,7 @@ class DetectionCardAssetContractTests(unittest.TestCase):
         for needle in (
             '"配置检查"',
             '"使用检测到的 CI 命令"',
-            '"绑定现有 CI/runner"',
+            '"配置 CI 绑定"',
             '"重新检查"',
             "verification?.missing",
             "verification.suggestions",
@@ -216,7 +216,7 @@ class DetectionCardAssetContractTests(unittest.TestCase):
         for needle in (
             '"配置检查"',
             '"使用检测到的 CI 命令"',
-            '"绑定现有 CI/runner"',
+            '"配置 CI 绑定"',
             '"重新检查"',
             "未检测到可用的 CI 建议命令；不会自动编造命令",
         ):
@@ -241,16 +241,16 @@ class DetectionCardAssetContractTests(unittest.TestCase):
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, drawer)
-        runner_drawer = function_block(self.script, "openRunnerBindingDrawer")
+        binding_focus = function_block(self.script, "focusCiBindingCard")
         for needle in (
-            '"绑定现有 CI/runner"',
-            "本页不会直接绑定 runner",
-            "本页不会在浏览器中执行绑定",
-            "ch doctor",
-            '"重新检查"',
+            'const card = $("ci-binding-card")',
+            'const title = $("ci-binding-title")',
+            "scrollIntoView",
+            "focus",
         ):
             with self.subTest(needle=needle):
-                self.assertIn(needle, runner_drawer)
+                self.assertIn(needle, binding_focus)
+        self.assertNotIn("openRunnerBindingDrawer", self.script)
 
     def test_placeholder_commands_never_render_as_valid_commands(self) -> None:
         command_node = function_block(self.script, "verificationCommandNode")

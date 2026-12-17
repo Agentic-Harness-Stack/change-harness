@@ -185,6 +185,10 @@
     setupAdoption: null,
     setupDetection: null,
     setupCiGuidance: null,
+    ciBindingByRepo: {},
+    ciBindingErrors: {},
+    environmentSyncAuth: {},
+    environmentSyncErrors: {},
     setupStep: null,
     setupDraft: null,
     setupDraftRepoId: null,
@@ -2228,7 +2232,7 @@
         ? null
         : el("p", {
             class: "muted small configuration-suggestions-empty",
-            text: "未检测到可用的 CI 建议命令；不会自动编造命令。请绑定现有 CI/runner 或按配置检查项修改。",
+            text: "未检测到可用的 CI 建议命令；不会自动编造命令。请完成 CI 绑定与观测，或按配置检查项修改。",
           }),
       el(
         "div",
@@ -2237,8 +2241,8 @@
         el("button", {
           class: "btn btn-ghost btn-small",
           type: "button",
-          text: "绑定现有 CI/runner",
-          onclick: () => openRunnerBindingDrawer(document),
+          text: "配置 CI 绑定",
+          onclick: () => focusCiBindingCard(),
         }),
         el("button", {
           class: "btn btn-ghost btn-small",
@@ -2269,7 +2273,7 @@
           el("div", {
             text:
               "生成接入配置不会替换 profiles/change-harness.json 或 root/ 中的占位符；" +
-              "必须先应用真实命令并解决模板占位、绑定 CI/runner，之后才会进入 R2/真实保护。",
+              "必须先应用真实命令并解决模板占位并完成 CI 绑定，之后才会进入 R2/真实保护。",
           })
         )
       : el("p", {
@@ -2301,53 +2305,754 @@
     ]);
   }
 
-  function openRunnerBindingDrawer(document) {
-    const runner = verificationRunner(document);
-    const runnerNote =
-      runner.status === "incompatible"
-        ? "现有 runner 不满足检测到的运行时要求；请更换或修正 runner 后重新检查。"
-        : runner.status === "compatible"
-          ? "已检测到兼容的执行环境；实际绑定仍以仓库 CI/runner 配置为准，本页不会修改。"
-          : "执行环境尚未完成绑定。本页不会直接绑定 runner，也不读取令牌或调用 GitHub。";
-    openDrawer("绑定现有 CI/runner", [
-      drawerSection(
-        "当前状态",
-        el("div", {}, verificationRunnerNode(document), el("p", { class: "small", text: runnerNote }))
+  function ciBindingDocument(raw) {
+    const available = Boolean(
+      raw &&
+        typeof raw === "object" &&
+        !Array.isArray(raw) &&
+        raw.schema !== "change-harness/ui-error/v0.1"
+    );
+    if (!available) {
+      return {
+        available: false,
+        repo: "",
+        platform: "",
+        protected_branch: "",
+        status: "unavailable",
+        evidence_obs: "unobserved",
+        candidates: [],
+        candidate_check_names: [],
+        expected_check_names: [],
+        observed_check_names: [],
+        observed_checks: [],
+        missing_check_names: [],
+        binding: null,
+        workflow: null,
+        job: null,
+        head_sha: null,
+        local_head_sha: null,
+        supported: false,
+        binding_supported: false,
+        observation_supported: false,
+        support_status: "",
+        live_support: "",
+        capability: {},
+        reason_code: "unavailable",
+        network: false,
+        reasons: [],
+      };
+    }
+    const candidates = array(raw.candidates)
+      .filter((item) => item && typeof item === "object" && !Array.isArray(item))
+      .map((item) => ({
+        workflow: typeof item.workflow === "string" ? item.workflow : "",
+        job: typeof item.job === "string" ? item.job : "",
+        name: typeof item.name === "string" ? item.name : "",
+        check_names: array(item.check_names).filter((name) => typeof name === "string" && name),
+        continue_on_error: item.continue_on_error === true,
+      }))
+      .filter((item) => item.workflow && item.job);
+    const candidateNamesFromCandidates = [];
+    for (const candidate of candidates) {
+      for (const name of candidate.check_names) {
+        if (!candidateNamesFromCandidates.includes(name)) candidateNamesFromCandidates.push(name);
+      }
+    }
+    const candidate_check_names = array(raw.candidate_check_names).filter(
+      (name) => typeof name === "string" && name
+    );
+    const binding =
+      raw.binding && typeof raw.binding === "object" && !Array.isArray(raw.binding)
+        ? {
+            workflow: typeof raw.binding.workflow === "string" ? raw.binding.workflow : "",
+            job: typeof raw.binding.job === "string" ? raw.binding.job : "",
+            expected_check_names: array(raw.binding.expected_check_names).filter(
+              (name) => typeof name === "string" && name
+            ),
+          }
+        : null;
+    const observedChecks = array(raw.observed_checks)
+      .filter((item) => item && typeof item === "object" && !Array.isArray(item))
+      .map((item) => ({
+        name: typeof item.name === "string" ? item.name : "",
+        conclusion: typeof item.conclusion === "string" ? item.conclusion : "",
+        status: typeof item.status === "string" ? item.status : "",
+        head_sha: typeof item.head_sha === "string" ? item.head_sha : "",
+        app_slug: typeof item.app_slug === "string" ? item.app_slug : "",
+      }))
+      .filter((item) => item.name);
+    const status = [
+      "unbound",
+      "bound",
+      "awaiting_auth",
+      "observed",
+      "mismatch",
+      "error",
+    ].includes(raw.status)
+      ? raw.status
+      : "error";
+    return {
+      available: true,
+      repo: typeof raw.repo === "string" ? raw.repo : "",
+      platform: typeof raw.platform === "string" ? raw.platform : typeof raw.host === "string" ? raw.host : "",
+      protected_branch: typeof raw.protected_branch === "string" ? raw.protected_branch : "",
+      status,
+      evidence_obs: typeof raw.evidence_obs === "string" ? raw.evidence_obs : "unobserved",
+      candidates,
+      candidate_check_names: candidate_check_names.length
+        ? candidate_check_names
+        : candidateNamesFromCandidates,
+      expected_check_names: (() => {
+        const names = array(raw.expected_check_names).filter(
+          (name) => typeof name === "string" && name
+        );
+        return names.length ? names : binding ? binding.expected_check_names : [];
+      })(),
+      observed_check_names: array(raw.observed_check_names).filter(
+        (name) => typeof name === "string" && name
       ),
-      drawerSection(
-        "如何绑定",
+      observed_checks: observedChecks,
+      missing_check_names: array(raw.missing_check_names).filter(
+        (name) => typeof name === "string" && name
+      ),
+      binding,
+      workflow: typeof raw.workflow === "string" ? raw.workflow : binding ? binding.workflow : null,
+      job: typeof raw.job === "string" ? raw.job : binding ? binding.job : null,
+      head_sha: typeof raw.head_sha === "string" ? raw.head_sha : null,
+      local_head_sha: typeof raw.local_head_sha === "string" ? raw.local_head_sha : null,
+      supported: raw.supported === true,
+      binding_supported: raw.binding_supported === true,
+      observation_supported: raw.observation_supported === true,
+      support_status: typeof raw.support_status === "string" ? raw.support_status : "",
+      live_support: typeof raw.live_support === "string" ? raw.live_support : "",
+      capability:
+        raw.capability && typeof raw.capability === "object" && !Array.isArray(raw.capability)
+          ? raw.capability
+          : {},
+      reason_code: typeof raw.reason_code === "string" ? raw.reason_code : "",
+      network: raw.network === true,
+      reasons: array(raw.reasons).filter((item) => typeof item === "string" && item),
+    };
+  }
+
+  function ciBindingPlatformLabel(platform) {
+    const value = String(platform || "").toLowerCase();
+    if (value === "github" || value === "github.com") return "GitHub";
+    if (value === "gitlab" || value === "gitlab.com") return "GitLab";
+    if (value === "gerrit") return "Gerrit";
+    return value ? "未识别平台" : "未识别平台";
+  }
+
+  function ciBindingStatusMeta(document) {
+    const status = document?.status || "error";
+    const table = {
+      unavailable: { label: "暂不可用", tone: "skip" },
+      unbound: { label: "未绑定", tone: "warn" },
+      bound: { label: "已绑定，待观测", tone: "info" },
+      awaiting_auth: { label: "等待 GitHub 认证", tone: "warn" },
+      observed: { label: "已观测到检查成功", tone: "info" },
+      mismatch: { label: "观测不匹配", tone: "fail" },
+      error: { label: "观测失败", tone: "fail" },
+    };
+    return table[status] || { label: "状态未知", tone: "skip" };
+  }
+
+  function ciBindingHostBlocker(document) {
+    const platform = String(document?.platform || "").toLowerCase();
+    if (platform.includes("gitlab")) {
+      return "GitLab 只提供流水线或 commit status，不是 GitHub check-run；当前环境不支持绑定观测，也不会伪造检查结果。";
+    }
+    if (platform.includes("gerrit")) {
+      return "Gerrit 没有 check-run API；标签或评论不是 check-run，当前环境不支持绑定观测。";
+    }
+    return "未检测到受支持的 GitHub 仓库 remote；CI 绑定与 check-run 观测需要 GitHub 仓库。";
+  }
+
+  function ciBindingReasonText(document) {
+    const code = String(document?.reason_code || "");
+    const missing = array(document?.missing_check_names);
+    if (document?.status === "observed") {
+      return "已观测到匹配的检查运行；仅代表该 head SHA 上的检查结果，不代表分支保护或合并授权。";
+    }
+    if (code === "unsupported_host") return ciBindingHostBlocker(document);
+    if (code === "repo_required" || code === "invalid_repository") {
+      return "需要精确的 GitHub owner/name 仓库标识才能绑定或观测 CI。";
+    }
+    if (code === "state_invalid") {
+      return "本地 CI 绑定状态无效；请检查本地状态目录后重试。";
+    }
+    if (code === "target_mismatch") {
+      return "已保存的绑定目标与当前仓库或保护分支不一致；请重新绑定。";
+    }
+    if (code === "head_sha_required" || code === "invalid_head_sha") {
+      return "无法读取本地 HEAD 提交 SHA；请先在仓库中创建提交。";
+    }
+    if (code === "auth_required") {
+      return "需要后端注入只读 GitHub 凭据才能观测 check-run；页面不会要求粘贴令牌。";
+    }
+    if (code === "auth_rejected") {
+      return "GitHub 拒绝了只读凭据或权限不足。";
+    }
+    if (code === "token_provider_failed") {
+      return "只读 GitHub 凭据提供失败；未观测到匹配检查。";
+    }
+    if (code === "api_request_failed") {
+      return "GitHub check-run API 请求失败；未观测到匹配检查。";
+    }
+    if (code === "api_http_error") {
+      return "GitHub check-run API 返回错误；未观测到匹配检查。";
+    }
+    if (code === "api_response_invalid") {
+      return "GitHub check-run API 响应无效；未观测到匹配检查。";
+    }
+    if (code === "observer_failed" || code === "observer_invalid") {
+      return "check-run 观测器不可用或失败；未观测到匹配检查。";
+    }
+    if (code === "invalid_check_name" || code === "invalid_check_names" || code === "invalid_expected_app" || code === "invalid_expected_installation") {
+      return "绑定目标或期望检查名无效，未观测到匹配检查。";
+    }
+    if (code === "evidence_mismatch") {
+      if (missing.length) {
+        return `缺少期望检查：${missing.join("、")}；其余检查运行不满足名称、提交、App 身份或成功结论要求。`;
+      }
+      return "观测到的检查运行不满足绑定的名称、提交、App 身份或成功结论要求。";
+    }
+    if (code === "evidence_pending") {
+      return "期望检查尚未全部完成并成功；仍无观测证据。";
+    }
+    if (code === "evidence_not_observed") {
+      return "已绑定，但尚未观测到匹配的检查运行。";
+    }
+    if (code === "unbound") {
+      return "尚未确认 CI 绑定；候选检查仅为本地检测，不是观测证据。";
+    }
+    return "观测未完成；候选检查不会被当作已观测证据。";
+  }
+
+  function ciBindingAuthState(document) {
+    if (!document || !document.available) {
+      return {
+        label: "状态未知",
+        tone: "skip",
+        detail: "无法读取 CI 绑定状态；不会声称已观测或已绑定。",
+      };
+    }
+    if (!document.supported || !document.binding_supported) {
+      return {
+        label: "不支持",
+        tone: "fail",
+        detail: ciBindingHostBlocker(document),
+      };
+    }
+    if (document.status === "awaiting_auth") {
+      if (document.reason_code === "auth_rejected") {
+        return {
+          label: "GitHub 拒绝只读凭据",
+          tone: "fail",
+          detail: "只读凭据无效或权限不足；页面不会要求粘贴令牌。",
+        };
+      }
+      return {
+        label: "缺少只读凭据",
+        tone: "warn",
+        detail: "后端未注入只读 GitHub 凭据；可保存本地绑定，但观测会停留在等待认证。",
+      };
+    }
+    if (document.status === "error") {
+      return {
+        label: "观测/传输错误",
+        tone: "fail",
+        detail: ciBindingReasonText(document),
+      };
+    }
+    if (document.network === true || document.status === "observed" || document.status === "mismatch") {
+      return {
+        label: "只读传输已调用",
+        tone: "info",
+        detail: "已通过只读 GitHub check-run API 读取；这不代表分支保护或合并授权。",
+      };
+    }
+    return {
+      label: "尚未验证",
+      tone: "skip",
+      detail: "需要后端注入只读 GitHub 凭据才能观测 check-run；页面不读取也不要求粘贴令牌。",
+    };
+  }
+
+  function ciBindingCanBind(document) {
+    if (!document || !document.available) return false;
+    if (!document.supported || !document.binding_supported) return false;
+    if (!document.repo || !document.protected_branch) return false;
+    if (["unsupported_host", "repo_required", "state_invalid"].includes(document.reason_code)) {
+      return false;
+    }
+    return document.candidates.length > 0;
+  }
+
+  function ciBindingBlockerText(document) {
+    if (!document || !document.available) {
+      return "CI 绑定接口暂不可用；请确认本地控制台仍在运行后重试。";
+    }
+    if (!document.supported || !document.binding_supported) {
+      return ciBindingHostBlocker(document);
+    }
+    if (["repo_required", "state_invalid", "unsupported_host"].includes(document.reason_code)) {
+      return ciBindingReasonText(document);
+    }
+    if (document.candidates.length === 0) {
+      return "未检测到可绑定的 GitHub workflow job；请先在仓库中保留或配置 CI workflow。";
+    }
+    return "";
+  }
+
+  function ciBindingCheckChips(names, emptyText, tone = "info") {
+    const values = array(names).filter((name) => typeof name === "string" && name);
+    if (!values.length) return el("span", { class: "muted", text: emptyText });
+    return el(
+      "div",
+      { class: "chip-row" },
+      ...values.map((name) => badge(name, tone))
+    );
+  }
+
+  function ciBindingConclusionText(value) {
+    const labels = {
+      success: "成功",
+      failure: "失败",
+      neutral: "中性",
+      cancelled: "已取消",
+      skipped: "已跳过",
+      timed_out: "超时",
+      action_required: "需要操作",
+      stale: "已过期",
+      queued: "排队中",
+      in_progress: "进行中",
+      completed: "已完成",
+    };
+    return labels[String(value || "").toLowerCase()] || "状态未知";
+  }
+
+  function ciBindingObservedNode(document) {
+    const checks = array(document?.observed_checks);
+    const names = array(document?.observed_check_names);
+    if (!checks.length && !names.length) {
+      return el("span", { class: "muted", text: "尚未观测到匹配的检查运行" });
+    }
+    if (!checks.length) {
+      return el(
+        "div",
+        { class: "chip-row" },
+        ...names.map((name) => badge(name, "info"))
+      );
+    }
+    return el(
+      "ul",
+      { class: "ci-binding-observed-list" },
+      ...checks.map((check) =>
         el(
-          "div",
-          {},
-          el("p", {
-            class: "small",
-            text: "1. 保留或配置仓库现有 CI workflow（例如 .github/workflows/ci.yml），并确保 runner 的运行时版本满足检测要求。",
-          }),
-          el("p", {
-            class: "small",
-            text: "2. 在终端或 CI 侧完成 Change Harness 的 CI/runner 绑定；本页不会在浏览器中执行绑定。",
-          }),
-          el("p", {
-            class: "small",
-            text: "3. 完成后回到本页点击“重新检查”，状态会重新从本地检测结果读取。",
+          "li",
+          { dataset: { observedCheck: check.name } },
+          el("strong", { text: check.name }),
+          el("span", {
+            class: "muted small",
+            text: ` · ${ciBindingConclusionText(check.status)} · 结论：${ciBindingConclusionText(check.conclusion)}${check.app_slug ? ` · 来源 App：${check.app_slug}` : ""}`,
           })
         )
+      )
+    );
+  }
+
+  function ciBindingErrorText(error) {
+    const code = error && error.code ? String(error.code) : "";
+    const labels = {
+      "ui.ci_binding.invalid": "CI 绑定请求无效；请重新检查后重试。",
+      "ui.ci_binding.invalid_preview": "CI 绑定请求格式无效；请重新检查后重试。",
+      "ui.ci_binding.secret_material": "请求被拒绝：页面不会提交令牌、私钥或密码。",
+      "ui.ci_binding.unsupported_host": "当前托管平台不支持 GitHub check-run 绑定与观测；不会伪造结果。",
+      "ui.ci_binding.no_candidates": "未检测到可绑定的 GitHub workflow job；请先配置 CI workflow。",
+      "ui.ci_binding.invalid_workflow": "工作流路径无效；请从检测到的候选中重新选择。",
+      "ui.ci_binding.unknown_workflow": "工作流不在检测到的候选中；本页不会猜测工作流。",
+      "ui.ci_binding.ambiguous_workflow": "工作流匹配不唯一；请从候选中选择精确目标。",
+      "ui.ci_binding.invalid_job": "Job 名称无效；请从检测到的候选中重新选择。",
+      "ui.ci_binding.job_not_found": "未找到所选 workflow job；请重新检测并刷新候选。",
+      "ui.ci_binding.selection_required": "需要选择精确的 workflow 与 job 才能预览绑定。",
+      "ui.ci_binding.ambiguous_job": "多个候选 job 同名；请从候选中选择明确条目。",
+      "ui.ci_binding.branch_mismatch": "绑定分支必须与受保护分支一致；本页不提供第二个分支输入。",
+      "ui.ci_binding.invalid_check_names": "期望检查名必须来自检测结果中的安全精确名称，不能猜测。",
+      "ui.ci_binding.repo_required": "需要精确的 GitHub owner/name 仓库标识才能绑定。",
+      "ui.ci_binding.repo_mismatch": "绑定目标与应用身份不属于当前仓库；请重新检查身份。",
+      "ui.ci_binding.invalid_app_identity": "App 身份缺失、占位或与仓库不匹配；请先完成身份创建与安装。",
+      "ui.ci_binding.invalid": "CI 绑定请求无效；未写入本地绑定。",
+      "ui.action.preview_required": "需要先预览并取得确认令牌，再确认绑定。",
+      "ui.action.preview_invalid": "预览已失效或绑定目标已变化；请重新预览后再确认。",
+      "ui.ci_binding.failed": "CI 绑定操作失败；请重试。",
+    };
+    return labels[code] || "CI 绑定操作失败，未确认写入；请重试。";
+  }
+
+  function focusCiBindingCard() {
+    const card = $("ci-binding-card");
+    if (!card) return;
+    if (typeof card.scrollIntoView === "function") {
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    const title = $("ci-binding-title");
+    if (title) {
+      title.setAttribute("tabindex", "-1");
+      title.focus({ preventScroll: true });
+    }
+  }
+
+  async function refreshCiBindingStatus(repoId) {
+    delete state.ciBindingErrors[repoId];
+    await refreshCurrent();
+  }
+
+  async function previewCiBinding(repoId, candidate, button) {
+    if (!candidate || !candidate.workflow || !candidate.job) {
+      toast("未选择有效的 CI 候选；请重新检查检测结果。");
+      return;
+    }
+    const original = button ? button.textContent : "";
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "正在预览…";
+    }
+    try {
+      const document = await apiRequest(`/api/v1/repos/${repoId}/actions/ci-binding`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preview: true,
+          workflow: candidate.workflow,
+          job: candidate.job,
+        }),
+      });
+      delete state.ciBindingErrors[repoId];
+      if (!document || typeof document.preview_token !== "string" || !document.preview_token) {
+        const message = "预览未返回确认令牌，未写入本地绑定；请重试。";
+        state.ciBindingErrors[repoId] = message;
+        toast(message);
+        await refreshCurrent();
+        return;
+      }
+      openCiBindingPreviewDrawer(repoId, document);
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法预览 CI 绑定");
+        return;
+      }
+      const message = ciBindingErrorText(error);
+      state.ciBindingErrors[repoId] = message;
+      toast(message);
+      await refreshCurrent();
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.textContent = original;
+      }
+    }
+  }
+
+  async function confirmCiBinding(repoId, binding, token, workflow, job, button) {
+    if (!binding || typeof token !== "string" || !token) {
+      const message = "需要先预览并取得确认令牌，再确认绑定。";
+      state.ciBindingErrors[repoId] = message;
+      closeDrawer();
+      toast(message);
+      await refreshCurrent();
+      return;
+    }
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "正在确认…";
+    }
+    try {
+      await apiRequest(`/api/v1/repos/${repoId}/actions/ci-binding`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preview: false,
+          workflow,
+          job,
+          expected_check_names: array(binding.expected_check_names),
+          preview_token: token,
+        }),
+      });
+      delete state.ciBindingErrors[repoId];
+      closeDrawer();
+      toast("已保存本地 CI 绑定；绑定只是本地意图，不代表检查成功或分支保护生效。");
+      await refreshCurrent();
+    } catch (error) {
+      if (isAuthError(error)) {
+        closeDrawer();
+        setFatalFromError(error, "无法确认 CI 绑定");
+        return;
+      }
+      const message = ciBindingErrorText(error);
+      state.ciBindingErrors[repoId] = message;
+      closeDrawer();
+      toast(message);
+      await refreshCurrent();
+    }
+  }
+
+  function openCiBindingPreviewDrawer(repoId, document) {
+    const binding = document.binding || {};
+    const workflow = String(document.workflow || binding.workflow || "");
+    const job = String(document.job || binding.job || "");
+    const token = typeof document.preview_token === "string" ? document.preview_token : "";
+    const expected = array(document.expected_check_names);
+    const candidates = array(document.candidate_check_names);
+    const previewStatus = document.status === "bound" ? "已有绑定，确认后覆盖" : "未绑定";
+    const confirm = el("button", {
+      id: "ci-binding-confirm",
+      class: "btn btn-primary",
+      type: "button",
+      text: "确认绑定",
+      onclick: () => confirmCiBinding(repoId, binding, token, workflow, job, confirm),
+    });
+    openDrawer("预览 CI 绑定", [
+      notice(
+        "只保存本地非 secret 绑定",
+        "确认只会把精确的仓库、保护分支、workflow/job 与期望检查名保存为仓库外的本地状态；不会修改仓库、启用保护、创建 required check 或声称检查成功。",
+        "warn"
       ),
-      drawerSection("本地只读检查", commandBlock("ch doctor")),
-      el(
-        "div",
-        { class: "actions" },
-        el("button", {
-          class: "btn btn-primary btn-small",
-          type: "button",
-          text: "重新检查",
-          onclick: () => {
-            closeDrawer();
-            refreshCurrent();
-          },
-        })
+      drawerSection(
+        "绑定目标",
+        kv([
+          ["仓库", el("code", { text: String(document.repo || "未解析") })],
+          ["保护分支", el("code", { text: String(document.protected_branch || "未读取") })],
+          ["工作流", el("code", { text: workflow || "未提供" })],
+          ["Job", el("code", { text: job || "未提供" })],
+          ["本地 HEAD", el("code", { class: "ci-binding-sha", text: String(document.local_head_sha || "未读取") })],
+          ["当前状态", previewStatus],
+        ])
+      ),
+      drawerSection(
+        "期望检查名",
+        el("p", { class: "small muted", text: "期望检查名来自后端检测候选；确认前不会由页面推断或修改。" }),
+        ciBindingCheckChips(expected, "未提供期望检查名", "info")
+      ),
+      drawerSection(
+        "候选检查（仅本地检测，非观测证据）",
+        ciBindingCheckChips(candidates, "未检测到候选检查", "skip")
+      ),
+      drawerSection(
+        "确认绑定",
+        el("p", {
+          class: "small",
+          text: `确认令牌只对本次预览的仓库、分支与目标有效，截止 ${formatTime(document.preview_expires_at)}。页面不会显示令牌、私钥或密码，也不会启用保护。`,
+        }),
+        confirm
       ),
     ]);
+  }
+
+  function ciBindingRows(entries) {
+    return el(
+      "dl",
+      { class: "verification-rows ci-binding-rows" },
+      ...entries
+        .filter((entry) => entry && entry[1] !== null && entry[1] !== undefined && entry[1] !== "")
+        .map(([label, value]) =>
+          el(
+            "div",
+            { class: "verification-row" },
+            el("dt", {}, el("span", { text: label })),
+            el("dd", {}, value instanceof Node ? value : text(value))
+          )
+        )
+    );
+  }
+
+  function ciBindingCard(raw, context = {}) {
+    const repoId = context?.repo?.repo_id || state.activeId || "";
+    const document = ciBindingDocument(raw);
+    const meta = ciBindingStatusMeta(document);
+    const auth = ciBindingAuthState(document);
+    const blocker = ciBindingBlockerText(document);
+    const canBind = ciBindingCanBind(document);
+    const errorMessage = repoId ? state.ciBindingErrors[repoId] || "" : "";
+    const platformLabel = ciBindingPlatformLabel(document.platform);
+    const supportLabel = !document.supported
+      ? "不支持"
+      : document.binding_supported
+        ? document.live_support === "implemented_unverified"
+          ? "已实现（未在真实仓库验证）"
+          : "支持绑定"
+        : "仅契约，不支持绑定";
+    const bindingNode = document.binding
+      ? el(
+          "span",
+          {},
+          el("code", { text: document.workflow || document.binding.workflow }),
+          el("span", { class: "muted small", text: " / " }),
+          el("code", { text: document.job || document.binding.job })
+        )
+      : el("span", { class: "muted", text: "尚未绑定" });
+    const candidateSection = canBind
+      ? el(
+          "div",
+          { class: "ci-binding-candidates" },
+          el("h5", { text: "可绑定的候选工作流" }),
+          el("p", {
+            class: "small muted",
+            text: "候选来自本地 workflow 检测，只用于选择精确目标；绑定前不会当作已观测检查。",
+          }),
+          el(
+            "ul",
+            { class: "ci-binding-candidate-list" },
+            ...document.candidates.map((candidate, index) => {
+              const button = el("button", {
+                id: `ci-binding-preview-${index}`,
+                class: "btn btn-ghost btn-small",
+                type: "button",
+                text: "预览绑定",
+                onclick: () => previewCiBinding(repoId, candidate, button),
+              });
+              return el(
+                "li",
+                {
+                  class: "ci-binding-candidate",
+                  dataset: { ciWorkflow: candidate.workflow, ciJob: candidate.job },
+                },
+                el(
+                  "div",
+                  { class: "ci-binding-candidate-head" },
+                  el("strong", { text: candidate.name || candidate.job }),
+                  el("span", { class: "muted small" }, " ", el("code", { text: candidate.workflow }), " / ", el("code", { text: candidate.job }))
+                ),
+                ciBindingCheckChips(candidate.check_names, "未声明检查名", "skip"),
+                button
+              );
+            })
+          )
+        )
+      : null;
+    const observeDisabled = !document.binding || !document.observation_supported;
+    const children = [
+      el(
+        "div",
+        { class: "verification-head ci-binding-head" },
+        el("h4", { id: "ci-binding-title", text: "CI 绑定与观测" }),
+        el(
+          "div",
+          { class: "chip-row" },
+          badge(meta.label, meta.tone),
+          badge(platformLabel, document.supported ? "info" : "skip")
+        )
+      ),
+      el("p", {
+        class: "ci-binding-summary",
+        text: "绑定只是本地意图；只有真实匹配的 check-run 观测才算证据，不代表分支保护、R2 或合并授权。",
+      }),
+    ];
+    if (!document.available) {
+      children.push(
+        notice(
+          "CI 绑定暂不可用",
+          ciBindingBlockerText(document),
+          "warn"
+        )
+      );
+    }
+    if (errorMessage) {
+      children.push(
+        el(
+          "div",
+          { class: "notice notice-danger", id: "ci-binding-error", attrs: { role: "alert" } },
+          el("strong", { text: "CI 绑定操作未完成" }),
+          el("div", { text: errorMessage })
+        )
+      );
+    }
+    if (blocker) {
+      children.push(notice("CI 绑定受阻", blocker, "warn"));
+    } else if (document.status === "awaiting_auth" || document.status === "error") {
+      children.push(
+        notice(
+          document.status === "awaiting_auth" ? "等待 GitHub 认证" : "CI 观测失败",
+          ciBindingReasonText(document),
+          document.status === "awaiting_auth" ? "warn" : "danger"
+        )
+      );
+    }
+    children.push(
+      ciBindingRows([
+        ["仓库", el("code", { text: document.repo || "未解析" })],
+        ["保护分支", el("code", { text: document.protected_branch || "未读取" })],
+        [
+          "本地 HEAD",
+          el("code", { class: "ci-binding-sha", text: document.local_head_sha || "尚未读取" }),
+        ],
+        [
+          "观测 head SHA",
+          el("code", { class: "ci-binding-sha", text: document.head_sha || "绑定后读取本地 HEAD" }),
+        ],
+        [
+          "认证 / 传输",
+          el(
+            "div",
+            { class: "ci-binding-auth" },
+            badge(auth.label, auth.tone),
+            el("span", { class: "muted small", text: auth.detail })
+          ),
+        ],
+        ["平台支持", `${platformLabel} · ${supportLabel}`],
+        ["候选检查（本地检测，非观测证据）", ciBindingCheckChips(document.candidate_check_names, "未检测到候选检查", "skip")],
+        ["绑定目标", bindingNode],
+        ["期望检查名（绑定）", ciBindingCheckChips(document.expected_check_names, "尚未绑定", "info")],
+        ["已观测检查", ciBindingObservedNode(document)],
+        ["缺失期望检查", document.missing_check_names.length ? ciBindingCheckChips(document.missing_check_names, "", "warn") : el("span", { class: "muted", text: "无" })],
+        ["证据说明", ciBindingReasonText(document)],
+      ]),
+      candidateSection,
+      el(
+        "div",
+        { class: "actions ci-binding-actions" },
+        el("button", {
+          id: "ci-binding-check",
+          class: "btn btn-ghost btn-small",
+          type: "button",
+          text: "检查状态",
+          onclick: () => refreshCiBindingStatus(repoId),
+        }),
+        document.binding
+          ? el("button", {
+              id: "ci-binding-observe",
+              class: "btn btn-secondary btn-small",
+              type: "button",
+              text: document.status === "awaiting_auth" ? "重试观测检查运行" : "观测检查运行",
+              disabled: observeDisabled ? "disabled" : null,
+              attrs: { "aria-disabled": observeDisabled ? "true" : "false" },
+              onclick: observeDisabled ? null : () => refreshCiBindingStatus(repoId),
+            })
+          : null
+      ),
+      el("p", {
+        class: "muted small ci-binding-caveat",
+        text: "本页不读取、不要求粘贴令牌或私钥；若后端未注入只读 GitHub 凭据，观测会停留在等待认证，而不会声称检查成功。观测成功也不等于分支保护或 R2 已启用。",
+      })
+    );
+    return el(
+      "section",
+      {
+        id: "ci-binding-card",
+        class: "verification-block ci-binding-card",
+        attrs: { "aria-labelledby": "ci-binding-title" },
+        dataset: {
+          ciBindingStatus: document.status,
+          ciBindingEvidence: document.evidence_obs,
+          ciBindingSupported: String(document.supported),
+          ciBindingCanBind: String(canBind),
+        },
+      },
+      ...children
+    );
   }
 
   function verificationConfigCard(document) {
@@ -3111,6 +3816,7 @@
       ]),
       verificationConfigCard(document),
       ciGuidanceCard(ciGuidance, document),
+      ciBindingCard(state.ciBindingByRepo[head.repo_id] || null, document),
       el(
         "div",
         { class: "actions" },
@@ -5892,7 +6598,569 @@
     });
   }
 
-  function identityEnvironmentCard(environment, index) {
+  const ENVIRONMENT_APP_SECRET_PATTERN = /(_APP_ID|_INSTALLATION_ID|_APP_PRIVATE_KEY)$/;
+
+  function environmentSyncCodeText(code) {
+    const key = String(code || "").replace(/^ui\./, "");
+    const labels = {
+      "environment.secret_material": "请求被拒绝：浏览器不会提交私钥、令牌或密码。",
+      "environment.invalid": "环境同步请求无效；未写入任何内容。",
+      "environment.invalid_preview": "环境同步请求格式无效；未写入任何内容。",
+      "environment.branch_mismatch": "部署分支必须与受保护分支一致；本页不提供第二个分支输入。",
+      "environment.preview_required": "需要先预览并取得确认令牌，再确认同步。",
+      "environment.preview_invalid": "预览已过期或计划已变化；请重新预览后再确认。",
+      "environment.preview_stale": "预览已过期或计划已变化；请重新预览后再确认。",
+      "environment.not_authenticated": "未检测到已登录的本机 GitHub CLI；请先在终端运行 gh auth login。本页不会要求粘贴令牌。",
+      "environment.transport_failed": "本机 GitHub CLI 命令失败；未确认写入任何内容。",
+      "environment.repository_invalid": "当前仓库路径或仓库标识无效，无法同步 admission 环境。",
+      "environment.repository_not_found": "本机 GitHub CLI 无法读取当前仓库；请确认已登录且有访问权限。",
+      "environment.repository_mismatch": "当前仓库、git remote 与本机 GitHub CLI 可读仓库不一致。",
+      "environment.identity_missing": "尚未完成两个 App 身份创建/安装，或 root/apps.yaml 缺失。",
+      "environment.identity_placeholder": "root/apps.yaml 仍包含模板占位；请先完成两个身份创建与安装。",
+      "environment.identity_mismatch": "本地身份记录与 root/apps.yaml 不一致；请重新检查身份。",
+      "environment.missing_secret": "缺少必需的 App 环境密钥；确认前不会写入任何内容。",
+      "environment.unsupported_host": "仅 GitHub 仓库支持 admission 环境 secret 同步。",
+      "environment.name_mismatch": "环境名固定为 admission；请修正 change-harness.yaml。",
+      "environment.config_invalid": "change-harness.yaml 无法加载或配置无效。",
+      "environment.secret_mapping_invalid": "secret 映射无效；不会写入任何内容。",
+      "environment.verification_failed": "GitHub 未确认环境或密钥写入结果；请重新检查。",
+      "environment.state_failed": "无法保存本地同步审计记录。",
+      "environment.failed": "环境同步失败；未确认写入任何内容。",
+    };
+    return labels[key] || "";
+  }
+
+  function environmentSyncErrorText(error) {
+    const code = error && error.code ? String(error.code) : "";
+    return environmentSyncCodeText(code) || "环境同步失败，未确认写入任何内容；请重试。";
+  }
+
+  function environmentSyncAuthFailure(error) {
+    const key = String((error && error.code) || "").replace(/^ui\./, "");
+    return new Set([
+      "environment.not_authenticated",
+      "environment.repository_not_found",
+      "environment.repository_mismatch",
+      "environment.repository_invalid",
+    ]).has(key);
+  }
+
+  function environmentSyncMeta(sync) {
+    const syncState = String((sync && (sync.state || sync.status)) || "unknown");
+    const table = {
+      unavailable: { label: "不可同步", tone: "skip" },
+      unknown: { label: "状态未知", tone: "skip" },
+      blocked: { label: "同步受阻", tone: "fail" },
+      missing_secrets: { label: "缺少必需 App 密钥", tone: "warn" },
+      ready: { label: "本地可用，待同步", tone: "info" },
+      synced: { label: "已同步", tone: "info" },
+      partial: { label: "部分同步", tone: "warn" },
+    };
+    return table[syncState] || { label: "状态未知", tone: "skip" };
+  }
+
+  function environmentSyncAuthState(repoId, sync) {
+    if (!sync || sync.available !== true) {
+      return {
+        label: "仅 GitHub 支持",
+        tone: "skip",
+        detail: "admission 环境同步仅在 GitHub 仓库可用。",
+      };
+    }
+    const stored = state.environmentSyncAuth[repoId] || null;
+    if (stored && stored.status === "available") {
+      return {
+        label: "可用",
+        tone: "ok",
+        detail: "本机 GitHub CLI 预览检查成功；浏览器不会读取或显示令牌。",
+      };
+    }
+    if (stored && stored.status === "unavailable") {
+      return {
+        label: "不可用",
+        tone: "fail",
+        detail: stored.detail || "未检测到已登录的本机 GitHub CLI；请先在终端运行 gh auth login。",
+      };
+    }
+    return {
+      label: "预览时检查",
+      tone: "skip",
+      detail: "需要本机 GitHub CLI 已登录且可访问该仓库；点击预览后由后端检查，页面不会要求粘贴令牌。",
+    };
+  }
+
+  function updateEnvironmentSyncAuthNode(repoId) {
+    const node = $("environment-sync-auth");
+    if (!node) return;
+    const stored = state.environmentSyncAuth[repoId] || null;
+    if (!stored) return;
+    const available = stored.status === "available";
+    clear(node);
+    append(node, [
+      el("span", { class: "muted small", text: "本机 GitHub CLI 认证" }),
+      badge(available ? "可用" : "不可用", available ? "ok" : "fail"),
+      el("span", {
+        class: "muted small",
+        text: stored.detail || (available ? "本机 GitHub CLI 预览检查成功。" : "未检测到已登录的本机 GitHub CLI。"),
+      }),
+    ]);
+  }
+
+  function environmentSecretReasonText(reason) {
+    const value = String(reason || "");
+    if (!value) return "缺失或不可用";
+    if (/placeholder/i.test(value)) return "仍是占位值；不会写入或伪造";
+    if (/private-key reference/i.test(value)) return "缺少本地私钥引用";
+    if (/secret store is not readable/i.test(value)) return "本地 SecretStore 不可读";
+    if (/could not be read/i.test(value)) return "无法从本地 SecretStore 读取";
+    if (/missing from the local secret store/i.test(value)) return "本地 SecretStore 中缺失";
+    if (/secret reference/i.test(value)) return "未配置本地 secret 引用";
+    if (/identity/i.test(value)) return "身份元数据无效或仍是占位";
+    return "缺失或不可用";
+  }
+
+  function environmentSecretSourceText(source) {
+    const value = String(source || "");
+    if (value === "local-secret-store") return "本地 SecretStore";
+    if (value === "missing") return "未配置";
+    if (value === "root/apps.yaml") return "root/apps.yaml";
+    return "本地";
+  }
+
+  function environmentSyncBlockerTexts(sync) {
+    if (!sync || typeof sync !== "object") {
+      return ["无法读取 admission 环境同步状态；请重试。"];
+    }
+    if (sync.available !== true) {
+      return ["仅 GitHub 仓库支持 admission 环境 secret 同步。"];
+    }
+    const messages = [];
+    const codeText = environmentSyncCodeText(sync.error_code);
+    if (codeText) messages.push(codeText);
+    const requiredMissing = array(sync.required_missing_secret_names).filter(
+      (name) => typeof name === "string" && name
+    );
+    if (!codeText && requiredMissing.length) {
+      messages.push(`缺少必需的 App 环境密钥：${requiredMissing.join("、")}。`);
+    }
+    if (!messages.length && array(sync.blockers).length) {
+      messages.push("当前无法同步 admission 环境；请先完成身份与环境配置。");
+    }
+    return [...new Set(messages)];
+  }
+
+  function environmentSyncSecretRows(sync) {
+    if (!sync || sync.available !== true) return [];
+    const syncState = String(sync.state || sync.status || "unknown");
+    if (["blocked", "unavailable", "unknown"].includes(syncState)) return [];
+    const mapping = array(sync?.secret_mapping).filter(
+      (item) => item && typeof item === "object" && typeof item.name === "string"
+    );
+    const names = mapping.length
+      ? mapping.map((item) => item.name)
+      : array(sync?.secret_names).filter((name) => typeof name === "string");
+    const availableNames = new Set(
+      array(sync?.available_secret_names).filter((name) => typeof name === "string")
+    );
+    const missingNames = new Set(
+      array(sync?.missing_secret_names).filter((name) => typeof name === "string")
+    );
+    const lastSync = sync?.last_sync && typeof sync.last_sync === "object" ? sync.last_sync : null;
+    const lastStatus = String((lastSync && lastSync.status) || "");
+    const isSyncedState = ["synced", "partial"].includes(String(sync?.state || sync?.status || ""));
+    const written = new Set(
+      array(lastSync?.written_secret_names).filter((name) => typeof name === "string")
+    );
+    return names.map((name) => {
+      const entry = mapping.find((item) => item.name === name) || null;
+      const available =
+        entry && typeof entry.available === "boolean"
+          ? entry.available
+          : availableNames.has(name) && !missingNames.has(name);
+      const missing = !available || missingNames.has(name);
+      const source = entry ? environmentSecretSourceText(entry.source) : "本地";
+      const reason = entry ? environmentSecretReasonText(entry.reason) : "缺失或不可用";
+      let status = "available";
+      let label = "可用";
+      let tone = "skip";
+      let detail = `来源：${source}`;
+      if (missing) {
+        status = "missing";
+        label = "缺失";
+        tone = "warn";
+        detail = `来源：${source} · 原因：${reason}`;
+      } else if (isSyncedState && written.has(name)) {
+        status = "synced";
+        label = "已同步";
+        tone = "info";
+        detail = `来源：${source} · 最近一次同步已写入`;
+      }
+      return {
+        name,
+        status,
+        label,
+        tone,
+        detail,
+        hint: identitySecretHint(name),
+        lastStatus: lastStatus || "unknown",
+      };
+    });
+  }
+
+  function environmentActionText(action) {
+    const labels = {
+      create: "创建 admission 环境",
+      update: "更新 admission 环境设置",
+      unchanged: "环境设置保持不变",
+    };
+    return labels[String(action || "")] || "状态未知";
+  }
+
+  function branchPolicyActionText(action) {
+    const labels = {
+      update: "更新部署分支策略",
+      unchanged: "部署分支策略保持不变",
+    };
+    return labels[String(action || "")] || "状态未知";
+  }
+
+  function environmentSyncPreviewDrawer(repoId, document) {
+    const mapping = array(document.secret_mapping).filter(
+      (item) => item && typeof item === "object" && typeof item.name === "string"
+    );
+    const entryByName = new Map(mapping.map((item) => [item.name, item]));
+    const available = array(document.available_secrets).filter((name) => typeof name === "string");
+    const missing = array(document.missing_secrets).filter((name) => typeof name === "string");
+    const policies = document.branch_policies && typeof document.branch_policies === "object"
+      ? document.branch_policies
+      : {};
+    const add = array(policies.add).filter((name) => typeof name === "string");
+    const remove = array(policies.remove).filter((item) => item !== null && item !== undefined);
+    const missingRequired = missing.filter((name) => ENVIRONMENT_APP_SECRET_PATTERN.test(name));
+    const canConfirm = document.can_confirm === true && missingRequired.length === 0;
+    const missingReasons = missing.map((name) => {
+      const entry = entryByName.get(name);
+      return `${name}：${environmentSecretReasonText(entry ? entry.reason : "")}`;
+    });
+    const blockerTexts = [];
+    if (missingRequired.length) {
+      blockerTexts.push(`缺少必需的 App 环境密钥：${missingRequired.join("、")}。`);
+    }
+    if (!canConfirm && !blockerTexts.length) {
+      blockerTexts.push("同步前置条件未满足；确认按钮已禁用，不会写入任何内容。");
+    }
+    const token = typeof document.preview_token === "string" ? document.preview_token : "";
+    const confirm = el("button", {
+      id: "environment-sync-confirm",
+      class: "btn btn-primary",
+      type: "button",
+      text: "确认同步 admission 环境与密钥",
+      disabled: canConfirm ? null : "disabled",
+      attrs: { "aria-disabled": canConfirm ? "false" : "true" },
+      onclick: canConfirm
+        ? () => confirmEnvironmentSync(repoId, token, confirm)
+        : null,
+    });
+    openDrawer("预览 admission 环境与密钥同步", [
+      notice(
+        "预览只读，确认后才会写入",
+        "确认会写入 admission 环境与当前本地可用的映射 secret；浏览器不会看到或提交 secret 值，也不会声称 verified、protected 或 R2 已启用。",
+        "warn"
+      ),
+      drawerSection(
+        "同步计划",
+        kv([
+          ["仓库", el("code", { text: String(document.repository || "未解析") })],
+          ["环境", el("code", { text: String(document.environment || "admission") })],
+          ["部署分支", el("code", { text: String(document.deployment_branch || "未读取") })],
+          ["环境动作", environmentActionText(document.environment_action)],
+          ["分支策略动作", branchPolicyActionText(policies.action)],
+          [
+            "分支策略",
+            `当前 ${array(policies.current).length} 条 · 新增 ${add.length} 条 · 移除 ${remove.length} 条`,
+          ],
+          ["将写入 secret", `${available.length} 个（只涉及名称，不显示值）`],
+          ["缺失 secret", `${missing.length} 个（不会编造）`],
+        ])
+      ),
+      drawerSection(
+        "将写入的 secret 名称",
+        available.length
+          ? el(
+              "div",
+              { class: "identity-secret-list environment-sync-preview-secrets" },
+              ...available.map((name) =>
+                el("span", { class: "identity-secret-name", text: name })
+              )
+            )
+          : el("p", { class: "muted small", text: "无可用 secret；不会编造或写入空值。" })
+      ),
+      drawerSection(
+        "缺失的 secret（不会编造）",
+        missing.length
+          ? el(
+              "ul",
+              { class: "environment-sync-missing-list" },
+              ...missingReasons.map((line) => el("li", { class: "small", text: line }))
+            )
+          : el("p", { class: "muted small", text: "无缺失。" })
+      ),
+      blockerTexts.length
+        ? notice(
+            "确认前仍有阻塞",
+            blockerTexts.join(" "),
+            "danger"
+          )
+        : null,
+      drawerSection(
+        "确认同步",
+        el("p", {
+          class: "small",
+          text: `确认令牌只对本次预览的仓库、分支与计划有效，截止 ${formatTime(document.preview_expires_at)}。页面不会显示或接收令牌值，也不会声称分支保护或 R2 已启用。`,
+        }),
+        confirm
+      ),
+    ]);
+  }
+
+  function preserveIdentityStepRoute(repoId) {
+    try {
+      history.replaceState(null, "", `#/r/${repoId}/setup?step=identity`);
+    } catch {
+      return;
+    }
+  }
+
+  async function previewEnvironmentSync(repoId, button) {
+    const original = button ? button.textContent : "";
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "正在预览…";
+    }
+    try {
+      const document = await apiRequest(`/api/v1/repos/${repoId}/identity/environment/sync`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preview: true }),
+      });
+      state.environmentSyncAuth[repoId] = {
+        status: "available",
+        detail: "本机 GitHub CLI 预览检查成功；浏览器不会读取或显示令牌。",
+      };
+      delete state.environmentSyncErrors[repoId];
+      updateEnvironmentSyncAuthNode(repoId);
+      if (!document || typeof document.preview_token !== "string" || !document.preview_token) {
+        const message = "预览未返回确认令牌；未写入任何内容，请重试。";
+        state.environmentSyncErrors[repoId] = message;
+        toast(message);
+        preserveIdentityStepRoute(repoId);
+      await refreshCurrent();
+        return;
+      }
+      environmentSyncPreviewDrawer(repoId, document);
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法预览环境同步");
+        return;
+      }
+      const message = environmentSyncErrorText(error);
+      state.environmentSyncErrors[repoId] = message;
+      if (environmentSyncAuthFailure(error)) {
+        state.environmentSyncAuth[repoId] = { status: "unavailable", detail: message };
+        updateEnvironmentSyncAuthNode(repoId);
+      }
+      toast(message);
+      preserveIdentityStepRoute(repoId);
+      await refreshCurrent();
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.textContent = original;
+      }
+    }
+  }
+
+  async function confirmEnvironmentSync(repoId, token, button) {
+    if (typeof token !== "string" || !token) {
+      const message = "需要先预览并取得确认令牌，再确认同步。";
+      state.environmentSyncErrors[repoId] = message;
+      closeDrawer();
+      toast(message);
+      preserveIdentityStepRoute(repoId);
+      await refreshCurrent();
+      return;
+    }
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "正在同步…";
+    }
+    try {
+      const document = await apiRequest(`/api/v1/repos/${repoId}/identity/environment/sync`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preview: false, preview_token: token }),
+      });
+      state.environmentSyncAuth[repoId] = {
+        status: "available",
+        detail: "本机 GitHub CLI 预览与同步检查成功；浏览器不会读取或显示令牌。",
+      };
+      delete state.environmentSyncErrors[repoId];
+      updateEnvironmentSyncAuthNode(repoId);
+      closeDrawer();
+      if (document && document.status === "partial") {
+        const missing = array(document.missing_secrets);
+        toast(
+          `部分同步完成；仍缺少 ${missing.length ? missing.join("、") : "部分 secret"}；不会编造缺失值，保护尚未验证。`
+        );
+      } else {
+        toast("admission 环境与映射 secret 已同步；保护尚未验证，请重新检查保护状态。");
+      }
+      preserveIdentityStepRoute(repoId);
+      await refreshCurrent();
+    } catch (error) {
+      if (isAuthError(error)) {
+        closeDrawer();
+        setFatalFromError(error, "无法确认环境同步");
+        return;
+      }
+      const message = environmentSyncErrorText(error);
+      state.environmentSyncErrors[repoId] = message;
+      if (environmentSyncAuthFailure(error)) {
+        state.environmentSyncAuth[repoId] = { status: "unavailable", detail: message };
+        updateEnvironmentSyncAuthNode(repoId);
+      }
+      closeDrawer();
+      toast(message);
+      preserveIdentityStepRoute(repoId);
+      await refreshCurrent();
+    }
+  }
+
+  function environmentSyncPanel(environment, index, repoId) {
+    const env = environment || {};
+    const sync = env.sync && typeof env.sync === "object" ? env.sync : {};
+    const syncState = String(sync.state || sync.status || "unknown");
+    const meta = environmentSyncMeta(sync);
+    const auth = environmentSyncAuthState(repoId, sync);
+    const blockers = environmentSyncBlockerTexts(sync);
+    const rows = environmentSyncSecretRows(sync);
+    const availableCount = rows.filter((item) => item.status !== "missing").length;
+    const missingCount = rows.filter((item) => item.status === "missing").length;
+    const lastSync = sync.last_sync && typeof sync.last_sync === "object" ? sync.last_sync : null;
+    const lastStatusLabel = environmentSyncMeta({ state: lastSync ? lastSync.status : "" }).label;
+    const errorMessage = repoId ? state.environmentSyncErrors[repoId] || "" : "";
+    const canPreview = sync.available === true && sync.can_preview === true;
+    const previewButton = el("button", {
+      id: "environment-sync-preview",
+      class: "btn btn-ghost btn-small",
+      type: "button",
+      text: "预览环境同步",
+      disabled: canPreview ? null : "disabled",
+      attrs: { "aria-disabled": canPreview ? "false" : "true" },
+      onclick: canPreview ? () => previewEnvironmentSync(repoId, previewButton) : null,
+    });
+    const children = [
+      el(
+        "div",
+        { class: "identity-sync-head" },
+        el("h4", { id: `environment-sync-title-${index}`, text: "admission 环境密钥同步" }),
+        badge(meta.label, meta.tone)
+      ),
+      el("p", {
+        class: "identity-status-line",
+        text:
+          sync.available === true && rows.length
+            ? `本地可用 ${availableCount}/${rows.length || 10} 个映射 secret，缺失 ${missingCount} 个。` +
+              "浏览器只显示名称与可用状态，不接收或显示 secret 值。"
+            : sync.available === true
+              ? "尚无法读取映射 secret 状态；请先处理上方阻塞项。浏览器不接收或显示 secret 值。"
+              : "仅 GitHub 仓库可显示 admission 环境映射 secret 状态；浏览器不接收或显示 secret 值。",
+      }),
+      el(
+        "div",
+        { class: "identity-sync-auth", id: "environment-sync-auth" },
+        el("span", { class: "muted small", text: "本机 GitHub CLI 认证" }),
+        badge(auth.label, auth.tone),
+        el("span", { class: "muted small", text: auth.detail })
+      ),
+    ];
+    if (lastSync) {
+      children.push(
+        el("p", {
+          class: "small muted",
+          text: `最近同步：${formatTime(lastSync.recorded_at)} · ${lastStatusLabel} · 不声称受保护或已验证`,
+        })
+      );
+    }
+    if (errorMessage) {
+      children.push(
+        el(
+          "div",
+          { class: "notice notice-danger", attrs: { role: "alert" } },
+          el("strong", { text: "环境同步操作未完成" }),
+          el("div", { text: errorMessage })
+        )
+      );
+    }
+    for (const message of blockers) {
+      children.push(notice("同步前需要处理", message, "warn"));
+    }
+    if (rows.length) {
+      children.push(
+        el(
+          "ul",
+          { class: "identity-sync-secret-list" },
+          ...rows.map((item) =>
+            el(
+              "li",
+              {
+                class: "identity-sync-secret",
+                dataset: { secretName: item.name, secretStatus: item.status },
+              },
+              el(
+                "div",
+                { class: "identity-sync-secret-head" },
+                el("code", { class: "identity-secret-name", text: item.name }),
+                badge(item.label, item.tone)
+              ),
+              el("span", { class: "muted small", text: item.hint }),
+              el("span", { class: "muted small", text: item.detail })
+            )
+          )
+        )
+      );
+    }
+    children.push(
+      el("p", {
+        class: "small muted",
+        text: "同步只写入 admission 环境与当前本地可用的映射 secret，不会编造缺失值，也不会声称分支保护、verified 或 R2 已启用；完成后仍需重新检查保护状态。",
+      }),
+      el(
+        "div",
+        { class: "identity-card-actions identity-sync-actions" },
+        previewButton
+      ),
+      el("p", {
+        class: "muted small",
+        text: "先预览再确认；确认令牌只保存在本次页面交互中，不会显示或写入页面文本。",
+      })
+    );
+    return el(
+      "div",
+      {
+        class: "identity-sync-panel",
+        id: `environment-sync-${index}`,
+        attrs: { "aria-labelledby": `environment-sync-title-${index}` },
+        dataset: { environmentSyncState: syncState },
+      },
+      ...children
+    );
+  }
+
+  function identityEnvironmentCard(environment, index, repoId = "") {
     const env = environment || {};
     const status = String(env.status || "unverified");
     const statusLabel =
@@ -5927,6 +7195,7 @@
     if (status === "blocked" && env.check_detail) {
       children.push(notice("环境检查未通过", String(env.check_detail), "danger"));
     }
+    children.push(environmentSyncPanel(env, index, repoId));
     if (secretNames.length) {
       children.push(
         el(
@@ -5951,7 +7220,7 @@
     children.push(
       el("p", {
         class: "small muted",
-        text: "环境名固定为 admission，Deployment branch 只允许 main，管理员不能绕过；secret 值只在终端或 GitHub 设置中处理。",
+        text: "环境名固定为 admission，Deployment branch 只允许 main，管理员不能绕过；secret 值只在后端本机 SecretStore 与 GitHub 之间处理，浏览器不接收或显示 secret 值。",
       })
     );
     const done = status === "verified";
@@ -5959,7 +7228,7 @@
       id: "identity-environment",
       index,
       title: "admission 环境",
-      purpose: "限制保护分支和凭据使用范围；环境由操作员在 GitHub 配置，本页只检查状态。",
+      purpose: "限制保护分支和凭据使用范围；可在本页预览并确认同步 admission 环境与映射 secret，本页只检查状态，不声称保护已生效。",
       card: { status: status === "verified" ? "verified" : "unverified", role: "environment" },
       done,
       statusLabel: done ? "已完成" : statusLabel,
@@ -6810,7 +8079,7 @@
         el(
           "ol",
           { class: "identity-sequence", attrs: { start: String(cards.length + 1) } },
-          identityEnvironmentCard(identity.environment, cards.length + 1),
+          identityEnvironmentCard(identity.environment, cards.length + 1, document.repo?.repo_id),
           identityReviewersCard(identity.reviewers, cards.length + 2, document)
         )
       )
@@ -6874,7 +8143,7 @@
           el("strong", { text: "下一步：预览并生成接入配置" }),
           el("p", {
             text: placeholderPending
-              ? "仍有模板占位或配置检查未通过：预览仍会展示将生成的接入配置，但生成不会替换占位符。必须先按上方“配置检查”处理占位并绑定 CI/runner，之后才会进入 R2/真实保护。"
+              ? "仍有模板占位或配置检查未通过：预览仍会展示将生成的接入配置，但生成不会替换占位符。必须先按上方“配置检查”处理占位并完成 CI 绑定，之后才会进入 R2/真实保护。"
               : "先确认上方保护分支和自动验证配置；预览不会写入文件，确认后才生成接入配置。" +
                 "下方“可选候选生成”不是当前步骤，可以先忽略。",
           }),
@@ -6994,6 +8263,9 @@
       selected.id === "prepare" ? verificationConfigCard(setupVerificationDocument(document)) : null,
       nextActionPanel,
       selected.id === "prepare" ? ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document)) : null,
+      selected.id === "prepare"
+        ? ciBindingCard(state.ciBindingByRepo[repo.repo_id] || null, document)
+        : null,
       selected.id === "identity"
         ? identityWizard(document)
         : el(
@@ -7143,7 +8415,7 @@
       ? [
           notice(
             "模板占位未解决，仍可预览将生成的配置",
-            "生成接入配置不会替换 profiles/change-harness.json 或 root/ 中的占位符；必须在 R2/真实保护前按“配置检查”解决模板占位并绑定 CI/runner。",
+            "生成接入配置不会替换 profiles/change-harness.json 或 root/ 中的占位符；必须在 R2/真实保护前按“配置检查”解决模板占位并完成 CI 绑定。",
             "warn"
           ),
           drawerSection(
@@ -7208,7 +8480,7 @@
         ),
         drawerSection(
           "后续还需要",
-          el("p", { class: "small", text: "绑定 CI/runner → 配置 reviewer → root 签名 → ruleset/canary。" })
+          el("p", { class: "small", text: "完成 CI 绑定 → 配置 reviewer → root 签名 → ruleset/canary。" })
         ),
         el("p", { class: "muted small", text: "确认只对本次预览有效；返回修改后需要重新预览。" }),
         el("div", { class: "actions" },
@@ -8639,11 +9911,13 @@
         };
         renderDetectionLoading(fallbackRepo);
         try {
-          const [document, ciGuidance] = await Promise.all([
+          const [document, ciGuidance, ciBinding] = await Promise.all([
             apiRequest(`/api/v1/repos/${parsed.repoId}/detection`),
             optionalApi(`/api/v1/repos/${parsed.repoId}/ci-guidance`),
+            optionalApi(`/api/v1/repos/${parsed.repoId}/ci-binding`),
           ]);
           if (sequence !== state.routeSeq) return;
+          state.ciBindingByRepo[parsed.repoId] = ciBinding;
           renderDetection(document, fallbackRepo, ciGuidance);
         } catch (error) {
           if (sequence !== state.routeSeq) return;
@@ -8654,17 +9928,19 @@
         state.setupStep = ["prepare", "identity", "root", "verify"].includes(parsed.step)
           ? parsed.step
           : null;
-        const [document, adoption, detection, ciGuidance] = await Promise.all([
+        const [document, adoption, detection, ciGuidance, ciBinding] = await Promise.all([
           apiRequest(`/api/v1/repos/${parsed.repoId}/setup`),
           optionalApi(`/api/v1/repos/${parsed.repoId}/adoption`),
           optionalApi(`/api/v1/repos/${parsed.repoId}/detection`),
           optionalApi(`/api/v1/repos/${parsed.repoId}/ci-guidance`),
+          optionalApi(`/api/v1/repos/${parsed.repoId}/ci-binding`),
         ]);
         if (sequence !== state.routeSeq) return;
         state.setupAdoption = adoption;
         state.setupDetection =
           detection && detection.schema === DETECTION_SCHEMA ? detection : null;
         state.setupCiGuidance = ciGuidance;
+        state.ciBindingByRepo[parsed.repoId] = ciBinding;
         renderSetup(document, adoption);
       } else if (parsed.area === "evidence") {
         const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/evidence`);

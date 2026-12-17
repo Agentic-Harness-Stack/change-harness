@@ -267,6 +267,9 @@ fixture 仓库与临时 workspace registry，只用于观察布局与真实文�
 交给终端/文档，并明确“预览后再写入”。准备阶段同时显示只读的“验证配置（自动）”
 与“CI 验证”卡片：验证要求来自检测结果，不要求用户重新确认 profile、命令或
 checks；CI 验证只读取 `GET /api/v1/repos/{id}/ci-guidance`，不写仓库或修改保护。
+“CI 绑定与观测”卡片只读 `GET /api/v1/repos/{id}/ci-binding`，绑定使用
+`POST /api/v1/repos/{id}/actions/ci-binding` 的预览令牌流程；只写仓库外本地非 secret
+绑定状态，不修改仓库、不启用保护或 required checks、不声称检查成功。
 
 ### 3.2 进入 / 离开
 
@@ -283,9 +286,10 @@ checks；CI 验证只读取 `GET /api/v1/repos/{id}/ci-guidance`，不写仓库�
 3. 安全边界 notice（info）：明确 UI 可写/不可写。
 4. `已有配置`（可选）：复用 / 需修复 / 需人工。
 5. `保护分支`（准备阶段可写时）：唯一“保护分支（base branch）”输入；预填配置/检测/default；可选候选区只显示同一个值。
-6. `验证配置（自动）`：只读自动摘要；显示运行时/版本、依赖管理与锁文件、test/build/static 命令、CI 矩阵/检查、要求状态与“执行环境：尚未绑定 runner”；行内标注已知来源（pyproject / CI / config / 默认），来源与 digest 收进默认折叠的“高级详情”。卡片内始终展示“配置检查”区：逐条列出 `verification.missing`、占位命令、`change_harness.template_issues` 与未绑定 runner，并提供“使用检测到的 CI 命令”（预览/复制建议并说明应用位置，不写仓库）、“绑定现有 CI/runner”、“重新检查”。
+6. `验证配置（自动）`：只读自动摘要；显示运行时/版本、依赖管理与锁文件、test/build/static 命令、CI 矩阵/检查、要求状态与“执行环境：尚未绑定 runner”；行内标注已知来源（pyproject / CI / config / 默认），来源与 digest 收进默认折叠的“高级详情”。卡片内始终展示“配置检查”区：逐条列出 `verification.missing`、占位命令、`change_harness.template_issues` 与未绑定 runner，并提供“使用检测到的 CI 命令”（预览/复制建议并说明应用位置，不写仓库）、“配置 CI 绑定”（聚焦到同页 CI 绑定卡片）、“重新检查”。
 6. `验证配置（自动）`：只读自动摘要；显示运行时/版本、依赖管理与锁文件、test/build/static 命令、CI 矩阵/检查、要求状态与“执行环境：尚未绑定 runner”；行内标注已知来源（pyproject / CI / config / 默认），来源与 digest 收进默认折叠的“高级详情”。
 6b. `CI 验证`：只读摘要；已有 CI 列出检查并标记“待绑定/已有候选”，未发现 CI 显示“未发现 CI”与“生成推荐验证工作流 / 使用外部 CI / 稍后配置”，unsupported（Gerrit）只引导外部 CI 且无生成按钮；候选预览抽屉展示路径、完整 YAML、前置条件、要求与“预览不会写入任何文件”；仅 `write_supported` true 且后端提供写入动作时显示写入按钮；不新增 root/reviewer/密钥或第二 branch 输入。
+6c. `CI 绑定与观测`：检测与准备阶段复用卡片；显示精确 repo/保护分支/本地 HEAD/观测 head SHA、候选检查（本地检测，非观测证据）、绑定目标/期望检查名、已观测检查与缺失检查、认证/传输状态（未验证/等待/拒绝/已调用/错误）及平台支持；动作“检查状态”“预览绑定→确认绑定”“观测检查运行/重试观测”；无支持传输、无候选或状态无效时隐藏绑定并给出中文阻塞；Errors 中文，不显示原始 reason code；无 auth 时停留在等待 GitHub 认证，绝不声称已观测/通过/保护；观测成功也仅代表该 head SHA 的 check-run。
 7. `四阶段`：四个可折叠 section；每个 phase 头部有编号、标题、状态；body 内是 task。
 8. `Reviewer 公钥与席位` 卡片：assurance 选择（默认 triple 3 席；dual 2 个自动席位 Kilo / WorkBuddy）、席位字段、公钥输入/文件、预览/确认写入；dual 下 C0 明确受阻。
 9. `R3 就绪` 卡片：离线预检 blockers + fix。
@@ -332,7 +336,11 @@ Step 2 不再渲染扁平 task list，而是渲染 `identity` 数据驱动的顺
    `checks: read`（无 `checks:write`），独立 secret 引用。
 3. **admission 环境**：与身份创建分组；打开 GitHub environment settings/docs，只读
    checklist：Deployment branch 只允许 `main`、无 admin bypass、10 个
-   `CHANGE_HARNESS_*` environment secrets；本地只按保护快照显示已验证/未验证/检查失败。
+   `CHANGE_HARNESS_*` environment secrets；同步面板显示每个 secret 名称的可用/缺失/已同步、
+   本机 GitHub CLI 认证（预览时检查/可用/不可用）与阻塞项；先“预览环境同步”再在抽屉
+   “确认同步 admission 环境与密钥”，令牌只保存在本次交互中、不显示 secret 值、不新增
+   branch 输入；确认后幂等重跑并显示 no-protection 提示；本地保护状态仍只按保护快照
+   显示已验证/未验证/检查失败，不因同步成功改称已保护。
 4. **Reviewer 公钥与席位**：提供 assurance/席位数选择（默认 triple 3 席；dual 2 个自动
    评审席 Kilo / WorkBuddy；single 未支持，若未来支持也仅限 R1/pilot 不用于 R2）；
    每席显示公钥状态（`公钥已导入` / `公钥未导入`）、状态、错误、缺失/测试反馈；
@@ -379,6 +387,8 @@ GitHub 路径限制与事实：
 | 验证配置 | `自动检测` / `配置未完成` / `不兼容` / `本地未托管` | 自动检测为命令已识别；配置未完成表示“配置检查”存在具体阻塞项（占位命令、模板占位或未绑定 runner）；不兼容表示 runner 不匹配；本地未托管表示无 remote；均不声称保护 |
 | 验证配置 | `自动检测` / `需补充` / `不兼容` / `本地未托管` | 自动检测为正常，需补充表示缺 test/build/runner 信息，不兼容表示 runner 不匹配，本地未托管表示无 remote；均不声称保护 |
 | CI 验证 | `已有 CI`+`待绑定`/`已有候选` / `未发现 CI` / `不支持自动生成` / `暂不可用` | 只列检测结果，不声称通过或保护；无测试命令时提示“可先 R0/shadow，R2 不启用”且不提供验证工作流；Gerrit 无生成按钮；预览不写入，写入门控见候选 `write_supported` 与后端动作 |
+| CI 绑定与观测 | `未绑定` / `已绑定，待观测` / `等待 GitHub 认证` / `已观测到检查成功` / `观测不匹配` / `观测失败` / `暂不可用` | 候选与观测分离；认证/传输与精确 head SHA；无支持 host/无候选隐藏绑定并显示中文阻塞；无 auth 不声称观测/通过；观测成功不代表保护或 R2 |
+| admission 环境同步 | `本地可用，待同步` / `已同步` / `部分同步` / `缺少必需 App 密钥` / `同步受阻` / `不可同步` | 只显示 secret 名称与状态；本机 gh 认证预览时检查；缺失必需 App 密钥禁用确认；始终不声称 protected/verified/R2 |
 | scaffold | 预览成功 / 预览失败 / 确认成功 / token 过期 / 无 token / 写失败 | 预览列表 + 二次确认；错误内联 |
 | identity app | `missing` / `template` / `registered` / `consent_pending` / `created` / `installed` / `verified` / `error` | 带 host 来源的卡片；`template` 必须显示 `模板占位，未安装/未验证`；placeholder 不计入 registered；只有 `verified` 可标已验证 |
 | identity host | `github` / `gitlab` / `gerrit` / `unknown` | GitHub 两主行动；GitLab 指南；Gerrit unsupported；unknown 只给 blocker |
@@ -422,7 +432,8 @@ GitHub 路径限制与事实：
 | 身份秘密交接 | `私钥只在 GitHub 创建/回调时写入本地 SecretStore 引用，绝不进入浏览器、页面响应或 root/apps.yaml。` / `浏览器不会要求你粘贴私钥。` / `需要写入 admission 环境 secret 名称：…` | 只显示引用与名称 |
 | 固定权限 | `固定角色权限（只读）：发布裁决：写 · 读内容：只读 · …` | 无权限表输入 |
 | 非 GitHub 身份 | `GitLab 使用独立 bot / service account 与受保护变量` / `Gerrit 尚不支持自动创建身份` / `未检测到受支持的托管平台` | 无伪造 GitHub App/安装按钮 |
-| admission 环境 | `admission 环境` / `Deployment branch 只允许 main` / `管理员不能绕过（no admin bypass）` / `写入 10 个 CHANGE_HARNESS_* environment secrets` | 只读 checklist，不属于身份创建 |
+| admission 环境 | `admission 环境` / `Deployment branch 只允许 main` / `管理员不能绕过（no admin bypass）` / `写入 10 个 CHANGE_HARNESS_* environment secrets` / `预览环境同步` / `确认同步 admission 环境与密钥` | checklist + 同步面板；不属于身份创建；不显示 secret 值，不声称保护/R2 |
+| CI 绑定文案 | `CI 绑定与观测` / `候选检查（本地检测，非观测证据）` / `已观测检查` / `检查状态` / `预览绑定` / `确认绑定` / `观测检查运行` / `配置 CI 绑定` | 不推断检查名；错误中文；代表性 caveat“不代表分支保护、R2 或合并授权” |
 | Reviewer 身份 | `Reviewer 公钥与席位` / `默认 triple（3 个独立评审席）；可选择 dual（2 个自动评审席，R2 最低 2 席 / 2-of-2）。C0 在 dual 模式下受阻。` / `公钥已导入` / `公钥未导入` / `待公钥` / `待测试` | 明确席位/dual/C0 限制，不声称保护生效 |
 | Root 任务 | `完成 root 签名与验证` | 离线 ceremony |
 | 验证任务 | `启用 required check` / `正 canary 合并` / `反 canary 拒绝` / `生成保护快照` | — |

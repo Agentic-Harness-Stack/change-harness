@@ -3293,3 +3293,159 @@ td code {
 .identity-github-guide li {
   margin: 4px 0;
 }
+
+.ci-binding-summary {
+  margin-top: 6px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.ci-binding-card code,
+.ci-binding-sha,
+.identity-sync-panel code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ci-binding-auth {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.ci-binding-candidates {
+  min-width: 0;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.ci-binding-candidates h5 {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+}
+
+.ci-binding-candidate-list,
+.ci-binding-observed-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ci-binding-candidate {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.ci-binding-candidate-head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.ci-binding-observed-list {
+  gap: 3px;
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+
+.ci-binding-actions {
+  margin-top: 12px;
+}
+
+.ci-binding-caveat {
+  margin-top: 10px;
+}
+
+.identity-sync-panel {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.identity-sync-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.identity-sync-head h4 {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.identity-sync-auth {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.identity-sync-secret-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.identity-sync-secret {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.identity-sync-secret-head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.identity-sync-panel .notice {
+  margin: 0;
+}
+
+.environment-sync-missing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 18px;
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
