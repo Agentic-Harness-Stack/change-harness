@@ -7213,7 +7213,7 @@
                 { class: "identity-secret-list" },
                 el("p", {
                   class: "small",
-                  text: "创建并安装完成后，在 GitHub → Settings → Environments → admission → Secrets 中添加：",
+                  text: "两个 App 都安装完成后，在下方“admission 环境”卡片中预览并同步凭据；不需要在这里手填 secret，也不要粘贴私钥。",
                 }),
                 ...secretNames.map((name) =>
                   el(

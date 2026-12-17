@@ -1612,6 +1612,35 @@ def build_setup_identity(
             ),
         }
         cards.append(card)
+    if host == "github":
+        status_by_role = {str(card.get("role")): str(card.get("status")) for card in cards}
+        complete = {"installed", "verified"}
+        both_installed = all(
+            status_by_role.get(role) in complete for role in APP_ROLES
+        )
+        if not both_installed:
+            for card in cards:
+                role = str(card.get("role"))
+                if card.get("status") not in complete:
+                    continue
+                missing = next(
+                    (
+                        other
+                        for other in APP_ROLES
+                        if other != role and status_by_role.get(other) not in complete
+                    ),
+                    None,
+                )
+                if missing is not None:
+                    card["next_action"] = {
+                        "kind": "anchor",
+                        "label": (
+                            "下一步：创建合并身份"
+                            if missing == "merger"
+                            else "下一步：创建准入身份"
+                        ),
+                        "target": f"identity-app-{missing}",
+                    }
     registered = sum(1 for card in cards if card["local_status"] == "registered")
     environment_check = (protection.get("checks") or {}).get("environment")
     environment_status = "skip"
