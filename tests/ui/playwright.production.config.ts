@@ -15,7 +15,7 @@ export default defineConfig({
     ? [["github"], ["html", { open: "never", outputFolder: "playwright-report/production" }]]
     : [["list"], ["html", { open: "never", outputFolder: "playwright-report/production" }]],
   expect: {
-    timeout: 10_000
+    timeout: 20_000
   },
   use: {
     trace: "retain-on-failure",

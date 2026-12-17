@@ -156,10 +156,19 @@ test.describe("GitHub identity wizard", () => {
 
     let consentUrl = "";
     let installUrl = "";
+    let manifest: { default_permissions?: Record<string, string> } | undefined;
     await context.route("https://github.com/**", async (route) => {
-      const url = route.request().url();
+      const request = route.request();
+      const url = request.url();
       if (url.includes("/installations/new")) installUrl = url;
       else consentUrl = url;
+      if (request.method() === "POST") {
+        const form = new URLSearchParams(request.postData() ?? "");
+        const raw = form.get("manifest");
+        if (raw) {
+          manifest = JSON.parse(raw) as { default_permissions?: Record<string, string> };
+        }
+      }
       await route.fulfill({
         status: 200,
         contentType: "text/html",
@@ -175,10 +184,7 @@ test.describe("GitHub identity wizard", () => {
     const consent = new URL(consentUrl);
     const state = consent.searchParams.get("state") ?? "";
     expect(state.length).toBeGreaterThan(20);
-    const manifest = JSON.parse(consent.searchParams.get("manifest") ?? "{}") as {
-      default_permissions?: Record<string, string>;
-    };
-    expect(manifest.default_permissions).toEqual({
+    await expect.poll(() => manifest?.default_permissions).toEqual({
       checks: "write",
       contents: "read",
       metadata: "read",
@@ -255,6 +261,7 @@ test.describe("GitHub identity wizard", () => {
     });
     expect(installed.status()).toBe(302);
 
+    await page.goto("about:blank");
     await gotoLocalConsole(page, fixture.ready.url);
     await openIdentityFromConsole(page);
     await expect(adjudicator.locator(".status-pill")).toHaveText("已安装，未验证权限");
@@ -263,7 +270,7 @@ test.describe("GitHub identity wizard", () => {
     await expect(page.locator(".step-panel").getByText("已受保护", { exact: true })).toHaveCount(0);
     await expect(page.locator(".step-panel").getByText("保护已生效", { exact: true })).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "下一步：配置 admission 环境", exact: true })
+      page.getByRole("button", { name: "下一步：创建合并身份", exact: true })
     ).toBeVisible();
     const installedApps = readFileSync(
       path.join(fixtureValue<string>(fixture, "root"), "root", "apps.yaml"),

@@ -29,9 +29,11 @@ test.describe("real local console with an empty repository", () => {
     const view = page.locator("#view");
     await expect(view.locator(".hero h2")).toHaveText("这个仓库尚未受保护");
     await expect(view.locator(".hero")).toContainText(
-      "该仓库尚未接入 Change Harness。接入以影子模式开始，不会阻止合并。"
+      "先创建并安装 adjudicator 和 merger 两个独立身份；缺一个都不能进入环境同步。"
     );
-    await expect(view.getByRole("button", { name: "开始接入", exact: true })).toBeVisible();
+    await expect(
+      view.getByRole("button", { name: "下一步：完成 App 身份创建与安装", exact: true })
+    ).toBeVisible();
     await expect(view.locator(".blocker-list > li")).toHaveCount(3);
   });
 
