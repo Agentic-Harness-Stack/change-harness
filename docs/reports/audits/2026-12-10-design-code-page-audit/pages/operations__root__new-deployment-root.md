@@ -50,3 +50,67 @@ Code verifier: Kilo (wave2-2, same session; commands re-run read-only)
 - `repair_target`: both (doc commands; root/trust-policy signing/verification tooling).
 - `owner_decision`: yes for the root owner: decide whether the 2-of-3 trust-policy step requires a new threshold verifier or a documented manual cosign procedure, and approve the C0 ceremony only after that and the RootManifest tooling are ready.
 - Next action: doc owner changes `root/trustees.a/b/c.pub` to the actual `trustees.<name>.pub` outputs and changes the validation command to `root/trustees.2of3.yaml` (with the candidate-first workflow); implementation/root owner adds threshold trust-policy verification or a manual two-signature procedure to §4/§5. No source or ledger edits from this report.
+
+## Post-merge revalidation 2026-12-17
+
+Basis: current main `5d98d0fd` in `/tmp/kilo/ch-wave3`; re-read the page,
+`root-continuity.md`, `root/trustees.yaml`, `root/trust-policy.json`,
+`root_2of3_setup.py`, `root_trustees_validator.py`, `root_sign_policy.ps1`,
+`trust_policy.py`, `c0_approval.py`, and `verify.py`; ran `root_state_audit.py`
+(`historical-root-no-active-signer`, solo/1-of-1, `R0-only-preview / R0`,
+`c0.lock: False`, `signer-available: False`), ran the validator on current
+`root/trustees.yaml` (exit 1: mode, threshold, exactly-3 errors), and ran
+targeted unit tests (helper/validator/C0 approval/setup/demo: 34 OK). No
+source/doc/ledger edits.
+
+### Fixed claims
+
+- No base contradiction is fixed; the page is unchanged since the audit base.
+  C01-C05, C07, C08, C10, C11, C13, and C15 remain verified/target as reported.
+- C11 RootManifest gap remains real: grep finds no RootManifest implementation in
+  `src/` or `scripts/`; `root_sign.py` signs documents, not a RootManifest.
+
+### Remaining contradictions
+
+- `C06` still contradicted: `root_2of3_setup.py:89` uses
+  `public_names = [f"trustees.{name}.pub" ...]`; the shown
+  `--trustee alice --trustee bob --trustee carol` writes
+  `root/trustees.alice.pub` etc., not `root/trustees.a/b/c.pub`
+  (`new-deployment-root.md:44-47`). The contract test confirms
+  `root/trustees.alice.pub` (`test_root_2of3_setup.py:54`).
+- `C09` still contradicted: the doc's pre-commit command
+  `root_trustees_validator.py --trustees root/trustees.yaml --repo .`
+  (`new-deployment-root.md:71-74`) fails on the current solo/1
+  `root/trustees.yaml:2-3` (observed errors: mode, threshold, exactly 3); the
+  helper writes candidate `root/trustees.2of3.yaml`
+  (`root_2of3_setup.py:74,133`). Validate the candidate/copy to
+  `root/trustees.yaml` only in the C0 change.
+- `C12` still contradicted: the doc requires signing `root/trust-policy.json`
+  with two distinct trustees and verifying both (`:98-99`), but
+  `root_sign_policy.ps1:54-57` signs/verifies with one key;
+  `trust_policy.py:2492-2494` rejects multiple top-level signatures and
+  `:2778-2789` accepts any valid DSSE signature, with no 2-of-3 threshold. No
+  manual two-signature cosign procedure is stated as the required path.
+- C14 status: `verify.py:1618` has the target `c0_approval` policy branch and
+  durable `FileNonceStore` exists (`c0_approval.py:51-71`), but no shipped policy
+  enables `c0_approval`, `c0_delegation` remains (`verify.py:1630,1999`),
+  `root-approval.schema.json` is still v0.1 root-only, and the root is solo with
+  no active signer; all five C0-enable steps (`new-deployment-root.md:119-128`)
+  remain open.
+
+### Eligibility and owner decisions
+
+- Move from `blocked-decision` to `design-judged`: **no** — remaining includes
+  doc command contradictions, implementation gaps (threshold verification and
+  RootManifest), and root-owner decisions/authorization, not only
+  target/deferred.
+- Owner decisions: root owner chooses the threshold trust-policy verification
+  route (new threshold verifier vs documented manual two-signature cosign
+  procedure), approves the RootManifest tooling prerequisite, and authorizes the
+  C0 ceremony only after prerequisites; doc owner fixes helper filenames and the
+  validator candidate path.
+
+### Close verdict
+
+- `blocked-decision` (remains open): fix C06/C09, resolve C12/root-policy
+  verification, then root-owner decision; not eligible for design-judged close.

@@ -50,3 +50,27 @@ Code verifier: Kilo (wave2-2, same session; commands re-run read-only)
 - `repair_target`: doc (count) and none for the target design itself; implementation remains a P2 roadmap item.
 - `owner_decision`: yes for the five open decisions in §9 and for adopting the target manifest shape; no for the count fix beyond doc ownership.
 - Next action: doc owner changes "54 C0-S" to the current 60 (or removes the exact count and says "43/60 at the time of writing"); architecture owner takes the kernel boundary, hidden-oracle ownership, R2 lock location, threshold, and C0-S transaction questions into P2 review. No source or ledger edits from this report.
+
+## Post-merge revalidation 2026-12-17
+
+Target: `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98`. Page doc unchanged since base `08a96e85`.
+
+### Fixed claims
+- C08's "not wired" evidence is fixed: `src/change_harness/root/c0_approval.py:1-6` now says the verifier branch is wired into `verification/verify.py` behind policy opt-in; `verify.py:1618-1628,1875-1997` contains the `c0_approval` branch requiring a verified live binding and nonce store; `c0_approval.py:51-71` adds durable `FileNonceStore`. No shipped policy declares `c0_approval`, so the C0-C manifest/per-change approval remains not live.
+- Preview behavior re-verified: `c0_manifest_preview.py --json` yields 43 C0-C and 61 C0-S candidates, overlap `[]`, missing `[]`; `tests.contract.authority.test_c0_manifest_preview` 4 tests OK. C12's exclusions/actuator wording still matches the script. Target manifest/lock split still absent (`root/c0.lock`, `gate/r2.lock` absent; `root/gates.lock` monolith; root audit historical/no signer).
+
+### Remaining contradictions
+- `C13` is still stale, and now further: `c0-critical-manifest.md:200` says 43 C0-C / 54 C0-S; report already found 60, and HEAD yields **61** C0-S (43 C0-C holds, overlap/missing empty). Update to 43/61 or drop the exact count.
+- C08 target remains non-live: no `root/c0.lock`, no shipped `c0_approval` policy, admission `root-approval.schema.json` remains v0.1 root-only single-signature, and seat-registry digest binding is absent.
+- Section 9's five open decisions remain open (kernel boundary/entrypoint, hidden-oracle runner/image ownership, R2 lock location/update owner, root threshold/2-of-3 minimum, whether C0-S shares the C0-C manifest transaction).
+
+### Eligibility (`blocked-decision` -> `design-judged`)
+- Not eligible: the stale count contradiction remains and the five §9 owner/architecture decisions are open; D11-c0-design is still pending in the C0 design workstream.
+
+### Owner decisions
+- Architecture/owner must decide the five §9 items and adopt the target manifest shape; the count fix is doc-only.
+
+### Evidence
+- Preview command: `PYTHONPATH=src python3 tests/contract/authority/c0_manifest_preview.py --json` -> `counts={"c0_c": 43, "c0_s": 61}`, `overlap=[]`, `missing=[]`.
+- `PYTHONPATH=src python3 -m unittest tests.contract.authority.test_c0_manifest_preview -q` -> 4 tests OK.
+- 44-test C0/roles/guard run passes; `root_state_audit.py` still `historical-root-no-active-signer`; `root/` has no `c0.lock`.

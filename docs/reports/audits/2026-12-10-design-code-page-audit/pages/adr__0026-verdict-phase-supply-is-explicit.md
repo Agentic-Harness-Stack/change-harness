@@ -43,3 +43,27 @@ Code verifier: kilo (page-first audit)
 - `repair_target`: doc (status/paths/D8.3 table); implementation only if D8.4 is still wanted.
 - `owner_decision`: yes for D8.4 and the required-check premise; no for the verified shipped semantics.
 - Next action: update L7/L53/L109/L349 to the shipped collection-test state, replace 413b09e paths with current paths, and record D8.4 as intentionally open or schedule it.
+
+## Post-merge revalidation 2026-12-17
+
+Target: `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98`. Page doc unchanged since base `74b3f62`.
+
+### Fixed claims
+- None: no previously contradicted claim in this report is fixed at current main.
+
+### Remaining contradictions
+- `A02`/`A03`/`A15` remain: `docs/adr/0026-verdict-phase-supply-is-explicit.md:7,53,109,349` still say D8.3 was not implemented/absent while `:69-72` says the #561 collection test covers it. `tests/contract/ci/test_externally_satisfied_is_supplied.py` exists and the two CI contract modules pass at HEAD (41 tests OK).
+- `A09`/`A10` remain: old paths `tests/test_verification_externally_satisfied.py` and `src/change_harness/verification.py` are absent; current files are `tests/contract/ci/test_verification_externally_satisfied.py` and `src/change_harness/verification/verification.py`. `Makefile:36` runs `tests.contract.schemas.test_schemas`, not the prose's `tests.test_schemas`.
+- `A05` remains open: `.github/workflows/verdict.yml` has no read of the `ci` conclusion on the subject SHA; its `conclusion` reads are `workflow_run` gating and the root-approval upload-run lookup (`:466`), not a `ci` gate.
+- `A11` remains an external ruleset fact, not re-measured here; current docs still report only `test`/`test-311`/`ledger-integrity` required and no live verdict.
+
+### Eligibility (`blocked-decision` -> `design-judged`)
+- Not eligible: active doc contradictions remain and D8.4 still needs an owner implementation decision; remaining is not only target/deferred.
+
+### Owner decisions
+- Still open: whether to implement D8.4's pre-publish `ci` conclusion gate, and re-measure the required-check premise before relying on it. No owner decision is needed for the verified shipped profile/schema/loader semantics.
+
+### Evidence
+- `PYTHONPATH=src python3 -m unittest tests.contract.ci.test_externally_satisfied_is_supplied tests.contract.ci.test_verification_externally_satisfied -q` -> 41 tests OK.
+- `grep -n "conclusion" .github/workflows/verdict.yml` -> workflow_run/upload-run reads only; no `ci` conclusion read.
+- `profiles/change-harness.json:56-59` remains `externally_satisfied: ["docs"]`, `autonomy_ceiling: "R3"`; `spec/admission/schemas/verification-profile.schema.json` unchanged.

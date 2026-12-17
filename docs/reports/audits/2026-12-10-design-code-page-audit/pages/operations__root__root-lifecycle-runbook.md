@@ -84,3 +84,27 @@ which are not accepted as v0.1 authority.
 - Next action: correct the ledger label; add the deferred-ADR caveat; then, only
   after owner acceptance, run a real root ceremony and the C0/rotation/
   revocation drills required by section 8.
+
+## Post-merge revalidation 2026-12-17
+
+Target: `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98`.
+
+### Fixed claims
+- ADR 0046 is now Accepted (design, implementation none) (`docs/adr/status.json` row 0046; `docs/adr/0046-root-lifecycle.md:3`), so the report's C1/C13/C14 "ADR 0046 Proposed" evidence is fixed.
+- The page now links the canonical loss/re-adoption layer (`docs/operations/root/root-lifecycle-runbook.md:7-8`, added since base `74b3f62`).
+- Current root state re-verified: `PYTHONPATH=src python3 tests/contract/authority/root_state_audit.py` still reports `historical-root-no-active-signer`, solo 1-of-1, `R0-only-preview/R0`, `c0.lock: False`, `external-anchor: False`, `signer-available: False`. The page's target label/current contrast holds.
+
+### Remaining contradictions
+- No new page-text contradiction found. Ledger lifecycle `current` is still a processing error (page is target; ledger not edited here).
+- C8 recovery/succession still depends on ADR 0033/0028, both Deferred/Experimental (`docs/adr/status.json`); D4 keeps them deferred, and the page's section 6 cites ADR 0033 without a deferred caveat.
+- C10 gates remain unmet/verified: `docs/program-status.md:13-15` says #672 closed without the control and ruleset requires only `test`/`test-311`/`ledger-integrity` with an `always` bypass; no ceremony/C0/rotation/revocation drill evidence; G-02/G-12 remain open.
+- Target lifecycle objects remain absent: no RootManifest/RootCheckpoint implementation, permit lacks `root_manifest_digest`/`checkpoint_seq`/threshold proof, ledger enum lacks `ROOT_ACTIVATED`/`ROOT_FROZEN`, `root/revocations.json` remains empty/non-blocking.
+
+### Eligibility (`blocked-decision` -> `design-judged`)
+- Not eligible: P1 phase/implementation owner acceptance and recovery-ADR treatment are still owner decisions (ADR 0046 acceptance is fixed, not P1 authorization); live root ceremony/C0 sign-off remains owner-gated.
+
+### Owner decisions
+- ADR 0046 accepted (design); D4 keeps ADR 0028/0034 deferred. Still needed: decide whether P1 is an approved phase and name/authorize the implementation owner and root ceremony/drills; accept or replace deferred recovery/establishment ADRs if that path is desired.
+
+### Evidence
+- `docs/adr/status.json` rows 0046/0033/0028; `docs/adr/0046-root-lifecycle.md:3`; `root_state_audit.py`; `docs/program-status.md:13-15`; `docs/operations/r1/current-todo.md:65-72` lists Phase 0/P1 owner inputs still pending.

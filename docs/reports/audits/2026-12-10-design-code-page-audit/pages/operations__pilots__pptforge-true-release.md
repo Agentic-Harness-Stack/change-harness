@@ -42,3 +42,53 @@ This page is new since the ledger base. No ledger, source, or existing doc was e
 - `repair_target`: doc (install command) and implementation (PyPI publication, ruleset/root/App/canary prerequisites).
 - `owner_decision`: yes — choose PyPI vs release-wheel installation; authorize the root ceremony, App installation, ruleset application, and canary/rollback evidence.
 - Next action: replace the PyPI-only command with the published wheel path or turn on PyPI publication; keep `true_release: false` until the five blocked rows have linked evidence.
+
+## Post-merge revalidation 2026-12-17
+
+Basis: current main `5d98d0fd` in `/tmp/kilo/ch-wave3`; re-read the page,
+`docs/releases/status.json`, `.github/workflows/release.yml`, `docs/status.md`,
+`root/trustees.yaml`, `root/apps.yaml`, and `docs/operations/r1/current-todo.md`;
+queried `https://pypi.org/pypi/change-harness/json` -> HTTP 404; tags `v0.3.2`
+-> `b00b2641`, `v0.3.1` -> `4d7600ac`. No source/doc/ledger edits.
+
+### Fixed claims
+
+- No base contradiction is fixed; the page is unchanged since the audit base.
+  C01/C02/C03/C04/C14/C15 remain verified: `true_release: false`
+  (`docs/releases/status.json:1-9`), release workflow reads it
+  (`release.yml:561-570`), `v0.3.2` is a GitHub pre-release, and links resolve.
+- C06 candidate capability still exists (`setup.py`; 15 setup tests pass) but is
+  not executed against PPTForge. C07/C09-C13 target gates remain blocked: root
+  audit shows no active signer; no PPTForge repo/root/registry; `root/apps.yaml`
+  has separate harness Apps but no PPTForge installation; `docs/status.md:46`
+  says the live main ruleset lacks `change-harness/verdict` and keeps the User
+  `always` bypass; no canary/rollback/protection evidence exists.
+
+### Remaining contradictions
+
+- C05 row 1 (`pptforge-true-release.md:21`) still instructs
+  `uv tool install change-harness==0.3.2`; PyPI returns HTTP 404 for
+  `change-harness`, and `publish-pypi`/`verify-pypi` remain skipped unless
+  `vars.PYPI_PUBLISH == 'true'` (`release.yml:586-615`). Only the GitHub release
+  wheel asset exists; the literal command fails.
+- Row 7 ruleset (`:27`) remains blocked: `docs/status.md:46` and
+  `current-todo.md:87-88` say the live ruleset lacks verdict/root-approval and
+  retains the `always` bypass. Row 12 (`:32`) remains false
+  (`status.json:5`). Rows 3-11 remain target and correctly not represented as
+  current.
+
+### Eligibility and owner decisions
+
+- Move from `blocked-decision` to `design-judged`: **no** — remaining includes
+  doc sync-drift (install command) plus owner authorization for
+  root/App/ruleset/canary/rollback and the install path, not only
+  target/deferred.
+- Owner decisions: choose PyPI publication vs the GitHub release wheel for row 1
+  and word the page consistently; authorize the root ceremony, App installation,
+  ruleset application, positive/negative canaries, and rollback evidence; only
+  then a reviewed `true_release: true` change.
+
+### Close verdict
+
+- `blocked-decision` (remains open): fix the install row and complete
+  owner-gated release evidence; not eligible for design-judged close.

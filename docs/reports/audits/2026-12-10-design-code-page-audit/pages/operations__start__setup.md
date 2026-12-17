@@ -47,3 +47,62 @@ Code verifier: Kilo (wave2-2, same session; commands re-run read-only)
 - `repair_target`: doc (positioning and precision); no implementation change required for the verified behavior.
 - `owner_decision`: yes for the product owner: decide whether `ch setup` is the single consumer entry point or one of several (`ch onboard`, `ch bootstrap`, `ch plan/apply`), and reconcile the adoption docs. No owner decision is needed for the candidate-file mechanics.
 - Next action: product/doc owner qualifies or reconciles the "single front door" claim and adds a one-line note that secret rejection is heuristic; engineering keeps the current candidate-only implementation and tests. No source or ledger edits from this report.
+
+## Post-merge revalidation 2026-12-17
+
+Basis: current main `5d98d0fd` in `/tmp/kilo/ch-wave3`; re-read updated
+`setup.md`, `setup.py`, `cli/main.py`, `reviewer_onboarding.py`,
+`tests/integration/adoption/test_setup.py`, `adoption-experience.md`,
+`history/setup-experience.md`, `README.md`, `docs/releases/status.json`; ran
+`tests.integration.adoption.test_setup` (15 OK). No source/doc/ledger edits.
+
+### Fixed claims
+
+- New post-audit claims verify: App binding (`setup.md:31-39`,
+  `setup.py:20-25,199-230,299-306`; the 15-test suite includes app-id binding,
+  warning, and placeholder rejection); `branch` handling in the local
+  console/plan (`setup.md:68-76`; `local_ui/api.py:2750-2790,3990-3999`) and
+  candidate config/ruleset/caller (`setup.py:247-335`); candidate file list and
+  candidate-only behavior remain as base report (7 targets `setup.py:436-443`;
+  dry-run/overwrite/secret/40-char tests pass); preview status remains
+  (`releases/status.json:3-5`).
+- Prior C01/C03-C07/C09-C11/C13-C14 remain verified; C07 heuristic caveat
+  remains (field/value check `setup.py:48-78`, not a general scanner).
+
+### Remaining contradictions
+
+- `C02` front-door positioning persists: `setup.md:5` still calls `ch setup`
+  "the single front door"; adoption docs/README still present `ch onboard` as
+  the state machine/main path (`adoption-experience.md:75-77,401-404,468-481`;
+  `README.md:84-85`), the CLI still exposes bootstrap/plan/apply/consumer-apply/
+  setup, and `history/setup-experience.md:3-6` says the earlier `ch setup`
+  wizard did not land; no product decision record names `ch setup` the single
+  front door.
+- New dual-seat contradiction: `setup.md:27-29` says a complete plan needs
+  "the three reviewer seats" and `:81-82` says `SETUP.md` lists "three reviewer
+  public keys", but current code supports `assurance: dual` = 2 seats
+  (`reviewer_onboarding.py:39-44,182-214`; `setup.py:81-87`), with
+  `DualSeatSetupTests` passing (`test_setup.py:198-240`); the default remains
+  triple (3). Also `setup.md:18` "R0/R1 demotions" is still imprecise: the
+  generated policy has `demotions` only for README/docs and puts `tests/**` at
+  R1 through `risk_overrides` (`setup.py:120-140`).
+- `setup.md:68-70` says `branch` defaults to the repo default/detected branch,
+  but direct `ch setup` core `_branch` defaults to `main` (`setup.py:167-190`)
+  unless the local UI normalizes the plan (`api.py:2750-2790`); qualify CLI vs
+  console or make core detect.
+
+### Eligibility and owner decisions
+
+- Move from `blocked-decision` to `design-judged`: **no** — remaining requires
+  the product-owner positioning decision (C02) plus doc drift/new dual-seat
+  contradiction, not only target/deferred.
+- Owner decisions: product owner decides whether `ch setup` is the single
+  consumer entry point or one of `ch onboard`/`bootstrap`/`plan/apply` and
+  reconciles adoption docs/CLI; doc owner qualifies front-door wording, updates
+  the 2-vs-3-seat/assurance and `SETUP.md` action text, notes the secret check
+  heuristic and R0/R1 wording, and clarifies the CLI branch default.
+
+### Close verdict
+
+- `blocked-decision` (remains open): product positioning decision plus doc
+  drift; not eligible for design-judged close.

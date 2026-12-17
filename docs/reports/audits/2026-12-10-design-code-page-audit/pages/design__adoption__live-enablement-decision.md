@@ -43,3 +43,69 @@ This page is new since the ledger base. No ledger, source, or existing doc was e
 - `repair_target`: doc.
 - `owner_decision`: yes — record or reject live scope B explicitly, fill the owner/evidence table, and reconcile the page status with `inventory.md`/`adoption/README.md`; no live enablement follows from this page.
 - Next action: replace "decision recorded" with "proposed B / planning authorized, enforcement not authorized" unless an owner record is added; name the root holder, reviewer/partner, neutral namespace, and rollback owner before execution.
+
+## Post-merge revalidation 2026-12-17
+
+Basis: current main `5d98d0fd` in `/tmp/kilo/ch-wave3`; re-read the page,
+`design/inventory.md`, `adoption/README.md`, `root-continuity.md`,
+`operations/root/README.md`, `operations/r1/current-todo.md`,
+`design-contract.md:1063-1092`, `c0_approval.py`, `verify.py`,
+`root/trustees.yaml`, `root/authority.yaml`, `status.md`, and
+`external-review-packet.md`; ran `root_state_audit.py` (output:
+`state: historical-root-no-active-signer`, `authority: R0-only-preview / R0`,
+`c0.lock: False`, `external-anchor: False`, `signer-available: False`). No
+source/doc/ledger edits.
+
+### Fixed claims
+
+- Current-state claims remain verified: C04 live ceiling R0-preview
+  (`root/authority.yaml:19-24`, `status.md:50`); C05 R1+ not live
+  (`status.md:46,50`); C06 C0Approval v2 not live — #1001/#1039/#1037 wired the
+  target branch behind policy opt-in, but no shipped policy declares
+  `c0_approval` (`c0_approval.py:1-6`, `verify.py:1618`) and
+  `spec/admission/schemas/root-approval.schema.json` is still v0.1 root-only;
+  C07 lease/fencing still model-only (`tests/formal/landing_model.py`;
+  `current-todo.md:57`); C08 test isolation still partial
+  (`current-todo.md:58`; `design-contract.md:1086-1088`); C09 root-pinned ledger
+  still pending (`current-todo.md:59`; `verification/ledger.py:552`); C10 no
+  external review/producer/benchmark/neutral-home (`external-review-packet.md:3-5`;
+  `design-assurance-plan.md:21-24,119-123`).
+- Path B is corroborated elsewhere as owner-selected (`root-continuity.md:115-117`;
+  `operations/root/README.md:6`; `r1-design-partner-plan.md:3-4`;
+  `current-todo.md:21`); however no filled owner/evidence record exists in the
+  decision table (`live-enablement-decision.md:66-73`).
+
+### Remaining contradictions
+
+- `C01`/`C15` remain contradicted: `live-enablement-decision.md:3-5` says
+  "decision recorded: B", while `docs/design/inventory.md:31` calls it a
+  research "Decision brief ... not an authorization",
+  `docs/design/adoption/README.md:12` says "decision brief; not an
+  authorization", and the page's own `:74` says "Until these are recorded, this
+  page is a brief, not an authorization." The decision table `:66-73` is still
+  unfilled (root holder/ceremony, external reviewer/partner, neutral namespace,
+  enable/disable rollback).
+- Option-B code prerequisite is partial, not met: the C0Approval target branch
+  and durable `FileNonceStore` landed (#1001/#1039/#1037/#1045;
+  `c0_approval.py:3-6,51-71`; 13 C0-approval unit tests pass in the local run),
+  but `c0_delegation` remains (`verify.py:1630,1999`), no shipped policy enables
+  `c0_approval`, the approval schema is v0.1 root-only, and lease/fencing,
+  root-pin, receipts, root ceremony, design-partner evidence, external review,
+  and rollback drill remain absent.
+
+### Eligibility and owner decisions
+
+- Move from `blocked-decision` to `design-judged`: **no** — remaining requires
+  owner status/records and live-scope/execution decisions, not only
+  target/deferred.
+- Owner decisions: Product/root reconcile the status wording with indexes and
+  the page's closing line (or move the owner record into the decision table),
+  record or reject live scope B explicitly, and fill/evidence the owner table
+  (root holder/ceremony+freeze, external reviewer/partner or defer, neutral
+  namespace, enable/disable/rollback). No live enforcement follows from this
+  page.
+
+### Close verdict
+
+- `blocked-decision` (remains open): doc status/index conflict plus owner
+  records; not eligible for design-judged close.

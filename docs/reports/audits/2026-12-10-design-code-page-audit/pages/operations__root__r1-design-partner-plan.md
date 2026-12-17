@@ -42,3 +42,61 @@ This page is new since the ledger base. No ledger, source, or existing doc was e
 - `repair_target`: none for the page; implementation for Phase 0-4.
 - `owner_decision`: yes — name the R1 repository, three trustees, two C0-scoped seats, one R1 reviewer, implementation owner, and operator; authorize the Standard 2-of-3 ceremony and C0 drill only after Phase 0 passes.
 - Next action: keep the plan as the execution contract; do not start the ceremony or enforce until the Phase 0 transcript and the C0 drill are attached.
+
+## Post-merge revalidation 2026-12-17
+
+Basis: current main `5d98d0fd` in `/tmp/kilo/ch-wave3`; re-read the updated
+plan, `design-contract.md`, `current-todo.md`,
+`phase0-implementation-spec.md`, `new-deployment-root.md`, `c0_approval.py`,
+`verify.py`, `policies/*.json`, and `root/trustees.yaml`; ran targeted unit
+tests (C0 approval 13 tests; helper/validator/setup/demo total 34 OK). No
+source/doc/ledger edits.
+
+### Fixed claims
+
+- The page was updated after the base report and now matches
+  design-contract/D47/D51/root-continuity on: tests-only + docs/non-runtime R1
+  scope with same-operator residual risk (`:15-17`); C0 seat 2 verified as a
+  different operator/trust domain and root-signed seat registry (`:30`);
+  root/C0 vs delegated key custody (`:35-37`); root-signed seat registry and
+  independent-review gates (`:52,108-109`); ADR 0037 owner-bootstrap
+  establishment of the first 2-of-3 root with the old root unable to approve
+  (`:65-69`); rollback to evidence-only observe (`:119-124`). No design
+  contradiction was found in the plan itself.
+- C01/C08/C12/C14 remain accurate: not executed; live ceiling R0-preview; no R1
+  shadow/enforce; inputs unfilled.
+
+### Remaining contradictions / target gaps
+
+- Phase 0 gates remain open or partial (page checklist `:43-52`;
+  `current-todo.md:50-63`): the C0Approval target branch + two-seat/root route
+  wired (#1001/#1039/#1037, no shipped policy enables `c0_approval`), durable
+  nonce store #1045 (`c0_approval.py:51-71`), but `c0_delegation` remains
+  (`verify.py:1630,1999`), the root-approval schema is still v0.1 root-only,
+  lease/fencing + root-pinned ledger + receipts are pending, test isolation is
+  partial, R1 routing/candidate permit is pending, root-signed seat registry is
+  pending, and independent review is pending.
+- Phase 1-4 remain target/not executed: no Standard 2-of-3 ceremony
+  (`root/trustees.yaml:2-3` solo/1), no C0 drill, no shadow/enforce, no real
+  landing. The link to `new-deployment-root.md` inherits that runbook's
+  C06/C09/C12 contradictions, but this page itself has no new design
+  contradiction.
+- `design-contract.md:1063-1090` still lists `c0_delegation`/root-only schema,
+  lease/fencing, root-pin, receipts, and R1 routing as not live.
+
+### Eligibility and owner decisions
+
+- Move from `blocked-decision` to `design-judged`: **no** — the design is
+  consistent/target, but remaining is not only target/deferred: it requires
+  owner naming/authorization of execution inputs (repo/branch, trustees/custody,
+  C0 seats, R1 reviewer, implementation owner, operator, independent reviewer or
+  defer) and go/no-go before ceremony/enforce (`:126-134`,
+  `current-todo.md:65-72,84-88`).
+- Owner decisions: name all path-B inputs; assign the implementation owner;
+  authorize Phase 0 completion/ceremony/C0 drill/observe-shadow-enforce only
+  after Phase 0 and the review gate pass.
+
+### Close verdict
+
+- `blocked-decision` (remains open): design valid target, blocked on owner
+  inputs/authorization + Phase 0 gates; not eligible for design-judged close.

@@ -75,3 +75,59 @@ at `74b3f624`.
   and report contract.
 - Next action: resolve the scenario/schema conflict, then schedule the Tier 0
   implementation. Do not present the shipped scaffold as the target demo.
+
+## Post-merge revalidation 2026-12-17
+
+Basis: current main `5d98d0fd` in `/tmp/kilo/ch-wave3`; re-read the page,
+`design-contract.md`, `adoption-experience.md`, D49, `demo.py`, `cli/audit.py`,
+`cli/main.py`, `change-harness-pr.yml`, and `test_demo.py`; ran
+`tests.integration.cli.test_demo` (2 OK). No source/doc/ledger edits.
+
+### Fixed claims
+
+- No base contradiction is fixed: `C04`, `C07`, and `C15` still contradict
+  current code/docs. `C01`/`C06`/`C13`/`C14` remain verified; `C02`/`C03`/`C05`/
+  `C08`/`C09`/`C11`/`C12` remain target/unimplemented.
+- The 2026-12-14 adoption-experience shadow wording update
+  (`change-harness/shadow`/neutral) does not change this page or the
+  `change-harness-pr` preflight report.
+
+### Remaining contradictions
+
+- `C04`: `src/change_harness/demo.py:17,83-95` still returns
+  `change-harness/demo/v0.1` with `{schema, ok, root, policy, reviewers, next}`;
+  `run_demo` (`:43-82`) only writes a policy overlay and reviewer plan.
+  `tests/integration/cli/test_demo.py:15-33` still asserts only files/schema.
+  The target schema shape in `first-value.md:43-51` is unimplemented and
+  collides with the shipped id.
+- `C15`: three-way scenario disagreement persists: this page
+  (`first-value.md:32-37,122-123`: clean, forge-check, rebase-stale, replay,
+  tamper) vs `design-contract.md:94-112` (stale base/candidate mismatch/replay/
+  forged authorization/corrected permit) vs `adoption-experience.md:245-260`
+  (docs allow/C0 deny/tamper/replay); D49
+  (`design-decision-register.md:65`) records stale base/candidate mismatch/
+  replay/forged authorization.
+- `C07`: `observe_repo` still reports `BLOCKED|ATTENTION|OK`
+  (`src/change_harness/cli/audit.py:782`) and error documents use
+  `INVALID_INPUT` (`:828-842`); no `INCOMPLETE` state. `ch doctor` still accepts
+  optional `--token-env` (`cli/main.py:2151-2164`).
+- `C08`/`C09`: `ch onboard` parser (`cli/main.py:2526-2560`) still has no
+  `--tier`; `change-harness-pr.yml:244-259` still writes
+  `change-harness/consumer-preflight/v0.1` with `status: "pass"` and no policy
+  digest. No Tier 0 production-module demo, scenario/verdict loop, timing
+  acceptance, telemetry, or Tier 3 upgrade path exists.
+
+### Eligibility and owner decisions
+
+- Move from `blocked-decision` to `design-judged`: **no** — remaining includes
+  a design conflict requiring owner resolution (scenario matrix/schema), not
+  only target/deferred work.
+- Owner decisions: Product/D49 reconciles the canonical scenario matrix (or
+  amends D49) and chooses whether the `ch demo` scaffold is reshaped or renamed;
+  Architecture approves the demo schema id/version; Product/Security approve the
+  Tier 2 command/report contract.
+
+### Close verdict
+
+- `blocked-decision` (remains open): resolve C04/C15 owner/doc conflicts, then
+  schedule Tier 0-2 implementation; not eligible for design-judged close.

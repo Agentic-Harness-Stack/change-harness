@@ -44,3 +44,85 @@ Code verifier: Kilo (wave2-2, same session; commands re-run read-only)
 - `repair_target`: both (doc alignment; possible spec/root authorization correction).
 - `owner_decision`: yes — root/publication owner must confirm whether the v1 public profile and six schemas are root-authorized as `spec/public/README.md` states, and what "stable `$id`" means (versioned publication ID vs final neutral-namespace ID).
 - Next action: if publication is authorized, rewrite this page's status to "published v1 drafts under `spec/public/schemas/`; design draft copy remains here for reference", state that the `$id`s are versioned publication IDs, and split the gate into "external producer/consumer / conformance" only. If not authorized, correct `spec/public/README.md` and `spec/public/profile.md` first, then this page. No source or ledger edits from this report.
+
+## Post-merge revalidation 2026-12-17
+
+**Basis.** `HEAD` = live `origin/main` = `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98`.
+#998 (`01443f24`, commit `faa4350b`, 2026-12-15) rewrote this page's status
+paragraph and changed the published schemas/fixtures; it did **not** update
+`docs/design/verification/schemas/evidence-collection.schema.json`.
+Read-only checks at 5d98d0fd:
+
+- `spec/public/README.md:3-19`: published public draft v1, owner-bootstrap
+  (not a root-signed C0 approval; Standard 2-of-3 root still required); seven
+  schema files under `spec/public/schemas/` (six wire objects + DSSE envelope),
+  ACA planned.
+- `tests/contract/schemas/test_public_schemas.py` 4 OK (asserts draft 2020-12,
+  object type, title, `$id` prefix `https://changeharness.dev/spec/public/v1/`,
+  validates R2 collection/policy/summary + decision envelope);
+  `test_public_bundle_fixtures` 4 OK; `test_public_negative_fixtures` 1 OK;
+  `test_public_profile_fixtures` 3 OK.
+- Local draft vs fixtures: validating each of the five R2 `collection` objects
+  against `docs/design/verification/schemas/evidence-collection.schema.json`
+  fails **all five** with `$.items[0]: unexpected field 'issued_at'`; the
+  published schema validates them.
+
+| Claim (current lines) | Status at 5d98d0fd | Evidence |
+|---|---|---|
+| C01 status "design sources", 2026-12-14 (L3-5) | verified | Matches `spec/public/README.md:3-6` owner-bootstrap wording; no root-signed approval claim. |
+| C02 old "not published C0 contracts" (prior) | resolved by #998 | Current L3-5 states v1 schemas are published under `spec/public/schemas/`; owner-bootstrap is not root-signed C0 approval. |
+| C03 old "no stable `$id`s" (prior) | resolved/narrowed | Current page no longer denies `$id`s; published schemas have versioned `$id`s; local draft still has draft ID `change-harness.dev/schema/draft/evidence-collection/v1` (`schema:3`). |
+| C04 old root/C0 approval sentence (prior) | resolved | Replaced with owner-bootstrap/Standard 2-of-3 wording matching spec README. |
+| C05 published EC/Policy/Summary (L7-8) | verified | Files exist and are loaded by `test_public_schemas.py:40-87`; `spec/public/README.md:12-14`. |
+| C06 published Decision/Landing/Bundle (L8-9) | verified | Files exist; `test_public_bundle_fixtures.py:56-79` validates fixtures; DSSE-envelope file also exists but is unlisted here. |
+| C07 directory link (L9-13) | verified, minor completeness | Only the local EvidenceCollection draft is linked; wording now says directory keeps design sources. Published schemas are referenced by path, not linked individually. |
+| C08 local draft validates all five R2 fixtures (L12-13) | **contradicted** | All five fail against the local draft (`unexpected field 'issued_at'`); published schema passes. The draft is stale vs #998 and no longer differs only in `$id`/`title`. |
+| C09 publication gate list (L15-16) | contradicted/ambiguous | `$id`, versioning, DSSE payloadType table, and executable vectors are present/published; only external producer/consumer is missing. Sentence still presents them as one undifferentiated gate. |
+| C10 drafts, not conformance certificates (L1-5) | verified | No external conformance run; `spec/public/README.md:6-7` disclaims conformance; `standards-claim-register.md:18-20` says no `conforms` claim. |
+| C11 published schemas Draft 2020-12 objects (implied) | verified | All seven `spec/public/schemas/*.schema.json` have Draft 2020-12, `type: object`, title, `$id` prefix; `test_public_schemas.py:40-58` passes. |
+
+### Findings
+
+- **New #998 contradiction: local draft is stale.** Line 12-13 "validates all
+  five R2 fixtures with Draft 2020-12" is false for the file linked on that
+  line. #998 added required `issued_at` to the published EvidenceCollection
+  schema, R2 fixtures, and conformance vectors, but not to the local design
+  draft. Either sync the local draft with `spec/public/schemas/evidence-collection.schema.json`
+  or change the line to state that the **published** schema validates the
+  fixtures (it does; `test_public_schemas.py:59-84`) and the local copy is a
+  stale reference.
+- **Publication status cluster from the prior audit is resolved by #998**, with
+  one nuance: the spec README now says owner-bootstrap publication was
+  authorized in session, not root-signed C0 approval. If the root owner
+  disputes that wording, `spec/public/README.md`/`profile.md` must change
+  first; otherwise this page's status is correct.
+- **Gate line still needs status split** (C09): publication of six wire
+  schemas + DSSE envelope is done; external producer/consumer/conformance is
+  not. DSSE payloadType is defined in `spec/public/profile.md:72-80` and the
+  wrapper schema `dsse-envelope.schema.json`, though the schema only requires a
+  non-empty string (uniqueness is profile-level).
+- **Completeness:** the page lists five schemas + bundle but not the published
+  `dsse-envelope.schema.json` (`spec/public/README.md:18`). Add it or point to
+  the spec directory as the full index.
+- **Cross-page:** `docs/design/verification/public-profile.md:62,275` still
+  calls schema `$id`/publication pending and
+  `docs/design/research/external-review-packet.md:42,88` still calls the
+  profile draft target / publication a blocker; those need matching doc fixes.
+
+### Proposed disposition (2026-12-17)
+
+- `drift_type`: `sync-drift`/`doc-drift` (local draft vs published schema and
+  fixtures; gate wording).
+- `design_disposition`: `update-doc` for L12-16 (or sync the local draft);
+  keep "design sources" status/owner-bootstrap wording.
+- `repair_target`: doc (and the local schema copy under `docs/design/...`,
+  which is documentation/design source).
+- `owner_decision`: yes for D6 (neutral namespace/home) and root ceremony/live
+  C0; no new decision needed for the owner-bootstrap publication label unless
+  the root owner rejects it.
+- Close verdict: **close as `update-doc`** — page is much closer than at the
+  prior base; fix C08 and split the gate wording.
+- Next action: sync or retire the local EvidenceCollection draft; state that
+  `spec/public/schemas/evidence-collection.schema.json` validates the five R2
+  fixtures; split publication gate into done vs open external adopter. No
+  source or ledger edits from this report.

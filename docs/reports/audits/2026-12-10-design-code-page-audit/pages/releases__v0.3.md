@@ -43,3 +43,55 @@ This page is new since the ledger base. No ledger, source, or existing doc was e
 - `repair_target`: doc (install row) and optionally implementation (PyPI publication).
 - `owner_decision`: yes for the install path (PyPI vs GitHub release wheel) and for any true-release gate evidence; no code change is implied by the preview status itself.
 - Next action: change "released wheel" to "GitHub release wheel asset" or enable PyPI publication; retain `true_release: false` until the PPTForge root/reviewer/App/ruleset/canary/rollback rows have linked evidence.
+
+## Post-merge revalidation 2026-12-17
+
+Basis: current main `5d98d0fd` in `/tmp/kilo/ch-wave3`; re-read
+`docs/releases/v0.3.md`, `docs/releases/status.json`, `docs/status.md`,
+`current-todo.md`, `.github/workflows/release.yml`, `root/trustees.yaml`, and
+the root audit; checked tags `v0.3.2` -> `b00b2641` and `v0.3.1` -> `4d7600ac`;
+queried PyPI JSON -> HTTP 404. No source/doc/ledger edits.
+
+### Fixed claims
+
+- No base contradiction is fixed; the page is unchanged since the audit base.
+  C01-C06/C09-C14 remain verified: preview status and `true_release: false`
+  (`status.json:1-9`); `v0.3.1` still has conflict markers in
+  `root/gates.lock:35-50`; `v0.3.2` tag `b00b2641` has the repairs and a clean
+  `gates.lock`; root/reviewer/App/enforcement/protection gates remain blocked
+  (`docs/status.md:46`; `current-todo.md:65-88`); workflow reads `status.json`
+  (`release.yml:561-570`).
+- C08 capability remains verified with the historical evidence limitation (no
+  temporary-clone transcript; setup tests now 15 OK); C15 release CI and
+  negative external-state claims remain historical/external and not
+  reproducible from the tree (130+ UI test claim still true; current tests
+  exceed it).
+
+### Remaining contradictions / limitations
+
+- C07 install row (`releases/v0.3.md:30`) still says "released
+  wheel/prerelease artifact" without explicitly naming the GitHub release asset
+  rather than PyPI; PyPI returns HTTP 404 and `publish-pypi`/`verify-pypi`
+  remain gated behind `vars.PYPI_PUBLISH == 'true'` (`release.yml:586-615`).
+  This still matches the unresolved sync-drift in
+  `pptforge-true-release.md:21`, which literally gives the PyPI command.
+- C08 temporary-clone pass and C15 "no external resource created"/release CI
+  run are historical/external claims with no committed transcript; keep the
+  snapshot framing and note current code has moved past `v0.3.2` (setup/UI
+  changes after the tag).
+
+### Eligibility and owner decisions
+
+- Move from `blocked-decision` to `design-judged`: **no** — remaining includes
+  sync-drift install wording and the owner decision on PyPI vs release-wheel
+  installation plus true-release gate evidence/authorization, not only
+  target/deferred.
+- Owner decisions: release owner chooses PyPI publication vs the GitHub release
+  wheel and words C07/PPTForge row 1 consistently; root/App/repository/release
+  owners supply true-release gate evidence before any reviewed
+  `true_release: true` change.
+
+### Close verdict
+
+- `blocked-decision` (remains open): qualify the install row/choose install
+  path; keep preview until gate evidence; not eligible for design-judged close.

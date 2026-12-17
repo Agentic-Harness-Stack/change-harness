@@ -1,0 +1,3 @@
+docs/design/verification/public-profile.md
+docs/design/research/external-review-packet.md
+docs/design/verification/schemas/README.md
