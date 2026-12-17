@@ -52,7 +52,7 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 | Gate | Status |
 |---|---|
 | C0Approval v2 target branch + two-seat/root route + binding | **partial**: #1001/#1039/#1037 merged; no shipped policy enables it |
-| remove `c0_delegation` / old root-only approval path | pending (`verify.py` still has `_c0_delegation_errors`) |
+| remove `c0_delegation` / old root-only approval path | **done**: policy load rejects `c0_delegation`; verifier legacy branch removed |
 | nonce replay store for C0 approval | durable file-backed `FileNonceStore` merged in #1045; production policy activation pending |
 | persistent lease/fencing + takeover/reconcile | pending |
 | isolated test result channel + base-controlled test/config inputs | partial; D-15 remains |
