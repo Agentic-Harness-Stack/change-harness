@@ -49,6 +49,7 @@ from ..hosts.github_identity import (
     InstallationInspector,
 )
 from ..hosts.github_settings import HttpTransport
+from .installation_lookup import InstallationLookupError, find_installation
 from ..hosts.gitlab_identity import GitLabIdentityProvisioner
 from ..hosts.identity import (
     ConsentError,
@@ -1415,6 +1416,110 @@ class LocalIdentityService:
             "consent_url": begin.result.consent_url,
             "callback_url": begin.result.callback_url,
         }
+
+    def reconcile_installation(
+        self,
+        entry: Any,
+        role: str,
+        *,
+        http: Any = None,
+        jwt: str | None = None,
+    ) -> dict[str, Any]:
+        """Query GitHub App installations and mark a created App installed.
+
+        This is the recovery path when the human install click succeeds on
+        GitHub but the loopback setup_url callback did not fire. It reads the
+        local App private key only to sign a short-lived App JWT; the key,
+        JWT, and installation token never enter the response or logs.
+        """
+        if role not in ROLES:
+            raise IdentityProvisioningError(
+                "ui.identity.invalid_role", "role must be adjudicator or merger"
+            )
+        if host_for_entry(entry) != "github":
+            raise IdentityProvisioningError(
+                "ui.identity.reconcile_unsupported",
+                "installation reconciliation is only available for GitHub",
+            )
+        repo_id = str(getattr(entry, "repo_id", "") or "")
+        repository = str(getattr(entry, "full_name", "") or "")
+        with self._lock:
+            records = self._load_state(repo_id)
+            record = records.get(role)
+            if not isinstance(record, Mapping) or not isinstance(
+                record.get("result"), Mapping
+            ):
+                raise IdentityProvisioningError(
+                    "ui.identity.missing", "create the App identity first"
+                )
+            result = dict(record["result"])
+            if result.get("status") in {"installed", "verified"}:
+                return {"schema": BEGIN_SCHEMA, "result": result, "changed": False}
+            if result.get("status") not in {"created", "consent_pending"}:
+                raise IdentityProvisioningError(
+                    "ui.identity.reconcile_not_ready",
+                    "the App must be created before checking installation",
+                )
+            metadata = dict(result.get("metadata") or {})
+            app_id = str(metadata.get("app_id") or "")
+            refs = result.get("secret_refs") or {}
+            private_ref = refs.get("private_key") if isinstance(refs, Mapping) else None
+            if not isinstance(private_ref, Mapping):
+                raise IdentityProvisioningError(
+                    "ui.identity.missing_private_key",
+                    "local App private key reference is missing",
+                )
+            try:
+                reference = SecretReference(
+                    backend=str(private_ref.get("backend") or ""),
+                    name=str(private_ref.get("name") or ""),
+                )
+            except ValueError as exc:
+                raise IdentityProvisioningError(
+                    "ui.identity.missing_private_key",
+                    "local App private key reference is invalid",
+                ) from exc
+            pem = self._secret_store.read(reference)
+            if not pem:
+                raise IdentityProvisioningError(
+                    "ui.identity.missing_private_key",
+                    "local App private key is not available",
+                )
+            repository = str(metadata.get("repository") or repository)
+        try:
+            installation_id = find_installation(
+                app_id, pem, repository, http=http, jwt=jwt
+            )
+        except InstallationLookupError as exc:
+            raise IdentityProvisioningError(exc.code, exc.message) from None
+        with self._lock:
+            records = self._load_state(repo_id)
+            record = records.get(role)
+            if not isinstance(record, Mapping) or not isinstance(
+                record.get("result"), Mapping
+            ):
+                raise IdentityProvisioningError(
+                    "ui.identity.missing", "identity record disappeared"
+                )
+            updated = dict(record["result"])
+            updated["status"] = "installed"
+            updated["installation_id"] = installation_id
+            updated_metadata = dict(updated.get("metadata") or {})
+            updated_metadata["install_requires_human"] = False
+            updated_metadata["installation_reconciled"] = True
+            updated["metadata"] = updated_metadata
+            blockers = updated.get("blockers")
+            if isinstance(blockers, list):
+                updated["blockers"] = [
+                    item
+                    for item in blockers
+                    if "installation requires a human click" not in str(item)
+                ]
+            record = dict(record)
+            record["result"] = updated
+            records[role] = record
+            self._save_state(repo_id, records)
+        return {"schema": BEGIN_SCHEMA, "result": updated, "changed": True}
 
     def handle_callback(self, query_string: str) -> dict[str, Any]:
         """Consume a loopback GitHub callback bound to a local transaction."""
