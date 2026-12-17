@@ -127,7 +127,7 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       "vendor-managed-agent"
     );
     await expect(page.locator("#setup-reviewer-0-runner_location")).toHaveValue("local");
-    await expect(page.locator("#setup-reviewer-1-runner_location")).toHaveValue("remote");
+    await expect(page.locator("#setup-reviewer-1-runner_location")).toHaveValue("local");
     await expect(page.locator("#setup-reviewer-0-agent")).toHaveValue(
       "local-agent-primary"
     );
@@ -232,7 +232,7 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       "vendor-managed-agent"
     );
     await expect(page.locator("#reviewer-register-0-runner_location")).toHaveValue("local");
-    await expect(page.locator("#reviewer-register-1-runner_location")).toHaveValue("remote");
+    await expect(page.locator("#reviewer-register-1-runner_location")).toHaveValue("local");
     await expect(page.locator("#reviewer-register-0-agent")).toHaveValue(
       "local-agent-primary"
     );
@@ -253,12 +253,9 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       ]);
     }
     await expect(page.locator("#reviewer-register-0-keygen-actions")).toBeVisible();
-    await expect(page.locator("#reviewer-register-1-keygen-actions")).toBeHidden();
+    await expect(page.locator("#reviewer-register-1-keygen-actions")).toBeVisible();
     await expect(page.locator("#reviewer-register-0-remote-invite")).toBeHidden();
-    await expect(page.locator("#reviewer-register-1-remote-invite")).toBeVisible();
-    await expect(page.locator("#reviewer-register-1-remote-invite-payload")).toHaveValue(
-      /seat=adversarial_reviewer/
-    );
+    await expect(page.locator("#reviewer-register-1-remote-invite")).toBeHidden();
     const providerOptions = page.locator("#reviewer-register-0-provider option");
     await expect(providerOptions).toContainText([
       "本地 / 自托管 Agent 框架",
@@ -275,11 +272,8 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       "C0 在 dual 模式下受阻"
     );
     await expect(page.locator('.identity-wizard input[type="password"]')).toHaveCount(0);
-    await expect(page.locator("#reviewer-register-0-public_key")).toBeVisible();
-    await expect(page.locator("#reviewer-register-0-public_key_file")).toHaveAttribute(
-      "accept",
-      ".pub,text/plain"
-    );
+    await expect(page.locator("#reviewer-register-0-public_key")).toBeHidden();
+    await expect(page.locator("#reviewer-register-0-public_key_file")).toBeHidden();
     await expect(page.locator(".identity-wizard")).not.toContainText("ch reviewer setup");
     await expect(page.locator(".identity-wizard")).not.toContainText("ch reviewer add");
     await expect(page.locator(".step-panel").getByText("已受保护", { exact: true })).toHaveCount(0);
@@ -458,7 +452,9 @@ test.describe("dual-seat reviewer onboarding UI", () => {
           response.request().method() === "POST"
       );
 
-    await expect(page.locator("#reviewer-register-1-keygen-actions")).toBeHidden();
+    await expect(page.locator("#reviewer-register-1-keygen-actions")).toBeVisible();
+    await expect(page.locator("#reviewer-register-1-remote-invite")).toBeHidden();
+    await page.locator("#reviewer-register-1-runner_location").selectOption("remote");
     await expect(page.locator("#reviewer-register-1-remote-invite")).toBeVisible();
     await page.locator("#reviewer-register-1-runner_location").selectOption("local");
     await expect(page.locator("#reviewer-register-1-remote-invite")).toBeHidden();

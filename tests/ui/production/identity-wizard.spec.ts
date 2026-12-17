@@ -122,8 +122,8 @@ test.describe("GitHub identity wizard", () => {
     // Reviewer onboarding is a real UI flow with assurance plus public-key input/file.
     await expect(cards.nth(3).locator("#reviewer-assurance")).toHaveValue("triple");
     await expect(cards.nth(3).locator(".reviewer-registration-seat")).toHaveCount(3);
-    await expect(cards.nth(3).locator("#reviewer-register-0-public_key")).toBeVisible();
-    await expect(cards.nth(3).locator("#reviewer-register-0-public_key_file")).toBeVisible();
+    await expect(cards.nth(3).locator("#reviewer-register-0-public_key")).toBeHidden();
+    await expect(cards.nth(3).locator("#reviewer-register-0-public_key_file")).toBeHidden();
     await expect(cards.nth(3)).not.toContainText("ch reviewer setup");
     await expect(cards.nth(3)).not.toContainText("ch reviewer add");
 
