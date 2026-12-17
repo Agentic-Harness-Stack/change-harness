@@ -1728,6 +1728,110 @@ td code {
   margin-top: 12px;
 }
 
+.configuration-repair {
+  min-width: 0;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.configuration-repair-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.configuration-repair-changes {
+  display: grid;
+  gap: 5px;
+  margin-top: 6px;
+  min-width: 0;
+}
+
+.configuration-repair-changes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.configuration-repair-changes code {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.configuration-repair-reason,
+.configuration-repair-blockers-note {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.configuration-repair .notice {
+  margin-top: 8px;
+}
+
+.repair-change {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+
+.repair-change + .repair-change {
+  margin-top: 8px;
+}
+
+.repair-change-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.repair-change-line {
+  margin-top: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.repair-change-line code,
+.repair-blockers code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.repair-blockers {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.repair-blockers li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .ci-guidance-card .verification-rows {
   margin-top: 10px;
 }
