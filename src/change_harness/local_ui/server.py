@@ -312,7 +312,10 @@ class UiHandler(BaseHTTPRequestHandler):
             )
             return
         repo_id = str(outcome.get("repo_id") or "")
-        self._send_redirect(f"/#/r/{repo_id}/setup?step=identity")
+        self._send_redirect(
+            f"/#token={self.ui_server.token}"
+            f"&next=/r/{repo_id}/setup?step=identity"
+        )
 
     def _send_redirect(self, location: str) -> None:
         self._send_bytes(

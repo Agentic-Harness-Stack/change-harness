@@ -200,7 +200,10 @@ test.describe("GitHub identity wizard", () => {
     });
     expect(created.status()).toBe(302);
     const createdLocation = created.headers()["location"] ?? "";
-    expect(createdLocation).toContain(`/#/r/${fixtureValue<string>(fixture, "repo_id")}/setup?step=identity`);
+    expect(createdLocation).toContain("/#token=");
+    expect(createdLocation).toContain(
+      `&next=/r/${fixtureValue<string>(fixture, "repo_id")}/setup?step=identity`
+    );
     expect(createdLocation).not.toContain("browser-code");
 
     await page.goto(fixture.ready.url);
