@@ -38,6 +38,26 @@ jobs:
           # refs. A shallow GitHub-hosted checkout has no history to answer
           # that question, so the test job must fetch the full repository.
           fetch-depth: 0
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != ''
+        run: |
+          set -euo pipefail
+          python_bin=""
+          for candidate in python3.12 python3.13 /usr/local/python3.12.7/bin/python3 /usr/bin/python3.12 /usr/local/bin/python3.12; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+              python_bin="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "No Python 3.12+ interpreter found on this ECS runner" >&2
+            python3 --version >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$python_bin" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          echo "Using Python: $python_bin ($("$python_bin" --version))"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         if: vars.CI_RUNNER_LABELS == ''
         with:
@@ -96,6 +116,26 @@ jobs:
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != ''
+        run: |
+          set -euo pipefail
+          python_bin=""
+          for candidate in python3.12 python3.13 /usr/local/python3.12.7/bin/python3 /usr/bin/python3.12 /usr/local/bin/python3.12; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+              python_bin="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "No Python 3.12+ interpreter found on this ECS runner" >&2
+            python3 --version >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$python_bin" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          echo "Using Python: $python_bin ($("$python_bin" --version))"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         if: vars.CI_RUNNER_LABELS == ''
         with:
@@ -132,6 +172,26 @@ jobs:
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != ''
+        run: |
+          set -euo pipefail
+          python_bin=""
+          for candidate in python3.12 python3.13 /usr/local/python3.12.7/bin/python3 /usr/bin/python3.12 /usr/local/bin/python3.12; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+              python_bin="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "No Python 3.12+ interpreter found on this ECS runner" >&2
+            python3 --version >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$python_bin" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          echo "Using Python: $python_bin ($("$python_bin" --version))"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         if: vars.CI_RUNNER_LABELS == ''
         with:
@@ -242,6 +302,26 @@ jobs:
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != ''
+        run: |
+          set -euo pipefail
+          python_bin=""
+          for candidate in python3.12 python3.13 /usr/local/python3.12.7/bin/python3 /usr/bin/python3.12 /usr/local/bin/python3.12; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+              python_bin="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "No Python 3.12+ interpreter found on this ECS runner" >&2
+            python3 --version >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$python_bin" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          echo "Using Python: $python_bin ($("$python_bin" --version))"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "24.13.1"
@@ -286,6 +366,26 @@ jobs:
       CH_UI_TEST_TLS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != ''
+        run: |
+          set -euo pipefail
+          python_bin=""
+          for candidate in python3.12 python3.13 /usr/local/python3.12.7/bin/python3 /usr/bin/python3.12 /usr/local/bin/python3.12; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+              python_bin="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "No Python 3.12+ interpreter found on this ECS runner" >&2
+            python3 --version >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$python_bin" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          echo "Using Python: $python_bin ($("$python_bin" --version))"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "24.13.1"
@@ -323,6 +423,26 @@ jobs:
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != ''
+        run: |
+          set -euo pipefail
+          python_bin=""
+          for candidate in python3.12 python3.13 /usr/local/python3.12.7/bin/python3 /usr/bin/python3.12 /usr/local/bin/python3.12; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+              python_bin="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "No Python 3.12+ interpreter found on this ECS runner" >&2
+            python3 --version >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$python_bin" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          echo "Using Python: $python_bin ($("$python_bin" --version))"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         if: vars.CI_RUNNER_LABELS == ''
         with:
@@ -348,6 +468,26 @@ jobs:
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != ''
+        run: |
+          set -euo pipefail
+          python_bin=""
+          for candidate in python3.12 python3.13 /usr/local/python3.12.7/bin/python3 /usr/bin/python3.12 /usr/local/bin/python3.12; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+              python_bin="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "No Python 3.12+ interpreter found on this ECS runner" >&2
+            python3 --version >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$python_bin" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          echo "Using Python: $python_bin ($("$python_bin" --version))"
       # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         if: vars.CI_RUNNER_LABELS == ''
@@ -371,6 +511,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != ''
+        run: |
+          set -euo pipefail
+          python_bin=""
+          for candidate in python3.12 python3.13 /usr/local/python3.12.7/bin/python3 /usr/bin/python3.12 /usr/local/bin/python3.12; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+              python_bin="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "No Python 3.12+ interpreter found on this ECS runner" >&2
+            python3 --version >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$python_bin" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          echo "Using Python: $python_bin ($("$python_bin" --version))"
       # Hosted on purpose: this check fetches main and the ledger branch. The
       # self-hosted ECS network has failed that fetch with github.com timeouts,
       # turning a required check red without a code failure.
@@ -404,7 +564,7 @@ jobs:
           python3 tools/retry_cmd.py -- git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git archive origin/main | tar -x -C "$RUNNER_TEMP/main"
       - name: Fetch the ledger branch
-        run: python3 tools/retry_cmd.py -- git fetch --depth=1 origin +refs/heads/ledger:refs/remotes/origin/ledger
+        run: python3 tools/retry_cmd.py -- git fetch --no-tags origin +refs/heads/ledger:refs/remotes/origin/ledger
       - name: Check the ledger chain and anchors
         # This PR's checker is authoritative; main's is run for comparison only.
         #
@@ -478,6 +638,26 @@ jobs:
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != ''
+        run: |
+          set -euo pipefail
+          python_bin=""
+          for candidate in python3.12 python3.13 /usr/local/python3.12.7/bin/python3 /usr/bin/python3.12 /usr/local/bin/python3.12; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+              python_bin="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "No Python 3.12+ interpreter found on this ECS runner" >&2
+            python3 --version >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$python_bin" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          echo "Using Python: $python_bin ($("$python_bin" --version))"
       # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         if: vars.CI_RUNNER_LABELS == ''
@@ -506,6 +686,26 @@ jobs:
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != ''
+        run: |
+          set -euo pipefail
+          python_bin=""
+          for candidate in python3.12 python3.13 /usr/local/python3.12.7/bin/python3 /usr/bin/python3.12 /usr/local/bin/python3.12; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+              python_bin="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "No Python 3.12+ interpreter found on this ECS runner" >&2
+            python3 --version >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$python_bin" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          echo "Using Python: $python_bin ($("$python_bin" --version))"
       # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         if: vars.CI_RUNNER_LABELS == ''
@@ -550,6 +750,26 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != ''
+        run: |
+          set -euo pipefail
+          python_bin=""
+          for candidate in python3.12 python3.13 /usr/local/python3.12.7/bin/python3 /usr/bin/python3.12 /usr/local/bin/python3.12; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+              python_bin="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "No Python 3.12+ interpreter found on this ECS runner" >&2
+            python3 --version >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$python_bin" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          echo "Using Python: $python_bin ($("$python_bin" --version))"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         if: vars.CI_RUNNER_LABELS == ''
         with:

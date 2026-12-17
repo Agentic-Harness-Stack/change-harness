@@ -14,7 +14,7 @@
     in_progress: "接入尚未完成，保护尚未生效",
     protected: "这个仓库受 Change Harness 保护",
     attention: "保护状态需要处理",
-    pending_verification: "配置已完成，保护尚未生效",
+    pending_verification: "接入尚未完成，保护尚未生效",
     "self-hosted": "实例只读",
   };
   const PLACEHOLDER_PATTERN = /REPLACE_WITH/i;
@@ -1132,7 +1132,7 @@
       { class: "hero status-hero" },
       el("div", { class: "status-line" }, stateBadge(displayState), el("span", { class: "muted", text: checked })),
       el("h2", { text: isSelfHosted ? "实例只读" : stateHeadline(displayState) }),
-      el("p", { text: overviewReason(document) }),
+      el("p", { text: document.next_action_detail || overviewReason(document) }),
       el(
         "div",
         { class: "hero-actions actions" },
@@ -8784,7 +8784,8 @@
       renderAreaNav("setup");
       return;
     }
-    const currentPhase = document.current_phase || phases.find((phase) => phase.status !== "done")?.id;
+    const currentPhase =
+      phases.find((phase) => phase.status !== "done")?.id || document.current_phase;
     if (!state.setupStep || !phases.some((phase) => phase.id === state.setupStep)) {
       state.setupStep = currentPhase || phases[0]?.id || null;
     }
