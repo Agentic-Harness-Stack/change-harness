@@ -53,6 +53,11 @@ async function fillSeatRow(
   agent: string,
   tag: string
 ): Promise<void> {
+  if (prefix === "reviewer-register") {
+    await page
+      .locator(".reviewer-registration-seat details.reviewer-seat-advanced")
+      .evaluateAll((nodes) => nodes.forEach((node) => { (node as HTMLDetailsElement).open = true; }));
+  }
   await page.locator(`#${prefix}-${index}-owner`).fill("acme");
   await page.locator(`#${prefix}-${index}-agent`).fill(agent);
   await page.locator(`#${prefix}-${index}-principal`).fill(`agent:${agent}`);
@@ -204,7 +209,7 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     );
     await expect(page.locator("#reviewer-register-0-agent")).toHaveValue("kilo");
     await expect(page.locator("#reviewer-register-1-agent")).toHaveValue("workbuddy");
-    await expect(page.locator("#reviewer-register-0-execution")).toHaveValue("command");
+    await expect(page.locator("#reviewer-register-0-execution")).toHaveValue("http-json");
     await expect(page.locator("#reviewer-register-1-execution")).toHaveValue("command");
     for (const index of [0, 1]) {
       await expect(page.locator(`#reviewer-register-${index}-execution option`)).toHaveText([
@@ -278,7 +283,8 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       "adversarial_reviewer"
     ]);
     expect(previewPlan.seats.map((item) => item.agent)).toEqual(["kilo", "workbuddy"]);
-    expect(previewPlan.seats.every((item) => item.execution === "command")).toBe(true);
+    expect(previewPlan.seats[0].execution).toBe("http-json");
+    expect(previewPlan.seats[1].execution).toBe("command");
     const publicKeys = requests[0].public_keys as Array<{
       seat: string;
       public_key: string;

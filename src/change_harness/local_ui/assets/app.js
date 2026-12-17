@@ -4927,11 +4927,21 @@
         found.framework || (preset ? preset.defaultFramework || "" : "")
       ),
       context: String(found.context || (preset ? preset.defaultContext || "" : "")),
-      execution: allowedExecution
-        ? String(found.execution)
-        : preset && meta.executionOptions.some(([value]) => value === preset.defaultExecution)
-          ? String(preset.defaultExecution)
-          : "command",
+      execution: (() => {
+        const presetExecution =
+          preset && meta.executionOptions.some(([value]) => value === preset.defaultExecution)
+            ? String(preset.defaultExecution)
+            : "";
+        if (
+          presetExecution &&
+          String(found.framework || "") === String(preset?.defaultFramework || "") &&
+          String(found.execution || "") === "command" &&
+          presetExecution !== "command"
+        ) {
+          return presetExecution;
+        }
+        return allowedExecution ? String(found.execution) : presetExecution || "command";
+      })(),
       signing: allowedSigning
         ? String(found.signing)
         : preset && meta.signingOptions.some(([value]) => value === preset.defaultSigning)
@@ -8466,34 +8476,47 @@
               readonly: "readonly",
               attrs: { "aria-readonly": "true" },
             })
-          ),
-          ...SETUP_REVIEWER_FIELDS.map(([key, label]) =>
-            setupTextField(
-              `reviewer-register-${seatIndex}-${key}`,
-              label,
-              reviewer[key],
+          )
+        ),
+        el(
+          "details",
+          { class: "reviewer-seat-advanced" },
+          el("summary", {
+            text: assurance === "dual"
+              ? "高级设置（已按 Kilo / WorkBuddy 自动填好，通常无需修改）"
+              : "高级设置（身份、模型、执行与签名，通常无需修改）",
+          }),
+          el(
+            "div",
+            { class: "setup-form-grid reviewer-seat-fields" },
+            ...SETUP_REVIEWER_FIELDS.map(([key, label]) =>
+              setupTextField(
+                `reviewer-register-${seatIndex}-${key}`,
+                label,
+                reviewer[key],
+                (value) => {
+                  reviewer[key] = value;
+                }
+              )
+            ),
+            setupSelectField(
+              `reviewer-register-${seatIndex}-execution`,
+              "执行方式",
+              reviewer.execution,
+              meta.executionOptions,
               (value) => {
-                reviewer[key] = value;
+                reviewer.execution = value;
+              }
+            ),
+            setupSelectField(
+              `reviewer-register-${seatIndex}-signing`,
+              "签名方式",
+              reviewer.signing,
+              meta.signingOptions,
+              (value) => {
+                reviewer.signing = value;
               }
             )
-          ),
-          setupSelectField(
-            `reviewer-register-${seatIndex}-execution`,
-            "执行方式",
-            reviewer.execution,
-            meta.executionOptions,
-            (value) => {
-              reviewer.execution = value;
-            }
-          ),
-          setupSelectField(
-            `reviewer-register-${seatIndex}-signing`,
-            "签名方式",
-            reviewer.signing,
-            meta.signingOptions,
-            (value) => {
-              reviewer.signing = value;
-            }
           )
         ),
         el(
