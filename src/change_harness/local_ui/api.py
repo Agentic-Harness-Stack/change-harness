@@ -2417,6 +2417,20 @@ def _overview_next_action(
             "target": "setup",
             "kind": "navigate",
         }
+    if current_phase == "root":
+        return {
+            "label": "下一步：完成 Root 与密钥",
+            "detail": "在终端完成 root 签名与验证，并确认 Keychain/密钥材料；UI 只读展示结果。",
+            "target": "setup",
+            "kind": "navigate",
+        }
+    if current_phase == "verify":
+        return {
+            "label": "下一步：完成验证与保护检查",
+            "detail": "启用 required check、运行正/反 canary，并生成新的保护快照。",
+            "target": "setup",
+            "kind": "navigate",
+        }
     identity = setup.get("identity")
     if not isinstance(identity, Mapping):
         return None

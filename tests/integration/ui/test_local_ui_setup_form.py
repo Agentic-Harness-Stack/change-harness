@@ -224,10 +224,9 @@ class SetupFormAssetContractTests(unittest.TestCase):
         self.assertIn("可选候选生成", self.script)
         self.assertIn("可选：生成接入候选文件", self.script)
         self.assertIn("保护分支沿用上方步骤 1 的同一个输入", self.script)
-        self.assertIn(
-            'selected.id === "prepare" && array(document.safe_actions).includes("setup")',
-            self.script,
-        )
+        self.assertIn("selected.id === \"prepare\" &&", self.script)
+        self.assertIn('array(document.safe_actions).includes("setup")', self.script)
+        self.assertIn("!setupReadOnly", self.script)
         self.assertNotIn("? setupFormPanel(document) : null,\n      el(", self.script)
 
     def test_protected_branch_has_one_primary_control(self) -> None:
@@ -429,6 +428,27 @@ class SetupFormApiContractTests(unittest.TestCase):
         )
         self.assertEqual(status, 200, written)
         self.assertTrue(written["written"])
+
+    def test_overview_next_action_tracks_root_and_verify_phases(self) -> None:
+        from change_harness.local_ui import api as local_api
+
+        setup = {
+            "current_phase": "root",
+            "identity": {
+                "apps": [
+                    {"status": "installed"},
+                    {"status": "installed"},
+                ],
+                "environment": {"status": "synced", "sync": {"last_sync": {"status": "synced"}}},
+                "reviewers": {"ready": True},
+            },
+        }
+        root_action = local_api._overview_next_action(setup, "in_progress")
+        self.assertEqual(root_action["label"], "下一步：完成 Root 与密钥")
+
+        setup["current_phase"] = "verify"
+        verify_action = local_api._overview_next_action(setup, "in_progress")
+        self.assertEqual(verify_action["label"], "下一步：完成验证与保护检查")
 
 
 if __name__ == "__main__":

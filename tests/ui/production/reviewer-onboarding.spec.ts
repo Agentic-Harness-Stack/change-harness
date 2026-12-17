@@ -126,7 +126,9 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       await expect(page.locator(`#setup-reviewer-${index}-agent`)).toHaveValue(
         index === 0 ? "kilo" : "workbuddy"
       );
-      await expect(page.locator(`#setup-reviewer-${index}-execution`)).toHaveValue("command");
+      await expect(page.locator(`#setup-reviewer-${index}-execution`)).toHaveValue(
+        index === 0 ? "http-json" : "command"
+      );
       await expect(page.locator(`#setup-reviewer-${index}-execution option`)).toHaveText([
         "命令（自动评审）",
         "HTTP JSON（自动评审）"
@@ -170,7 +172,10 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       "adversarial_reviewer"
     ]);
     expect(previewPlan.reviewers.map((item) => item.agent)).toEqual(["kilo", "workbuddy"]);
-    expect(previewPlan.reviewers.every((item) => item.execution === "command")).toBe(true);
+    expect(previewPlan.reviewers.map((item) => item.execution)).toEqual([
+      "http-json",
+      "command"
+    ]);
     expect(
       requests.some((body) => body.preview === false),
       "preview must not trigger a write"

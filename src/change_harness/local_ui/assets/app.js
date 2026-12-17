@@ -986,8 +986,24 @@
     }
   }
 
+  let lastDrawerTrigger = null;
+  document.addEventListener(
+    "click",
+    (event) => {
+      const trigger = event.target && event.target.closest
+        ? event.target.closest("button, a, [role='button']")
+        : null;
+      if (trigger && !trigger.closest("#drawer")) lastDrawerTrigger = trigger;
+    },
+    true
+  );
+
   function openDrawer(title, nodes) {
-    state.lastFocus = document.activeElement;
+    const active = document.activeElement;
+    state.lastFocus =
+      active && active !== document.body && !(active.closest && active.closest("#drawer"))
+        ? active
+        : lastDrawerTrigger;
     $("drawer-title").textContent = title;
     clear($("drawer-body"));
     append($("drawer-body"), [nodes]);
@@ -1001,8 +1017,13 @@
     $("drawer").hidden = true;
     $("drawer-backdrop").hidden = true;
     setShellInert(false);
-    if (state.lastFocus && typeof state.lastFocus.focus === "function") state.lastFocus.focus();
+    const returnFocus = state.lastFocus;
+    if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === "function") {
+      if (returnFocus.disabled) returnFocus.disabled = false;
+      returnFocus.focus();
+    }
     state.lastFocus = null;
+    lastDrawerTrigger = null;
     state.previewToken = null;
     state.previewRepoId = null;
     state.setupPreview = null;
@@ -4932,9 +4953,12 @@
           preset && meta.executionOptions.some(([value]) => value === preset.defaultExecution)
             ? String(preset.defaultExecution)
             : "";
+        const framework = String(found.framework || "");
+        const frameworkIsDefaultOrEmpty =
+          !framework || framework === String(preset?.defaultFramework || "");
         if (
           presetExecution &&
-          String(found.framework || "") === String(preset?.defaultFramework || "") &&
+          frameworkIsDefaultOrEmpty &&
           String(found.execution || "") === "command" &&
           presetExecution !== "command"
         ) {
@@ -5570,10 +5594,19 @@
     }
   }
 
+  function openAncestorDetails(node) {
+    let details = node && node.closest ? node.closest("details") : null;
+    while (details) {
+      details.open = true;
+      details = details.parentElement ? details.parentElement.closest("details") : null;
+    }
+  }
+
   function focusFirstSetupError(errors) {
     const first = errors.find((error) => error.id && setupFieldControl(error.id));
     if (!first) return;
     const control = setupFieldControl(first.id);
+    openAncestorDetails(control);
     try {
       control.scrollIntoView({ block: "center", behavior: "smooth" });
     } catch {
@@ -5601,6 +5634,7 @@
                   type: "button",
                   text: error.message,
                   onclick: () => {
+                    openAncestorDetails(control);
                     try {
                       control.scrollIntoView({ block: "center", behavior: "smooth" });
                     } catch {
@@ -8995,6 +9029,7 @@
           )
         : null;
 
+    const setupReadOnly = document.classification === "self-hosted";
     const stepPanel = el(
       "section",
       { class: "panel step-panel active", id: bodyId },
@@ -9017,18 +9052,30 @@
         " App 安装、environment、root 与 canary 通过终端或浏览器交接完成；本页只展示状态、命令与验证结果。"
       ),
       selected.id === "prepare" &&
+      !setupReadOnly &&
       (array(document.safe_actions).includes("scaffold") ||
         array(document.safe_actions).includes("setup"))
         ? prepareBranchPanel(document)
         : null,
-      selected.id === "prepare" ? verificationConfigCard(setupVerificationDocument(document)) : null,
-      nextActionPanel,
-      selected.id === "prepare" ? ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document)) : null,
-      selected.id === "prepare"
+      selected.id === "prepare" && !setupReadOnly
+        ? verificationConfigCard(setupVerificationDocument(document))
+        : null,
+      setupReadOnly ? null : nextActionPanel,
+      selected.id === "prepare" && !setupReadOnly
+        ? ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document))
+        : null,
+      selected.id === "prepare" && !setupReadOnly
         ? ciBindingCard(state.ciBindingByRepo[repo.repo_id] || null, document)
         : null,
       selected.id === "identity"
-        ? identityWizard(document)
+        ? setupReadOnly
+          ? el(
+              "div",
+              { class: "callout" },
+              el("strong", { text: "维护者实例只读" }),
+              " 本实例不执行消费者接入；身份创建、环境同步、CI 绑定和配置修复在维护者实例上不可用。"
+            )
+          : identityWizard(document)
         : el(
             "div",
             { class: "task-list" },
@@ -9036,7 +9083,9 @@
               renderTask(task, repo.repo_id, Boolean(nextScaffoldTask))
             )
           ),
-      el(
+      setupReadOnly
+        ? null
+        : el(
         "div",
         { class: "step-recheck" },
         el(
@@ -9056,7 +9105,9 @@
         }),
         commandBlock(document.refresh_command || "ch protection refresh")
       ),
-      selected.id === "prepare" && array(document.safe_actions).includes("setup")
+      selected.id === "prepare" &&
+      !setupReadOnly &&
+      array(document.safe_actions).includes("setup")
         ? setupFormPanel(document)
         : null,
       selected.id === "verify" && adoption ? adoptionCard(adoption) : null
@@ -9081,7 +9132,7 @@
         "div",
         { class: "setup-grid" },
         stepper,
-        el("div", { class: "setup-main" }, reconcilePanel, stepPanel),
+        el("div", { class: "setup-main" }, setupReadOnly ? null : reconcilePanel, stepPanel),
         mountContextRail([
           railCard("本步会改变什么", [el("p", { text: setupStepChange(selected) })]),
           railCard("不会做什么", [
