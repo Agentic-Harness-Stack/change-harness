@@ -23,6 +23,9 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Added
 
+- Add the pinned C0-C manifest validator and unit tests. It validates the
+  target schema/hash/kernel/merge/oracle/threshold rules with injected signature
+  verification; no root-signed manifest or lock split is live.
 - Route C0 through two reviewers plus per-change root in `roles.py`; update
   role/readiness docs. No shipped `c0_approval` policy or active root exists, so
   C0 remains non-live.

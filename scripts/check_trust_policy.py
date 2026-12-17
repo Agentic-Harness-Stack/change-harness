@@ -69,6 +69,7 @@ GATE_SCRIPT_FILES = (
     # module so editing the grant evaluator moves the lock (C0 by composition).
     "src/change_harness/root/grants.py",
     "src/change_harness/root/c0_approval.py",
+    "src/change_harness/root/c0_manifest.py",
     "scripts/agent_attest.py",
     # ADR 0013 §5: builds the C0 root-approval document. It reads git and the
     # trust anchors, so it is gate-adjacent and belongs in the pinned set.
