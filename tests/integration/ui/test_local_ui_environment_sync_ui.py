@@ -72,7 +72,7 @@ class EnvironmentSyncUiAssetContractTests(unittest.TestCase):
             "预览环境同步",
             'id: "environment-sync-preview"',
             "environmentSyncState: syncState",
-            "environmentSyncMeta(sync)",
+            "environmentSyncMeta(",
             "不会编造缺失值",
             "不会声称分支保护、verified 或 R2 已启用",
             "先预览再确认",

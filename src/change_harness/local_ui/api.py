@@ -2423,8 +2423,20 @@ def _overview_next_action(
     environment = identity.get("environment")
     if isinstance(environment, Mapping):
         sync = environment.get("sync")
-        sync_status = str(sync.get("status") or "") if isinstance(sync, Mapping) else ""
-        if str(environment.get("status") or "") not in {"verified", "synced"} and sync_status in {"ready", "partial", "planned"}:
+        sync_map = sync if isinstance(sync, Mapping) else {}
+        last_sync = sync_map.get("last_sync")
+        last_sync_status = (
+            str(last_sync.get("status") or "")
+            if isinstance(last_sync, Mapping)
+            else ""
+        )
+        required_missing = sync_map.get("required_missing_secret_names")
+        app_synced = last_sync_status in {"partial", "synced"} and not required_missing
+        if (
+            not app_synced
+            and str(environment.get("status") or "") not in {"verified", "synced"}
+            and str(sync_map.get("status") or "") in {"ready", "partial", "planned"}
+        ):
             return {
                 "label": "下一步：同步 admission 环境密钥",
                 "detail": "两个 App 已安装。预览并同步 admission environment secrets；浏览器不会显示 secret 值。",
