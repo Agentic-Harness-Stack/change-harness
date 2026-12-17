@@ -1,5 +1,7 @@
 # R1 Operations
 
+- [R1 current status and TODO](current-todo.md)
+
 Status: R1 is target; these paths are runnable or candidate but not live
 admission.
 
