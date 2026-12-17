@@ -2401,7 +2401,59 @@ def build_protection(entry: workspace_module.RepoEntry) -> dict[str, Any]:
     return document
 
 
-def build_overview(entry: workspace_module.RepoEntry) -> dict[str, Any]:
+def _overview_next_action(
+    setup: Mapping[str, Any] | None, state: str
+) -> dict[str, str] | None:
+    if (
+        not isinstance(setup, Mapping)
+        or state in {protection_module.STATE_PROTECTED, "self-hosted"}
+    ):
+        return None
+    identity = setup.get("identity")
+    if not isinstance(identity, Mapping):
+        return None
+    apps = [item for item in identity.get("apps") or [] if isinstance(item, Mapping)]
+    if any(str(item.get("status")) not in {"installed", "verified"} for item in apps):
+        return {
+            "label": "下一步：完成 App 身份创建与安装",
+            "detail": "先创建并安装 adjudicator 和 merger 两个独立身份；缺一个都不能进入环境同步。",
+            "target": "setup",
+            "kind": "navigate",
+        }
+    environment = identity.get("environment")
+    if isinstance(environment, Mapping):
+        sync = environment.get("sync")
+        sync_status = str(sync.get("status") or "") if isinstance(sync, Mapping) else ""
+        if str(environment.get("status") or "") not in {"verified", "synced"} and sync_status in {"ready", "partial", "planned"}:
+            return {
+                "label": "下一步：同步 admission 环境密钥",
+                "detail": "两个 App 已安装。预览并同步 admission environment secrets；浏览器不会显示 secret 值。",
+                "target": "setup",
+                "kind": "navigate",
+            }
+    reviewers = identity.get("reviewers")
+    if isinstance(reviewers, Mapping):
+        next_action = reviewers.get("next_action")
+        if isinstance(next_action, Mapping) and next_action.get("kind") == "docs":
+            return {
+                "label": "下一步：配置 reviewer",
+                "detail": "登记 reviewer 计划与公钥；PPTForge 需要双席或三席自动评审。",
+                "target": "setup",
+                "kind": "navigate",
+            }
+    return {
+        "label": "下一步：运行保护检查",
+        "detail": "完成剩余接入步骤后重新检查保护状态。",
+        "target": "setup",
+        "kind": "navigate",
+    }
+
+
+def build_overview(
+    entry: workspace_module.RepoEntry,
+    *,
+    setup: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     context, protection = _protection_context(entry)
     snapshot = protection.get("snapshot") or {}
     checks = protection.get("checks", {})
@@ -2465,13 +2517,24 @@ def build_overview(entry: workspace_module.RepoEntry) -> dict[str, Any]:
             {"title": "完成验证", "detail": "启用 required check，跑正/反 canary，生成保护快照。"},
         ]
 
+    next_action = _overview_next_action(setup, state)
+    primary_action = (
+        {
+            "label": str(next_action["label"]),
+            "target": str(next_action["target"]),
+            "kind": str(next_action["kind"]),
+        }
+        if next_action is not None
+        else _overview_action(display_state)
+    )
     return {
         "schema": "change-harness/overview/v0.1",
         "repo": entry.to_document(redact_path=True),
         "state": state,
         "display_state": display_state,
         "state_line": state_line,
-        "primary_action": _overview_action(display_state),
+        "primary_action": primary_action,
+        "next_action_detail": next_action.get("detail") if next_action else None,
         "steps": steps,
         "basis": basis,
         "last_checked": snapshot.get("checked_at"),
@@ -3593,8 +3656,12 @@ def build_setup(
         for phase in phases[:3]:
             if phase["status"] not in {"done", "blocked"}:
                 phase["status"] = "pending_verification"
-        current = phases[3]
-        current["status"] = "doing"
+        earlier_done = all(phase["status"] == "done" for phase in phases[:3])
+        if earlier_done:
+            current = phases[3]
+            current["status"] = "doing"
+        else:
+            current = next((phase for phase in phases if phase["status"] != "done"), phases[0])
     classification = onboard_document.get("classification", "unknown")
     setup_allowed = (
         classification != "self-hosted"
