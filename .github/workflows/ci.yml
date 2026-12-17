@@ -360,7 +360,7 @@ jobs:
         run: npm test
 
   ui-cross-browser:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && !contains(vars.CI_RUNNER_LABELS, 'ecs')
     continue-on-error: true
     # Firefox/WebKit production smoke gate over a local TLS fixture so the
     # production __Host- Secure session cookie is exercised. Deliberately

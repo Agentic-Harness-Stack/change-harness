@@ -92,6 +92,12 @@
       roleLabel: "主评审",
       defaultAgent: "kilo",
       defaultPrincipal: "agent:kilo",
+      defaultVendor: "kilo",
+      defaultModelFamily: "deepseek",
+      defaultFramework: "kilo-cloud",
+      defaultContext: "pptforge-primary",
+      defaultExecution: "http-json",
+      defaultSigning: "runtime",
     },
     {
       seat: "adversarial_reviewer",
@@ -99,6 +105,12 @@
       roleLabel: "对抗评审",
       defaultAgent: "workbuddy",
       defaultPrincipal: "agent:workbuddy",
+      defaultVendor: "workbuddy",
+      defaultModelFamily: "workbuddy-managed",
+      defaultFramework: "workbuddy-managed-agents",
+      defaultContext: "pptforge-adversarial",
+      defaultExecution: "command",
+      defaultSigning: "runtime",
     },
   ];
   const REVIEWER_ASSURANCE_META = {
@@ -4907,12 +4919,24 @@
       owner: String(found.owner || ""),
       agent: String(found.agent || (preset ? preset.defaultAgent : "")),
       principal: String(found.principal || (preset ? preset.defaultPrincipal : "")),
-      vendor: String(found.vendor || ""),
-      model_family: String(found.model_family || ""),
-      framework: String(found.framework || ""),
-      context: String(found.context || ""),
-      execution: allowedExecution ? String(found.execution) : "command",
-      signing: allowedSigning ? String(found.signing) : "runtime",
+      vendor: String(found.vendor || (preset ? preset.defaultVendor || "" : "")),
+      model_family: String(
+        found.model_family || (preset ? preset.defaultModelFamily || "" : "")
+      ),
+      framework: String(
+        found.framework || (preset ? preset.defaultFramework || "" : "")
+      ),
+      context: String(found.context || (preset ? preset.defaultContext || "" : "")),
+      execution: allowedExecution
+        ? String(found.execution)
+        : preset && meta.executionOptions.some(([value]) => value === preset.defaultExecution)
+          ? String(preset.defaultExecution)
+          : "command",
+      signing: allowedSigning
+        ? String(found.signing)
+        : preset && meta.signingOptions.some(([value]) => value === preset.defaultSigning)
+          ? String(preset.defaultSigning)
+          : "runtime",
       public_key: String(found.public_key || ""),
       public_key_source: String(found.public_key_source || ""),
       public_key_error: String(found.public_key_error || ""),
