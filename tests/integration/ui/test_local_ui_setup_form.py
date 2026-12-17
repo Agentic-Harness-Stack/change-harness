@@ -162,7 +162,7 @@ class SetupFormAssetContractTests(unittest.TestCase):
             "请先勾选确认",
             "harness SHA 必须是 40 位小写十六进制提交 SHA。",
             "必需检查必须包含 change-harness/verdict",
-            "三个评审席的字段或独立性配置无效",
+            "所选 assurance 的评审席字段或独立性配置无效",
             "预览已失效：确认令牌缺失或与当前计划不匹配",
             "写入被拒绝：已有候选文件",
             "无法连接本地服务。请确认终端中的 ch ui 仍在运行，然后重试。",
@@ -267,7 +267,7 @@ class SetupFormAssetContractTests(unittest.TestCase):
 
     def test_server_independence_conflict_is_surfaced_specifically(self) -> None:
         self.assertIn("reviewer plan reuses (vendor|model_family|framework|context)", self.script)
-        self.assertIn("三个评审席的 ${labels[independence[1]]} 必须互不相同", self.script)
+        self.assertIn("评审席的 ${labels[independence[1]]} 必须互不相同", self.script)
         self.assertIn("seenIndependence", self.script)
         self.assertIn("必须互不相同", self.script)
 

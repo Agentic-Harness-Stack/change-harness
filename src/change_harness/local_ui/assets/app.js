@@ -72,6 +72,56 @@
     ["tool-held", "工具托管"],
     ["advisory", "建议（仅人工/导入证明）"],
   ];
+  const SETUP_AUTOMATED_EXECUTION_OPTIONS = [
+    ["command", "命令（自动评审）"],
+    ["http-json", "HTTP JSON（自动评审）"],
+  ];
+  const SETUP_AUTOMATED_SIGNING_OPTIONS = [
+    ["runtime", "运行时签名"],
+    ["external-signer", "外部签名器"],
+    ["tool-held", "工具托管"],
+  ];
+  const SETUP_ASSURANCE_OPTIONS = [
+    ["triple", "triple · 3 个评审席（默认）"],
+    ["dual", "dual · 2 个自动评审席（Kilo / WorkBuddy）"],
+  ];
+  const SETUP_DUAL_SEATS = [
+    {
+      seat: "primary_reviewer",
+      label: "Kilo",
+      roleLabel: "主评审",
+      defaultAgent: "kilo",
+      defaultPrincipal: "agent:kilo",
+    },
+    {
+      seat: "adversarial_reviewer",
+      label: "WorkBuddy",
+      roleLabel: "对抗评审",
+      defaultAgent: "workbuddy",
+      defaultPrincipal: "agent:workbuddy",
+    },
+  ];
+  const REVIEWER_ASSURANCE_META = {
+    triple: {
+      seats: SETUP_REVIEWER_SEATS,
+      executionOptions: SETUP_EXECUTION_OPTIONS,
+      signingOptions: SETUP_SIGNING_OPTIONS,
+      label: "triple（默认 · 3 个独立评审席）",
+    },
+    dual: {
+      seats: SETUP_DUAL_SEATS,
+      executionOptions: SETUP_AUTOMATED_EXECUTION_OPTIONS,
+      signingOptions: SETUP_AUTOMATED_SIGNING_OPTIONS,
+      label: "dual（2 个自动评审席：Kilo / WorkBuddy）",
+    },
+  };
+  const REVIEWER_SINGLE_ASSURANCE_NOTE =
+    "当前后端仅支持 triple（3 席，默认）与 dual（2 个自动评审席）；single 未受支持。" +
+    "即使未来支持，single 也仅限 R1/pilot，不能用于 R2。";
+  const REVIEWER_C0_DUAL_NOTE =
+    "C0 在 dual 模式下受阻：C0 仍需要 3 个独立评审席与 root（3-of-3）；" +
+    "dual 只有 2 个席位，不能用于 C0 或 R3。R2 最低 2 席，但这不代表已启用 R2 或仓库受保护。";
+  const REVIEWER_PUBLIC_KEY_FILE_LIMIT = 64 * 1024;
   const SETUP_SECRET_PATTERNS = [
     /PRIVATE KEY/i,
     /-----BEGIN /i,
@@ -140,6 +190,10 @@
     setupDraftRepoId: null,
     setupPreview: null,
     setupWriteResults: {},
+    reviewerDraft: null,
+    reviewerDraftRepoId: null,
+    reviewerPreview: null,
+    reviewerWriteResults: {},
     evidenceFilters: { type: "all", status: "all", time: "all" },
     overviewEvidence: null,
     previewToken: null,
@@ -933,6 +987,7 @@
     state.previewToken = null;
     state.previewRepoId = null;
     state.setupPreview = null;
+    state.reviewerPreview = null;
   }
 
   function drawerSection(title, ...children) {
@@ -979,7 +1034,7 @@
   function overviewReason(document) {
     const value = document.display_state || document.state;
     if (value === "unconfigured") return "该仓库尚未接入 Change Harness。接入以影子模式开始，不会阻止合并。";
-    if (value === "in_progress") return "接入尚未完成；完成当前步骤后才会生成保护结论。";
+    if (value === "in_progress") return "完成当前步骤后才会生成保护结论。";
     if (value === "pending_verification") {
       return "本地配置与身份已存在；完成验证并生成新的保护快照后才会显示“保护已生效”。";
     }
@@ -1005,7 +1060,7 @@
   }
 
   function blockerDetail(item) {
-    if (item.id === "canary" && item.status === "skip") return "canary 尚未运行";
+    if (item.id === "canary" && item.status === "skip") return "尚无最近一次正向验证记录。";
     return apiText(item.detail) || "尚未验证";
   }
 
@@ -1094,8 +1149,8 @@
     const blockerTitleText = displayState === "attention" || displayState === "protected" ? "阻塞项" : "待完成检查";
     const blockerHint =
       displayState === "attention" || displayState === "protected"
-        ? "最多展示 3 条；全部处理后才可生成保护快照。"
-        : "最多展示 3 条；完成当前接入并重新检查。";
+        ? "最多展示 3 条；处理阻塞项后重新检查。"
+        : "完成当前接入后重新检查，阻塞项会自动减少。";
 
     const blockerPanel = isSelfHosted
       ? null
@@ -1261,7 +1316,7 @@
       pageHead(
         "概览",
         isSelfHosted ? "实例状态" : "仓库保护状态",
-        isSelfHosted ? "实例级状态与边界" : "保护结论、原因与下一步"
+        isSelfHosted ? "实例级状态与边界" : "状态、原因与下一步"
       ),
       setRepoHead(repo, isSelfHosted ? [badge("只读", "info")] : []),
       hero,
@@ -3305,6 +3360,8 @@
   function reviewerCard(document) {
     if (!document) return null;
     const seats = array(document.seats);
+    const assurance = normalizeReviewerAssurance(document.assurance);
+    const seatLabel = (seat) => reviewerSeatLabel(seat, assurance);
     return el(
       "section",
       { class: "section card" },
@@ -3315,7 +3372,10 @@
           "div",
           {},
           el("h3", { text: "评审席位（Reviewer）" }),
-          el("p", { text: "只读状态；公钥导入、测试和 root 签名都在终端完成。页面不接收私钥或 token。" })
+          el("p", {
+            text:
+              "公钥注册在接入步骤 2 的“Reviewer 公钥与席位”页面完成；页面只接收公钥，不接收私钥或 token。",
+          })
         ),
         badge(reviewerStateLabel(document.overall_state), reviewerStateTone(document.overall_state))
       ),
@@ -3325,8 +3385,15 @@
       !document.plan_present && !document.error
         ? notice(
             "尚未配置 Reviewer 计划",
-            "请先运行：ch reviewer setup --plan reviewer-plan.json；再按每个席位的交接命令导入 .pub。",
+            "请在接入步骤 2 的“Reviewer 公钥与席位”页面选择 assurance、填写席位并预览写入；“Kilo / WorkBuddy”dual 与默认 triple 均在该页面完成，无需 CLI。",
             "info"
+          )
+        : null,
+      assurance === "dual"
+        ? el(
+            "div",
+            { class: "reviewer-c0-blocked" },
+            notice("C0 在 dual 模式下受阻", REVIEWER_C0_DUAL_NOTE, "warn")
           )
         : null,
       seats.length
@@ -3340,7 +3407,9 @@
                 el(
                   "div",
                   { class: "reviewer-seat-head" },
-                  el("strong", { text: row.seat || "reviewer" }),
+                  el("strong", {
+                    text: `${seatLabel(row.seat || "reviewer")} · ${row.seat || "reviewer"}`,
+                  }),
                   badge(reviewerStateLabel(row.state), reviewerStateTone(row.state))
                 ),
                 el("p", { text: row.principal || "负责人未注册" }),
@@ -3349,8 +3418,11 @@
                   text: row.execution ? `${row.execution} · ${row.owner || "负责人未知"}` : "未规划适配器",
                 }),
                 el("p", { class: "muted", text: row.key_present ? "公钥已导入" : "公钥未导入" }),
+                el("p", { class: "muted", text: reviewerTestFeedback(row) }),
                 row.errors?.length ? el("p", { class: "muted", text: row.errors.join("; ") }) : null,
-                row.next_action && row.next_action !== "none"
+                row.next_action &&
+                row.next_action !== "none" &&
+                !/ch reviewer (?:add|setup)/i.test(String(row.next_action))
                   ? commandBlock(row.next_action)
                   : null
               )
@@ -3360,10 +3432,12 @@
       el(
         "div",
         { class: "reviewer-footer" },
-        commandBlock("ch reviewer status --json"),
-        document.plan_present
-          ? el("span", { class: "muted", text: `plan: ${document.plan_path}` })
-          : null
+        el("span", {
+          class: "muted",
+          text: document.plan_present
+            ? `评审计划：${document.plan_path}（${assurance} · ${seats.length} 席）`
+            : "评审计划尚未写入；请在接入步骤 2 页面完成。",
+        })
       )
     );
   }
@@ -3510,9 +3584,77 @@
     return "完成当前步骤要求的本地动作。";
   }
 
+  function normalizeReviewerAssurance(value) {
+    return value === "dual" ? "dual" : "triple";
+  }
+
+  function reviewerAssuranceMeta(assurance) {
+    return REVIEWER_ASSURANCE_META[normalizeReviewerAssurance(assurance)];
+  }
+
+  function reviewerSeatDefinitions(assurance) {
+    return reviewerAssuranceMeta(assurance).seats;
+  }
+
+  function mergeReviewerRowDefaults(fallback, existing) {
+    const merged = { ...(fallback || {}) };
+    for (const [key, value] of Object.entries(existing || {})) {
+      if (value === null || value === undefined) continue;
+      if (typeof value === "string" && !value.trim()) continue;
+      merged[key] = value;
+    }
+    return merged;
+  }
+
+  function reviewerSeatRowFor(seatDef, found, assurance) {
+    const meta = reviewerAssuranceMeta(assurance);
+    const allowedExecution = meta.executionOptions.some(
+      ([value]) => value === found.execution
+    );
+    const allowedSigning = meta.signingOptions.some(
+      ([value]) => value === found.signing
+    );
+    const preset = assurance === "dual" ? seatDef : null;
+    return {
+      seat: seatDef.seat,
+      owner: String(found.owner || ""),
+      agent: String(found.agent || (preset ? preset.defaultAgent : "")),
+      principal: String(found.principal || (preset ? preset.defaultPrincipal : "")),
+      vendor: String(found.vendor || ""),
+      model_family: String(found.model_family || ""),
+      framework: String(found.framework || ""),
+      context: String(found.context || ""),
+      execution: allowedExecution ? String(found.execution) : "command",
+      signing: allowedSigning ? String(found.signing) : "runtime",
+      public_key: String(found.public_key || ""),
+      public_key_source: String(found.public_key_source || ""),
+      public_key_error: String(found.public_key_error || ""),
+    };
+  }
+
+  function reviewerRowsForAssurance(assurance, existingRows = [], defaultsRows = []) {
+    return reviewerSeatDefinitions(assurance).map((seatDef) => {
+      const existing =
+        array(existingRows).find((row) => row && row.seat === seatDef.seat) || {};
+      const fallback =
+        array(defaultsRows).find((row) => row && row.seat === seatDef.seat) || {};
+      return reviewerSeatRowFor(
+        seatDef,
+        mergeReviewerRowDefaults(fallback, existing),
+        assurance
+      );
+    });
+  }
+
+  function reviewerSeatLabel(seatName, assurance) {
+    const def = reviewerSeatDefinitions(assurance).find((seat) => seat.seat === seatName);
+    return def ? def.label : seatName;
+  }
+
   function setupDraftDefaults(document) {
     const defaults = document.plan_defaults || {};
     const configuredReviewers = array(defaults.reviewers);
+    const assurance = normalizeReviewerAssurance(defaults.assurance);
     const checks = array(defaults.required_checks)
       .map((item) => String(item || "").trim())
       .filter(Boolean);
@@ -3527,22 +3669,8 @@
       required_checks: checks.length
         ? checks
         : ["base-ref", "change-harness/verdict", "change-harness/root-approval"],
-      reviewers: SETUP_REVIEWER_SEATS.map((seat) => {
-        const found =
-          configuredReviewers.find((item) => item && item.seat === seat.seat) || {};
-        return {
-          seat: seat.seat,
-          owner: String(found.owner || ""),
-          agent: String(found.agent || ""),
-          principal: String(found.principal || ""),
-          vendor: String(found.vendor || ""),
-          model_family: String(found.model_family || ""),
-          framework: String(found.framework || ""),
-          context: String(found.context || ""),
-          execution: String(found.execution || "command"),
-          signing: String(found.signing || "runtime"),
-        };
-      }),
+      assurance,
+      reviewers: reviewerRowsForAssurance(assurance, [], configuredReviewers),
       force: false,
       confirmed: false,
     };
@@ -3555,7 +3683,70 @@
       state.setupDraftRepoId = repoId;
       state.setupPreview = null;
     }
-    return state.setupDraft;
+    const draft = state.setupDraft;
+    draft.assurance = normalizeReviewerAssurance(draft.assurance);
+    const defs = reviewerSeatDefinitions(draft.assurance);
+    if (
+      !Array.isArray(draft.reviewers) ||
+      draft.reviewers.length !== defs.length ||
+      draft.reviewers.some((row, index) => !row || row.seat !== defs[index].seat)
+    ) {
+      draft.reviewers = reviewerRowsForAssurance(
+        draft.assurance,
+        draft.reviewers,
+        array(document.plan_defaults?.reviewers)
+      );
+    }
+    return draft;
+  }
+
+  function reviewerDraftFor(document) {
+    const repoId = document?.repo?.repo_id || "";
+    if (!state.reviewerDraft || state.reviewerDraftRepoId !== repoId) {
+      const reviewers = document?.reviewers || {};
+      const defaults = document?.plan_defaults || {};
+      const assurance = normalizeReviewerAssurance(
+        reviewers.assurance || defaults.assurance || "triple"
+      );
+      const existingRows = array(reviewers.seats).map((seat) => ({
+        seat: seat.seat,
+        owner: seat.owner || "",
+        agent: seat.agent || "",
+        principal: seat.principal || "",
+        vendor: seat.vendor || "",
+        model_family: seat.model_family || "",
+        framework: seat.framework || "",
+        context: seat.context || "",
+        execution: seat.execution || "",
+        signing: seat.signing || "",
+      }));
+      state.reviewerDraft = {
+        assurance,
+        seats: reviewerRowsForAssurance(
+          assurance,
+          existingRows,
+          array(defaults.reviewers)
+        ),
+        force: false,
+      };
+      state.reviewerDraftRepoId = repoId;
+      state.reviewerPreview = null;
+    }
+    const draft = state.reviewerDraft;
+    draft.assurance = normalizeReviewerAssurance(draft.assurance);
+    const defs = reviewerSeatDefinitions(draft.assurance);
+    if (
+      !Array.isArray(draft.seats) ||
+      draft.seats.length !== defs.length ||
+      draft.seats.some((row, index) => !row || row.seat !== defs[index].seat)
+    ) {
+      draft.seats = reviewerRowsForAssurance(
+        draft.assurance,
+        draft.seats,
+        array(document?.plan_defaults?.reviewers)
+      );
+    }
+    return draft;
   }
 
   const PROTECTED_BRANCH_ERROR =
@@ -3637,6 +3828,7 @@
   }
 
   function setupPlanFromDraft(repoFullName, draft) {
+    const assurance = normalizeReviewerAssurance(draft.assurance);
     return {
       schema: "change-harness/setup-plan/v0.1",
       repo: repoFullName,
@@ -3647,6 +3839,8 @@
       base_ref_check: draft.base_ref_check.trim(),
       required_checks: draft.required_checks.map((item) => item.trim()).filter(Boolean),
       test_command: draft.test_command.trim(),
+      assurance,
+      reviewer_count: draft.reviewers.length,
       reviewers: draft.reviewers.map((reviewer) => ({
         seat: reviewer.seat,
         owner: reviewer.owner.trim(),
@@ -3695,6 +3889,183 @@
 
   function setupValidationError(id, message) {
     return { id, message };
+  }
+
+  function reviewerSeatFieldErrors(seats, assurance, idPrefix) {
+    const errors = [];
+    const mode = normalizeReviewerAssurance(assurance);
+    const meta = reviewerAssuranceMeta(mode);
+    if (!Array.isArray(seats) || seats.length !== meta.seats.length) {
+      errors.push(
+        setupValidationError(
+          null,
+          `${mode} assurance 需要 ${meta.seats.length} 个评审席。`
+        )
+      );
+      return errors;
+    }
+    seats.forEach((reviewer, index) => {
+      const expectedSeat = meta.seats[index]?.seat || "";
+      const seat = reviewer?.seat || expectedSeat;
+      if (!reviewer || reviewer.seat !== expectedSeat) {
+        errors.push(
+          setupValidationError(
+            null,
+            `${mode} assurance 的评审席必须是 ${meta.seats
+              .map((item) => item.seat)
+              .join("、")}。`
+          )
+        );
+      }
+      for (const [key, label] of SETUP_REVIEWER_FIELDS) {
+        if (!String(reviewer?.[key] || "").trim()) {
+          errors.push(
+            setupValidationError(
+              `${idPrefix}-${index}-${key}`,
+              `${seat} 的 ${label} 不能为空。`
+            )
+          );
+        }
+      }
+      const execAllowed = meta.executionOptions.some(
+        ([value]) => value === reviewer?.execution
+      );
+      const signingAllowed = meta.signingOptions.some(
+        ([value]) => value === reviewer?.signing
+      );
+      if (!execAllowed) {
+        errors.push(
+          setupValidationError(
+            `${idPrefix}-${index}-execution`,
+            mode === "dual"
+              ? `${seat} 在 dual 模式下只能使用自动评审执行方式（command / http-json）。`
+              : `${seat} 的执行方式无效。`
+          )
+        );
+      }
+      if (!signingAllowed) {
+        errors.push(
+          setupValidationError(
+            `${idPrefix}-${index}-signing`,
+            mode === "dual"
+              ? `${seat} 在 dual 模式下只能使用自动签名方式，不能使用 advisory。`
+              : `${seat} 的签名方式无效。`
+          )
+        );
+      }
+      if (
+        reviewer?.signing === "advisory" &&
+        !["human", "import-attestation"].includes(reviewer?.execution)
+      ) {
+        errors.push(
+          setupValidationError(
+            `${idPrefix}-${index}-signing`,
+            `${seat} 的签名方式为 advisory 时，执行方式必须是人工或导入证明。`
+          )
+        );
+      }
+    });
+    const seenIndependence = new Map(
+      SETUP_INDEPENDENCE_FIELDS.map(([key]) => [key, new Map()])
+    );
+    seats.forEach((reviewer, index) => {
+      for (const [key, label] of SETUP_INDEPENDENCE_FIELDS) {
+        const value = String(reviewer?.[key] || "").trim();
+        if (!value) continue;
+        const seen = seenIndependence.get(key);
+        if (seen.has(value)) {
+          errors.push(
+            setupValidationError(
+              `${idPrefix}-${index}-${key}`,
+              `${reviewer.seat} 的 ${label}“${value}”与其他席位重复；评审席的 ${label} 必须互不相同。`
+            )
+          );
+        } else {
+          seen.set(value, reviewer.seat);
+        }
+      }
+    });
+    for (const [key, label] of [
+      ["agent", "Agent"],
+      ["principal", "Principal"],
+    ]) {
+      const seen = new Map();
+      seats.forEach((reviewer, index) => {
+        const value = String(reviewer?.[key] || "").trim();
+        if (!value) return;
+        if (seen.has(value)) {
+          errors.push(
+            setupValidationError(
+              `${idPrefix}-${index}-${key}`,
+              `${reviewer.seat} 的 ${label}“${value}”与其他席位重复；每个评审席必须使用独立 ${label}。`
+            )
+          );
+        } else {
+          seen.set(value, reviewer.seat);
+        }
+      });
+    }
+    return errors;
+  }
+
+  function reviewerPublicKeyError(value) {
+    const raw = String(value || "");
+    if (!raw.trim()) return null;
+    if (raw.length > REVIEWER_PUBLIC_KEY_FILE_LIMIT) {
+      return "公钥内容过大（最多 64 KiB）。";
+    }
+    if (/PRIVATE/i.test(raw)) {
+      return "只接受公钥：检测到私钥材料，已拒绝提交。";
+    }
+    if (
+      /\b(?:GHP_[A-Z0-9]+|github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9]+|glpat-[A-Za-z0-9_-]+|xox[baprs]-[A-Za-z0-9-]+|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b/.test(
+        raw
+      ) ||
+      /\b(?:password|passwd|token|secret|api[_-]?key)\s*[:=]\s*\S+/i.test(raw)
+    ) {
+      return "只接受公钥：检测到凭据材料，已拒绝提交。";
+    }
+    const stripped = raw.trim();
+    if (stripped.startsWith("-----BEGIN")) {
+      const lines = stripped
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (
+        lines.length < 3 ||
+        lines[0] !== "-----BEGIN PUBLIC KEY-----" ||
+        lines[lines.length - 1] !== "-----END PUBLIC KEY-----" ||
+        lines.slice(1, -1).some((line) => line.includes("-----"))
+      ) {
+        return "公钥必须是单个 PUBLIC KEY PEM 块。";
+      }
+      const body = lines.slice(1, -1).join("");
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body)) {
+        return "公钥 PEM 内容不是有效 base64。";
+      }
+      try {
+        const binary = atob(body);
+        if (binary.length < 32 || binary.charCodeAt(0) !== 0x30) {
+          return "公钥不是有效的 DER 编码公钥。";
+        }
+      } catch {
+        return "公钥 PEM 内容不是有效 base64。";
+      }
+      return null;
+    }
+    const compact = stripped.replace(/\s+/g, "");
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(compact)) {
+      return "公钥必须是 PEM 或 base64 公钥。";
+    }
+    try {
+      const binary = atob(compact);
+      if (binary.length < 32 || binary.charCodeAt(0) !== 0x30) {
+        return "公钥不是有效的 DER 编码公钥。";
+      }
+    } catch {
+      return "公钥不是有效的 base64。";
+    }
+    return null;
   }
 
   function setupValidationErrors(draft) {
@@ -3746,49 +4117,13 @@
         );
       }
     }
-    draft.reviewers.forEach((reviewer, index) => {
-      for (const [key, label] of SETUP_REVIEWER_FIELDS) {
-        if (!String(reviewer[key] || "").trim()) {
-          errors.push(
-            setupValidationError(
-              `setup-reviewer-${index}-${key}`,
-              `${reviewer.seat} 的 ${label} 不能为空。`
-            )
-          );
-        }
-      }
-      if (
-        reviewer.signing === "advisory" &&
-        !["human", "import-attestation"].includes(reviewer.execution)
-      ) {
-        errors.push(
-          setupValidationError(
-            `setup-reviewer-${index}-signing`,
-            `${reviewer.seat} 的签名方式为 advisory 时，执行方式必须是人工或导入证明。`
-          )
-        );
-      }
-    });
-    const seenIndependence = new Map(
-      SETUP_INDEPENDENCE_FIELDS.map(([key]) => [key, new Map()])
+    errors.push(
+      ...reviewerSeatFieldErrors(
+        draft.reviewers,
+        normalizeReviewerAssurance(draft.assurance),
+        "setup-reviewer"
+      )
     );
-    draft.reviewers.forEach((reviewer, index) => {
-      for (const [key, label] of SETUP_INDEPENDENCE_FIELDS) {
-        const value = String(reviewer[key] || "").trim();
-        if (!value) continue;
-        const seen = seenIndependence.get(key);
-        if (seen.has(value)) {
-          errors.push(
-            setupValidationError(
-              `setup-reviewer-${index}-${key}`,
-              `${reviewer.seat} 的 ${label}“${value}”与其他席位重复；三个评审席的 ${label} 必须互不相同。`
-            )
-          );
-        } else {
-          seen.set(value, reviewer.seat);
-        }
-      }
-    });
     if (!draft.confirmed) {
       errors.push(
         setupValidationError(
@@ -3800,12 +4135,80 @@
     return errors;
   }
 
+  function reviewerRegistrationErrors(draft) {
+    const errors = [];
+    if (!["triple", "dual"].includes(draft.assurance)) {
+      errors.push(
+        setupValidationError(
+          "reviewer-assurance",
+          "assurance 必须是 triple 或 dual；single 未受支持，不能用于 R2。"
+        )
+      );
+    }
+    const assurance = normalizeReviewerAssurance(draft.assurance);
+    errors.push(
+      ...reviewerSeatFieldErrors(draft.seats, assurance, "reviewer-register")
+    );
+    draft.seats.forEach((reviewer, index) => {
+      const seat = reviewer?.seat || `seat-${index + 1}`;
+      if (reviewer?.public_key_error) {
+        errors.push(
+          setupValidationError(
+            `reviewer-register-${index}-public_key`,
+            `${seat} 的公钥无效：${reviewer.public_key_error}`
+          )
+        );
+        return;
+      }
+      const problem = reviewerPublicKeyError(reviewer?.public_key);
+      if (problem) {
+        errors.push(
+          setupValidationError(
+            `reviewer-register-${index}-public_key`,
+            `${seat} 的公钥无效：${problem}`
+          )
+        );
+      }
+    });
+    return errors;
+  }
+
+  function reviewerRegistrationPlan(draft) {
+    const assurance = normalizeReviewerAssurance(draft.assurance);
+    return {
+      schema: "change-harness/reviewer-plan/v0.1",
+      assurance,
+      reviewer_count: draft.seats.length,
+      seats: draft.seats.map((reviewer) => ({
+        seat: reviewer.seat,
+        owner: reviewer.owner.trim(),
+        agent: reviewer.agent.trim(),
+        principal: reviewer.principal.trim(),
+        vendor: reviewer.vendor.trim(),
+        model_family: reviewer.model_family.trim(),
+        framework: reviewer.framework.trim(),
+        context: reviewer.context.trim(),
+        execution: reviewer.execution,
+        signing: reviewer.signing,
+      })),
+    };
+  }
+
+  function reviewerPublicKeysPayload(draft) {
+    return draft.seats
+      .filter((reviewer) => String(reviewer.public_key || "").trim() !== "")
+      .map((reviewer) => ({
+        seat: reviewer.seat,
+        public_key: reviewer.public_key,
+      }));
+  }
+
   function clearSetupValidationErrors() {
     document.querySelectorAll(".setup-field.is-invalid, .setup-check.is-invalid").forEach((node) => {
       node.classList.remove("is-invalid");
     });
     document.querySelectorAll(".setup-field, .setup-check").forEach((field) => {
-      const control = field.querySelector("input, select");
+      const control = field.querySelector("input, select, textarea");
       if (!control) return;
       control.removeAttribute("aria-invalid");
       if (control.dataset.setupDescribedby !== undefined) {
@@ -3919,7 +4322,7 @@
         };
         return (
           `接入计划被拒绝：${labels[independence[1]]}“${independence[2]}”在多个评审席重复；` +
-          `三个评审席的 ${labels[independence[1]]} 必须互不相同。`
+          `评审席的 ${labels[independence[1]]} 必须互不相同。`
         );
       }
       const duplicatePrincipal = raw.match(
@@ -3928,11 +4331,14 @@
       if (duplicatePrincipal) {
         return `接入计划被拒绝：Principal“${duplicatePrincipal[1]}”已被其他评审席使用；每个席位必须有独立 Principal。`;
       }
+      if (/assurance|single|reviewer_count|seat_count|requires exactly|target_risk|c0|three seats/i.test(raw)) {
+        return "接入计划被拒绝：assurance/评审席数量无效（triple 需要 3 席，dual 需要 2 席；single 不受支持；dual 仅支持 R2 且 C0 受阻）。";
+      }
       if (/harness_sha/i.test(raw)) {
         return "接入计划被拒绝：harness SHA 必须是 40 位小写十六进制提交 SHA。";
       }
       if (/reviewers|reviewer plan|seat/i.test(raw)) {
-        return "接入计划被拒绝：三个评审席的字段或独立性配置无效。请检查后重新预览。";
+        return "接入计划被拒绝：所选 assurance 的评审席字段或独立性配置无效。请检查后重新预览。";
       }
       if (/required_checks/i.test(raw)) {
         return "接入计划被拒绝：必需检查必须包含 change-harness/verdict 与 change-harness/root-approval。";
@@ -3980,37 +4386,103 @@
       : "预览失败，未写入任何文件。请检查表单后重试。";
   }
 
+  function reviewerErrorText(error, mode) {
+    const code = error && error.code ? String(error.code) : "";
+    const raw = error instanceof Error ? error.message : String(error || "");
+    if (code === "ui.reviewer.private_key") {
+      return "只接受公钥：检测到私钥材料，已拒绝提交，未写入任何文件。永远不要粘贴或上传私钥。";
+    }
+    if (code === "ui.reviewer.secret_material") {
+      return "评审注册被拒绝：包含疑似私钥、令牌、密码或其他凭据材料，未写入任何文件。";
+    }
+    if (code === "ui.reviewer.invalid_public_key") {
+      return "公钥无效：必须提供单个 PEM 或 base64 DER 公钥（.pub）；未写入任何文件。请检查公钥内容后重新预览。";
+    }
+    if (code === "ui.reviewer.invalid") {
+      if (/secret material|private/i.test(raw)) {
+        return "评审计划被拒绝：包含疑似密钥或凭据材料，未写入任何文件。";
+      }
+      const duplicatePrincipal = raw.match(
+        /duplicate principal '?([^';]+)'? is already assigned to/
+      );
+      if (duplicatePrincipal) {
+        return `评审计划被拒绝：Principal“${duplicatePrincipal[1]}”已被其他评审席使用；每个席位必须有独立 Principal。`;
+      }
+      if (/duplicate agent|agent '?([^';]+)'? is already assigned/i.test(raw)) {
+        return "评审计划被拒绝：Agent 已被其他评审席使用；每个席位必须有独立 Agent。";
+      }
+      if (/reuse|independent|independence/i.test(raw)) {
+        return "评审计划被拒绝：评审席的独立性字段（供应商、模型族、框架、上下文）必须互不相同。";
+      }
+      if (/assurance|single|reviewer_count|seat_count|requires exactly|target_risk|c0|three seats|dual/i.test(raw)) {
+        return "评审计划被拒绝：assurance/评审席数量或风险配置无效（triple 需要 3 席，dual 需要 2 个自动席位；single 不受支持；dual 仅支持 R2，R3 与 C0 受阻）。";
+      }
+      if (/duplicate seat/i.test(raw)) {
+        return "评审计划被拒绝：评审席重复或与所选 assurance 不匹配。";
+      }
+      if (/reviewers|reviewer plan|seat|field|required|unsupported/i.test(raw)) {
+        return "评审计划被拒绝：评审席字段无效或缺少必填项。请检查后重新预览。";
+      }
+      return "评审计划被拒绝，未写入任何文件。请检查表单后重试。";
+    }
+    if (code === "ui.reviewer.partial") {
+      const files = Array.isArray(error.written)
+        ? error.written.filter(Boolean).join("、")
+        : "";
+      return (
+        "写入中断：部分评审计划或公钥文件可能已更新" +
+        (files ? `（${files}）` : "") +
+        "。请先检查这些文件，再重新预览或决定是否重试；不要声称评审注册已完成。"
+      );
+    }
+    if (code === "ui.reviewer.failed") {
+      if (/overwrite|already exist|already in the roster|duplicate|different bytes|--force/i.test(raw)) {
+        return "写入被拒绝：已有评审计划、roster 或公钥文件冲突。启用“允许覆盖（force）”后重新预览，或先处理已有文件。";
+      }
+      return "评审注册写入失败，未写入任何文件。请检查诊断后重试。";
+    }
+    if (code === "ui.reviewer.plan_required") {
+      return "没有可提交的评审计划；请检查 assurance 与席位后重新预览。";
+    }
+    if (code === "ui.reviewer.invalid_preview" || code === "ui.reviewer.invalid_force") {
+      return "请求格式无效；请刷新页面后重试。";
+    }
+    if (code === "ui.action.preview_required" || code === "ui.action.preview_invalid") {
+      return "预览已失效：确认令牌缺失或与当前评审计划/公钥不匹配，未写入任何文件。请重新预览。";
+    }
+    if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(raw)) {
+      return mode === "write"
+        ? "写入结果未知：连接中断，请刷新页面检查评审计划与公钥文件后再决定是否重试。"
+        : "无法连接本地服务。请确认终端中的 ch ui 仍在运行，然后重试。";
+    }
+    return mode === "write"
+      ? "写入结果未知，请刷新页面检查评审计划与公钥文件后再决定是否重试。"
+      : "预览失败，未写入任何文件。请检查表单后重试。";
+  }
+
   function setupOptionLabel(options, value) {
     const found = options.find((option) => option[0] === value);
     return found ? found[1] : String(value || "");
   }
 
   function setupHandoffCommands(seat) {
-    const common =
-      `--agent ${seat.agent} --seat ${seat.seat} --principal ${seat.principal} ` +
-      `--vendor ${seat.vendor} --model-family ${seat.model_family} ` +
-      `--framework ${seat.framework} --context ${seat.context}`;
-    const commands = [
-      `ch reviewer add --root . ${common} --public-key ./handoff/${seat.agent}.pub`,
-    ];
     if (["human", "import-attestation"].includes(seat.execution)) {
-      commands.push(
+      return [
         `ch reviewer test --root . --seat ${seat.seat} ` +
           `--attestation ./reviewer-output/${seat.seat}.attestation.json ` +
-          `--findings ./reviewer-output/${seat.seat}.findings.json`
-      );
-    } else {
-      commands.push(
-        `ch reviewer test --root . --seat ${seat.seat} --command ./scripts/review-${seat.agent}.sh`
-      );
+          `--findings ./reviewer-output/${seat.seat}.findings.json`,
+      ];
     }
-    return commands;
+    return [
+      `ch reviewer test --root . --seat ${seat.seat} --command ./scripts/review-${seat.agent}.sh`,
+    ];
   }
 
   function setupExternalActionLabel(value) {
     const labels = {
       "root key custody/public key": "Root 密钥托管与公钥交接（仅离线/终端）",
       "three reviewer public keys and runner owners": "三位评审人的公钥与 runner 负责人",
+      "two reviewer public keys and runner owners": "两位评审人（Kilo / WorkBuddy）的公钥与 runner 负责人",
       "adjudicator/merger App installation": "安装 adjudicator/merger App（仅操作员）",
       "root signature on registry and grant": "Root 对 seat registry 与 standing grant 的离线签名",
       "ruleset apply with root C0 approval": "在 root C0 批准后应用 ruleset",
@@ -4090,8 +4562,96 @@
     );
   }
 
+  function setupTextAreaField(id, label, value, onInput, options = {}) {
+    const required = options.required === true;
+    const hintId = options.hintId || (options.hint ? `${id}-hint` : "");
+    const errorId = `${id}-error`;
+    const textarea = el(
+      "textarea",
+      {
+        id,
+        class: "input setup-textarea",
+        value: null,
+        autocomplete: "off",
+        spellcheck: "false",
+        required: required ? "required" : null,
+        rows: options.rows || 3,
+        placeholder: options.placeholder || null,
+        attrs: {
+          ...(options.attrs || {}),
+          "aria-required": required ? "true" : "false",
+        },
+        oninput: (event) => onInput(event.target.value),
+      }
+    );
+    textarea.value = String(value ?? "");
+    setupDescribedBy(textarea, hintId);
+    textarea.dataset.setupField = id;
+    return el(
+      "label",
+      { class: "field setup-field", attrs: { for: id }, dataset: { setupFieldWrap: id } },
+      el(
+        "span",
+        { class: "field-label" },
+        label,
+        required ? setupRequiredMarker(true) : null,
+        required
+          ? null
+          : el("span", { class: "optional-indicator", text: "可选" })
+      ),
+      textarea,
+      options.hint
+        ? el("small", { id: hintId, class: "muted small setup-hint", text: options.hint })
+        : null,
+      setupFieldErrorNode(errorId)
+    );
+  }
+
+  function setupPublicKeyFileField(id, label, onFile, options = {}) {
+    const hintId = `${id}-hint`;
+    const noteId = `${id}-note`;
+    const input = el("input", {
+      id,
+      class: "input setup-file-input",
+      type: "file",
+      accept: ".pub,text/plain",
+      autocomplete: "off",
+      attrs: {
+        "aria-describedby": `${hintId} ${noteId}`,
+        "data-public-key-file": "true",
+      },
+      onchange: (event) => onFile(event),
+    });
+    input.dataset.setupField = id;
+    input.dataset.setupDescribedby = `${hintId} ${noteId}`;
+    input.dataset.setupErrorId = `${id}-error`;
+    return el(
+      "div",
+      { class: "field setup-field", dataset: { setupFieldWrap: id } },
+      el(
+        "label",
+        { class: "field-label", attrs: { for: id } },
+        label
+      ),
+      input,
+      el("small", {
+        id: hintId,
+        class: "muted small setup-hint",
+        text:
+          options.hint ||
+          "只从文件读取公钥（.pub / PEM 公钥文本）；不会读取或保存私钥。",
+      }),
+      el("small", {
+        id: noteId,
+        class: "muted small reviewer-file-note",
+        attrs: { "aria-live": "polite" },
+      })
+    );
+  }
+
   function setupSelectField(id, label, value, options, onChange, config = {}) {
     const required = config.required !== false;
+    const hintId = config.hintId || (config.hint ? `${id}-hint` : "");
     const errorId = `${id}-error`;
     const select = el(
       "select",
@@ -4111,13 +4671,17 @@
       )
     );
     select.dataset.setupField = id;
-    select.dataset.setupDescribedby = "";
+    select.dataset.setupDescribedby = hintId;
     select.dataset.setupErrorId = errorId;
+    if (hintId) select.setAttribute("aria-describedby", hintId);
     return el(
       "label",
       { class: "field setup-field", attrs: { for: id }, dataset: { setupFieldWrap: id } },
       el("span", { class: "field-label" }, label, setupRequiredMarker(required)),
       select,
+      config.hint
+        ? el("small", { id: hintId, class: "muted small setup-hint", text: config.hint })
+        : null,
       setupFieldErrorNode(errorId)
     );
   }
@@ -4185,9 +4749,35 @@
     });
     forceWarning.hidden = !draft.force;
 
+    const assurance = normalizeReviewerAssurance(draft.assurance);
+    const assuranceMeta = reviewerAssuranceMeta(assurance);
+    const assuranceField = setupSelectField(
+      "setup-assurance",
+      "评审保障模式（assurance / 评审席数量）",
+      assurance,
+      SETUP_ASSURANCE_OPTIONS,
+      (value) => {
+        const next = normalizeReviewerAssurance(value);
+        draft.assurance = next;
+        draft.reviewers = reviewerRowsForAssurance(
+          next,
+          draft.reviewers,
+          array(document.plan_defaults?.reviewers)
+        );
+        draft.confirmed = false;
+        renderSetup(document);
+      },
+      {
+        hint:
+          `${REVIEWER_SINGLE_ASSURANCE_NOTE} 默认 triple（3 席）；选择 dual 会显示 ` +
+          "2 个自动评审席（Kilo / WorkBuddy），不会自动创建 human/import 席位。",
+      }
+    );
+
     const basics = el(
       "div",
       { class: "setup-form-grid" },
+      assuranceField,
       setupTextField(
         "setup-root-principal",
         "Root principal",
@@ -4243,13 +4833,25 @@
 
     const reviewerGrid = el(
       "div",
-      { class: "setup-seat-grid" },
-      ...SETUP_REVIEWER_SEATS.map((seat, index) => {
+      {
+        class: `setup-seat-grid${assurance === "dual" ? " is-dual" : ""}`,
+        dataset: { assurance },
+      },
+      ...assuranceMeta.seats.map((seat, index) => {
         const reviewer = draft.reviewers[index];
         return el(
           "fieldset",
-          { class: "setup-seat" },
+          {
+            class: "setup-seat",
+            dataset: { assurance, seat: seat.seat },
+          },
           el("legend", { text: `${seat.label} · ${seat.seat}` }),
+          assurance === "dual"
+            ? el("p", {
+                class: "muted small setup-seat-note",
+                text: `${seat.roleLabel}：自动评审席（仅 command / http-json；不会自动创建 human 或 import 席位）。`,
+              })
+            : null,
           el(
             "label",
             { class: "field setup-field", attrs: { for: `setup-reviewer-${index}-seat` } },
@@ -4277,7 +4879,7 @@
             `setup-reviewer-${index}-execution`,
             "执行方式",
             reviewer.execution,
-            SETUP_EXECUTION_OPTIONS,
+            assuranceMeta.executionOptions,
             (value) => {
               reviewer.execution = value;
             }
@@ -4286,7 +4888,7 @@
             `setup-reviewer-${index}-signing`,
             "签名方式",
             reviewer.signing,
-            SETUP_SIGNING_OPTIONS,
+            assuranceMeta.signingOptions,
             (value) => {
               reviewer.signing = value;
             }
@@ -4359,11 +4961,24 @@
       ),
       error,
       basics,
-      el("h3", { class: "setup-form-subhead", text: "三个评审席" }),
+      assurance === "dual"
+        ? el(
+            "div",
+            { class: "setup-c0-blocked reviewer-c0-blocked" },
+            notice("C0 在 dual 模式下受阻", REVIEWER_C0_DUAL_NOTE, "warn")
+          )
+        : el("p", { class: "muted small setup-c0-note", text: "C0 仍需要 3 个独立评审席与 root（3-of-3）；R2 最低 2 席，但这不代表已启用 R2 或仓库受保护。" }),
+      el("h3", {
+        class: "setup-form-subhead",
+        text:
+          assurance === "dual"
+            ? "2 个自动评审席（Kilo / WorkBuddy）"
+            : "3 个评审席（默认 triple）",
+      }),
       el(
         "p",
         { class: "muted small setup-terms" },
-        "每个席位必须独立填写供应商、模型族、框架和上下文；三个席位的这四项必须互不相同，缺少任一字段时预览会失败。",
+        "每个席位必须独立填写供应商、模型族、框架和上下文；所选 assurance 的评审席之间这四项必须互不相同，缺少任一字段时预览会失败。",
         el("button", {
           class: "link",
           type: "button",
@@ -4571,11 +5186,17 @@
     const seats = array(reviewers.seats);
     const external = array(document.external_actions);
     const warnings = array(policy.warnings);
+    const assurance = normalizeReviewerAssurance(
+      reviewers.assurance || document.assurance || plan.assurance || "triple"
+    );
+    const assuranceMeta = reviewerAssuranceMeta(assurance);
     const policyRows = [
+      ["assurance / 席位数", `${assurance} · ${seats.length || assuranceMeta.seats.length} 席`],
       ["验证 profile", policy.profile],
       ["风险上限", policy.risk_ceiling],
       ["未知路径默认风险", policy.default_risk || "C0"],
       ["C0 路径", array(policy.c0).length ? `${array(policy.c0).length} 条` : null],
+      ["C0 状态", assurance === "dual" ? "受阻（C0 需要 3-of-3 + root）" : "需要 3-of-3 + root"],
       ["策略提示", warnings.length ? `${warnings.length} 条；候选写入后在 SETUP.md 查看` : "无"],
     ];
     const fileSection = files.length
@@ -4587,8 +5208,15 @@
       : el("p", { text: "没有需要写入的候选文件。" });
     const reviewerSections = seats.length
       ? seats.map((seat) => {
-          const seatLabel =
-            SETUP_REVIEWER_SEATS.find((item) => item.seat === seat.seat)?.label || seat.seat;
+          const seatLabel = reviewerSeatLabel(seat.seat, assurance);
+          const executionOptions =
+            assurance === "dual"
+              ? SETUP_AUTOMATED_EXECUTION_OPTIONS
+              : SETUP_EXECUTION_OPTIONS;
+          const signingOptions =
+            assurance === "dual"
+              ? SETUP_AUTOMATED_SIGNING_OPTIONS
+              : SETUP_SIGNING_OPTIONS;
           return el(
             "article",
             { class: "setup-preview-seat" },
@@ -4601,10 +5229,15 @@
               ["模型族", seat.model_family],
               ["框架", seat.framework],
               ["上下文", seat.context],
-              ["执行方式", setupOptionLabel(SETUP_EXECUTION_OPTIONS, seat.execution)],
-              ["签名方式", setupOptionLabel(SETUP_SIGNING_OPTIONS, seat.signing)],
+              ["执行方式", setupOptionLabel(executionOptions, seat.execution)],
+              ["签名方式", setupOptionLabel(signingOptions, seat.signing)],
             ]),
-            el("p", { class: "muted small", text: "公钥交接命令（在终端执行；只需回传 .pub 公钥）：" }),
+            el("p", {
+              class: "muted small",
+              text:
+                "公钥注册请在步骤 2“Reviewer 公钥与席位”页面粘贴/读取 .pub 公钥并预览写入；" +
+                "本预览只写入评审计划，不接收私钥。后续测试命令：",
+            }),
             ...setupHandoffCommands(seat).map((command) => commandBlock(command))
           );
         })
@@ -4642,9 +5275,26 @@
             "danger"
           )
         : null,
+      assurance === "dual"
+        ? el(
+            "div",
+            { class: "reviewer-c0-blocked" },
+            notice("C0 在 dual 模式下受阻", REVIEWER_C0_DUAL_NOTE, "warn")
+          )
+        : null,
+      notice(
+        "候选写入不代表 R2 或保护已启用",
+        "此预览写入的是候选/评审计划文件；不会执行 root、App、ruleset 或保护启用，策略中的 R2 上限不代表已启用 R2。",
+        "info"
+      ),
       drawerSection("将写入的候选文件", fileSection),
       drawerSection("策略摘要", kv(policyRows)),
-      drawerSection("三个评审席", ...reviewerSections),
+      drawerSection(
+        assurance === "dual"
+          ? "2 个自动评审席（Kilo / WorkBuddy）"
+          : "3 个评审席（默认 triple）",
+        ...reviewerSections
+      ),
       drawerSection("外部动作（不会在本页执行）", externalSection),
       drawerSection(
         "确认写入",
@@ -4680,7 +5330,7 @@
           el("h2", { id: "setup-success-title", text: "候选文件已写入，保护尚未生效" }),
           el("p", {
             text:
-              "写入的是候选文件；root、评审公钥、App 与 ruleset 仍需按 SETUP.md 在终端完成。",
+              "写入的是候选文件；root、评审公钥、App 与 ruleset 仍需按 SETUP.md 完成，评审公钥可在步骤 2 页面注册；保护尚未生效。",
           })
         ),
         badge("待完成外部动作", "warn")
@@ -4704,7 +5354,7 @@
             {},
             el("strong", { text: "审阅并开 PR（评审交接）" }),
             el("span", {
-              text: "先审阅候选文件，再提交到分支并开 PR；评审人使用预览中的公钥交接命令登记席位。",
+              text: "先审阅候选文件，再提交到分支并开 PR；评审人在步骤 2 的 Reviewer 公钥与席位页面登记公钥，不需要在终端执行 reviewer setup/add。",
             }),
             commandBlock("git status --short")
           )
@@ -4828,7 +5478,7 @@
       return "尚未完成权限验证：需要注入 signer / installation-token inspector；当前不会声称已验证。";
     }
     if (/consent state/i.test(textValue)) {
-      return "授权回调状态无效、已过期或已使用；请重新创建身份。";
+      return "授权已失效：本地控制台可能重启过，或超过 1 小时。请关闭旧 GitHub 页面，点击“创建准入身份”重新开始；过程中不要重启控制台。";
     }
     if (/root\/apps\.yaml metadata could not be recorded/i.test(textValue)) {
       return "root/apps.yaml 未能自动记录非 secret 元数据；请检查文件权限后重试。";
@@ -4883,6 +5533,20 @@
       return `无法开始身份创建：${raw || "请检查仓库 remote 配置。"}`;
     }
     return raw || "无法开始身份创建，请稍后重试。";
+  }
+
+  function identitySecretHint(name) {
+    const text = String(name || "");
+    if (text.endsWith("_APP_ID")) return "GitHub App 设置页的 App ID（数字）";
+    if (text.endsWith("_INSTALLATION_ID")) return "安装后 URL 中的 Installation ID（数字）";
+    if (text.endsWith("_PRIVATE_KEY")) return "GitHub 生成的 .pem 私钥文件内容";
+    if (text.endsWith("_EVIDENCE_KEY") || text.endsWith("_EVIDENCE_PASSWORD")) {
+      return "后续 root/证据签名步骤生成，不是 GitHub App 私钥";
+    }
+    if (text.endsWith("_PERMIT_KEY") || text.endsWith("_PERMIT_PASSWORD")) {
+      return "后续 permit 签名步骤生成，不是 GitHub App 私钥";
+    }
+    return "admission environment secret";
   }
 
   function identityPrimaryButton(action, repoId, role, variant = "primary") {
@@ -4942,6 +5606,7 @@
       button.disabled = true;
       button.textContent = "正在准备 GitHub 授权…";
     }
+    const authTab = window.open("about:blank", "_blank");
     try {
       const document = await apiRequest(`/api/v1/repos/${repoId}/identity/begin`, {
         method: "POST",
@@ -4951,6 +5616,7 @@
       const url =
         document && typeof document.consent_url === "string" ? document.consent_url : "";
       if (!url) {
+        if (authTab) authTab.close();
         toast("身份创建未返回授权地址；请查看阻塞原因。");
         if (button && button.isConnected) {
           button.disabled = false;
@@ -4959,8 +5625,22 @@
         await refreshCurrent();
         return;
       }
-      window.location.assign(url);
+      if (!authTab) {
+        toast("浏览器阻止了新标签页；请允许弹出窗口后重试。");
+        if (button && button.isConnected) {
+          button.disabled = false;
+          button.textContent = original;
+        }
+        return;
+      }
+      authTab.opener = null;
+      authTab.location.href = url;
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
     } catch (error) {
+      if (authTab) authTab.close();
       if (isAuthError(error)) {
         setFatalFromError(error, "无法开始身份创建");
         return;
@@ -5023,10 +5703,14 @@
     );
   }
 
-  function identityAppCard(card, index, repoId) {
+  function identityAppCard(card, index, repoId, hostContext) {
     const role = String(card.role || "app");
     const normalized = { ...card, repoId };
-    const blockers = array(card.blockers);
+    const blockers = array(card.blockers).filter(
+      (item) =>
+        hostContext !== "unknown" ||
+        !/remote|托管平台|git remote/i.test(identityBlockerText(item))
+    );
     const refs = Array.isArray(card.secret_refs)
       ? card.secret_refs
       : Object.entries(card.secret_refs || {}).map(([purpose, reference]) => ({
@@ -5053,6 +5737,27 @@
             placeholderFields.length ? placeholderFields.join("、") : "REPLACE_WITH_*"
           }。占位值永远不会被当作已安装 App 或已验证身份。`,
           "warn"
+        )
+      );
+    }
+    const githubGuide =
+      card.github_guide && typeof card.github_guide === "object"
+        ? card.github_guide
+        : null;
+    if (
+      githubGuide &&
+      !["installed", "verified"].includes(String(card.status || ""))
+    ) {
+      children.push(
+        el(
+          "div",
+          { class: "identity-github-guide" },
+          el("strong", { text: "下一步：按顺序在 GitHub 页面完成" }),
+          el(
+            "ol",
+            {},
+            ...array(githubGuide.steps).map((step) => el("li", { text: step }))
+          )
         )
       );
     }
@@ -5134,11 +5839,19 @@
           }),
           secretNames.length
             ? el(
-                "p",
-                { class: "small" },
-                "需要写入 admission 环境 secret 名称：",
+                "div",
+                { class: "identity-secret-list" },
+                el("p", {
+                  class: "small",
+                  text: "创建并安装完成后，在 GitHub → Settings → Environments → admission → Secrets 中添加：",
+                }),
                 ...secretNames.map((name) =>
-                  el("code", { class: "identity-secret-name", text: name })
+                  el(
+                    "div",
+                    { class: "identity-secret-row" },
+                    el("code", { class: "identity-secret-name", text: name }),
+                    el("span", { class: "muted small", text: identitySecretHint(name) })
+                  )
                 )
               )
             : null,
@@ -5169,7 +5882,7 @@
     return identityCardShell({
       id: `identity-app-${role}`,
       index,
-      title: `${card.title || (role === "adjudicator" ? "Adjudicator App" : "Merger App")} · ${role}`,
+      title: card.title || (role === "adjudicator" ? "Adjudicator App" : "Merger App"),
       purpose: card.purpose || "",
       card: normalized,
       done,
@@ -5224,7 +5937,12 @@
             "div",
             { class: "identity-secret-list" },
             ...secretNames.map((name) =>
-              el("code", { class: "identity-secret-name", text: name })
+              el(
+                "div",
+                { class: "identity-secret-row" },
+                el("code", { class: "identity-secret-name", text: name }),
+                el("span", { class: "muted small", text: identitySecretHint(name) })
+              )
             )
           )
         )
@@ -5252,71 +5970,751 @@
     });
   }
 
-  function identityReviewersCard(reviewers, index) {
+  function reviewerTestFeedback(seat) {
+    const state = String(seat?.state || "identity_pending");
+    if (state === "identity_pending") {
+      return "待公钥：在下方粘贴或读取 .pub 公钥后确认写入；公钥留空时可先写入评审计划与邀请。";
+    }
+    if (state === "test_pending") {
+      return "公钥已注册，尚待离线测试；测试通过且 root 离线签名前不会进入 ready。";
+    }
+    if (state === "test_failed") {
+      return "测试失败：请修正评审 wiring 后重新测试。";
+    }
+    if (state === "registry_pending") {
+      return "测试通过；仍待 root 离线签名 registry 候选。";
+    }
+    if (state === "canary_pending") {
+      return "root 已签名；仍待 live canary 测试。";
+    }
+    if (state === "canary_failed") {
+      return "canary 失败：请修正 live reviewer 后重新测试。";
+    }
+    if (state === "blocked") {
+      return array(seat?.errors).join("；") || "受阻：请解决公钥或独立性错误。";
+    }
+    if (state === "ready") {
+      return "该席位已通过身份、测试与 canary 检查。";
+    }
+    return "等待状态检查。";
+  }
+
+  function reviewerWriteFeedbackNode(result) {
+    if (!result) return null;
+    const files = array(result.files);
+    const missing = array(result.missing);
+    const keys = array(result.keyIds);
+    const keyText = keys.length
+      ? keys
+          .map((item) => `${item.seat}${item.agent ? ` (${item.agent})` : ""}: ${item.key_id}`)
+          .join("；")
+      : "none";
+    const statusValue =
+      result.status && result.status.overall_state
+        ? reviewerStateLabel(result.status.overall_state)
+        : "待重新检查";
+    return el(
+      "div",
+      { class: "reviewer-write-feedback", attrs: { "aria-live": "polite" } },
+      notice(
+        "评审计划/公钥已写入，保护尚未生效",
+        `已写入：${files.length ? files.join("、") : "无"}。` +
+          `已登记公钥：${keyText}。` +
+          (missing.length
+            ? `仍缺少公钥：${missing.join("、")}。`
+            : "所有计划席位均已提供公钥。") +
+          `当前状态：${statusValue}；仍需每个席位测试与 root 离线签名，页面不会创建 root/App 或启用保护。`,
+        missing.length ? "warn" : "info"
+      )
+    );
+  }
+
+  function showReviewerFormError(message) {
+    const node = $("reviewer-form-error");
+    if (!node) return;
+    node.textContent = message || "";
+    node.hidden = !message;
+  }
+
+  function showReviewerValidationSummary(errors) {
+    const node = $("reviewer-form-error");
+    if (!node) return;
+    const list = el(
+      "ul",
+      { class: "setup-error-list" },
+      ...errors.map((error) => {
+        const control = setupFieldControl(error.id);
+        return el(
+          "li",
+          {},
+          control
+            ? el("button", {
+                class: "link",
+                type: "button",
+                text: error.message,
+                onclick: () => {
+                  try {
+                    control.scrollIntoView({ block: "center", behavior: "smooth" });
+                  } catch {
+                    control.scrollIntoView();
+                  }
+                  control.focus({ preventScroll: true });
+                },
+              })
+            : el("span", { text: error.message })
+        );
+      })
+    );
+    node.replaceChildren(
+      el("strong", { text: `请修正以下 ${errors.length} 个问题：` }),
+      list
+    );
+    node.hidden = false;
+  }
+
+  async function previewReviewerRegistration(repoId, button) {
+    const draft = state.reviewerDraft;
+    if (!draft) return;
+    clearSetupValidationErrors();
+    showReviewerFormError("");
+    const errors = reviewerRegistrationErrors(draft);
+    if (errors.length) {
+      showReviewerValidationSummary(errors);
+      applySetupValidationErrors(errors);
+      focusFirstSetupError(errors);
+      return;
+    }
+    const plan = reviewerRegistrationPlan(draft);
+    const publicKeys = reviewerPublicKeysPayload(draft);
+    const force = Boolean(draft.force);
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在预览…";
+    }
+    try {
+      const document = await apiRequest(`/api/v1/repos/${repoId}/actions/reviewers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preview: true,
+          force,
+          plan,
+          public_keys: publicKeys,
+        }),
+      });
+      const token =
+        document && typeof document.preview_token === "string"
+          ? document.preview_token
+          : "";
+      if (!token) {
+        showReviewerFormError(
+          "预览失败：没有收到确认令牌，未写入任何文件。请重新预览。"
+        );
+        return;
+      }
+      state.reviewerPreview = {
+        repoId,
+        token,
+        plan,
+        publicKeys,
+        force,
+        expiresAt: document.preview_expires_at,
+      };
+      openReviewerPreviewDrawer(
+        document,
+        repoId,
+        plan,
+        publicKeys,
+        token,
+        force
+      );
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法预览 Reviewer 注册");
+        return;
+      }
+      showReviewerFormError(reviewerErrorText(error, "preview"));
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = "预览 Reviewer 注册";
+      }
+    }
+  }
+
+  async function applyReviewerWrite(repoId, token, plan, publicKeys, force, button) {
+    const preview = state.reviewerPreview;
+    if (
+      !preview ||
+      preview.repoId !== repoId ||
+      preview.token !== token ||
+      preview.force !== force ||
+      JSON.stringify(preview.plan) !== JSON.stringify(plan) ||
+      JSON.stringify(preview.publicKeys) !== JSON.stringify(publicKeys)
+    ) {
+      state.reviewerPreview = null;
+      closeDrawer();
+      toast("预览已失效：确认令牌与当前评审计划/公钥不匹配，未写入任何文件。请重新预览。");
+      return;
+    }
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在写入…";
+    }
+    try {
+      const written = await apiRequest(`/api/v1/repos/${repoId}/actions/reviewers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preview: false,
+          force,
+          plan,
+          public_keys: publicKeys,
+          preview_token: token,
+        }),
+      });
+      state.reviewerPreview = null;
+      state.reviewerWriteResults[repoId] = {
+        files: array(written?.written),
+        keyIds: array(written?.public_keys),
+        missing: array(written?.missing_public_keys),
+        assurance: written?.assurance,
+        reviewerCount: written?.reviewer_count,
+        status: written?.status,
+        writtenAt: new Date().toISOString(),
+      };
+      state.reviewerDraft = null;
+      state.reviewerDraftRepoId = null;
+      closeDrawer();
+      toast("评审计划与公钥已写入；尚未完成测试与 root 签名，保护尚未生效。");
+      try {
+        history.replaceState(
+          null,
+          "",
+          `#/r/${repoId}/setup?step=identity`
+        );
+      } catch {
+        /* ignore */
+      }
+      await refreshCurrent();
+    } catch (error) {
+      if (isAuthError(error)) {
+        state.reviewerPreview = null;
+        closeDrawer();
+        setFatalFromError(error, "无法写入 Reviewer 计划/公钥");
+        return;
+      }
+      const message = reviewerErrorText(error, "write");
+      state.reviewerPreview = null;
+      closeDrawer();
+      showReviewerFormError(message);
+      toast(message);
+    }
+  }
+
+  function openReviewerPreviewDrawer(document, repoId, plan, publicKeys, token, force) {
+    const assurance = normalizeReviewerAssurance(
+      document.assurance || plan.assurance || "triple"
+    );
+    const seats = array(document.seats);
+    const providedKeys = array(document.public_keys);
+    const missing = array(document.missing_public_keys);
+    const c0 = document.c0 || {};
+    const status = document.status || {};
+    const statusSeats = array(status.seats);
+    const files = array(document.would_write);
+    const fileSection = files.length
+      ? el(
+          "div",
+          { class: "setup-file-list" },
+          ...files.map((file) => el("p", { class: "small" }, el("code", { text: file })))
+        )
+      : el("p", { text: "没有需要写入的文件。" });
+    const executionOptions =
+      assurance === "dual"
+        ? SETUP_AUTOMATED_EXECUTION_OPTIONS
+        : SETUP_EXECUTION_OPTIONS;
+    const signingOptions =
+      assurance === "dual"
+        ? SETUP_AUTOMATED_SIGNING_OPTIONS
+        : SETUP_SIGNING_OPTIONS;
+    const seatSections = seats.length
+      ? seats.map((seat) => {
+          const seatLabel = reviewerSeatLabel(seat.seat, assurance);
+          const key = providedKeys.find((item) => item.seat === seat.seat);
+          const statusSeat = statusSeats.find((item) => item.seat === seat.seat);
+          const nextAction =
+            statusSeat && typeof statusSeat.next_action === "string"
+              ? statusSeat.next_action
+              : "";
+          const showTestCommand =
+            nextAction &&
+            !/ch reviewer (?:add|setup)/i.test(nextAction) &&
+            /ch reviewer test/i.test(nextAction);
+          return el(
+            "article",
+            { class: "setup-preview-seat reviewer-preview-seat", dataset: { seat: seat.seat } },
+            el("h3", { text: `${seatLabel} · ${seat.seat}` }),
+            kv([
+              ["负责人", seat.owner],
+              ["Agent", seat.agent],
+              ["Principal", seat.principal],
+              ["供应商", seat.vendor],
+              ["模型族", seat.model_family],
+              ["框架", seat.framework],
+              ["上下文", seat.context],
+              ["执行方式", setupOptionLabel(executionOptions, seat.execution)],
+              ["签名方式", setupOptionLabel(signingOptions, seat.signing)],
+              [
+                "公钥",
+                key ? `已提供（key_id ${key.key_id}）` : "未提供（仅写入计划/邀请）",
+              ],
+              ["当前状态", reviewerStateLabel(statusSeat?.state)],
+              ["状态/测试反馈", reviewerTestFeedback(statusSeat)],
+            ]),
+            showTestCommand ? commandBlock(nextAction) : null
+          );
+        })
+      : [el("p", { text: "没有读取到评审席摘要。" })];
+    const confirm = el("button", {
+      id: "reviewer-confirm-write",
+      class: "btn btn-primary",
+      type: "button",
+      text: force ? "确认覆盖并写入 Reviewer 计划与公钥" : "确认写入 Reviewer 计划与公钥",
+      onclick: () =>
+        applyReviewerWrite(repoId, token, plan, publicKeys, force, confirm),
+    });
+    openDrawer("预览 Reviewer 注册", [
+      force
+        ? notice(
+            "启用覆盖（force）",
+            "此写入会替换已有评审计划、roster 或公钥文件。只有确认可以覆盖时才继续。",
+            "danger"
+          )
+        : null,
+      assurance === "dual"
+        ? el(
+            "div",
+            { class: "reviewer-c0-blocked" },
+            notice("C0 在 dual 模式下受阻", REVIEWER_C0_DUAL_NOTE, "warn")
+          )
+        : null,
+      notice(
+        "只登记评审计划与公钥，不代表 R2 或保护已启用",
+        "此写入不会执行测试、root 签名、App 创建或保护启用；R2/R3/C0 仍需后续策略、root 与 canary 验证，保护尚未生效。",
+        "info"
+      ),
+      drawerSection("将写入的文件", fileSection),
+      drawerSection(
+        "评审计划",
+        kv([
+          ["assurance / 席位数", `${assurance} · ${plan.reviewer_count} 席`],
+          ["目标风险", document.target_risk],
+          [
+            "C0 状态",
+            c0.blocked
+              ? "受阻（C0 需要 3-of-3 + root）"
+              : "需要 3-of-3 + root",
+          ],
+          ["外部动作", array(document.external_actions).join("；")],
+        ])
+      ),
+      drawerSection(
+        assurance === "dual"
+          ? "2 个自动评审席（Kilo / WorkBuddy）"
+          : "3 个评审席（默认 triple）",
+        ...seatSections
+      ),
+      missing.length
+        ? notice(
+            "仍缺少公钥",
+            `未提供公钥的席位：${missing.join("、")}。仍可先写入评审计划/邀请，但这些席位保持待公钥，无法通过测试。`,
+            "warn"
+          )
+        : notice(
+            "公钥校验通过",
+            `${providedKeys.length} 个公钥已通过校验；只接受公钥，不包含或保存私钥。`,
+            "info"
+          ),
+      drawerSection(
+        "确认写入",
+        el("div", {
+          class: "small",
+          text:
+            `确认令牌只对本次预览的评审计划、公钥、仓库和 force 选择有效，截止 ${formatTime(document.preview_expires_at)}。` +
+            "页面不会接收或保存私钥、不会创建 root/App，也不会启用保护。",
+        }),
+        confirm
+      ),
+    ]);
+  }
+
+  function identityReviewersCard(reviewers, index, document) {
     const data = reviewers || {};
-    const seats = array(data.seats);
-    const ready = Boolean(data.ready);
+    const repoId = document?.repo?.repo_id || "";
+    const draft = reviewerDraftFor(document);
+    const assurance = normalizeReviewerAssurance(draft.assurance);
+    const meta = reviewerAssuranceMeta(assurance);
+    const statusSeats = array(data.seats);
+    const statusBySeat = new Map(statusSeats.map((seat) => [seat.seat, seat]));
+    const ready =
+      Boolean(data.ready) &&
+      normalizeReviewerAssurance(data.assurance) === assurance &&
+      Number(data.reviewer_count || statusSeats.length) === draft.seats.length;
+    const planAssurance = data.assurance
+      ? normalizeReviewerAssurance(data.assurance)
+      : null;
+    const assuranceField = setupSelectField(
+      "reviewer-assurance",
+      "评审保障模式（assurance / 评审席数量）",
+      assurance,
+      SETUP_ASSURANCE_OPTIONS,
+      (value) => {
+        const next = normalizeReviewerAssurance(value);
+        draft.assurance = next;
+        draft.seats = reviewerRowsForAssurance(
+          next,
+          draft.seats,
+          array(document?.plan_defaults?.reviewers)
+        );
+        draft.force = false;
+        renderSetup(document);
+      },
+      {
+        hint:
+          `${REVIEWER_SINGLE_ASSURANCE_NOTE} 默认 triple（3 席）；选择 dual 只显示 ` +
+          "2 个自动评审席（Kilo / WorkBuddy），不会自动创建 human/import 席位。",
+      }
+    );
+    const error = el("div", {
+      id: "reviewer-form-error",
+      class: "notice notice-danger setup-form-error",
+      attrs: { role: "alert", tabindex: "-1" },
+      hidden: "hidden",
+    });
+    const forceWarning = el("p", {
+      id: "reviewer-force-warning",
+      class: "setup-force-warning",
+      attrs: { role: "note" },
+      text: "覆盖模式会替换已有评审计划、roster 或公钥文件；只有确认可以覆盖时才继续。",
+    });
+    forceWarning.hidden = !draft.force;
+    const seatCards = draft.seats.map((reviewer, seatIndex) => {
+      const seatDef = meta.seats[seatIndex] || { seat: reviewer.seat, label: reviewer.seat };
+      const statusSeat = statusBySeat.get(reviewer.seat) || {};
+      const stateValue = String(statusSeat.state || "identity_pending");
+      const keyPresent = Boolean(statusSeat.key_present);
+      const draftKeyPresent = String(reviewer.public_key || "").trim() !== "";
+      const publicKeyText = draftKeyPresent
+        ? "公钥待确认写入"
+        : keyPresent
+          ? "公钥已导入"
+          : "公钥未导入";
+      const statusErrors = array(statusSeat.errors);
+      return el(
+        "fieldset",
+        {
+          class: `setup-seat reviewer-registration-seat${
+            assurance === "dual" ? " is-dual" : ""
+          }`,
+          dataset: { assurance, seat: reviewer.seat },
+        },
+        el("legend", { text: `${seatDef.label} · ${reviewer.seat}` }),
+        assurance === "dual"
+          ? el("p", {
+              class: "muted small setup-seat-note",
+              text: `${seatDef.roleLabel}：自动评审席（仅 command / http-json；不会自动创建 human 或 import 席位）。`,
+            })
+          : null,
+        el(
+          "div",
+          { class: "reviewer-registration-status" },
+          badge(reviewerStateLabel(stateValue), reviewerStateTone(stateValue)),
+          el("span", {
+            class: "small",
+            text: `${publicKeyText} · 测试：${reviewerStateLabel(stateValue)}`,
+          }),
+          el("p", {
+            class: "small muted",
+            text: reviewerTestFeedback(statusSeat),
+          }),
+          statusErrors.length
+            ? el("p", { class: "small", text: statusErrors.join("；") })
+            : null
+        ),
+        el(
+          "div",
+          { class: "setup-form-grid reviewer-seat-fields" },
+          el(
+            "label",
+            {
+              class: "field setup-field",
+              attrs: { for: `reviewer-register-${seatIndex}-seat` },
+            },
+            el("span", { class: "field-label", text: "席位" }),
+            el("input", {
+              id: `reviewer-register-${seatIndex}-seat`,
+              class: "input",
+              type: "text",
+              value: reviewer.seat,
+              readonly: "readonly",
+              attrs: { "aria-readonly": "true" },
+            })
+          ),
+          ...SETUP_REVIEWER_FIELDS.map(([key, label]) =>
+            setupTextField(
+              `reviewer-register-${seatIndex}-${key}`,
+              label,
+              reviewer[key],
+              (value) => {
+                reviewer[key] = value;
+              }
+            )
+          ),
+          setupSelectField(
+            `reviewer-register-${seatIndex}-execution`,
+            "执行方式",
+            reviewer.execution,
+            meta.executionOptions,
+            (value) => {
+              reviewer.execution = value;
+            }
+          ),
+          setupSelectField(
+            `reviewer-register-${seatIndex}-signing`,
+            "签名方式",
+            reviewer.signing,
+            meta.signingOptions,
+            (value) => {
+              reviewer.signing = value;
+            }
+          )
+        ),
+        el(
+          "div",
+          { class: "reviewer-key-fields" },
+          setupTextAreaField(
+            `reviewer-register-${seatIndex}-public_key`,
+            "公钥（仅公钥 PEM 或 base64）",
+            reviewer.public_key,
+            (value) => {
+              reviewer.public_key = value;
+              reviewer.public_key_error = "";
+              reviewer.public_key_source = "";
+              const note = window.document.getElementById(
+                `reviewer-register-${seatIndex}-public_key_file-note`
+              );
+              if (note) note.textContent = "";
+            },
+            {
+              required: false,
+              rows: 3,
+              placeholder: "-----BEGIN PUBLIC KEY-----...",
+              attrs: { "data-public-key-input": "true" },
+              hint:
+                "只接受 .pub 公钥内容；不要粘贴或上传私钥。留空可先写入评审计划与邀请，稍后在页面注册公钥。",
+            }
+          ),
+          setupPublicKeyFileField(
+            `reviewer-register-${seatIndex}-public_key_file`,
+            "从文件读取公钥（.pub / 文本公钥）",
+            async (event) => {
+              const input = event.target;
+              const file = input && input.files ? input.files[0] : null;
+              const note = window.document.getElementById(
+                `reviewer-register-${seatIndex}-public_key_file-note`
+              );
+              const textarea = window.document.getElementById(
+                `reviewer-register-${seatIndex}-public_key`
+              );
+              if (!file) {
+                if (note) note.textContent = "";
+                return;
+              }
+              if (file.size > REVIEWER_PUBLIC_KEY_FILE_LIMIT) {
+                reviewer.public_key = "";
+                reviewer.public_key_error = "公钥文件过大（最多 64 KiB）。";
+                reviewer.public_key_source = file.name;
+                if (textarea) textarea.value = "";
+                if (note) note.textContent = `已拒绝 ${file.name}：公钥文件过大（最多 64 KiB）。`;
+                return;
+              }
+              let content = "";
+              try {
+                content = await file.text();
+              } catch {
+                reviewer.public_key = "";
+                reviewer.public_key_error = "无法读取公钥文件。";
+                reviewer.public_key_source = file.name;
+                if (textarea) textarea.value = "";
+                if (note) note.textContent = `无法读取 ${file.name}。`;
+                return;
+              }
+              const problem = reviewerPublicKeyError(content);
+              if (problem) {
+                reviewer.public_key = "";
+                reviewer.public_key_error = problem;
+                reviewer.public_key_source = file.name;
+                if (textarea) textarea.value = "";
+                if (note) note.textContent = `已拒绝 ${file.name}：${problem}`;
+                return;
+              }
+              reviewer.public_key = content;
+              reviewer.public_key_error = "";
+              reviewer.public_key_source = file.name;
+              if (textarea) textarea.value = content;
+              if (note) note.textContent = `已读取公钥文件：${file.name}`;
+            },
+            {
+              hint:
+                "只选择公钥文件（.pub / 文本公钥）；不要选择私钥文件。文件内容只填入公钥字段，不会直接发送或保存私钥。",
+            }
+          )
+        )
+      );
+    });
+    const forceBox = el("input", {
+      id: "reviewer-force",
+      type: "checkbox",
+      checked: draft.force ? "checked" : null,
+      attrs: { "aria-required": "false" },
+      onchange: (event) => {
+        draft.force = event.target.checked;
+        forceWarning.hidden = !draft.force;
+      },
+    });
+    forceBox.dataset.setupDescribedby = "";
+    const submit = el("button", {
+      id: "reviewer-preview",
+      class: "btn btn-secondary",
+      type: "submit",
+      text: "预览 Reviewer 注册",
+    });
+    const form = el(
+      "form",
+      {
+        class: "setup-form reviewer-registration-form",
+        id: "reviewer-registration-form",
+        novalidate: "novalidate",
+        attrs: { "aria-describedby": "reviewer-form-security" },
+        onsubmit: (event) => {
+          event.preventDefault();
+          previewReviewerRegistration(repoId, submit);
+        },
+      },
+      error,
+      el("p", {
+        id: "reviewer-form-security",
+        class: "muted small setup-form-security",
+        text:
+          "只提交评审计划字段与公钥（.pub）。永远不要输入、粘贴或上传私钥、令牌或密码；页面不保存私钥。",
+      }),
+      el(
+        "p",
+        { class: "muted small setup-required-note" },
+        "带 ",
+        el("span", { class: "required-indicator", attrs: { "aria-hidden": "true" }, text: "*" }),
+        " 的字段为必填；公钥和覆盖（force）为可选。"
+      ),
+      el(
+        "div",
+        { class: "setup-form-grid reviewer-assurance-grid" },
+        assuranceField
+      ),
+      assurance === "dual"
+        ? el(
+            "div",
+            { class: "reviewer-c0-blocked" },
+            notice("C0 在 dual 模式下受阻", REVIEWER_C0_DUAL_NOTE, "warn")
+          )
+        : el("p", {
+            class: "muted small setup-c0-note",
+            text: "C0 仍需要 3 个独立评审席与 root（3-of-3）；R2 最低 2 席，但这不代表已启用 R2 或仓库受保护。",
+          }),
+      el(
+        "h4",
+        {
+          class: "setup-form-subhead",
+          text:
+            assurance === "dual"
+              ? "2 个自动评审席（Kilo / WorkBuddy）"
+              : "3 个评审席（默认 triple）",
+        }
+      ),
+      el("div", {
+        class: "reviewer-registration-seat-list",
+        dataset: { assurance },
+      }, ...seatCards),
+      el(
+        "div",
+        { class: "setup-form-checks" },
+        el(
+          "label",
+          {
+            class: "setup-check",
+            attrs: { for: "reviewer-force" },
+            dataset: { setupFieldWrap: "reviewer-force" },
+          },
+          forceBox,
+          el(
+            "span",
+            {},
+            el(
+              "strong",
+              {},
+              "允许覆盖已有评审计划/roster/公钥（force）",
+              el("span", { class: "optional-indicator", text: "可选" })
+            ),
+            el("small", {
+              text: "仅在需要替换已有评审计划、roster 条目或公钥文件时启用；覆盖前请先预览。",
+            })
+          )
+        ),
+        forceWarning
+      ),
+      el(
+        "div",
+        { class: "setup-form-actions" },
+        submit,
+        el("span", {
+          class: "muted small",
+          text: "预览只校验计划与公钥格式，不写入任何文件；确认后才写入评审计划与 roster/公钥，且不需要 CLI。",
+        })
+      )
+    );
     const children = [
       el("p", {
         class: "identity-status-line",
         text: ready
-          ? "三个评审席均已通过身份、测试与 canary 检查。"
-          : "每个席位需要独立公钥、测试与 root 签名；页面不接收私钥，只展示公钥状态和终端交接命令。",
+          ? `${draft.seats.length} 个评审席均已通过身份、测试与 canary 检查。`
+          : "页面支持 triple（3 席，默认）与 dual（2 个自动评审席）；在下方填写席位、粘贴/读取公钥并预览写入。只接收公钥，不接收私钥，也不创建 root/App。",
       }),
       el("p", { class: "identity-limitation", text: data.limitation || "" }),
-      el(
-        "div",
-        { class: "identity-seat-list" },
-        ...seats.map((seat) => {
-          const stateLabel = reviewerStateLabel(seat.state);
-          const publicKey =
-            seat.public_key_state === "present" || seat.key_present
-              ? "公钥已导入"
-              : "公钥未导入";
-          return el(
-            "article",
-            { class: "identity-seat" },
-            el(
-              "div",
-              { class: "identity-seat-head" },
-              el("strong", { text: `${seat.label || seat.seat} · ${seat.seat}` }),
-              badge(stateLabel, reviewerStateTone(seat.state))
-            ),
-            el("p", {
-              class: "small",
-              text: `${publicKey}${seat.principal ? ` · ${seat.principal}` : ""}${
-                seat.owner ? ` · 负责人 ${seat.owner}` : ""
-              }`,
-            }),
-            array(seat.errors).length
-              ? el("p", { class: "small", text: array(seat.errors).join("；") })
-              : null,
-            array(seat.commands).length
-              ? el(
-                  "div",
-                  { class: "identity-seat-commands" },
-                  ...array(seat.commands).map((command) => commandBlock(String(command)))
-                )
-              : null
-          );
-        })
-      ),
-      data.error
-        ? notice("reviewer 状态不可用", String(data.error), "danger")
-        : null,
+      reviewerWriteFeedbackNode(state.reviewerWriteResults[repoId]),
+      data.error ? notice("reviewer 状态不可用", String(data.error), "danger") : null,
       data.plan_error
         ? notice("reviewer plan 无法读取", String(data.plan_error), "warn")
-        : !data.plan_present
-          ? notice(
-              "还没有 reviewer plan",
-              "先在终端运行 ch reviewer setup --plan reviewer-plan.json，再按各席位命令导入 .pub 公钥。",
-              "warn"
-            )
-          : null,
-      el("p", {
-        class: "small muted",
-        text: "邀请/导入路径：先在终端生成 reviewer plan，再逐个导入各席位的 .pub 公钥；不要把私钥发给任何席位或粘贴到页面。",
-      }),
+        : null,
+      !data.plan_present && !data.error
+        ? notice(
+            "尚未写入 Reviewer 评审计划",
+            "选择 assurance 并填写下方席位；预览只校验不写入，确认后写入评审计划与公钥。默认 triple（3 席）；dual 为 2 个自动评审席（Kilo / WorkBuddy）。",
+            "info"
+          )
+        : null,
+      data.plan_present && planAssurance && planAssurance !== assurance
+        ? notice(
+            "将替换现有评审计划的 assurance",
+            `当前评审计划为 ${planAssurance}（${
+              data.reviewer_count || statusBySeat.size
+            } 席）；写入 ${assurance}（${meta.seats.length} 席）需要启用 force，并确保旧 roster/公钥不会冲突。`,
+            "warn"
+          )
+        : null,
+      array(data.errors).length
+        ? notice("reviewer 状态反馈", array(data.errors).join("；"), "warn")
+        : null,
+      form,
     ];
     const done = ready;
     const overall = data.overall_state || "identity_pending";
@@ -5324,7 +6722,8 @@
       id: "identity-reviewers",
       index,
       title: "Reviewer 公钥与席位",
-      purpose: "三席评审各自持有独立公钥；本页只展示席位状态与 invite/import 命令。",
+      purpose:
+        "支持 triple（3 席，默认）与 dual（2 个自动评审席 Kilo / WorkBuddy）；在页面登记评审计划与公钥，不接收私钥，不创建 root/App，也不声称已启用 R2 或仓库受保护。",
       card: {
         status: ready ? "verified" : "unverified",
         role: "reviewers",
@@ -5364,7 +6763,6 @@
       el(
         "div",
         { class: "identity-wizard-head" },
-        el("span", { class: "eyebrow", text: "步骤 2 · 身份与凭据" }),
         el("h2", { id: "identity-wizard-title", text: "按顺序创建身份并完成交接" }),
         el("p", {
           text: "先创建两个相互独立的身份（adjudicator 与 merger），再配置 admission 环境与 reviewer 公钥。重新检查保护状态只重新读取快照，不会安装或登记身份。",
@@ -5393,7 +6791,7 @@
           "ol",
           { class: "identity-sequence" },
           ...cards.map((card, index) =>
-            identityAppCard(card, index + 1, document.repo?.repo_id)
+            identityAppCard(card, index + 1, document.repo?.repo_id, host)
           )
         )
       ),
@@ -5413,7 +6811,7 @@
           "ol",
           { class: "identity-sequence", attrs: { start: String(cards.length + 1) } },
           identityEnvironmentCard(identity.environment, cards.length + 1),
-          identityReviewersCard(identity.reviewers, cards.length + 2)
+          identityReviewersCard(identity.reviewers, cards.length + 2, document)
         )
       )
     );
@@ -6488,34 +7886,37 @@
     window.document.title = "全部仓库 · Change Harness";
   }
 
-  function openSeatHandoff(seat) {
-    const command = seat?.next_action || "ch reviewer setup --plan reviewer-plan.json";
-    openDrawer(seat?.seat ? `席位交接：${seat.seat}` : "添加评审席位（交接）", [
+  function openSeatHandoff(seat, repoId) {
+    openDrawer(seat?.seat ? `评审席位：${seat.seat}` : "注册评审席位与公钥", [
       drawerSection(
-        "要求",
+        "在页面完成注册",
         el(
-          "ul",
-          { class: "plan-list" },
-          el("li", { text: "为席位确定负责人，并准备独立公钥。" }),
-          el("li", { text: "在终端导入公钥并运行席位测试。" }),
-          el("li", { text: "更新评审策略与 quorum；新增席位后重新检查信任证据。" })
+          "ol",
+          { class: "steps" },
+          el("li", { text: "进入接入步骤 2 的“Reviewer 公钥与席位”。" }),
+          el("li", { text: "选择 assurance（默认 triple 3 席；dual 为 2 个自动评审席 Kilo / WorkBuddy），填写各席位字段。" }),
+          el("li", { text: "粘贴或读取 .pub 公钥并先预览，再确认写入评审计划与 roster。" }),
+          el("li", { text: "每个席位仍需测试与 root 离线签名；完成后重新检查状态。" })
         )
       ),
-      drawerSection("终端交接", commandBlock(command)),
       drawerSection(
         "不会做什么",
-        el("p", { text: "本页不会创建席位、生成密钥或修改评审策略；也不会接收私钥或 passphrase。" })
+        el("p", {
+          text:
+            "本页不会创建 root/App、不会生成或接收私钥、不会修改评审策略；注册页面只接受公钥（.pub），永远不要提供私钥。",
+        })
       ),
       drawerSection(
-        "完成后",
-        el("p", { text: "在终端完成交接后，回到本页重新检查信任状态。" }),
+        "继续",
+        el("p", { text: "打开注册页面后不会自动写入任何文件；需要先预览并确认。" }),
         el("button", {
           class: "btn btn-primary btn-small",
           type: "button",
-          text: "重新检查",
+          text: "打开 Reviewer 公钥与席位",
           onclick: () => {
             closeDrawer();
-            refreshCurrent();
+            if (repoId) navigate(`#/r/${repoId}/setup?step=identity`);
+            else refreshCurrent();
           },
         })
       ),
@@ -6530,6 +7931,11 @@
     const seats = array(reviewers.seats);
     const readySeats = seats.filter((seat) => seat?.state === "ready").length;
     const overall = reviewers.overall_state;
+    const assurance = normalizeReviewerAssurance(reviewers.assurance);
+    const assuranceMeta = reviewerAssuranceMeta(assurance);
+    const requiredSeats = Number(
+      reviewers.required_seats || seats.length || assuranceMeta.seats.length
+    );
     const policy = document.policy || null;
     const revocations = document.revocations || {};
     const items = array(document.items);
@@ -6540,28 +7946,28 @@
     const seatCards = seats.map((seat) =>
       el(
         "article",
-        { class: "seat" },
+        { class: "seat", dataset: { assurance, seat: String(seat.seat || "") } },
         el(
           "div",
           {},
-          el("strong", { text: seat.seat || "reviewer" }),
+          el("strong", {
+            text: `${reviewerSeatLabel(seat.seat, assurance)} · ${seat.seat || "reviewer"}`,
+          }),
           badge(reviewerStateLabel(seat.state), reviewerStateTone(seat.state))
         ),
         el("p", { text: `负责人：${seat.owner || seat.principal || "未注册"}` }),
-        el("p", { text: `公钥：${seat.key_present ? "已导入" : "未导入"}` }),
-        el("p", { text: `测试：${reviewerStateLabel(seat.state)}` }),
-        el("button", { class: "link", type: "button", text: "查看交接", onclick: () => openSeatHandoff(seat) })
+        el("p", {
+          text: `公钥：${seat.key_present ? "已导入" : "未导入"} · 测试：${reviewerStateLabel(seat.state)}`,
+        }),
+        el("p", { class: "muted small", text: reviewerTestFeedback(seat) }),
+        el("button", {
+          class: "link",
+          type: "button",
+          text: "查看/注册公钥",
+          onclick: () => openSeatHandoff(seat, repo.repo_id),
+        })
       )
     );
-
-    const addSeatTile = el(
-      "button",
-      { class: "seat add-seat", type: "button" },
-      el("strong", { text: "＋ 添加席位" }),
-      el("p", { text: "最低 3 席；可按仓库资源扩展评审人。" }),
-      el("small", { text: "新增席位需完成公钥交接、测试，并更新评审策略与 quorum。" })
-    );
-    addSeatTile.addEventListener("click", () => openSeatHandoff(null));
 
     const seatsPanel = el(
       "section",
@@ -6576,7 +7982,10 @@
           el(
             "p",
             {
-              text: `最低 3 席，已列出 ${seats.length} 席，${readySeats} 席已就绪；可按资源扩展。新增席位通过终端交接完成，不在页面内写入。`,
+              text:
+                assurance === "dual"
+                  ? `dual：2 个自动评审席（Kilo / WorkBuddy），已列出 ${seats.length} 席，${readySeats} 席已就绪；R2 最低 2 席，C0 仍需要 3 席并在 dual 下受阻。公钥注册在接入步骤 2 页面完成，不自动创建 human/import 席位。`
+                  : `triple（默认）：3 个独立评审席，已列出 ${seats.length} 席，${readySeats} 席已就绪；R2 最低 2 席，C0 需要 3-of-3。公钥注册在接入步骤 2 页面完成。`,
             }
           )
         ),
@@ -6584,17 +7993,42 @@
           "div",
           { class: "panel-actions" },
           overall ? badge(reviewerStateLabel(overall), reviewerStateTone(overall)) : null,
-          el("button", { class: "btn btn-ghost btn-small", type: "button", text: "交接命令", onclick: () => openSeatHandoff(null) })
+          el("button", {
+            class: "btn btn-ghost btn-small",
+            type: "button",
+            text: "注册 Reviewer 公钥",
+            onclick: () => openSeatHandoff(null, repo.repo_id),
+          })
         )
       ),
-      seats.length < 3
+      assurance === "dual"
+        ? el(
+            "div",
+            { class: "reviewer-c0-blocked" },
+            notice("C0 在 dual 模式下受阻", REVIEWER_C0_DUAL_NOTE, "warn")
+          )
+        : null,
+      seats.length < requiredSeats
         ? notice(
             "评审席位不足",
-            `当前 ${seats.length} 席；最低需要 3 席。请通过终端交接添加席位，完成后重新检查。`,
+            `当前 ${seats.length} 席；${assurance} assurance 需要 ${requiredSeats} 席。请通过接入步骤 2 的 Reviewer 公钥与席位页面注册计划与公钥，完成后重新检查。`,
             "warn"
           )
         : null,
-      el("div", { class: "seat-grid" }, ...seatCards, addSeatTile)
+      el("div", { class: "seat-grid", dataset: { assurance } }, ...seatCards),
+      el(
+        "div",
+        { class: "panel-actions reviewer-trust-actions" },
+        el("button", {
+          class: "btn btn-ghost btn-small",
+          type: "button",
+          text: "打开 Reviewer 公钥与席位",
+          onclick: () => {
+            if (repo.repo_id) navigate(`#/r/${repo.repo_id}/setup?step=identity`);
+            else refreshCurrent();
+          },
+        })
+      )
     );
 
     const policyEntries = policy
@@ -6961,10 +8395,10 @@
         kv([
           ["Agent", "评审代理的可读标识，用于生成交接命令和公钥文件名。"],
           ["Principal", "评审席的签名主体（例如 agent:primary 或 human:name），必须唯一。"],
-          ["供应商（vendor）", "评审代理或模型的提供方；三个评审席必须互不相同。"],
-          ["模型族（model_family）", "模型家族或版本组；三个评审席必须互不相同。"],
-          ["框架（framework）", "代理运行框架；三个评审席必须互不相同。"],
-          ["上下文（context）", "运行环境、租户或提示上下文；三个评审席必须互不相同。"],
+          ["供应商（vendor）", "评审代理或模型的提供方；各评审席必须互不相同。"],
+          ["模型族（model_family）", "模型家族或版本组；各评审席必须互不相同。"],
+          ["框架（framework）", "代理运行框架；各评审席必须互不相同。"],
+          ["上下文（context）", "运行环境、租户或提示上下文；各评审席必须互不相同。"],
           [
             "Harness SHA",
             "已审计的 Change Harness 发行提交（40 位小写十六进制），用于固定 base-ref caller；不是目标仓库 HEAD。",

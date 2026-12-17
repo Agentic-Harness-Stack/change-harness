@@ -173,6 +173,42 @@ def _repository(value: object) -> str:
     return text
 
 
+def _context_mapping(value: object, name: str = "context") -> Mapping[str, str]:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{name} must be a mapping")
+    normalized: dict[str, str] = {}
+    for key, raw in value.items():
+        if not isinstance(key, str):
+            raise ValueError(f"{name} keys must be strings")
+        safe_key = _safe_name(key, f"{name} key")
+        canonical = safe_key.lower().replace("-", "_")
+        if canonical in _FORBIDDEN_METADATA_KEYS:
+            raise ValueError(f"{name} key {safe_key!r} would carry secret material")
+        text = _text(raw, f"{name}[{safe_key}]", max_length=256)
+        if any(marker in text for marker in _SECRET_VALUE_MARKERS):
+            raise ValueError(f"{name}[{safe_key}] must not contain secret material")
+        normalized[safe_key] = text
+    return MappingProxyType(normalized)
+
+
+def _record_text(document: Mapping[str, object], key: str) -> str:
+    value = document.get(key)
+    if not isinstance(value, str):
+        raise ValueError(f"{key} must be a string")
+    return value
+
+
+def _record_optional_text(
+    document: Mapping[str, object], key: str
+) -> str | None:
+    value = document.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{key} must be a string or null")
+    return value
+
+
 def _absolute_http_url(value: object, name: str) -> str:
     text = _text(value, name, max_length=2048)
     parts = urlsplit(text)
@@ -537,6 +573,7 @@ class IdentityRequest:
     owner_kind: str = "user"
     redirect_uri: str | None = None
     app_name: str | None = None
+    context: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "role", _role(self.role))
@@ -555,15 +592,16 @@ class IdentityRequest:
             )
         if self.app_name is not None:
             object.__setattr__(
-                self, "app_name", _text(self.app_name, "app_name", max_length=100)
+                self, "app_name", _text(self.app_name, "app_name", max_length=34)
             )
+        object.__setattr__(self, "context", _context_mapping(self.context))
 
 
 @dataclass(frozen=True)
 class ConsentTransaction:
     """A one-time consent attempt kept in the local process or a secret store."""
 
-    state: str
+    state: str = field(repr=False)
     host: str
     role: str
     redirect_uri: str
@@ -579,6 +617,7 @@ class ConsentTransaction:
     owner_kind: str | None = None
     app_name: str | None = None
     secret_refs: Mapping[str, SecretReference] = field(default_factory=dict)
+    context: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         state = _text(self.state, "state", max_length=256)
@@ -638,7 +677,7 @@ class ConsentTransaction:
             object.__setattr__(self, "owner_kind", owner_kind)
         if self.app_name is not None:
             object.__setattr__(
-                self, "app_name", _text(self.app_name, "app_name", max_length=100)
+                self, "app_name", _text(self.app_name, "app_name", max_length=34)
             )
         secret_refs: dict[str, SecretReference] = {}
         for key, reference in self.secret_refs.items():
@@ -647,6 +686,7 @@ class ConsentTransaction:
                 raise ValueError("secret_refs must contain SecretReference values")
             secret_refs[normalized] = reference
         object.__setattr__(self, "secret_refs", MappingProxyType(secret_refs))
+        object.__setattr__(self, "context", _context_mapping(self.context))
 
     @property
     def expires_at(self) -> float:
@@ -677,7 +717,68 @@ class ConsentTransaction:
                 key: reference.to_dict()
                 for key, reference in sorted(self.secret_refs.items())
             },
+            "context": dict(self.context),
         }
+
+    def to_record_dict(self) -> dict[str, object]:
+        """Serialize for a protected consent store, including the verifier.
+
+        Callers must persist the result with owner-only file permissions. It
+        still never carries private key, client secret, webhook secret, or
+        access-token material.
+        """
+
+        record = self.public_dict()
+        record["verifier"] = self.verifier
+        return record
+
+    @classmethod
+    def from_record_dict(cls, document: Mapping[str, object]) -> "ConsentTransaction":
+        """Rebuild and validate a transaction from a protected store record."""
+
+        if not isinstance(document, Mapping):
+            raise ValueError("consent transaction record must be a mapping")
+        issued_at = document.get("issued_at")
+        if isinstance(issued_at, bool) or not isinstance(issued_at, (int, float)):
+            raise ValueError("issued_at must be a number")
+        ttl_seconds = document.get("ttl_seconds")
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int):
+            raise ValueError("ttl_seconds must be an integer")
+        raw_refs = document.get("secret_refs", {})
+        if not isinstance(raw_refs, Mapping):
+            raise ValueError("secret_refs must be a mapping")
+        secret_refs: dict[str, SecretReference] = {}
+        for key, raw in raw_refs.items():
+            if not isinstance(key, str) or not isinstance(raw, Mapping):
+                raise ValueError("secret_refs must contain named mappings")
+            backend = raw.get("backend")
+            name = raw.get("name")
+            if not isinstance(backend, str) or not isinstance(name, str):
+                raise ValueError("secret_refs entries must contain backend and name")
+            secret_refs[key] = SecretReference(backend=backend, name=name)
+        raw_context = document.get("context", {})
+        if not isinstance(raw_context, Mapping):
+            raise ValueError("context must be a mapping")
+        context = _context_mapping(raw_context)
+        return cls(
+            state=_record_text(document, "state"),
+            host=_record_text(document, "host"),
+            role=_record_text(document, "role"),
+            redirect_uri=_record_text(document, "redirect_uri"),
+            phase=_record_text(document, "phase"),
+            issued_at=float(issued_at),
+            ttl_seconds=ttl_seconds,
+            verifier=_record_optional_text(document, "verifier"),
+            challenge=_record_optional_text(document, "challenge"),
+            app_id=_record_optional_text(document, "app_id"),
+            app_slug=_record_optional_text(document, "app_slug"),
+            repository=_record_optional_text(document, "repository"),
+            owner=_record_optional_text(document, "owner"),
+            owner_kind=_record_optional_text(document, "owner_kind"),
+            app_name=_record_optional_text(document, "app_name"),
+            secret_refs=secret_refs,
+            context=context,
+        )
 
 
 class SafeIdentityError(RuntimeError):
@@ -713,6 +814,7 @@ def new_consent_transaction(
     owner_kind: str | None = None,
     app_name: str | None = None,
     secret_refs: Mapping[str, SecretReference] | None = None,
+    context: Mapping[str, str] | None = None,
 ) -> ConsentTransaction:
     """Create a one-time state/PKCE transaction for a consent callback."""
 
@@ -735,6 +837,7 @@ def new_consent_transaction(
         owner_kind=owner_kind,
         app_name=app_name,
         secret_refs=secret_refs or {},
+        context=context or {},
     )
 
 

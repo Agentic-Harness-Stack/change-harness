@@ -332,6 +332,50 @@ class QuorumSpecValidationTests(unittest.TestCase):
             parse_quorum_spec(document(seats=[]))
 
 
+    def test_dual_two_seat_r2_quorum_and_c0_fail_closed(self) -> None:
+        dual_seats = [
+            seat(),
+            seat(
+                "adversarial_reviewer",
+                principal="agent:beta",
+                vendor="vendor-b",
+                model_family="model-b",
+                framework="framework-b",
+                context="ctx-b",
+            ),
+        ]
+        spec = parse_quorum_spec(
+            document(
+                seats=dual_seats,
+                rules={
+                    "R2": rule(
+                        required_seats=2,
+                        required_seat_names=[],
+                    )
+                },
+            )
+        )
+        self.assertEqual(spec.seat_names, ("primary_reviewer", "adversarial_reviewer"))
+        self.assertEqual(spec.to_quorum_policy("R2").required_seats, 2)
+        self.assertEqual(spec.to_quorum_policy("C0").required_seats, 3)
+        with self.assertRaises(QuorumSpecError):
+            parse_quorum_spec(
+                document(
+                    seats=dual_seats,
+                    rules={
+                        "R2": rule(
+                            required_seats=2,
+                            required_seat_names=[],
+                        ),
+                        "C0": rule(
+                            required_seats=3,
+                            required_seat_names=[],
+                            of=3,
+                        ),
+                    },
+                )
+            )
+
 class QuorumSpecLoaderTests(unittest.TestCase):
     def test_loads_a_json_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

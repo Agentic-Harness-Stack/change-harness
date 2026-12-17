@@ -32,7 +32,7 @@ fixture 仓库与临时 workspace registry，只用于观察布局与真实文�
 
 **核对中观察到的实现缺陷**（不改变本文设计意图；按任务边界不在本次修改）：
 
-- Setup 的 Reviewer 三席卡片出现 `[object Object]` 文本（`app.js:674-678` 把
+- Setup 的 Reviewer 卡片曾出现 `[object Object]` 文本（`app.js:674-678` 把
   `{text: ...}` 对象当作 child 追加）。
 - Setup 安全边界 notice 下方出现孤立 `null` 文本（同区段的 child 渲染问题）。
 - 以上属于实现缺陷，验收时应作为阻断项修复；本文只描述正确设计。
@@ -287,7 +287,7 @@ checks；CI 验证只读取 `GET /api/v1/repos/{id}/ci-guidance`，不写仓库�
 6. `验证配置（自动）`：只读自动摘要；显示运行时/版本、依赖管理与锁文件、test/build/static 命令、CI 矩阵/检查、要求状态与“执行环境：尚未绑定 runner”；行内标注已知来源（pyproject / CI / config / 默认），来源与 digest 收进默认折叠的“高级详情”。
 6b. `CI 验证`：只读摘要；已有 CI 列出检查并标记“待绑定/已有候选”，未发现 CI 显示“未发现 CI”与“生成推荐验证工作流 / 使用外部 CI / 稍后配置”，unsupported（Gerrit）只引导外部 CI 且无生成按钮；候选预览抽屉展示路径、完整 YAML、前置条件、要求与“预览不会写入任何文件”；仅 `write_supported` true 且后端提供写入动作时显示写入按钮；不新增 root/reviewer/密钥或第二 branch 输入。
 7. `四阶段`：四个可折叠 section；每个 phase 头部有编号、标题、状态；body 内是 task。
-8. `Reviewer 三席` 卡片：只读状态 + 交接命令。
+8. `Reviewer 公钥与席位` 卡片：assurance 选择（默认 triple 3 席；dual 2 个自动席位 Kilo / WorkBuddy）、席位字段、公钥输入/文件、预览/确认写入；dual 下 C0 明确受阻。
 9. `R3 就绪` 卡片：离线预检 blockers + fix。
 10. `采纳计划` 卡片：required check 的 adopt/keep/advisory 冲突。
 
@@ -333,15 +333,22 @@ Step 2 不再渲染扁平 task list，而是渲染 `identity` 数据驱动的顺
 3. **admission 环境**：与身份创建分组；打开 GitHub environment settings/docs，只读
    checklist：Deployment branch 只允许 `main`、无 admin bypass、10 个
    `CHANGE_HARNESS_*` environment secrets；本地只按保护快照显示已验证/未验证/检查失败。
-4. **Reviewer 公钥与席位**：显示每席公钥状态（`公钥已导入` / `公钥未导入`）、状态、
-   错误与终端 invite/import 命令；不接收私钥；明确写出“当前 UI 固定要求 3 个独立评审席；
-   尚不支持 dual（2 席）模式”。这一限制在 `reviewers.required_seats/dual_supported/limitation`
-   中由后端提供。
+4. **Reviewer 公钥与席位**：提供 assurance/席位数选择（默认 triple 3 席；dual 2 个自动
+   评审席 Kilo / WorkBuddy；single 未支持，若未来支持也仅限 R1/pilot 不用于 R2）；
+   每席显示公钥状态（`公钥已导入` / `公钥未导入`）、状态、错误、缺失/测试反馈；
+   席位字段含 seat/owner/agent/principal/vendor/model_family/framework/context/
+   execution/signing，公钥输入与文件只接受 `.pub`/公钥文本（不接收私钥）。预览只读，
+   确认后写入评审计划与 roster/公钥；dual 不自动创建 human/import 席位，且明确显示
+   C0 受阻（C0 仍需要 3 席 + root）。数据契约见 `reviewers.assurance/reviewer_count/
+   required_seats/dual_supported/single_supported/c0_blocked/limitation`。
 
 GitHub 路径限制与事实：
 
 - 回调 `GET /identity/callback` 是无 bearer token 的 loopback 路由，但绑定一次性
   `state` + 本地 S256 verifier；缺失、重复、错误或已使用的 state 返回 400。
+  在途 manifest/install 事务与 S256 verifier 持久化在本地状态目录的 `consents/`
+  子目录（目录 `0700`、文件 `0600`、原子写入），控制台在 TTL 内重启后仍可完成
+  回调；过期记录会清理，损坏记录按失败关闭处理并返回安全错误。
 - Manifest conversion 失败/用户拒绝时只保存安全 error blocker；不写入租户仓库 secret。
 - 私钥/client secret/webhook secret 只写入本地 `SecretStore`（`LocalSecretStore`，位于
   用户状态目录之外、文件 0600、按 hash 引用名保存）；页面、响应、`root/apps.yaml` 与
@@ -416,13 +423,13 @@ GitHub 路径限制与事实：
 | 固定权限 | `固定角色权限（只读）：发布裁决：写 · 读内容：只读 · …` | 无权限表输入 |
 | 非 GitHub 身份 | `GitLab 使用独立 bot / service account 与受保护变量` / `Gerrit 尚不支持自动创建身份` / `未检测到受支持的托管平台` | 无伪造 GitHub App/安装按钮 |
 | admission 环境 | `admission 环境` / `Deployment branch 只允许 main` / `管理员不能绕过（no admin bypass）` / `写入 10 个 CHANGE_HARNESS_* environment secrets` | 只读 checklist，不属于身份创建 |
-| Reviewer 身份 | `Reviewer 公钥与席位` / `当前 UI 固定要求 3 个独立评审席（主、对抗、契约）；尚不支持 dual（2 席）模式。` / `公钥已导入` / `公钥未导入` | 明确席位/dual 限制 |
+| Reviewer 身份 | `Reviewer 公钥与席位` / `默认 triple（3 个独立评审席）；可选择 dual（2 个自动评审席，R2 最低 2 席 / 2-of-2）。C0 在 dual 模式下受阻。` / `公钥已导入` / `公钥未导入` / `待公钥` / `待测试` | 明确席位/dual/C0 限制，不声称保护生效 |
 | Root 任务 | `完成 root 签名与验证` | 离线 ceremony |
 | 验证任务 | `启用 required check` / `正 canary 合并` / `反 canary 拒绝` / `生成保护快照` | — |
 | 写按钮 | `预览并写入` | 唯一 |
 | 复制 | `复制` / `已复制` / `复制失败，请手动选择命令` | 反馈 |
 | 重查 | `重新检查保护状态` 标题 + `重新检查状态` 按钮（`btn-ghost`） | 位于向导末尾/secondary；`ch protection refresh` 只重查 |
-| Reviewer | `Reviewer 三席` / `还没有 reviewer plan` / `ch reviewer setup --plan reviewer-plan.json` | 只读 |
+| Reviewer | `Reviewer 公钥与席位` / `尚未写入 Reviewer 评审计划` / 页面预览+确认写入（无 CLI onboarding） | 公钥只读/写入在步骤 2 |
 | R3 | `R3 就绪` / `只读离线预检；签名只检查是否存在，不验证，也不代表 R3 已上线。` | 防误读 |
 | 采纳 | `采纳计划` / `只读计划；应用 required check 需要另行确认。` | 只读 |
 
@@ -441,11 +448,11 @@ GitHub 路径限制与事实：
 | `current_task` | string\|null | 唯一主行动依据 |
 | `reconcile` | `{reuse[],repair[],manual[]}` | 老仓库复用/修复/人工 |
 | `would_write` | string[] | 相对路径；不得绝对路径 |
-| `reviewers` | object | `ui-reviewers/v0.1`；`seats[3]`、`overall_state`、`plan_present`；`seats[]` 含 public-key 状态与命令 |
+| `reviewers` | object | `ui-reviewers/v0.1`；`assurance`、`reviewer_count`、`required_seats`、`dual_supported`、`single_supported:false`、`c0_blocked`、`limitation`、`overall_state`、`plan_present`；`seats[]` 含 public-key 状态与测试状态 |
 | `identity` | object | `setup-identity/v0.1`：`host`, `host_capabilities`, `apps[]`, `apps_status`, `environment`, `reviewers`, `order`, `refresh_command`, `protected:false`；由 setup 数据驱动向导，JS 不解析文件 |
 | `identity.apps[]` | array[2] | `role`, `status`, `local_status`, `provisioner_status`, `slug`, `app_id`, `installation_id`, `permissions`, `host_permissions`, `next_action`, `blockers`, `guidance`, `secret_refs`, `secret_handoff`；无 secret 值 |
-| `identity.environment` | object | `id/name=admission`, `status`, `deployment_branch=main`, `admin_bypass=must_be_disabled`, `secret_names[10]`, `checklist[]`, `next_action` |
-| `identity.reviewers` | object | `required_seats=3`, `dual_supported=false`, `limitation`, `seats[]`（public_key_state、valid、commands）, `next_action` |
+| `identity.environment` | object | `id/name=admission`, `status`, `deployment_branch=main`, `admin_bypass=must_be_disabled`, `secret_names[10]`, `checklist[]`, `next_action`, `sync`（不透明 `change-harness/environment-sync-status/v0.1`：本地映射/缺失/最近审计状态；无 secret 值，且始终 `verified/protected=false`） |
+| `identity.reviewers` | object | `assurance`, `reviewer_count`, `required_seats`（triple 3 / dual 2）, `dual_supported:true`, `single_supported:false`, `c0_blocked`, `c0_requires_triple:true`, `limitation`, `seats[]`（public_key_state、valid、状态/测试反馈）, `next_action` |
 | `protection` | object | `protection/v0.1` |
 | `refresh_command` | string | `ch protection refresh` |
 | `safe_actions` | string[] | `scaffold`/`setup`/`apps`；均在消费侧预览后写入；`apps` 仅更新非 secret App 登记字段 |
@@ -497,7 +504,7 @@ Task 形状：`{id,title,why,status,action:{kind,label,command?,docs?,action?},d
   loopback 回调 → 创建/安装后自动记录非 secret 元数据；私钥只进本地 SecretStore 引用。
 - 终端：复制命令 → 操作员执行 → `重新检查状态` 重新拉取。
 - 文档：新标签打开 `github-app-setup` / `bootstrap` / `consumer-root` / `pilot`。
-- Reviewer：每席 `ch reviewer add --seat ...`；root 签名在终端完成。
+- Reviewer：步骤 2 页面选择 assurance、填写席位、粘贴/读取 `.pub` 公钥、预览并确认写入评审计划与 roster；不接收私钥，不使用 CLI onboarding；测试与 root 签名仍为后续步骤。
 - 不在 UI 内导入私钥、secret、root 材料；GitHub App 只通过 Manifest Flow 创建且保留显式
   Install 点击；GitLab/Gerrit 只展示真实合同/指南，不伪造 App/安装按钮。
 

@@ -98,6 +98,43 @@ environment secrets are written and the guard does not run. If one upload or
 verification fails, no repository secret is deleted. A dry run writes nothing,
 so it does not require the live confirmation.
 
+## Local console sync path (backend/domain only)
+
+For local GitHub onboarding, the console backend also provides an explicit
+preview+confirm path for the `admission` environment and the ten mapped
+environment secrets. It does not change the browser assets and it does not
+replace this script for repository-secret cleanup:
+
+- `GET /api/v1/repos/{repo_id}/identity/environment` returns opaque non-secret
+  status (`change-harness/environment-sync-status/v0.1`), including which of the
+  ten secret names are locally available or missing.
+- `POST /api/v1/repos/{repo_id}/identity/environment/sync` accepts
+  `{"preview": true}` (read-only) and returns a short-lived preview token bound
+  to the repo and non-secret plan digest, or `{"preview": false,
+  "preview_token": "..."}` to confirm. Secret-like request fields are rejected.
+- Confirm requires the local `gh` CLI to already be authenticated; it uses
+  `gh api` and `gh secret set` with secret values on stdin, never in argv, logs,
+  browser responses, or plaintext files. No token is read or returned.
+- The environment is created/updated with `can_admins_bypass: false` and a
+  custom deployment branch policy restricted to the configured protected branch
+  (`branch`, falling back to `main`, with `environment.deployment_branch` equal
+  to it); extra branch policies are removed. Repo/config/remote/credential
+  mismatches, missing or placeholder App identities, and missing/replaced
+  required App secrets refuse before any write.
+- The mapping uses non-placeholder `root/apps.yaml` for both App IDs and
+  installation IDs, local `SecretStore` private-key references for both Apps,
+  and local `SecretStore` references for evidence/permit signing key/password
+  when present. Missing signing names are reported as `missing_secrets`, never
+  invented; confirm can still report `partial` with `complete: false` after
+  writing the mapped App secrets. Status always reports `protected: false`,
+  `verified: false`, and `protection_claimed: false`.
+- Re-running an unchanged sync is idempotent: environment and branch-policy
+  writes are skipped when already converged, and available secrets are re-set
+  through GitHub's idempotent set operation because values are not readable.
+- Missing values still come from the operator path in this runbook (for example
+  evidence/permit signing values and `--delete-repo-secrets` cleanup). The local
+  console sync path never generates or prints secret values.
+
 ## Migration order: upload, canary, then delete without re-uploading
 
 The guard reads the workflows in the current checkout, so deleting repository

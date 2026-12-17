@@ -28,13 +28,22 @@ from ..cli import onboard as onboard_module
 from ..review import r3 as r3_module
 from ..review import reviewer_onboarding
 from .. import setup as _core
+from ..hosts.environment_sync import (
+    ADMISSION_SECRET_NAMES,
+    ENVIRONMENT_SYNC_STATUS_SCHEMA,
+)
 from ..hosts.gerrit_identity import GERRIT_CAPABILITIES, GERRIT_ROLE_CONTRACTS
-from ..hosts.github_identity import GITHUB_CAPABILITIES, github_permissions_for_role
+from ..hosts.github_identity import (
+    GITHUB_CAPABILITIES,
+    github_app_name,
+    github_permissions_for_role,
+)
 from ..hosts.gitlab_identity import GITLAB_CAPABILITIES, GITLAB_ROLE_CONTRACTS
 from ..hosts.identity import role_profile
 from ..setup import PLAN_SCHEMA, SETUP_SCHEMA, SetupError
 from ..cli.audit import AuditError, observe_repo
 from ..policy import PolicyError
+from . import ci_binding as ci_binding_module
 from . import ci_guidance as ci_guidance_module
 from . import detection as detection_module
 from . import workspace as workspace_module
@@ -626,18 +635,6 @@ APP_SECRET_HANDOFF = {
         "CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY",
     ),
 }
-ADMISSION_SECRET_NAMES = (
-    "CHANGE_HARNESS_APP_ID",
-    "CHANGE_HARNESS_INSTALLATION_ID",
-    "CHANGE_HARNESS_APP_PRIVATE_KEY",
-    "CHANGE_HARNESS_EVIDENCE_KEY",
-    "CHANGE_HARNESS_EVIDENCE_PASSWORD",
-    "CHANGE_HARNESS_PERMIT_KEY",
-    "CHANGE_HARNESS_PERMIT_PASSWORD",
-    "CHANGE_HARNESS_MERGER_APP_ID",
-    "CHANGE_HARNESS_MERGER_INSTALLATION_ID",
-    "CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY",
-)
 APP_CREATE_URL = "https://github.com/settings/apps/new"
 APP_SETUP_DOCS = (
     "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/"
@@ -1348,6 +1345,34 @@ def _identity_host_guidance(host: str, role: str) -> dict[str, Any] | None:
     return None
 
 
+def _default_environment_sync_status(host: str) -> dict[str, Any]:
+    available = host == "github"
+    return {
+        "schema": ENVIRONMENT_SYNC_STATUS_SCHEMA,
+        "host": host,
+        "repository": None,
+        "environment": "admission",
+        "deployment_branch": None,
+        "state": "unavailable" if not available else "unknown",
+        "status": "unavailable" if not available else "unknown",
+        "available": available,
+        "can_preview": False,
+        "can_confirm": False,
+        "requires_local_github_auth": available,
+        "preview_required": True,
+        "verified": False,
+        "protected": False,
+        "protection_claimed": False,
+        "secret_names": list(ADMISSION_SECRET_NAMES),
+        "secret_mapping": [],
+        "available_secret_names": [],
+        "missing_secret_names": list(ADMISSION_SECRET_NAMES),
+        "required_missing_secret_names": list(ADMISSION_SECRET_NAMES),
+        "blockers": [],
+        "last_sync": None,
+    }
+
+
 def build_setup_identity(
     context: UiContext,
     protection: Mapping[str, Any],
@@ -1355,6 +1380,7 @@ def build_setup_identity(
     *,
     host: str = "unknown",
     identity_records: Mapping[str, Any] | None = None,
+    environment_sync: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     apps = _parse_apps(context.root / "root" / "apps.yaml")
     by_role = {str(app.get("role")): app for app in apps if app.get("role")}
@@ -1503,6 +1529,22 @@ def build_setup_identity(
         secret_refs = (
             dict(secret_refs) if isinstance(secret_refs, Mapping) else {}
         )
+        github_guide = None
+        if host == "github":
+            repository = str(context.repo)
+            homepage = f"https://github.com/{repository}"
+            app_name = github_app_name(repository, role)
+            github_guide = {
+                "app_name": app_name,
+                "homepage_url": homepage,
+                "install_repository": repository,
+                "steps": [
+                    "点击主按钮后会在新标签页打开 GitHub；原页面保持不变。",
+                    f"在 GitHub 页面确认 GitHub App name 为 {app_name}，Homepage URL 为 {homepage}，然后点击 Create GitHub App。",
+                    f"在安装页点击 Install，选择 Only select repositories → {repository} → Install。",
+                    "回到本页等待状态更新；不要在 Create/Install 过程中重启本地控制台。",
+                ],
+            }
         non_github_handoff: dict[str, Any] = {
             "environment": (
                 "deployment secret manager / protected variable"
@@ -1533,6 +1575,7 @@ def build_setup_identity(
             "host": host,
             "host_capabilities": host_capabilities,
             "guidance": guidance,
+            "github_guide": github_guide,
             "secret_refs": secret_refs,
             "install_url": base["install_url"] if host == "github" else None,
             "install_docs": (
@@ -1573,30 +1616,37 @@ def build_setup_identity(
     environment_status = "skip"
     if isinstance(environment_check, Mapping):
         environment_status = str(environment_check.get("status") or "skip")
+    reviewers_assurance = str(
+        reviewers.get("assurance") or reviewer_onboarding.DEFAULT_ASSURANCE
+    )
+    if reviewers_assurance not in reviewer_onboarding.ASSURANCE_SEATS:
+        reviewers_assurance = str(reviewer_onboarding.DEFAULT_ASSURANCE)
     seats = []
     for row in reviewers.get("seats") or []:
         if not isinstance(row, Mapping):
             continue
         state = str(row.get("state") or "identity_pending")
-        agent = str(row.get("agent") or "")
+        seat_name = str(row.get("seat") or "reviewer")
         commands = []
-        if not reviewers.get("plan_present"):
-            commands.append("ch reviewer setup --plan reviewer-plan.json")
-        if agent:
-            commands.append(
-                f"ch reviewer add --root . --public-key ./handoff/{agent}.pub"
-            )
-        if state != "ready" and row.get("next_action"):
-            commands.append(str(row["next_action"]))
+        next_action = row.get("next_action")
+        if state != "ready" and isinstance(next_action, str):
+            if not re.search(r"ch reviewer (?:add|setup)", next_action):
+                commands.append(next_action)
         seats.append(
             {
                 "seat": row.get("seat"),
-                "label": REVIEWER_SEAT_TITLES.get(
-                    str(row.get("seat") or ""), str(row.get("seat") or "reviewer")
+                "label": str(
+                    row.get("label") or _reviewer_seat_label(seat_name, reviewers_assurance)
                 ),
                 "agent": row.get("agent"),
                 "principal": row.get("principal"),
                 "owner": row.get("owner"),
+                "vendor": row.get("vendor"),
+                "model_family": row.get("model_family"),
+                "framework": row.get("framework"),
+                "context": row.get("context"),
+                "execution": row.get("execution"),
+                "signing": row.get("signing"),
                 "state": state,
                 "public_key_state": "present" if row.get("key_present") else "missing",
                 "valid": bool(row.get("valid")),
@@ -1605,6 +1655,16 @@ def build_setup_identity(
                 "commands": commands,
             }
         )
+    reviewer_count = reviewers.get("reviewer_count")
+    if not isinstance(reviewer_count, int) or isinstance(reviewer_count, bool) or reviewer_count <= 0:
+        reviewer_count = len(seats) or len(
+            reviewer_onboarding.ASSURANCE_SEATS.get(
+                reviewers_assurance, reviewer_onboarding.SEATS
+            )
+        )
+    required_seats = reviewers.get("required_seats")
+    if not isinstance(required_seats, int) or isinstance(required_seats, bool) or required_seats <= 0:
+        required_seats = reviewer_count
     settings_url = None
     if "/" in context.repo:
         owner, repo_name = context.repo.split("/", 1)
@@ -1667,6 +1727,11 @@ def build_setup_identity(
                 "label": "打开 GitHub 环境设置" if settings_url else "打开环境文档",
                 "url": settings_url or ADMISSION_DOCS,
             },
+            "sync": (
+                dict(environment_sync)
+                if isinstance(environment_sync, Mapping)
+                else _default_environment_sync_status(host)
+            ),
         },
         "reviewers": {
             "overall_state": reviewers.get("overall_state"),
@@ -1676,12 +1741,18 @@ def build_setup_identity(
             "plan_path": reviewers.get("plan_path"),
             "plan_error": reviewers.get("plan_error"),
             "error": reviewers.get("error"),
-            "required_seats": len(reviewer_onboarding.SEATS),
+            "errors": list(reviewers.get("errors") or []),
+            "warnings": list(reviewers.get("warnings") or []),
+            "assurance": reviewers_assurance,
+            "reviewer_count": reviewer_count,
+            "required_seats": required_seats,
             "seat_count": len(seats),
-            "dual_supported": False,
-            "limitation": (
-                f"当前 UI 固定要求 {len(reviewer_onboarding.SEATS)} 个独立评审席"
-                "（主、对抗、契约）；尚不支持 dual（2 席）模式。"
+            "dual_supported": True,
+            "single_supported": False,
+            "c0_blocked": reviewers_assurance == "dual",
+            "c0_requires_triple": True,
+            "limitation": str(
+                reviewers.get("limitation") or _reviewer_limitation(reviewers_assurance)
             ),
             "seats": seats,
             "next_action": {
@@ -2092,6 +2163,104 @@ def build_ci_guidance(entry: workspace_module.RepoEntry) -> dict[str, Any]:
         return _error("ui.ci_guidance.failed", _redact(exc, root))
 
 
+CiBindingActionError = ci_binding_module.CiBindingError
+
+
+def build_ci_binding(
+    entry: workspace_module.RepoEntry,
+    *,
+    state_dir: Path | str | None = None,
+    transport: Any = None,
+    token_provider: Any = None,
+    head_sha: str | None = None,
+    observer: Any = None,
+    context: UiContext | None = None,
+) -> dict[str, Any]:
+    """Host-neutral CI binding view with optional injected check-run observation."""
+
+    root = Path(entry.path)
+    try:
+        return ci_binding_module.build_ci_binding(
+            entry,
+            state_dir=state_dir,
+            transport=transport,
+            token_provider=token_provider,
+            head_sha=head_sha,
+            observer=observer,
+            context=context,
+        )
+    except CiBindingActionError as exc:
+        return _error(exc.code, _redact(exc.message, root))
+    except Exception as exc:  # noqa: BLE001 - the endpoint returns an error document
+        return _error("ui.ci_binding.failed", _redact(exc, root))
+
+
+def preview_ci_binding_action(
+    entry: workspace_module.RepoEntry,
+    payload: Mapping[str, Any],
+    *,
+    state_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    root = Path(entry.path)
+    try:
+        return ci_binding_module.preview_ci_binding(
+            entry, payload, state_dir=state_dir
+        )
+    except CiBindingActionError as exc:
+        raise CiBindingActionError(exc.code, _redact(exc.message, root)) from None
+    except Exception as exc:  # noqa: BLE001 - safe action failure
+        raise CiBindingActionError(
+            "ui.ci_binding.failed",
+            f"CI binding preview failed ({exc.__class__.__name__})",
+        ) from None
+
+
+def resolve_ci_binding_action(
+    entry: workspace_module.RepoEntry,
+    payload: Mapping[str, Any],
+) -> dict[str, Any]:
+    root = Path(entry.path)
+    try:
+        return ci_binding_module.resolve_ci_binding(entry, payload)
+    except CiBindingActionError as exc:
+        raise CiBindingActionError(exc.code, _redact(exc.message, root)) from None
+    except Exception as exc:  # noqa: BLE001 - safe action failure
+        raise CiBindingActionError(
+            "ui.ci_binding.failed",
+            f"CI binding request could not be validated ({exc.__class__.__name__})",
+        ) from None
+
+
+def confirm_ci_binding_action(
+    entry: workspace_module.RepoEntry,
+    binding: Mapping[str, Any],
+    *,
+    state_dir: Path | str,
+) -> dict[str, Any]:
+    root = Path(entry.path)
+    try:
+        return ci_binding_module.confirm_ci_binding(
+            entry, binding, state_dir=state_dir
+        )
+    except CiBindingActionError as exc:
+        raise CiBindingActionError(exc.code, _redact(exc.message, root)) from None
+    except Exception as exc:  # noqa: BLE001 - safe action failure
+        raise CiBindingActionError(
+            "ui.ci_binding.failed",
+            f"CI binding write failed ({exc.__class__.__name__})",
+        ) from None
+
+
+def ci_binding_preview_plan(
+    binding: Mapping[str, Any],
+) -> "PreviewPlan":
+    return PreviewPlan(
+        writes=(),
+        digest=ci_binding_module.binding_digest(binding),
+        branch=str(binding.get("branch") or ""),
+    )
+
+
 def build_repo_home(entry: workspace_module.RepoEntry) -> dict[str, Any]:
     context = build_context(Path(entry.path), entry.full_name)
     return {
@@ -2291,16 +2460,63 @@ REVIEWER_SEAT_TITLES = {
     "adversarial_reviewer": "对抗 reviewer",
     "contracts_reviewer": "契约 reviewer",
 }
+REVIEWER_DUAL_SEAT_LABELS = {
+    "primary_reviewer": "Kilo",
+    "adversarial_reviewer": "WorkBuddy",
+}
+REVIEWER_ACTION_SCHEMA = "change-harness/ui-reviewer-action/v0.1"
+REVIEWER_PLAN_KEYS = frozenset(
+    {"schema", "assurance", "reviewer_count", "seat_count", "target_risk", "seats"}
+)
+REVIEWER_SEAT_PLAN_KEYS = frozenset(
+    {
+        "seat",
+        "owner",
+        "agent",
+        "principal",
+        "vendor",
+        "model_family",
+        "framework",
+        "context",
+        "execution",
+        "signing",
+    }
+)
+REVIEWER_PUBLIC_KEY_ENTRY_KEYS = frozenset({"seat", "public_key"})
+
+
+def _reviewer_seat_label(seat: str, assurance: str) -> str:
+    if assurance == "dual":
+        return REVIEWER_DUAL_SEAT_LABELS.get(seat, REVIEWER_SEAT_TITLES.get(seat, seat))
+    return REVIEWER_SEAT_TITLES.get(seat, seat)
+
+
+def _reviewer_limitation(assurance: str) -> str:
+    return (
+        "默认 triple（3 个独立评审席）；可选择 dual（2 个自动评审席，R2 最低 2 席 / 2-of-2）。"
+        "C0 仍需要 3 个独立评审席与 root（3-of-3），因此 dual 模式下 C0 受阻；R3 也需要 triple。"
+        "single 未受支持；即使未来支持也仅限 R1/pilot，不能用于 R2。"
+    )
 
 
 def _reviewer_summary(context: UiContext) -> dict[str, Any]:
     """Return reviewer seat state without keys, tokens, or private material."""
 
+    default_assurance = str(reviewer_onboarding.DEFAULT_ASSURANCE)
+    default_count = len(reviewer_onboarding.SEATS)
     try:
         status = reviewer_onboarding.reviewer_status(context.root)
     except reviewer_onboarding.ReviewerOnboardingError as exc:
         return {
             "schema": "change-harness/ui-reviewers/v0.1",
+            "assurance": default_assurance,
+            "reviewer_count": default_count,
+            "required_seats": default_count,
+            "dual_supported": True,
+            "single_supported": False,
+            "c0_blocked": False,
+            "c0_requires_triple": True,
+            "limitation": _reviewer_limitation(default_assurance),
             "error": _redact(exc, context.root),
             "seats": [],
         }
@@ -2311,6 +2527,7 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
         plan_display = plan_path.name
     plan_seats: dict[str, dict[str, str]] = {}
     plan_error: str | None = None
+    plan_assurance: str | None = None
     if plan_path.is_file() and not plan_path.is_symlink():
         try:
             plan_document = json.loads(plan_path.read_text(encoding="utf-8-sig"))
@@ -2319,6 +2536,9 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
                 and plan_document.get("schema") == reviewer_onboarding.PLAN_SCHEMA
                 and isinstance(plan_document.get("seats"), list)
             ):
+                raw_assurance = plan_document.get("assurance")
+                if raw_assurance in {"dual", "triple"}:
+                    plan_assurance = str(raw_assurance)
                 for item in plan_document["seats"]:
                     if not isinstance(item, dict):
                         continue
@@ -2327,34 +2547,78 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
                         continue
                     plan_seats[seat] = {
                         "owner": str(item.get("owner") or ""),
+                        "agent": str(item.get("agent") or ""),
+                        "principal": str(item.get("principal") or ""),
+                        "vendor": str(item.get("vendor") or ""),
+                        "model_family": str(item.get("model_family") or ""),
+                        "framework": str(item.get("framework") or ""),
+                        "context": str(item.get("context") or ""),
                         "execution": str(item.get("execution") or ""),
                         "signing": str(item.get("signing") or ""),
                     }
         except (OSError, ValueError):
             plan_error = "reviewer plan is not valid JSON; ignored"
+    assurance = str(status.get("assurance") or plan_assurance or default_assurance)
+    if assurance not in {"dual", "triple"}:
+        assurance = default_assurance
+    raw_count = status.get("reviewer_count")
+    reviewer_count = (
+        raw_count
+        if isinstance(raw_count, int) and not isinstance(raw_count, bool) and raw_count > 0
+        else len(reviewer_onboarding.ASSURANCE_SEATS.get(assurance, reviewer_onboarding.SEATS))
+    )
+    raw_required = status.get("required_seats")
+    required_seats = (
+        raw_required
+        if isinstance(raw_required, int)
+        and not isinstance(raw_required, bool)
+        and raw_required > 0
+        else reviewer_count
+    )
     seats = []
     for row in status.get("seats", []):
-        plan_row = plan_seats.get(str(row.get("seat")), {})
+        seat_name = str(row.get("seat") or "")
+        plan_row = plan_seats.get(seat_name, {})
+        state = row.get("state")
+        next_action = row.get("next_action")
+        if state == "identity_pending":
+            # Public-key onboarding is handled by the reviewer form below;
+            # never surface a CLI-only add/setup handoff command.
+            next_action = None
         seats.append(
             {
                 "seat": row.get("seat"),
-                "agent": row.get("agent"),
-                "principal": row.get("principal"),
-                "state": row.get("state"),
+                "label": _reviewer_seat_label(seat_name, assurance),
+                "agent": row.get("agent") or plan_row.get("agent") or None,
+                "principal": row.get("principal") or plan_row.get("principal") or None,
+                "vendor": row.get("vendor") or plan_row.get("vendor") or None,
+                "model_family": row.get("model_family") or plan_row.get("model_family") or None,
+                "framework": row.get("framework") or plan_row.get("framework") or None,
+                "context": row.get("context") or plan_row.get("context") or None,
+                "state": state,
                 "present": bool(row.get("present")),
                 "missing": bool(row.get("missing")),
                 "valid": bool(row.get("valid")),
-                "next_action": row.get("next_action"),
+                "next_action": next_action,
                 "key_present": bool(row.get("key_id")),
                 "key_id": row.get("key_id"),
-                "execution": plan_row.get("execution"),
-                "signing": plan_row.get("signing"),
-                "owner": plan_row.get("owner"),
+                "execution": plan_row.get("execution") or row.get("execution") or None,
+                "signing": plan_row.get("signing") or row.get("signing") or None,
+                "owner": plan_row.get("owner") or row.get("owner") or None,
                 "errors": [_redact(item, context.root) for item in (row.get("errors") or [])],
             }
         )
+    c0_blocked = assurance == "dual"
     return {
         "schema": "change-harness/ui-reviewers/v0.1",
+        "assurance": assurance,
+        "reviewer_count": reviewer_count,
+        "required_seats": required_seats,
+        "dual_supported": True,
+        "single_supported": False,
+        "c0_blocked": c0_blocked,
+        "c0_requires_triple": True,
+        "limitation": _reviewer_limitation(assurance),
         "overall_state": status.get("overall_state"),
         "ready": bool(status.get("ready")),
         "valid": bool(status.get("valid")),
@@ -2362,6 +2626,8 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
         "plan_path": plan_display,
         "plan_error": plan_error,
         "state_path": status.get("state_path"),
+        "errors": [_redact(item, context.root) for item in (status.get("errors") or [])],
+        "warnings": [_redact(item, context.root) for item in (status.get("warnings") or [])],
         "seats": seats,
         "error": None,
     }
@@ -2398,7 +2664,7 @@ def _reviewer_task(row: Mapping[str, Any]) -> dict[str, Any]:
         detail += "：" + "; ".join(str(item) for item in errors)
     return _phase_task(
         f"reviewer_{seat}",
-        REVIEWER_SEAT_TITLES.get(seat, seat),
+        str(row.get("label") or REVIEWER_SEAT_TITLES.get(seat, seat)),
         "每个 seat 需要独立公钥、签名 attestation 和测试通过；页面不接收私钥。",
         status,
         action,
@@ -2426,17 +2692,19 @@ class SetupActionError(ValueError):
 def _setup_plan_defaults(context: UiContext) -> dict[str, Any]:
     owner = context.repo.split("/", 1)[0] if "/" in context.repo else context.repo
     config = context.config
+    assurance = str(reviewer_onboarding.DEFAULT_ASSURANCE)
+    if config is not None and config.assurance is not None:
+        assurance = str(config.assurance)
+    if assurance not in reviewer_onboarding.ASSURANCE_SEATS:
+        assurance = str(reviewer_onboarding.DEFAULT_ASSURANCE)
+    seat_names = reviewer_onboarding.ASSURANCE_SEATS[assurance]
     checks = list(config.required_checks) if config is not None else []
     for check in ("change-harness/verdict", "change-harness/root-approval"):
         if check not in checks:
             checks.append(check)
     if "base-ref" not in checks:
         checks.insert(0, "base-ref")
-    seats = [
-        {"seat": "primary_reviewer", "owner": owner},
-        {"seat": "adversarial_reviewer", "owner": owner},
-        {"seat": "contracts_reviewer", "owner": owner},
-    ]
+    seats = [{"seat": seat_name, "owner": owner} for seat_name in seat_names]
     if config is not None:
         by_seat = {item.seat: item for item in config.reviewers if item.seat}
         for seat in seats:
@@ -2462,6 +2730,8 @@ def _setup_plan_defaults(context: UiContext) -> dict[str, Any]:
         "base_ref_check": "base-ref",
         "required_checks": checks,
         "test_command": "python -m pytest",
+        "assurance": assurance,
+        "reviewer_count": len(seats),
         "reviewers": seats,
     }
 
@@ -2564,19 +2834,534 @@ def _setup_action_document(
     force: bool,
 ) -> dict[str, Any]:
     files = list(result.get("files") or [])
+    reviewers = result.get("reviewers", {})
+    assurance = str(result.get("assurance") or reviewers.get("assurance") or "triple")
     document = {
         "schema": "change-harness/ui-setup-action/v0.1",
         "repo": entry.to_document(redact_path=True, include_remote=False),
         "preview": preview,
         "writes_repository": not preview,
         "force": force,
+        "assurance": assurance,
+        "reviewer_count": result.get("reviewer_count", reviewers.get("reviewer_count")),
+        "c0_blocked": assurance == "dual",
         "would_write": files if preview else [],
         "written": [] if preview else files,
         "plan": _redact_tree(plan, Path(entry.path)),
         "policy": _redact_tree(result.get("policy", {}), Path(entry.path)),
-        "reviewers": _redact_tree(result.get("reviewers", {}), Path(entry.path)),
+        "reviewers": _redact_tree(reviewers, Path(entry.path)),
         "external_actions": list(result.get("external_actions") or []),
     }
+    return document
+
+
+def _reviewer_plan_bytes(plan: Mapping[str, Any]) -> bytes:
+    return (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _reviewer_public_key_bytes(value: Any, label: str) -> tuple[bytes, str]:
+    if not isinstance(value, str):
+        raise SetupActionError(
+            "ui.reviewer.invalid_public_key", f"{label} must be UTF-8 text"
+        )
+    try:
+        raw = value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise SetupActionError(
+            "ui.reviewer.invalid_public_key", f"{label} must be UTF-8 text"
+        ) from exc
+    if not raw.strip():
+        raise SetupActionError(
+            "ui.reviewer.invalid_public_key", f"{label} is empty"
+        )
+    if len(raw) > reviewer_onboarding.MAX_KEY_BYTES:
+        raise SetupActionError(
+            "ui.reviewer.invalid_public_key", f"{label} is too large"
+        )
+    if "PRIVATE" in value.upper():
+        raise SetupActionError(
+            "ui.reviewer.private_key",
+            "refusing private-key material: only a public key may be submitted",
+        )
+    if any(pattern.search(value) for pattern in _SECRET_PATTERNS[2:]):
+        raise SetupActionError(
+            "ui.reviewer.secret_material",
+            "public key input must not contain credential material",
+        )
+    try:
+        reviewer_onboarding._der_from_text(value, label)
+    except reviewer_onboarding.ReviewerOnboardingError as exc:
+        raise SetupActionError(
+            "ui.reviewer.invalid_public_key", safe_setup_error(exc)
+        ) from exc
+    return raw, reviewer_onboarding.key_id(raw)
+
+
+def _reviewer_plan_secret_values(value: Any) -> bool:
+    if isinstance(value, Mapping):
+        return any(_reviewer_plan_secret_values(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_reviewer_plan_secret_values(item) for item in value)
+    if isinstance(value, str):
+        return any(pattern.search(value) for pattern in _SECRET_PATTERNS)
+    return False
+
+
+def _normalize_reviewer_action_plan(raw_plan: Any) -> dict[str, Any]:
+    if not isinstance(raw_plan, Mapping):
+        raise SetupActionError(
+            "ui.reviewer.plan_required", "reviewer plan must be an object"
+        )
+    for key in raw_plan:
+        key_text = str(key)
+        if any(marker in key_text.lower() for marker in _SECRET_KEY_MARKERS):
+            raise SetupActionError(
+                "ui.reviewer.secret_material",
+                "reviewer plan contains a field name that looks like secret material",
+            )
+    unknown = sorted(
+        str(key) for key in raw_plan if str(key) not in REVIEWER_PLAN_KEYS
+    )
+    if unknown:
+        raise SetupActionError(
+            "ui.reviewer.invalid", "reviewer plan has unsupported keys"
+        )
+    if _reviewer_plan_secret_values(raw_plan):
+        raise SetupActionError(
+            "ui.reviewer.secret_material",
+            "reviewer plan contains secret or credential material",
+        )
+    raw_seats = raw_plan.get("seats")
+    if isinstance(raw_seats, list):
+        for index, item in enumerate(raw_seats):
+            if not isinstance(item, Mapping):
+                continue
+            for key in item:
+                key_text = str(key)
+                if any(marker in key_text.lower() for marker in _SECRET_KEY_MARKERS):
+                    raise SetupActionError(
+                        "ui.reviewer.secret_material",
+                        "reviewer plan contains a field name that looks like secret material",
+                    )
+            unknown_seat = sorted(
+                str(key) for key in item if str(key) not in REVIEWER_SEAT_PLAN_KEYS
+            )
+            if unknown_seat:
+                raise SetupActionError(
+                    "ui.reviewer.invalid",
+                    f"reviewer plan seats[{index}] has unsupported keys",
+                )
+    try:
+        return reviewer_onboarding.build_reviewer_plan(dict(raw_plan))
+    except reviewer_onboarding.ReviewerOnboardingError as exc:
+        raise SetupActionError(
+            "ui.reviewer.invalid", safe_setup_error(exc)
+        ) from exc
+
+
+def _normalize_reviewer_public_keys(
+    raw_keys: Any, plan: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    if raw_keys is None:
+        return []
+    if not isinstance(raw_keys, list):
+        raise SetupActionError(
+            "ui.reviewer.invalid", "public_keys must be a list"
+        )
+    plan_seats = {
+        str(item["seat"]): item
+        for item in plan.get("seats", [])
+        if isinstance(item, Mapping)
+    }
+    order = {seat: index for index, seat in enumerate(plan_seats)}
+    entries: list[dict[str, Any]] = []
+    seen_seats: set[str] = set()
+    seen_ids: dict[str, str] = {}
+    for index, item in enumerate(raw_keys):
+        if not isinstance(item, Mapping):
+            raise SetupActionError(
+                "ui.reviewer.invalid", "public_keys entries must be objects"
+            )
+        for key in item:
+            key_text = str(key)
+            if key_text not in REVIEWER_PUBLIC_KEY_ENTRY_KEYS:
+                if any(marker in key_text.lower() for marker in _SECRET_KEY_MARKERS):
+                    raise SetupActionError(
+                        "ui.reviewer.secret_material",
+                        "private or secret key fields are not accepted",
+                    )
+                raise SetupActionError(
+                    "ui.reviewer.invalid",
+                    f"public_keys[{index}] has unsupported fields",
+                )
+        seat = item.get("seat")
+        if not isinstance(seat, str) or seat not in plan_seats:
+            raise SetupActionError(
+                "ui.reviewer.invalid",
+                f"public_keys[{index}].seat must match a configured reviewer seat",
+            )
+        if seat in seen_seats:
+            raise SetupActionError(
+                "ui.reviewer.invalid",
+                f"duplicate public key entry for seat {seat}",
+            )
+        seen_seats.add(seat)
+        value = item.get("public_key")
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
+        raw, identifier = _reviewer_public_key_bytes(
+            value, f"public key for seat {seat}"
+        )
+        if identifier in seen_ids:
+            raise SetupActionError(
+                "ui.reviewer.invalid_public_key",
+                f"duplicate public key for seats {seen_ids[identifier]} and {seat}",
+            )
+        seen_ids[identifier] = seat
+        seat_row = plan_seats[seat]
+        entries.append(
+            {
+                "seat": seat,
+                "agent": str(seat_row["agent"]),
+                "principal": str(seat_row["principal"]),
+                "vendor": str(seat_row["vendor"]),
+                "model_family": str(seat_row["model_family"]),
+                "framework": str(seat_row["framework"]),
+                "context": str(seat_row["context"]),
+                "raw": raw,
+                "key_id": identifier,
+            }
+        )
+    entries.sort(key=lambda item: order.get(str(item["seat"]), 999))
+    return entries
+
+
+def _reviewer_c0_document(assurance: str) -> dict[str, Any]:
+    blocked = assurance == "dual"
+    return {
+        "blocked": blocked,
+        "requires_seats": 3,
+        "quorum": "3-of-3 + root",
+        "reason": (
+            "dual assurance has two automated seats; C0 still requires 3-of-3 "
+            "reviewer seats plus root, so C0 paths remain blocked"
+            if blocked
+            else "triple assurance can satisfy C0 only with 3-of-3 reviewer "
+            "approvals plus root; registering seats does not enable protection"
+        ),
+    }
+
+
+def _reviewer_action_targets(
+    plan: Mapping[str, Any], keys: list[dict[str, Any]]
+) -> list[str]:
+    targets = [reviewer_onboarding.PLAN_RELATIVE.as_posix()]
+    if keys:
+        targets.extend(
+            f"root/reviewer-pubkeys/{entry['agent']}.pub" for entry in keys
+        )
+        targets.append(reviewer_onboarding.ROSTER_RELATIVE.as_posix())
+    return targets
+
+
+def _prepare_reviewer_action(
+    context: UiContext,
+    raw_plan: Any,
+    raw_public_keys: Any,
+    *,
+    force: bool,
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+    _require_consumer_setup(context)
+    plan = _normalize_reviewer_action_plan(raw_plan)
+    keys = _normalize_reviewer_public_keys(raw_public_keys, plan)
+    warnings: list[str] = []
+    assurance = str(plan.get("assurance") or "triple")
+    if assurance == "dual":
+        warnings.append(
+            "dual assurance leaves C0 blocked: C0 still requires 3-of-3 "
+            "reviewer seats plus root"
+        )
+    plan_path = context.root / reviewer_onboarding.PLAN_RELATIVE
+    if plan_path.is_symlink() or (plan_path.exists() and not plan_path.is_file()):
+        raise SetupActionError(
+            "ui.reviewer.invalid", "reviewer plan is not a regular file"
+        )
+    if plan_path.is_file():
+        try:
+            existing = plan_path.read_bytes()
+        except OSError as exc:
+            raise SetupActionError(
+                "ui.reviewer.failed", "cannot read existing reviewer plan"
+            ) from exc
+        if existing != _reviewer_plan_bytes(plan):
+            warnings.append(
+                "existing reviewer plan differs; enable force to overwrite it"
+            )
+    provided_seats = {str(entry["seat"]) for entry in keys}
+    missing = [
+        str(seat["seat"])
+        for seat in plan.get("seats", [])
+        if isinstance(seat, Mapping) and str(seat.get("seat")) not in provided_seats
+    ]
+    if missing:
+        warnings.append(
+            "public keys not provided for seats: "
+            + ", ".join(missing)
+            + "; plan can be written but those seats remain pending key registration"
+        )
+    return plan, keys, warnings
+
+
+def reviewer_preview_plan(
+    plan: Mapping[str, Any],
+    keys: list[dict[str, Any]],
+    *,
+    force: bool,
+) -> PreviewPlan:
+    key_entries = sorted(
+        [[str(entry["seat"]), str(entry["key_id"])] for entry in keys]
+    )
+    payload = json.dumps(
+        {
+            "plan": plan,
+            "public_keys": key_entries,
+            "force": bool(force),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return PreviewPlan((), _digest_bytes(payload))
+
+
+def _reviewer_action_document(
+    entry: workspace_module.RepoEntry,
+    context: UiContext,
+    plan: Mapping[str, Any],
+    keys: list[dict[str, Any]],
+    warnings: list[str],
+    *,
+    preview: bool,
+    force: bool,
+    written: list[str] | None = None,
+) -> dict[str, Any]:
+    provided = {str(item["seat"]): item for item in keys}
+    seats_doc: list[dict[str, Any]] = []
+    missing: list[str] = []
+    for seat in plan.get("seats", []):
+        if not isinstance(seat, Mapping):
+            continue
+        seat_name = str(seat.get("seat"))
+        key_entry = provided.get(seat_name)
+        seat_doc = dict(seat)
+        seat_doc["public_key_provided"] = key_entry is not None
+        seat_doc["key_id"] = key_entry.get("key_id") if key_entry else None
+        if key_entry is None:
+            missing.append(seat_name)
+        seats_doc.append(seat_doc)
+    public_keys = [
+        {
+            "seat": item["seat"],
+            "agent": item["agent"],
+            "key_id": item["key_id"],
+        }
+        for item in keys
+    ]
+    root = Path(entry.path)
+    targets = _reviewer_action_targets(plan, keys)
+    return {
+        "schema": REVIEWER_ACTION_SCHEMA,
+        "repo": entry.to_document(redact_path=True, include_remote=False),
+        "preview": preview,
+        "writes_repository": not preview,
+        "force": force,
+        "assurance": plan.get("assurance"),
+        "reviewer_count": plan.get("reviewer_count"),
+        "target_risk": plan.get("target_risk"),
+        "plan": _redact_tree(plan, root),
+        "seats": _redact_tree(seats_doc, root),
+        "public_keys": public_keys,
+        "missing_public_keys": missing,
+        "c0": _reviewer_c0_document(str(plan.get("assurance") or "triple")),
+        "would_write": targets if preview else [],
+        "written": [] if preview else list(written or []),
+        "warnings": list(warnings),
+        "external_actions": [
+            "offline reviewer fixture tests for each seat",
+            "root signs the reviewer registry offline; the console never creates root or Apps",
+        ],
+        "status": _redact_tree(_reviewer_summary(context), root),
+        "note": (
+            "Registering reviewer seats and public keys is not a protection claim; "
+            "R2/R3/C0 still require policy, root signing, and canary verification."
+        ),
+    }
+
+
+def preview_reviewer_action(
+    entry: workspace_module.RepoEntry,
+    context: UiContext,
+    raw_plan: Any,
+    raw_public_keys: Any,
+    *,
+    force: bool,
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    plan, keys, warnings = _prepare_reviewer_action(
+        context, raw_plan, raw_public_keys, force=force
+    )
+    document = _reviewer_action_document(
+        entry,
+        context,
+        plan,
+        keys,
+        warnings,
+        preview=True,
+        force=force,
+    )
+    return document, plan, keys
+
+
+def write_reviewer_action(
+    entry: workspace_module.RepoEntry,
+    context: UiContext,
+    raw_plan: Any,
+    raw_public_keys: Any,
+    *,
+    force: bool,
+) -> dict[str, Any]:
+    plan, keys, warnings = _prepare_reviewer_action(
+        context, raw_plan, raw_public_keys, force=force
+    )
+    root = Path(entry.path)
+    plan_path = root / reviewer_onboarding.PLAN_RELATIVE
+    if plan_path.is_file() and not force:
+        try:
+            existing = plan_path.read_bytes()
+        except OSError as exc:
+            raise SetupActionError(
+                "ui.reviewer.failed", "cannot read existing reviewer plan"
+            ) from exc
+        if existing != _reviewer_plan_bytes(plan):
+            raise SetupActionError(
+                "ui.reviewer.failed",
+                "refusing to overwrite existing reviewer plan with different "
+                "content; enable force to replace it",
+            )
+
+    roster_path = root / reviewer_onboarding.ROSTER_RELATIVE
+    try:
+        roster = reviewer_onboarding._load_roster(roster_path)
+        keys_dir = reviewer_onboarding._keys_dir(root, None)
+        existing_keys, _errors = reviewer_onboarding._scan_public_keys(
+            keys_dir, strict=True
+        )
+    except reviewer_onboarding.ReviewerOnboardingError as exc:
+        raise SetupActionError(
+            "ui.reviewer.failed", safe_setup_error(exc)
+        ) from exc
+    for key_entry in keys:
+        agent = str(key_entry["agent"])
+        seat_name = str(key_entry["seat"])
+        principal = str(key_entry["principal"])
+        if agent in roster and not force:
+            raise SetupActionError(
+                "ui.reviewer.failed",
+                f"agent {agent!r} is already in the roster; enable force to replace it",
+            )
+        try:
+            reviewer_onboarding._conflicts(
+                roster, agent=agent, seat=seat_name, principal=principal
+            )
+        except reviewer_onboarding.ReviewerOnboardingError as exc:
+            raise SetupActionError(
+                "ui.reviewer.failed", safe_setup_error(exc)
+            ) from exc
+        target = keys_dir / f"{agent}.pub"
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise SetupActionError(
+                "ui.reviewer.failed", "public key target is not a regular file"
+            )
+        if target.is_file() and not force:
+            try:
+                existing_key = target.read_bytes()
+            except OSError as exc:
+                raise SetupActionError(
+                    "ui.reviewer.failed", "cannot read existing public key"
+                ) from exc
+            if existing_key != key_entry["raw"]:
+                raise SetupActionError(
+                    "ui.reviewer.failed",
+                    f"public key already exists with different bytes for {agent}; "
+                    "enable force to replace it",
+                )
+        for other, info in existing_keys.items():
+            if info.path.resolve() == target.resolve():
+                continue
+            if info.key_id == key_entry["key_id"]:
+                raise SetupActionError(
+                    "ui.reviewer.failed",
+                    f"duplicate key_id {key_entry['key_id']} is already used by {other}",
+                )
+
+    written: list[str] = []
+    try:
+        reviewer_onboarding.reviewer_setup(root, plan=plan, write_plan=True)
+    except reviewer_onboarding.ReviewerOnboardingError as exc:
+        raise SetupActionError(
+            "ui.reviewer.failed", safe_setup_error(exc)
+        ) from exc
+    written.append(reviewer_onboarding.PLAN_RELATIVE.as_posix())
+
+    for key_entry in keys:
+        agent = str(key_entry["agent"])
+        try:
+            with tempfile.TemporaryDirectory(prefix="ch-ui-reviewer-key-") as temporary:
+                temp_key = Path(temporary) / f"{agent}.pub"
+                temp_key.write_bytes(key_entry["raw"])
+                os.chmod(temp_key, 0o600)
+                reviewer_onboarding.add_reviewer(
+                    root,
+                    agent=agent,
+                    seat=str(key_entry["seat"]),
+                    principal=str(key_entry["principal"]),
+                    vendor=str(key_entry["vendor"]),
+                    model_family=str(key_entry["model_family"]),
+                    framework=str(key_entry["framework"]),
+                    context=str(key_entry["context"]),
+                    public_key=temp_key,
+                    force=force,
+                )
+        except reviewer_onboarding.ReviewerOnboardingError as exc:
+            message = safe_setup_error(exc)
+            if written:
+                raise SetupActionError(
+                    "ui.reviewer.partial", message, written=tuple(written)
+                ) from exc
+            raise SetupActionError("ui.reviewer.failed", message) from exc
+        except OSError as exc:
+            message = safe_setup_error(exc)
+            if written:
+                raise SetupActionError(
+                    "ui.reviewer.partial", message, written=tuple(written)
+                ) from exc
+            raise SetupActionError("ui.reviewer.failed", message) from exc
+        key_rel = f"root/reviewer-pubkeys/{agent}.pub"
+        if key_rel not in written:
+            written.append(key_rel)
+    if keys:
+        roster_rel = reviewer_onboarding.ROSTER_RELATIVE.as_posix()
+        if roster_rel not in written:
+            written.append(roster_rel)
+
+    document = _reviewer_action_document(
+        entry,
+        context,
+        plan,
+        keys,
+        warnings,
+        preview=False,
+        force=force,
+        written=written,
+    )
     return document
 
 
@@ -2584,6 +3369,7 @@ def build_setup(
     entry: workspace_module.RepoEntry,
     *,
     identity_records: Mapping[str, Any] | None = None,
+    environment_sync: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     context, protection = _protection_context(entry)
     checks = protection.get("checks", {})
@@ -2690,6 +3476,7 @@ def build_setup(
         reviewers,
         host=host_for_entry(entry),
         identity_records=identity_records,
+        environment_sync=environment_sync,
     )
     if reviewers.get("error"):
         identity_tasks.append(
@@ -3549,6 +4336,10 @@ _TOP_LEVEL_FIELDS = frozenset(
         "required_checks",
         "test_command",
         "target_risk",
+        "assurance",
+        "reviewer_count",
+        "seat_count",
+        "branch",
         "reviewers",
     }
 )

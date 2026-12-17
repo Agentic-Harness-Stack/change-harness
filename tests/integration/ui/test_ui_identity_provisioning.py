@@ -151,6 +151,27 @@ class _ServerBase(unittest.TestCase):
         self.server.shutdown()
         self.thread.join(timeout=3)
 
+    def _restart_server(self) -> None:
+        old_server = self.server
+        self._stop()
+        old_server.server_close()
+        transport = FakeGitHubTransport()
+        server = ui_server.create_server(
+            self.root,
+            REPO_SLUG,
+            port=0,
+            token=TOKEN,
+            workspace_path=self.workspace_path,
+            identity_state_dir=self.state_dir,
+            identity_transport=transport,
+        )
+        self.server = server
+        self.transport = transport
+        self.addCleanup(server.server_close)
+        self.thread = threading.Thread(target=server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = server.server_address[1]
+
     def request(
         self,
         path: str,
@@ -249,13 +270,25 @@ class IdentitySetupDocumentTests(_ServerBase):
         )
         self.assertFalse(env["verified"])
         reviewers = identity["reviewers"]
+        self.assertEqual(reviewers["assurance"], "triple")
+        self.assertEqual(reviewers["reviewer_count"], 3)
         self.assertEqual(reviewers["required_seats"], 3)
-        self.assertFalse(reviewers["dual_supported"])
-        self.assertIn("3 个独立评审席", reviewers["limitation"])
+        self.assertTrue(reviewers["dual_supported"])
+        self.assertFalse(reviewers["single_supported"])
+        self.assertFalse(reviewers["c0_blocked"])
+        self.assertTrue(reviewers["c0_requires_triple"])
+        self.assertIn("默认 triple", reviewers["limitation"])
         self.assertIn("dual", reviewers["limitation"])
+        self.assertIn("C0", reviewers["limitation"])
+        self.assertIn("R1/pilot", reviewers["limitation"])
         self.assertEqual(len(reviewers["seats"]), 3)
+        serialized_reviewers = json.dumps(reviewers, ensure_ascii=False)
+        self.assertNotIn("ch reviewer setup", serialized_reviewers)
+        self.assertNotIn("ch reviewer add", serialized_reviewers)
         for seat in reviewers["seats"]:
             self.assertEqual(seat["public_key_state"], "missing")
+            self.assertEqual(seat["commands"], [])
+            self.assertNotIn("next_action", seat)
         self.assertNotIn(
             "已受保护",
             json.dumps(identity, ensure_ascii=False),
@@ -433,6 +466,74 @@ class IdentityProvisioningFlowTests(_ServerBase):
         )
         self.assertEqual(status, 400)
         self.assertEqual(json.loads(body)["error"]["code"], "ui.identity.state_invalid")
+
+    def test_inflight_manifest_and_install_transactions_survive_restart(self) -> None:
+        started = self.begin("adjudicator")
+        state = parse_qs(urlsplit(started["consent_url"]).query)["state"][0]
+        consent_dir = self.state_dir / "consents"
+        self.assertEqual(stat.S_IMODE(consent_dir.stat().st_mode), 0o700)
+        manifest_files = sorted(consent_dir.glob("consent-*.json"))
+        self.assertEqual(len(manifest_files), 1)
+        self.assertEqual(stat.S_IMODE(manifest_files[0].stat().st_mode), 0o600)
+
+        self._restart_server()
+        card = self.setup_document()["identity"]["apps"][0]
+        self.assertEqual(card["status"], "consent_pending")
+        self.assertTrue(card["pending_callback"])
+        self.assertEqual(card["next_action"]["kind"], "external")
+        self.assertEqual(card["next_action"]["url"], started["consent_url"])
+
+        status, headers, body = self.callback(
+            {"code": "restart-code", "state": state}
+        )
+        self.assertEqual(status, 302, body)
+        self.assertIn(f"/#/r/{self.repo_id}/setup?step=identity", headers["Location"])
+        card = self.setup_document()["identity"]["apps"][0]
+        self.assertEqual(card["status"], "created")
+        self.assertTrue(card["pending_callback"])
+        self.assertEqual(card["next_action"]["label"], "打开 GitHub 完成安装")
+        self.assertIn("installations/new?state=", card["next_action"]["url"])
+
+        install_files = sorted(consent_dir.glob("consent-*.json"))
+        self.assertEqual(len(install_files), 1)
+        self.assertEqual(stat.S_IMODE(install_files[0].stat().st_mode), 0o600)
+        install_text = install_files[0].read_text(encoding="utf-8")
+        for marker in (*ADJUDICATOR_SECRETS, *MERGER_SECRETS):
+            self.assertNotIn(marker, install_text)
+            self.assertNotIn(marker, self.identity_state_text())
+            self.assertNotIn(marker, (self.root / "root" / "apps.yaml").read_text())
+
+        self._restart_server()
+        card = self.setup_document()["identity"]["apps"][0]
+        self.assertEqual(card["status"], "created")
+        self.assertTrue(card["pending_callback"])
+
+        status, headers, body = self.callback(
+            {
+                "installation_id": "99999",
+                "setup_action": "install",
+                "state": state,
+            }
+        )
+        self.assertEqual(status, 302, body)
+        self.assertIn(f"/#/r/{self.repo_id}/setup?step=identity", headers["Location"])
+        card = self.setup_document()["identity"]["apps"][0]
+        self.assertEqual(card["status"], "installed")
+        self.assertFalse(card["pending_callback"])
+        self.assertEqual(self.apps()[0]["installation_id"], 99999)
+        self.assertEqual(sorted(consent_dir.glob("consent-*.json")), [])
+
+        self._restart_server()
+        status, _headers, body = self.callback(
+            {
+                "installation_id": "99999",
+                "setup_action": "install",
+                "state": state,
+            }
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"]["code"], "ui.identity.state_invalid")
+        self.assertNotIn(state, body.decode("utf-8", "replace"))
 
     def test_merger_role_uses_distinct_permissions_secrets_and_record(self) -> None:
         started = self.begin("merger")

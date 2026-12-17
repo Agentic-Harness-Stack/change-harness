@@ -28,6 +28,15 @@ from typing import Any, Protocol
 
 from .host_contract import Decision, HostEvent
 
+from .ci_binding import (
+    CheckRunObservationResult,
+    CheckRunObserver,
+    CheckRunRecord,
+    CiBindingError,
+    CiBindingTarget,
+    GitHubCheckRunObserver,
+    host_ci_support,
+)
 from .gerrit import GerritHostAdapter, GerritWebhookError
 from .gerrit_identity import (
     GERRIT_CAPABILITIES,
@@ -35,6 +44,33 @@ from .gerrit_identity import (
     GerritIdentityProvisioner,
 )
 from .github import GitHubHostAdapter, GitHubWebhookError
+from .environment_sync import (
+    ADMISSION_APP_SECRET_NAMES,
+    ADMISSION_ENVIRONMENT,
+    ADMISSION_SECRET_NAMES,
+    ADMISSION_SIGNING_SECRET_NAMES,
+    AdminAuthStatus,
+    AdmissionAppIdentity,
+    DEFAULT_SIGNING_SECRET_REFERENCES,
+    DeploymentBranchPolicy,
+    EnvironmentAdminTransport,
+    EnvironmentState,
+    EnvironmentSyncError,
+    EnvironmentSyncPlan,
+    SecretMappingEntry,
+    SecretMaterial,
+    build_admission_secret_mapping,
+    confirm_environment_sync,
+    preview_environment_sync,
+    resolve_environment_sync_plan,
+)
+from .github_admin import (
+    GhCliGitHubAdminTransport,
+    GhCommandResult,
+    GhCommandRunner,
+    GitHubAdminError,
+    SubprocessGhRunner,
+)
 from .github_identity import (
     GITHUB_CAPABILITIES,
     GitHubAppManifest,
@@ -70,8 +106,25 @@ from .webhook import WebhookVerificationError
 
 __all__ = [
     "ADJUDICATOR_PROFILE",
+    "ADMISSION_APP_SECRET_NAMES",
+    "ADMISSION_ENVIRONMENT",
+    "ADMISSION_SECRET_NAMES",
+    "ADMISSION_SIGNING_SECRET_NAMES",
+    "AdminAuthStatus",
+    "AdmissionAppIdentity",
     "BeginIdentity",
+    "CheckRunObservationResult",
+    "CheckRunObserver",
+    "CheckRunRecord",
+    "CiBindingError",
+    "CiBindingTarget",
     "ConsentTransaction",
+    "DEFAULT_SIGNING_SECRET_REFERENCES",
+    "DeploymentBranchPolicy",
+    "EnvironmentAdminTransport",
+    "EnvironmentState",
+    "EnvironmentSyncError",
+    "EnvironmentSyncPlan",
     "GERRIT_CAPABILITIES",
     "GITHUB_CAPABILITIES",
     "GITLAB_CAPABILITIES",
@@ -79,7 +132,12 @@ __all__ = [
     "GerritIdentityError",
     "GerritIdentityProvisioner",
     "GerritWebhookError",
+    "GhCliGitHubAdminTransport",
+    "GhCommandResult",
+    "GhCommandRunner",
+    "GitHubAdminError",
     "GitHubAppManifest",
+    "GitHubCheckRunObserver",
     "GitHubHostAdapter",
     "GitHubIdentityError",
     "GitHubIdentityProvisioner",
@@ -99,10 +157,18 @@ __all__ = [
     "MemorySecretStore",
     "PermissionGrant",
     "RoleProfile",
+    "SecretMappingEntry",
+    "SecretMaterial",
     "SecretReference",
     "SecretStore",
+    "SubprocessGhRunner",
     "WebhookVerificationError",
+    "build_admission_secret_mapping",
     "build_github_manifest",
+    "host_ci_support",
+    "confirm_environment_sync",
+    "preview_environment_sync",
+    "resolve_environment_sync_plan",
     "role_profile",
 ]
 

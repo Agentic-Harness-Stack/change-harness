@@ -111,7 +111,7 @@ UI 只做安全本地写入。
 →（可选）已有配置 reconcile → 准备阶段唯一“保护分支（base branch）”输入 →
 只读“验证配置（自动）”与“CI 验证”卡片 → 四阶段 accordion → Step 2 单列身份向导
 （最大 880px：两个身份卡片 → admission 环境卡片 → Reviewer 公钥与席位卡片）→ 末尾
-secondary“重新检查保护状态” → 其他阶段 task list → Reviewer 三席 card → R3 就绪 card
+secondary“重新检查保护状态” → 其他阶段 task list → Reviewer 公钥与席位 card → R3 就绪 card
 → 采纳计划 card。已完成阶段折叠，当前阶段默认展开；验证卡片不在表单内，不新增
 branch 输入或 profile/check 确认控件。
 
@@ -155,7 +155,7 @@ secondary。模板占位显示“模板占位，未安装/未验证”，不算�
 也不会声称保护已生效”；身份主行动“创建准入身份 / 创建合并身份”；GitHub 状态
 “模板占位，未安装/未验证 / 已创建，等待安装点击 / 已安装，未验证权限”；安装
 “打开 GitHub 完成安装”；environment 只读 checklist（main / no admin bypass / 10 secrets）；
-Reviewer “当前 UI 固定要求 3 个独立评审席；尚不支持 dual（2 席）模式”；scaffold 确认
+Reviewer “默认 triple（3 个独立评审席）；可选择 dual（2 个自动评审席，R2 最低 2 席 / 2-of-2）；C0 在 dual 模式下受阻”；scaffold 确认
 “不会创建 App、不会上传密钥、不会生成 root 密钥、不会修改 GitHub 设置”；错误恢复 =
 重新预览 / 复制命令 / 刷新。
 
@@ -164,7 +164,10 @@ Reviewer “当前 UI 固定要求 3 个独立评审席；尚不支持 dual（2 
 （`setup-identity/v0.1`：host、capabilities、apps[]、apps_status、environment、reviewers、
 order、refresh_command、protected:false）；`identity.apps[]` 含 status/local_status/
 provisioner_status/permissions/host_permissions/next_action/blockers/guidance/secret_refs/
-secret_handoff（只有引用）；`identity.environment` 含 admission checklist 与 secret names；
+secret_handoff（只有引用）；`identity.environment` 含 admission checklist、secret names 与只读不透明 `sync`
+状态（`change-harness/environment-sync-status/v0.1`，无 secret 值，不声称受保护/已验证）；
+后端预览/确认 API `POST .../identity/environment/sync` 与只读状态
+`GET .../identity/environment` 供后续 UI 使用，本次不改前端资产；
 `identity.reviewers` 含 required_seats=3、dual_supported=false、limitation、seats[] 公钥状态
 与命令；`r3.ready/blockers`；`adoption.coverage...`；准备阶段额外只读复用 detection 的
 `verification.*` 与可选 `runner.*`。不接收 secret 值。`POST .../identity/begin` 只接受

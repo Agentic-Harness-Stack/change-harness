@@ -155,11 +155,23 @@ def _with_query(uri: str, **params: str) -> str:
     )
 
 
+def github_app_name(
+    repository: str, role: str, app_name: str | None = None
+) -> str:
+    if app_name is not None:
+        return app_name
+    repository_name = repository.rsplit("/", 1)[-1]
+    full = f"{repository_name}-change-harness-{role}"
+    if len(full) <= 34:
+        return full
+    short_suffix = f"-ch-{role}"
+    if len(short_suffix) >= 34:
+        raise ValueError("GitHub App name is too long")
+    return f"{repository_name[: 34 - len(short_suffix)].rstrip('-.')}{short_suffix}"
+
+
 def _app_name(request: IdentityRequest, role: str) -> str:
-    if request.app_name is not None:
-        return request.app_name
-    repository_name = request.repository.rsplit("/", 1)[-1]
-    return f"{repository_name}-change-harness-{role}"
+    return github_app_name(request.repository, role, request.app_name)
 
 
 @dataclass(frozen=True)
@@ -176,8 +188,8 @@ class GitHubAppManifest:
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("manifest name must be a non-empty string")
-        if len(self.name.strip()) > 100:
-            raise ValueError("manifest name must be at most 100 characters")
+        if len(self.name.strip()) > 34:
+            raise ValueError("manifest name must be at most 34 characters")
         homepage = self.homepage_url.strip()
         if not homepage.startswith("https://"):
             raise ValueError("homepage_url must use HTTPS")
@@ -207,6 +219,7 @@ class GitHubAppManifest:
             "redirect_url": self.redirect_url,
             "setup_url": self.setup_url,
             "public": self.public,
+            "hook_attributes": {"url": self.homepage_url, "active": False},
             "default_permissions": dict(self.permissions),
             "default_events": [],
             "request_oauth_on_install": False,
@@ -505,6 +518,7 @@ class GitHubIdentityProvisioner:
             owner=request.owner,
             owner_kind=request.owner_kind,
             app_name=request.app_name,
+            context=request.context,
         )
         self._consents.put(transaction)
         manifest = build_github_manifest(
@@ -589,6 +603,7 @@ class GitHubIdentityProvisioner:
             owner_kind=transaction.owner_kind,
             app_name=transaction.app_name,
             secret_refs=refs,
+            context=transaction.context,
         )
         try:
             self._consents.put(install_transaction)

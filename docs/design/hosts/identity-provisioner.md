@@ -8,13 +8,17 @@ permissions, private keys, or tokens.
 
 > Decision record: [ADR 0051](../../adr/0051-host-identity-provisioner.md).
 > Code: `src/change_harness/hosts/identity.py`,
-> `github_identity.py`, `gitlab_identity.py`, `gerrit_identity.py`;
+> `github_identity.py`, `gitlab_identity.py`, `gerrit_identity.py`,
+> `environment_sync.py`, `github_admin.py`;
 > local console: `src/change_harness/local_ui/identity_provisioner.py`,
-> `api.py`, `server.py`, `assets/app.js`.
+> `api.py`, `server.py`, `assets/app.js` (unchanged frontend).
 > Tests: `tests/unit/hosts/test_identity_provisioner.py`,
 > `test_github_identity_provisioner.py`,
 > `test_gitlab_gerrit_identity_contracts.py`,
+> `test_environment_secret_sync.py`, `test_github_admin_transport.py`,
+> `tests/unit/test_local_ui_identity_consent.py`,
 > `tests/integration/ui/test_ui_identity_provisioning.py`,
+> `tests/integration/ui/test_ui_environment_secret_sync.py`,
 > `tests/ui/production/identity-wizard.spec.ts`.
 
 ## Why
@@ -135,6 +139,62 @@ so every operation returns an unsupported blocker instead of a fake flow.
 | Failures roll back | If the second/third secret write fails, earlier writes are deleted and the result is `error` |
 | Revocation is explicit | `revoke` deletes references and, when an admin port exists, the installation; missing admin capability is a blocker, not a success claim |
 
+## Admission environment secret sync
+
+`change_harness.hosts.environment_sync` owns the host-neutral preview/confirm
+state machine for the `admission` environment and the ten
+`CHANGE_HARNESS_*` environment secrets. Host access is behind the
+`EnvironmentAdminTransport` protocol. The local production implementation,
+`GhCliGitHubAdminTransport`, uses an already-authorized local `gh` login:
+`gh auth status` checks authentication, `gh api -i --input -` sends non-secret
+environment/branch-policy payloads on stdin, and `gh secret set NAME --env
+admission --repo OWNER/REPO` receives the secret value on stdin. It never calls
+`gh auth token`, reads or returns a token, puts a secret value in `argv`, or
+echoes subprocess output. Errors contain only fixed text and HTTP statuses.
+
+The local console API is backend/domain only; no frontend asset changed:
+
+| Route | Behavior |
+|---|---|
+| `GET /api/v1/repos/{repo_id}/identity/environment` | Opaque read-only status document `change-harness/environment-sync-status/v0.1`; local metadata/SecretStore availability only, no network/token read, no secret values. |
+| `POST .../identity/environment/sync` with `{"preview": true}` | Read-only preview `change-harness/environment-secret-sync/v0.1` plus a short-lived HMAC `preview_token` bound to repo and non-secret plan digest. No transport write is called. |
+| `POST .../identity/environment/sync` with `{"preview": false, "preview_token": "..."}` | Rebuilds the plan, checks the token/digest, refuses stale plans, then creates/updates the environment and branch policy and sets the mapped secrets. |
+
+Only `preview`, `preview_token`, and optional `branch` are accepted; any
+secret-like field is rejected. The protected branch is `change-harness.yaml`'s
+`branch` (falling back to `main`); `environment.deployment_branch` must equal it,
+the environment name must be `admission`, and the workspace repo, configured
+repo, git remote, and authenticated GitHub repo must agree. `branch` input that
+does not match the protected branch is refused. The environment is configured
+with `can_admins_bypass: false` and custom deployment branch policy
+`protected_branches: false`, `custom_branch_policies: true`, then branch
+policies converge to exactly the protected branch (missing added, others
+removed). Placeholder/missing `root/apps.yaml` identities, incomplete identity
+records, missing repo visibility, and missing/placeholder required App secrets
+refuse the operation.
+
+Secret mapping is exact and never invented:
+
+| Names | Source |
+|---|---|
+| `CHANGE_HARNESS_APP_ID`, `CHANGE_HARNESS_INSTALLATION_ID`, `CHANGE_HARNESS_MERGER_APP_ID`, `CHANGE_HARNESS_MERGER_INSTALLATION_ID` | Non-placeholder `root/apps.yaml`, checked against persisted local identity records when present. |
+| `CHANGE_HARNESS_APP_PRIVATE_KEY`, `CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY` | Local `SecretStore` refs from the identity record, or canonical `github/<role>/<app_id>/private-key` refs. |
+| `CHANGE_HARNESS_EVIDENCE_KEY`, `CHANGE_HARNESS_EVIDENCE_PASSWORD`, `CHANGE_HARNESS_PERMIT_KEY`, `CHANGE_HARNESS_PERMIT_PASSWORD` | Local `SecretStore` refs (`change-harness/admission/evidence-key`, `evidence-password`, `permit-key`, `permit-password`) when present; otherwise reported in `missing_secrets`. |
+
+Responses carry only names, sources, availability, safe reasons, actions, and a
+plan digest over non-secret fields. Secret values remain in memory between the
+local secret store read and the transport write; previews, errors, logs, reprs,
+`root/apps.yaml`, and the non-secret `environment-sync-*.json` audit record
+under the state directory never contain values. Required App secrets (the six
+App values) must be available before confirm writes anything. Missing or
+placeholder signing secrets are skipped and reported; confirmation then returns
+`status: partial`, `complete: false`, and the remaining names rather than
+inventing values. Re-running with the same state converges idempotently:
+environment/branch writes disappear when already correct and all available
+secrets are re-set through GitHub's idempotent set operation because secret
+values cannot be read back. `protected`, `verified`, and `protection_claimed`
+are always `false`; only `ch protection refresh` can verify protection.
+
 ## Limits
 
 - The GitHub adapter is not live-verified against github.com at this HEAD.
@@ -161,17 +221,19 @@ installation ID, permission-table, private-key, or token inputs.
 | Auto-record | On `created`/`installed` callbacks the server atomically records non-secret slug/App ID/installation ID into `root/apps.yaml`; placeholders and `installation_id: 0` are never counted as installed. |
 | Installation | The `created` result carries the GitHub install URL and a blocker; the UI turns it into `打开 GitHub 完成安装`. The human Install click is explicit because GitHub has no install API. |
 | Verification | Without an injected signer/installation-token inspector, install callback stops at `installed` with a blocker. The UI shows `已安装，未验证权限` and never `已验证` or `已受保护`. |
-| Non-secret state | `LocalIdentityService` persists only `IdentityResult` documents under the per-user state directory. Pending consent transactions and S256 verifiers stay process-local; a restart invalidates in-flight callbacks and the UI asks the user to recreate the identity. |
+| Local state | `LocalIdentityService` persists non-secret `IdentityResult` documents under the per-user state directory and one-time consent transactions under its `consents/` subdirectory. `LocalConsentStore` writes one JSON file per state (filename hashed from the state, directory `0700`, file `0600`) with temp-file + `fsync` + atomic replace. The S256 verifier lives only in that protected record, never in logs, results, or `identity-*.json` files, and no private key or token material is written there. TTL and one-time consumption are enforced on callback; expired records are pruned on startup/read/write and corrupt records fail closed. A console restart therefore preserves in-flight manifest/install callbacks until they expire or are consumed. |
 | Secret storage | `LocalSecretStore` writes credential material outside the checkout under the state directory with `0600` files, keyed by hashed reference names. Responses, state files, and `root/apps.yaml` carry references only; tests assert marker strings never leak. |
+| Environment sync | `identity.environment.sync` exposes opaque local readiness/status; `GET .../identity/environment` and `POST .../identity/environment/sync` preview/confirm the `admission` environment and mapped secrets through an injected `EnvironmentAdminTransport` (default local `gh` credential transport). Non-secret audit records and tests never carry values; missing signing secrets are reported, never invented. |
 
 Local-only limitation: this HEAD has no OS keychain/vault integration in the
 local console. `LocalSecretStore` is a local file-backed `SecretStore` fallback;
 production/remote deployment should inject a keychain, vault, or signer-backed
 store. The remaining platform actions are explicit: click Install on GitHub,
-copy/import the private key into the `admission` environment secret (never the
-browser), configure the environment branch/bypass/secrets, and import reviewer
-public keys. `ch protection refresh` is only a secondary recheck after those
-actions and is never presented as an install/registration action.
+import any missing evidence/permit signing values into the local SecretStore and
+sync the `admission` environment (preview then confirm; the browser still never
+receives values), and import reviewer public keys. `ch protection refresh` is
+only a secondary recheck after those actions and is never presented as an
+install/registration action.
 
 Host guidance in Step 2:
 

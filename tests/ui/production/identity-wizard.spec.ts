@@ -99,8 +99,10 @@ test.describe("GitHub identity wizard", () => {
     await expect(cards.nth(2)).toContainText("Deployment branch 只允许 main");
     await expect(cards.nth(2)).toContainText("管理员不能绕过（no admin bypass）");
     await expect(cards.nth(2)).toContainText("10 个 CHANGE_HARNESS_* environment secrets");
-    await expect(cards.nth(3)).toContainText("当前 UI 固定要求 3 个独立评审席");
-    await expect(cards.nth(3)).toContainText("尚不支持 dual（2 席）模式");
+    await expect(cards.nth(3)).toContainText("默认 triple（3 个独立评审席）");
+    await expect(cards.nth(3)).toContainText("dual（2 个自动评审席");
+    await expect(cards.nth(3)).toContainText("C0");
+    await expect(cards.nth(3)).toContainText("R1/pilot");
     await expect(cards.nth(3)).toContainText("公钥未导入");
 
     // Only two primary identity actions; environment and reviewer actions are secondary.
@@ -112,10 +114,18 @@ test.describe("GitHub identity wizard", () => {
     await expect(cards.nth(0)).toContainText("浏览器不会要求你粘贴私钥");
     await expect(cards.nth(0)).toContainText("固定角色权限（只读）");
 
-    // No user-filled permission tables, App IDs, installation IDs, or private keys.
-    await expect(
-      page.locator(".identity-wizard input, .identity-wizard textarea, .identity-wizard select")
-    ).toHaveCount(0);
+    // App cards never accept permission tables, App IDs, installation IDs, or private keys.
+    for (const index of [0, 1, 2]) {
+      await expect(cards.nth(index).locator("input, textarea, select")).toHaveCount(0);
+    }
+    await expect(page.locator('.identity-wizard input[type="password"]')).toHaveCount(0);
+    // Reviewer onboarding is a real UI flow with assurance plus public-key input/file.
+    await expect(cards.nth(3).locator("#reviewer-assurance")).toHaveValue("triple");
+    await expect(cards.nth(3).locator(".reviewer-registration-seat")).toHaveCount(3);
+    await expect(cards.nth(3).locator("#reviewer-register-0-public_key")).toBeVisible();
+    await expect(cards.nth(3).locator("#reviewer-register-0-public_key_file")).toBeVisible();
+    await expect(cards.nth(3)).not.toContainText("ch reviewer setup");
+    await expect(cards.nth(3)).not.toContainText("ch reviewer add");
 
     // Refresh is only a secondary recheck at the end, never the install action.
     const recheck = page.locator(".step-recheck");
@@ -139,13 +149,14 @@ test.describe("GitHub identity wizard", () => {
   });
 
   test("runs GitHub create, callback, install states without leaking secrets or claiming verification", async ({
-    page
+    page,
+    context
   }) => {
     await openIdentityStep(page, fixture.ready.url);
 
     let consentUrl = "";
     let installUrl = "";
-    await page.route("https://github.com/**", async (route) => {
+    await context.route("https://github.com/**", async (route) => {
       const url = route.request().url();
       if (url.includes("/installations/new")) installUrl = url;
       else consentUrl = url;
@@ -156,7 +167,10 @@ test.describe("GitHub identity wizard", () => {
       });
     });
 
-    await page.getByRole("button", { name: "创建准入身份", exact: true }).click();
+    const [authTab] = await Promise.all([
+      page.waitForEvent("popup"),
+      page.getByRole("button", { name: "创建准入身份", exact: true }).click()
+    ]);
     await expect.poll(() => consentUrl).toContain("https://github.com/settings/apps/new");
     const consent = new URL(consentUrl);
     const state = consent.searchParams.get("state") ?? "";
@@ -170,7 +184,7 @@ test.describe("GitHub identity wizard", () => {
       metadata: "read",
       pull_requests: "read"
     });
-    await page.waitForLoadState("domcontentloaded");
+    await authTab.waitForLoadState("domcontentloaded");
 
     // CSR F: a wrong state must not create an identity or consume the real state.
     const wrongState = await callbackGet(page, fixture, {
@@ -189,8 +203,12 @@ test.describe("GitHub identity wizard", () => {
     expect(createdLocation).toContain(`/#/r/${fixtureValue<string>(fixture, "repo_id")}/setup?step=identity`);
     expect(createdLocation).not.toContain("browser-code");
 
-    await gotoLocalConsole(page, fixture.ready.url);
-    await openIdentityFromConsole(page);
+    await page.goto(fixture.ready.url);
+    await expect(page.locator("#main")).toBeVisible();
+    await page.evaluate((repoId) => {
+      window.location.hash = `#/r/${repoId}/setup?step=identity`;
+    }, fixtureValue<string>(fixture, "repo_id"));
+    await expect(page.locator(".identity-wizard")).toBeVisible();
     const adjudicator = page.locator("#identity-app-adjudicator");
     await expect(adjudicator.locator(".status-pill")).toHaveText("已创建，等待安装点击");
     await expect(adjudicator).toContainText("已创建；私钥等凭据只写入本地 SecretStore 引用");

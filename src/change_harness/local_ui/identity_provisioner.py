@@ -2,26 +2,48 @@
 
 The host-neutral provisioners in :mod:`change_harness.hosts.identity` perform
 the platform exchange. This module gives the local console a loopback callback,
-a persistent non-secret identity record, and a local :class:`SecretStore` for
-credential material. Secret bytes never return to the browser or enter the
-state file; responses carry references only.
+a durable one-time consent store, a persistent non-secret identity record, and a
+local :class:`SecretStore` for credential material. Secret bytes never return
+to the browser or enter the state or consent records; responses carry references
+only.
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
+import re
 import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 from .. import resources
+from ..hosts import consumer_config
+from ..hosts.environment_sync import (
+    ADMISSION_APP_SECRET_NAMES,
+    ADMISSION_ENVIRONMENT,
+    ADMISSION_SECRET_NAMES,
+    ADMISSION_SIGNING_SECRET_NAMES,
+    APP_SECRET_NAMES,
+    ENVIRONMENT_SYNC_RECORD_SCHEMA,
+    ENVIRONMENT_SYNC_STATUS_SCHEMA,
+    AdmissionAppIdentity,
+    EnvironmentAdminTransport,
+    EnvironmentSyncError,
+    SecretMappingEntry,
+    build_admission_secret_mapping,
+    confirm_environment_sync,
+    preview_environment_sync,
+)
 from ..hosts.gerrit_identity import GerritIdentityProvisioner
+from ..hosts.github_admin import GhCliGitHubAdminTransport
 from ..hosts.github_identity import (
     GitHubIdentityProvisioner,
     InstallationInspector,
@@ -30,18 +52,25 @@ from ..hosts.github_settings import HttpTransport
 from ..hosts.gitlab_identity import GitLabIdentityProvisioner
 from ..hosts.identity import (
     ConsentError,
+    ConsentTransaction,
     IdentityCallback,
     IdentityRequest,
     IdentityResult,
-    MemoryConsentStore,
     ROLES,
     SafeIdentityError,
     SecretReference,
     SecretStore,
+    code_challenge,
+    identity_secret_reference,
 )
 
 SCHEMA = "change-harness/ui-identity-state/v0.1"
 BEGIN_SCHEMA = "change-harness/ui-identity-begin/v0.1"
+CONSENT_SCHEMA = "change-harness/ui-identity-consent/v0.1"
+CONSENT_DIRECTORY = "consents"
+_ENV_REPOSITORY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*")
+_ENV_BRANCH_RE = re.compile(r"[A-Za-z0-9._/-]{1,255}")
+_APP_SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 
 
 class IdentityProvisioningError(ValueError):
@@ -182,13 +211,332 @@ class LocalSecretStore:
             return None
 
 
+class LocalConsentStore:
+    """Crash-safe file-backed consent store for the local console.
+
+    Each one-time transaction is persisted as a JSON record under a private
+    ``0700`` directory. File names hash the state so directory listings do not
+    reveal it; files are mode ``0600`` and replaced atomically after an
+    ``fsync``. The S256 verifier lives only in that protected record. Expired
+    transactions are removed lazily on reads and writes, and corrupt records
+    fail closed rather than being treated as usable.
+    """
+
+    def __init__(
+        self,
+        directory: Path | str,
+        *,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        self.directory = Path(directory).expanduser()
+        self._clock = clock if clock is not None else time.time
+        self._lock = threading.RLock()
+
+    def __repr__(self) -> str:
+        return f"LocalConsentStore(directory={self.directory})"
+
+    def _now(self) -> float:
+        return float(self._clock())
+
+    @staticmethod
+    def _digest(state: str) -> str:
+        return hashlib.sha256(state.encode("utf-8")).hexdigest()
+
+    def _target(self, state: str) -> Path:
+        return self.directory / f"consent-{self._digest(state)}.json"
+
+    def _prepare_directory(self) -> None:
+        if self.directory.is_symlink():
+            raise ConsentError("consent store directory is a symlink")
+        if self.directory.exists() and not self.directory.is_dir():
+            raise ConsentError("consent store path is not a directory")
+        try:
+            self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            os.chmod(self.directory, 0o700)
+        except OSError:
+            raise ConsentError("consent store directory is unavailable") from None
+
+    def _fsync_directory(self) -> None:
+        if not hasattr(os, "fsync"):
+            return
+        try:
+            descriptor = os.open(self.directory, os.O_RDONLY)
+        except OSError:
+            return
+        try:
+            os.fsync(descriptor)
+        except OSError:
+            pass
+        finally:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+
+    def _write(self, target: Path, transaction: ConsentTransaction) -> None:
+        self._prepare_directory()
+        if target.is_symlink():
+            raise ConsentError("consent store target is a symlink")
+        payload = json.dumps(
+            {
+                "schema": CONSENT_SCHEMA,
+                "transaction": transaction.to_record_dict(),
+            },
+            indent=2,
+            sort_keys=True,
+            ensure_ascii=False,
+        ).encode("utf-8")
+        try:
+            descriptor, temporary = tempfile.mkstemp(
+                prefix=f".{target.name}.", suffix=".tmp", dir=self.directory
+            )
+        except OSError:
+            raise ConsentError("consent transaction could not be persisted") from None
+        temporary_path = Path(temporary)
+        try:
+            if hasattr(os, "fchmod"):
+                os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as handle:
+                descriptor = -1
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_path, target)
+        except OSError:
+            if descriptor >= 0:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+            try:
+                temporary_path.unlink()
+            except OSError:
+                pass
+            raise ConsentError("consent transaction could not be persisted") from None
+        except BaseException:
+            if descriptor >= 0:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+            try:
+                temporary_path.unlink()
+            except OSError:
+                pass
+            raise
+        try:
+            os.chmod(target, 0o600)
+        except OSError:
+            pass
+        self._fsync_directory()
+
+    def _read_record(
+        self, target: Path, *, expected_state: str | None = None
+    ) -> ConsentTransaction:
+        if target.is_symlink():
+            raise ConsentError("consent store target is a symlink")
+        if not target.is_file():
+            raise ConsentError("consent state is missing, expired, or already used")
+        try:
+            document = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise ConsentError("consent transaction record is corrupt") from None
+        if not isinstance(document, Mapping) or document.get("schema") != CONSENT_SCHEMA:
+            raise ConsentError("consent transaction record is corrupt")
+        raw = document.get("transaction")
+        if not isinstance(raw, Mapping):
+            raise ConsentError("consent transaction record is corrupt")
+        try:
+            transaction = ConsentTransaction.from_record_dict(raw)
+        except ValueError:
+            raise ConsentError("consent transaction record is corrupt") from None
+        if expected_state is not None:
+            if not hmac.compare_digest(transaction.state, expected_state):
+                raise ConsentError("consent transaction record is corrupt")
+        elif target.name != f"consent-{self._digest(transaction.state)}.json":
+            raise ConsentError("consent transaction record is corrupt")
+        return transaction
+
+    def _scan_locked(
+        self, current: float
+    ) -> tuple[list[ConsentTransaction], int]:
+        if self.directory.is_symlink() or not self.directory.is_dir():
+            return [], 0
+        try:
+            paths = sorted(self.directory.glob("consent-*.json"))
+        except OSError:
+            return [], 0
+        active: list[ConsentTransaction] = []
+        removed = 0
+        for path in paths:
+            if path.is_symlink():
+                continue
+            try:
+                transaction = self._read_record(path)
+            except ConsentError:
+                continue
+            if transaction.expired(current):
+                try:
+                    path.unlink()
+                    removed += 1
+                except OSError:
+                    pass
+                continue
+            active.append(transaction)
+        if removed:
+            self._fsync_directory()
+        return active, removed
+
+    def put(self, transaction: ConsentTransaction) -> None:
+        if not isinstance(transaction, ConsentTransaction):
+            raise ValueError("transaction must be a ConsentTransaction")
+        current = self._now()
+        with self._lock:
+            if self.directory.is_symlink():
+                raise ConsentError("consent store directory is a symlink")
+            active, _removed = self._scan_locked(current)
+            if any(item.state == transaction.state for item in active):
+                raise ConsentError("consent state is already pending")
+            target = self._target(transaction.state)
+            if target.is_symlink():
+                raise ConsentError("consent store target is a symlink")
+            if target.exists():
+                raise ConsentError("consent transaction record is corrupt")
+            self._write(target, transaction)
+
+    def consume(
+        self,
+        state: str,
+        *,
+        verifier: str | None = None,
+        now: float | None = None,
+    ) -> ConsentTransaction:
+        if not isinstance(state, str) or not state:
+            raise ConsentError("consent state is missing")
+        current = self._now() if now is None else float(now)
+        with self._lock:
+            if self.directory.is_symlink():
+                raise ConsentError("consent store directory is a symlink")
+            target = self._target(state)
+            if target.is_symlink():
+                raise ConsentError("consent store target is a symlink")
+            if not target.is_file():
+                self._scan_locked(current)
+                raise ConsentError(
+                    "consent state is missing, expired, or already used"
+                )
+            transaction = self._read_record(target, expected_state=state)
+            try:
+                target.unlink()
+            except FileNotFoundError:
+                raise ConsentError(
+                    "consent state is missing, expired, or already used"
+                ) from None
+            except OSError:
+                raise ConsentError("consent state could not be consumed") from None
+            self._fsync_directory()
+            self._scan_locked(current)
+            if transaction.expired(current):
+                raise ConsentError("consent transaction expired")
+            if transaction.verifier is not None:
+                if not isinstance(verifier, str) or not hmac.compare_digest(
+                    transaction.verifier, verifier
+                ):
+                    raise ConsentError(
+                        "PKCE verifier does not match the consent state"
+                    )
+                expected = code_challenge(verifier)
+                if transaction.challenge is None or not hmac.compare_digest(
+                    transaction.challenge, expected
+                ):
+                    raise ConsentError(
+                        "PKCE challenge does not match the consent state"
+                    )
+            elif transaction.challenge is not None:
+                if not isinstance(verifier, str):
+                    raise ConsentError("PKCE verifier is required")
+                if not hmac.compare_digest(
+                    transaction.challenge, code_challenge(verifier)
+                ):
+                    raise ConsentError(
+                        "PKCE verifier does not match the consent state"
+                    )
+            return transaction
+
+    def peek(
+        self, state: str, *, now: float | None = None
+    ) -> ConsentTransaction:
+        """Return an active transaction without consuming it."""
+
+        if not isinstance(state, str) or not state:
+            raise ConsentError("consent state is missing")
+        current = self._now() if now is None else float(now)
+        with self._lock:
+            if self.directory.is_symlink():
+                raise ConsentError("consent store directory is a symlink")
+            target = self._target(state)
+            if target.is_symlink():
+                raise ConsentError("consent store target is a symlink")
+            if not target.is_file():
+                self._scan_locked(current)
+                raise ConsentError(
+                    "consent state is missing, expired, or already used"
+                )
+            transaction = self._read_record(target, expected_state=state)
+            if transaction.expired(current):
+                try:
+                    target.unlink()
+                except OSError:
+                    pass
+                self._fsync_directory()
+                self._scan_locked(current)
+                raise ConsentError("consent transaction expired")
+            return transaction
+
+    def prune_expired(self, *, now: float | None = None) -> int:
+        current = self._now() if now is None else float(now)
+        with self._lock:
+            _active, removed = self._scan_locked(current)
+            return removed
+
+    def pending_count(self, *, now: float | None = None) -> int:
+        current = self._now() if now is None else float(now)
+        with self._lock:
+            active, _removed = self._scan_locked(current)
+            return len(active)
+
+    def pending_for(
+        self, *, repo_id: str, role: str, now: float | None = None
+    ) -> ConsentTransaction | None:
+        current = self._now() if now is None else float(now)
+        with self._lock:
+            active, _removed = self._scan_locked(current)
+            for transaction in active:
+                if (
+                    transaction.role == role
+                    and transaction.context.get("repo_id") == repo_id
+                ):
+                    return transaction
+            return None
+
+
+@dataclass(frozen=True)
+class _EnvironmentTarget:
+    repository: str
+    environment: str
+    branch: str
+    root: Path
+    repo_id: str
+
+
 class LocalIdentityService:
     """Orchestrate host provisioners for the local console.
 
-    Pending consent transactions and their S256 verifiers stay process-local;
-    non-secret :class:`IdentityResult` documents persist under ``state_dir``.
-    A server restart therefore drops in-flight callbacks but preserves safe
-    status such as ``created`` or ``installed``.
+    One-time consent transactions (including their S256 verifiers) persist in
+    the local :class:`LocalConsentStore` so a console restart does not drop
+    in-flight callbacks. Non-secret :class:`IdentityResult` documents persist
+    under ``state_dir`` as before; credential material stays behind
+    :class:`SecretReference` values in the injected secret store.
     """
 
     def __init__(
@@ -201,6 +549,11 @@ class LocalIdentityService:
         transport: HttpTransport | None = None,
         inspector: InstallationInspector | None = None,
         clock: Callable[[], float] | None = None,
+        environment_admin_transport: EnvironmentAdminTransport | None = None,
+        environment_signing_secret_references: Mapping[
+            str, SecretReference | None
+        ]
+        | None = None,
     ) -> None:
         self.workspace = workspace
         self.state_dir = Path(state_dir).expanduser()
@@ -210,23 +563,58 @@ class LocalIdentityService:
             if secret_store is not None
             else LocalSecretStore(self.state_dir / "secrets")
         )
+        self._clock = clock if clock is not None else time.time
         self._lock = threading.RLock()
-        self._pending: dict[str, dict[str, Any]] = {}
-        self._consents = MemoryConsentStore()
+        self._consents = LocalConsentStore(
+            self.state_dir / CONSENT_DIRECTORY,
+            clock=self._clock,
+        )
         self._github = GitHubIdentityProvisioner(
             secrets=self.secrets,
             transport=transport,
             consents=self._consents,
             inspector=inspector,
-            clock=clock,
+            clock=self._clock,
             secret_backend="local",
         )
         self._gitlab = GitLabIdentityProvisioner()
         self._gerrit = GerritIdentityProvisioner()
+        self._environment_admin: EnvironmentAdminTransport = (
+            environment_admin_transport
+            if environment_admin_transport is not None
+            else GhCliGitHubAdminTransport()
+        )
+        self._environment_signing_references: (
+            dict[str, SecretReference | None] | None
+        ) = None
+        if environment_signing_secret_references is not None:
+            if not isinstance(environment_signing_secret_references, Mapping):
+                raise ValueError(
+                    "environment signing secret references must be a mapping"
+                )
+            override: dict[str, SecretReference | None] = {}
+            for name, reference in environment_signing_secret_references.items():
+                if name not in ADMISSION_SIGNING_SECRET_NAMES:
+                    raise ValueError(
+                        "unknown environment signing secret reference name"
+                    )
+                if reference is not None and not isinstance(
+                    reference, SecretReference
+                ):
+                    raise ValueError(
+                        "environment signing secret reference must be a SecretReference"
+                    )
+                override[name] = reference
+            self._environment_signing_references = override
+        self._consents.prune_expired()
 
     def _state_path(self, repo_id: str) -> Path:
         digest = hashlib.sha256(repo_id.encode("utf-8")).hexdigest()[:24]
         return self.state_dir / f"identity-{digest}.json"
+
+    def _environment_record_path(self, repo_id: str) -> Path:
+        digest = hashlib.sha256(repo_id.encode("utf-8")).hexdigest()[:24]
+        return self.state_dir / f"environment-sync-{digest}.json"
 
     def _prepare_state_dir(self) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -304,11 +692,29 @@ class LocalIdentityService:
         }
         self._save_state(repo_id, records)
 
-    def _pending_for(self, repo_id: str, role: str) -> dict[str, Any] | None:
-        for state, pending in self._pending.items():
-            if pending.get("repo_id") == repo_id and pending.get("role") == role:
-                return {"state": state, **pending}
-        return None
+    def _pending_for(
+        self, repo_id: str, role: str
+    ) -> ConsentTransaction | None:
+        try:
+            return self._consents.pending_for(repo_id=repo_id, role=role)
+        except Exception:  # noqa: BLE001 - a broken store cannot make a callback live
+            return None
+
+    def _repo_id_for_transaction(self, transaction: ConsentTransaction) -> str:
+        bound = transaction.context.get("repo_id")
+        if isinstance(bound, str) and bound:
+            return bound
+        if transaction.repository:
+            try:
+                entries = self.workspace.entries()
+            except Exception:  # noqa: BLE001 - fall back to the consent context
+                entries = []
+            for entry in entries:
+                if getattr(entry, "full_name", None) == transaction.repository:
+                    resolved = getattr(entry, "repo_id", "")
+                    if isinstance(resolved, str) and resolved:
+                        return resolved
+        return ""
 
     def records_for(self, entry: Any) -> dict[str, Any]:
         """Return persisted non-secret records plus live callback availability."""
@@ -327,6 +733,609 @@ class LocalIdentityService:
                 value["pending_callback"] = pending is not None
                 enriched[str(role)] = value
             return enriched
+
+    def _environment_target(
+        self, entry: Any, *, branch: str | None = None
+    ) -> _EnvironmentTarget:
+        host = host_for_entry(entry)
+        if host != "github":
+            raise EnvironmentSyncError(
+                "environment.unsupported_host",
+                "admission environment sync is available only for GitHub repositories",
+            )
+        repository = str(getattr(entry, "full_name", "") or "").strip()
+        if _ENV_REPOSITORY_RE.fullmatch(repository) is None:
+            raise EnvironmentSyncError(
+                "environment.repository_invalid",
+                "repository must be an owner/name path",
+            )
+        raw_path = str(getattr(entry, "path", "") or "").strip()
+        if not raw_path:
+            raise EnvironmentSyncError(
+                "environment.repository_invalid",
+                "repository checkout path is unavailable",
+            )
+        root = Path(raw_path).expanduser()
+        if not root.is_dir():
+            raise EnvironmentSyncError(
+                "environment.repository_invalid",
+                "repository checkout path is unavailable",
+            )
+        config: consumer_config.ConsumerConfig | None = None
+        config_path = root / "change-harness.yaml"
+        if config_path.is_file():
+            try:
+                config = consumer_config.load_config(
+                    config_path, infer_from=root, require_repository=False
+                )
+            except consumer_config.ConsumerConfigError:
+                raise EnvironmentSyncError(
+                    "environment.config_invalid",
+                    "change-harness.yaml could not be loaded for environment sync",
+                ) from None
+        if config is not None:
+            if (
+                config.repository is not None
+                and config.repository.lower() != repository.lower()
+            ):
+                raise EnvironmentSyncError(
+                    "environment.repository_mismatch",
+                    "configured repository does not match the workspace repository",
+                )
+            if config.environment != ADMISSION_ENVIRONMENT:
+                raise EnvironmentSyncError(
+                    "environment.name_mismatch",
+                    "configured environment must be admission",
+                )
+            protected_branch = config.branch
+            if config.deployment_branch != protected_branch:
+                raise EnvironmentSyncError(
+                    "environment.branch_mismatch",
+                    "environment.deployment_branch must match the protected branch",
+                )
+        else:
+            protected_branch = "main"
+        if (
+            _ENV_BRANCH_RE.fullmatch(protected_branch) is None
+            or protected_branch.startswith(("-", "/", "."))
+            or protected_branch.endswith(("/", "."))
+            or ".." in protected_branch
+            or "//" in protected_branch
+        ):
+            raise EnvironmentSyncError(
+                "environment.branch_mismatch",
+                "protected branch must be a safe branch name",
+            )
+        if branch is not None:
+            if not isinstance(branch, str) or not branch.strip():
+                raise EnvironmentSyncError(
+                    "environment.branch_mismatch",
+                    "requested branch must be a non-empty string",
+                )
+            requested = branch.strip()
+            if (
+                _ENV_BRANCH_RE.fullmatch(requested) is None
+                or requested != protected_branch
+            ):
+                raise EnvironmentSyncError(
+                    "environment.branch_mismatch",
+                    "requested branch must match the configured protected branch",
+                )
+        try:
+            entry_document = entry.to_document(redact_path=True)
+        except Exception:
+            entry_document = {}
+        remote_url = (
+            entry_document.get("remote_url")
+            if isinstance(entry_document, Mapping)
+            else None
+        )
+        parsed_remote = (
+            consumer_config.parse_github_remote(remote_url)
+            if isinstance(remote_url, str)
+            else None
+        )
+        if parsed_remote is None or parsed_remote.lower() != repository.lower():
+            raise EnvironmentSyncError(
+                "environment.repository_mismatch",
+                "workspace repository and git remote do not match",
+            )
+        repo_id = str(getattr(entry, "repo_id", "") or "").strip()
+        if not repo_id:
+            repo_id = "repo-" + hashlib.sha256(
+                f"{root}\0{repository}".encode("utf-8")
+            ).hexdigest()[:24]
+        return _EnvironmentTarget(
+            repository=repository,
+            environment=ADMISSION_ENVIRONMENT,
+            branch=protected_branch,
+            root=root,
+            repo_id=repo_id,
+        )
+
+    @staticmethod
+    def _placeholder_app_field(value: Any, field: str) -> bool:
+        if isinstance(value, bool) or value is None:
+            return True
+        if field in {"app_id", "installation_id"}:
+            text = str(value).strip()
+            return (
+                not text.isdigit()
+                or "REPLACE_WITH" in text.upper()
+                or int(text) <= 0
+            )
+        text = str(value).strip()
+        return not text or "REPLACE_WITH" in text.upper()
+
+    def _load_app_identities(
+        self, target: _EnvironmentTarget
+    ) -> dict[str, AdmissionAppIdentity]:
+        from .api import _parse_apps
+
+        apps_path = target.root / "root" / "apps.yaml"
+        if not apps_path.is_file():
+            raise EnvironmentSyncError(
+                "environment.identity_missing",
+                "root/apps.yaml is missing; create both App identities first",
+            )
+        try:
+            raw_apps = _parse_apps(apps_path)
+        except Exception:
+            raise EnvironmentSyncError(
+                "environment.identity_missing",
+                "root/apps.yaml could not be read",
+            ) from None
+        by_role: dict[str, Mapping[str, Any]] = {}
+        for raw_item in raw_apps if isinstance(raw_apps, list) else []:
+            if not isinstance(raw_item, Mapping):
+                continue
+            role = str(raw_item.get("role") or "").strip()
+            if role not in APP_SECRET_NAMES:
+                continue
+            if role in by_role:
+                raise EnvironmentSyncError(
+                    "environment.identity_mismatch",
+                    f"root/apps.yaml contains duplicate {role} App identities",
+                )
+            by_role[role] = raw_item
+        records = self._load_state(target.repo_id)
+        identities: dict[str, AdmissionAppIdentity] = {}
+        for role in ("adjudicator", "merger"):
+            app_item = by_role.get(role)
+            if app_item is None:
+                raise EnvironmentSyncError(
+                    "environment.identity_missing",
+                    f"{role} App identity is missing from root/apps.yaml",
+                )
+            placeholders = [
+                field_name
+                for field_name in ("slug", "app_id", "installation_id")
+                if self._placeholder_app_field(app_item.get(field_name), field_name)
+            ]
+            if placeholders:
+                raise EnvironmentSyncError(
+                    "environment.identity_placeholder",
+                    f"{role} App identity in root/apps.yaml contains placeholder or invalid fields: "
+                    + ", ".join(placeholders),
+                )
+            slug = str(app_item.get("slug") or "").strip()
+            if _APP_SLUG_RE.fullmatch(slug) is None:
+                raise EnvironmentSyncError(
+                    "environment.identity_mismatch",
+                    f"{role} App slug in root/apps.yaml is invalid",
+                )
+            app_id = str(int(str(app_item.get("app_id")).strip()))
+            installation_id = str(
+                int(str(app_item.get("installation_id")).strip())
+            )
+            record = records.get(role)
+            result = record.get("result") if isinstance(record, Mapping) else None
+            private_key_ref: SecretReference | None = None
+            if isinstance(result, Mapping):
+                status = str(result.get("status") or "")
+                if status not in {"created", "installed", "verified"}:
+                    raise EnvironmentSyncError(
+                        "environment.identity_missing",
+                        f"{role} App identity has not completed creation and installation",
+                    )
+                metadata = result.get("metadata")
+                if isinstance(metadata, Mapping):
+                    recorded_repo = metadata.get("repository")
+                    if (
+                        isinstance(recorded_repo, str)
+                        and recorded_repo.strip()
+                        and recorded_repo.strip().lower()
+                        != target.repository.lower()
+                    ):
+                        raise EnvironmentSyncError(
+                            "environment.repository_mismatch",
+                            f"{role} App identity record belongs to a different repository",
+                        )
+                    recorded_app_id = metadata.get("app_id")
+                    if (
+                        recorded_app_id is not None
+                        and str(recorded_app_id).strip() != app_id
+                    ):
+                        raise EnvironmentSyncError(
+                            "environment.identity_mismatch",
+                            f"{role} App ID does not match the local identity record",
+                        )
+                recorded_installation = result.get("installation_id")
+                if (
+                    recorded_installation is not None
+                    and str(recorded_installation).strip() != installation_id
+                ):
+                    raise EnvironmentSyncError(
+                        "environment.identity_mismatch",
+                        f"{role} installation ID does not match the local identity record",
+                    )
+                secret_refs = result.get("secret_refs")
+                if isinstance(secret_refs, Mapping):
+                    raw_ref = secret_refs.get("private_key")
+                    if isinstance(raw_ref, Mapping):
+                        backend = raw_ref.get("backend")
+                        name = raw_ref.get("name")
+                        if isinstance(backend, str) and isinstance(name, str):
+                            try:
+                                private_key_ref = SecretReference(
+                                    backend=backend, name=name
+                                )
+                            except ValueError:
+                                private_key_ref = None
+            if private_key_ref is None:
+                private_key_ref = identity_secret_reference(
+                    "github",
+                    role,
+                    app_id,
+                    "private-key",
+                    backend="local",
+                )
+            identities[role] = AdmissionAppIdentity(
+                role=role,
+                slug=slug,
+                app_id=app_id,
+                installation_id=installation_id,
+                private_key_reference=private_key_ref,
+                source="root/apps.yaml",
+            )
+        if (
+            identities["adjudicator"].app_id == identities["merger"].app_id
+            or identities["adjudicator"].installation_id
+            == identities["merger"].installation_id
+        ):
+            raise EnvironmentSyncError(
+                "environment.identity_mismatch",
+                "adjudicator and merger App identities must be distinct",
+            )
+        return identities
+
+    def _environment_secret_entries(
+        self, target: _EnvironmentTarget
+    ) -> tuple[SecretMappingEntry, ...]:
+        apps = self._load_app_identities(target)
+        read = getattr(self.secrets, "read", None)
+        reader: Callable[[SecretReference], str | None] | None = None
+        if callable(read):
+            def read_secret(reference: SecretReference) -> str | None:
+                value = read(reference)
+                return value if isinstance(value, str) else None
+
+            reader = read_secret
+        return build_admission_secret_mapping(
+            apps,
+            secret_reader=reader,
+            signing_references=self._environment_signing_references,
+        )
+
+    def _load_environment_record(self, repo_id: str) -> dict[str, Any] | None:
+        if not repo_id:
+            return None
+        path = self._environment_record_path(repo_id)
+        if path.is_symlink() or not path.is_file():
+            return None
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if (
+            not isinstance(document, dict)
+            or document.get("schema") != ENVIRONMENT_SYNC_RECORD_SCHEMA
+        ):
+            return None
+        return document
+
+    def _save_environment_record(
+        self, repo_id: str, document: Mapping[str, Any]
+    ) -> None:
+        self._prepare_state_dir()
+        target = self._environment_record_path(repo_id)
+        if target.is_symlink():
+            raise EnvironmentSyncError(
+                "environment.state_failed",
+                "environment sync audit target is a symlink",
+            )
+        payload = json.dumps(
+            dict(document), indent=2, sort_keys=True, ensure_ascii=False
+        ).encode("utf-8")
+        try:
+            descriptor, temporary = tempfile.mkstemp(
+                prefix=f".{target.name}.", suffix=".tmp", dir=self.state_dir
+            )
+        except OSError:
+            raise EnvironmentSyncError(
+                "environment.state_failed",
+                "environment sync audit record could not be persisted",
+            ) from None
+        temporary_path = Path(temporary)
+        try:
+            if hasattr(os, "fchmod"):
+                os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as handle:
+                descriptor = -1
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_path, target)
+            try:
+                os.chmod(target, 0o600)
+            except OSError:
+                pass
+        except OSError:
+            if descriptor >= 0:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+            try:
+                temporary_path.unlink()
+            except OSError:
+                pass
+            raise EnvironmentSyncError(
+                "environment.state_failed",
+                "environment sync audit record could not be persisted",
+            ) from None
+        except BaseException:
+            if descriptor >= 0:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+            try:
+                temporary_path.unlink()
+            except OSError:
+                pass
+            raise
+
+    @staticmethod
+    def _environment_record_payload(
+        result: Mapping[str, Any], recorded_at: str
+    ) -> dict[str, Any]:
+        branch_policies = result.get("branch_policies")
+        return {
+            "schema": ENVIRONMENT_SYNC_RECORD_SCHEMA,
+            "recorded_at": recorded_at,
+            "host": str(result.get("host") or ""),
+            "repository": str(result.get("repository") or ""),
+            "environment": str(result.get("environment") or ""),
+            "deployment_branch": str(result.get("deployment_branch") or ""),
+            "status": str(result.get("status") or ""),
+            "complete": bool(result.get("complete")),
+            "environment_action": str(result.get("environment_action") or ""),
+            "environment_written": bool(result.get("environment_written")),
+            "branch_policies_changed": bool(
+                result.get("branch_policies_changed")
+            ),
+            "branch_policies": (
+                dict(branch_policies)
+                if isinstance(branch_policies, Mapping)
+                else {}
+            ),
+            "secret_mapping": [
+                dict(item)
+                for item in result.get("secret_mapping") or []
+                if isinstance(item, Mapping)
+            ],
+            "available_secrets": [
+                str(name) for name in result.get("available_secrets") or []
+            ],
+            "missing_secrets": [
+                str(name) for name in result.get("missing_secrets") or []
+            ],
+            "written_secret_names": [
+                str(name) for name in result.get("written_secret_names") or []
+            ],
+            "plan_digest": str(result.get("plan_digest") or ""),
+            "protected": False,
+            "verified": False,
+            "protection_claimed": False,
+        }
+
+    @staticmethod
+    def _last_sync_summary(
+        record: Mapping[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        if not isinstance(record, Mapping):
+            return None
+        return {
+            "recorded_at": str(record.get("recorded_at") or ""),
+            "status": str(record.get("status") or ""),
+            "complete": bool(record.get("complete")),
+            "environment_action": str(record.get("environment_action") or ""),
+            "environment_written": bool(record.get("environment_written")),
+            "branch_policies_changed": bool(
+                record.get("branch_policies_changed")
+            ),
+            "written_secret_names": [
+                str(item)
+                for item in record.get("written_secret_names") or []
+                if isinstance(item, str)
+            ],
+            "available_secrets": [
+                str(item)
+                for item in record.get("available_secrets") or []
+                if isinstance(item, str)
+            ],
+            "missing_secrets": [
+                str(item)
+                for item in record.get("missing_secrets") or []
+                if isinstance(item, str)
+            ],
+            "plan_digest": str(record.get("plan_digest") or ""),
+            "protected": False,
+            "verified": False,
+            "protection_claimed": False,
+        }
+
+    def environment_sync_preview(
+        self, entry: Any, *, branch: str | None = None
+    ) -> dict[str, Any]:
+        target = self._environment_target(entry, branch=branch)
+        entries = self._environment_secret_entries(target)
+        return preview_environment_sync(
+            self._environment_admin,
+            repository=target.repository,
+            branch=target.branch,
+            environment=target.environment,
+            secret_entries=entries,
+        )
+
+    def environment_sync_confirm(
+        self,
+        entry: Any,
+        *,
+        branch: str | None = None,
+        expected_digest: str | None = None,
+    ) -> dict[str, Any]:
+        target = self._environment_target(entry, branch=branch)
+        entries = self._environment_secret_entries(target)
+        result = confirm_environment_sync(
+            self._environment_admin,
+            repository=target.repository,
+            branch=target.branch,
+            environment=target.environment,
+            secret_entries=entries,
+            expected_digest=expected_digest,
+        )
+        record = self._environment_record_payload(
+            result, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        )
+        with self._lock:
+            self._save_environment_record(target.repo_id, record)
+        return result
+
+    def environment_sync_status(self, entry: Any) -> dict[str, Any]:
+        host = host_for_entry(entry)
+        repository = str(getattr(entry, "full_name", "") or "")
+        repo_id = str(getattr(entry, "repo_id", "") or "")
+        record = self._load_environment_record(repo_id) if repo_id else None
+        document: dict[str, Any] = {
+            "schema": ENVIRONMENT_SYNC_STATUS_SCHEMA,
+            "host": host,
+            "repository": repository,
+            "environment": ADMISSION_ENVIRONMENT,
+            "deployment_branch": None,
+            "state": "unavailable",
+            "status": "unavailable",
+            "available": host == "github",
+            "can_preview": False,
+            "can_confirm": False,
+            "requires_local_github_auth": host == "github",
+            "preview_required": True,
+            "verified": False,
+            "protected": False,
+            "protection_claimed": False,
+            "secret_names": list(ADMISSION_SECRET_NAMES),
+            "secret_mapping": [],
+            "available_secret_names": [],
+            "missing_secret_names": list(ADMISSION_SECRET_NAMES),
+            "required_missing_secret_names": list(ADMISSION_APP_SECRET_NAMES),
+            "blockers": [],
+            "last_sync": self._last_sync_summary(record),
+            "api": {
+                "status": (
+                    f"/api/v1/repos/{repo_id}/identity/environment"
+                    if repo_id
+                    else None
+                ),
+                "sync": (
+                    f"/api/v1/repos/{repo_id}/identity/environment/sync"
+                    if repo_id
+                    else None
+                ),
+            },
+        }
+        if host != "github":
+            document["blockers"] = [
+                "admission environment sync is available only for GitHub repositories"
+            ]
+            return document
+        try:
+            target = self._environment_target(entry)
+        except EnvironmentSyncError as exc:
+            document["state"] = "blocked"
+            document["status"] = "blocked"
+            document["error_code"] = exc.code
+            document["blockers"] = [exc.message]
+            return document
+        document["deployment_branch"] = target.branch
+        try:
+            entries = self._environment_secret_entries(target)
+        except EnvironmentSyncError as exc:
+            document["state"] = "blocked"
+            document["status"] = "blocked"
+            document["error_code"] = exc.code
+            document["blockers"] = [exc.message]
+            return document
+        available = [entry_item.name for entry_item in entries if entry_item.available]
+        missing = [
+            entry_item.name for entry_item in entries if not entry_item.available
+        ]
+        required_missing = [
+            name for name in ADMISSION_APP_SECRET_NAMES if name not in available
+        ]
+        blockers: list[str] = []
+        if required_missing:
+            blockers.append(
+                "required App environment secrets are missing: "
+                + ", ".join(required_missing)
+            )
+        state = "missing_secrets" if required_missing else "ready"
+        if not required_missing and isinstance(record, Mapping):
+            recorded_available = [
+                str(item)
+                for item in record.get("available_secrets") or []
+                if isinstance(item, str)
+            ]
+            recorded_missing = [
+                str(item)
+                for item in record.get("missing_secrets") or []
+                if isinstance(item, str)
+            ]
+            if (
+                record.get("repository") == target.repository
+                and record.get("deployment_branch") == target.branch
+                and recorded_available == available
+                and recorded_missing == missing
+                and record.get("status") in {"synced", "partial"}
+            ):
+                state = str(record.get("status"))
+        document.update(
+            {
+                "deployment_branch": target.branch,
+                "state": state,
+                "status": state,
+                "can_preview": True,
+                "can_confirm": not required_missing,
+                "secret_mapping": [
+                    entry_item.public_dict() for entry_item in entries
+                ],
+                "available_secret_names": available,
+                "missing_secret_names": missing,
+                "required_missing_secret_names": required_missing,
+                "blockers": blockers,
+            }
+        )
+        return document
 
     def begin(
         self,
@@ -355,6 +1364,7 @@ class LocalIdentityService:
                 owner=owner if owner_kind == "organization" else None,
                 owner_kind=owner_kind,
                 redirect_uri=self.callback_uri if host == "github" else None,
+                context={"repo_id": repo_id} if repo_id else {},
             )
         except ValueError as exc:
             raise IdentityProvisioningError(
@@ -362,6 +1372,7 @@ class LocalIdentityService:
                 "identity request is invalid: " + str(exc),
             ) from exc
         if host == "github":
+            self._prepare_state_dir()
             try:
                 begin = self._github.begin(request)
             except (ValueError, SafeIdentityError) as exc:
@@ -372,13 +1383,6 @@ class LocalIdentityService:
             transaction = begin.transaction
             if transaction is not None:
                 with self._lock:
-                    self._pending[transaction.state] = {
-                        "repo_id": repo_id,
-                        "role": role,
-                        "host": host,
-                        "phase": transaction.phase,
-                        "verifier": transaction.verifier,
-                    }
                     self._save_record(
                         repo_id,
                         role,
@@ -444,13 +1448,14 @@ class LocalIdentityService:
                 "ui.identity.state_missing", "callback has no consent state"
             )
         with self._lock:
-            pending = self._pending.get(state)
-            if pending is None:
+            try:
+                transaction = self._consents.peek(state)
+            except ConsentError as exc:
                 raise IdentityProvisioningError(
-                    "ui.identity.state_invalid",
-                    "consent state is missing, expired, or already used",
-                )
-            phase = pending.get("phase")
+                    "ui.identity.state_invalid", str(exc)
+                ) from exc
+            phase = transaction.phase
+            repo_id = self._repo_id_for_transaction(transaction)
             error_value = query.get("error") or None
             if "code" in query or error_value is not None:
                 if phase != "manifest":
@@ -466,7 +1471,7 @@ class LocalIdentityService:
                 callback = IdentityCallback(
                     state=state,
                     code=query.get("code") or None,
-                    code_verifier=pending.get("verifier"),
+                    code_verifier=transaction.verifier,
                     error=error_value,
                 )
             elif "installation_id" in query:
@@ -489,41 +1494,34 @@ class LocalIdentityService:
             try:
                 result = self._github.complete(callback)
             except ConsentError as exc:
-                self._pending.pop(state, None)
                 raise IdentityProvisioningError(
                     "ui.identity.state_invalid", str(exc)
                 ) from exc
             except (ValueError, SafeIdentityError) as exc:
-                self._pending.pop(state, None)
                 error_result = IdentityResult(
-                    role=pending["role"],
+                    role=transaction.role,
                     host="github",
                     status="error",
                     blockers=(str(exc),),
                     callback_url=self.callback_uri,
                 )
                 self._save_record(
-                    pending["repo_id"],
-                    pending["role"],
+                    repo_id,
+                    transaction.role,
                     error_result,
                     apps_recorded=False,
                     apps_error=None,
                 )
                 return {
-                    "repo_id": pending["repo_id"],
-                    "role": pending["role"],
+                    "repo_id": repo_id,
+                    "role": transaction.role,
                     "status": "error",
                     "result": error_result.to_dict(),
                     "install_required": False,
                     "apps_recorded": False,
                     "apps_error": None,
                 }
-            if result.status == "created" and phase == "manifest":
-                pending["phase"] = "install"
-                pending["verifier"] = None
-            else:
-                self._pending.pop(state, None)
-            entry = self.workspace.get(pending["repo_id"])
+            entry = self.workspace.get(repo_id)
             apps_recorded = False
             apps_error: str | None = None
             if entry is not None and result.status in {
@@ -550,14 +1548,14 @@ class LocalIdentityService:
                             "root/apps.yaml metadata could not be recorded automatically"
                         )
             self._save_record(
-                pending["repo_id"],
+                repo_id,
                 result.role,
                 result,
                 apps_recorded=apps_recorded,
                 apps_error=apps_error,
             )
             return {
-                "repo_id": pending["repo_id"],
+                "repo_id": repo_id,
                 "role": result.role,
                 "status": result.status,
                 "result": result.to_dict(),
@@ -575,7 +1573,10 @@ def default_identity_state_dir(workspace_path: Path | str | None) -> Path:
 
 __all__ = [
     "BEGIN_SCHEMA",
+    "CONSENT_DIRECTORY",
+    "CONSENT_SCHEMA",
     "IdentityProvisioningError",
+    "LocalConsentStore",
     "LocalIdentityService",
     "LocalSecretStore",
     "SCHEMA",
