@@ -47,3 +47,60 @@ Code verifier: Kilo (wave2-2, same session; commands re-run read-only)
 - `repair_target`: doc (runbook link/annotation); implementation (Phase 0 gates) remains an engineering roadmap item.
 - `owner_decision`: yes for the go/no-go after Phase 0 and for authorizing path B execution; no for the link annotation itself.
 - Next action: doc owner annotates the C0 approval runbook as v0.1/root-only or replaces it after C0Approval v2 lands; implementation owner uses the checklist as the Phase 0 acceptance list and does not start the ceremony while any gate is pending. No source or ledger edits from this report.
+
+## Post-merge revalidation 2026-12-17
+
+Basis: current main `5d98d0fd` in `/tmp/kilo/ch-wave3`; re-read the updated
+checklist, `c0-approval-runbook.md`, the R1 plan/current-todo,
+`design-contract.md`, `verify.py`, `c0_approval.py`, and root state; ran
+targeted unit tests (34 OK across C0 approval/helper/validator/setup/demo). No
+source/doc/ledger edits.
+
+### Fixed claims
+
+- Doc updates after the base report align the checklist with current target:
+  C0 seat 2 trust-domain text, independent reviewer/defer, root-signed seat
+  registry gate, ADR 0037 establishment line, evidence-only observe rollback,
+  and delegated key custody (`r1-execution-checklist.md:25-27,46-47,56-62,110-113`).
+  C01-C05/C07/C08/C10-C13 remain verified as target/placeholder.
+- C06/C09 pending statuses remain accurate in substance: code has partial
+  progress (C0 approval target branch wired behind policy opt-in, durable
+  `FileNonceStore` #1045; 13 C0-approval unit tests pass), but no shipped policy
+  enables `c0_approval`, `c0_delegation` remains (`verify.py:1630,1999`), the
+  schema remains root-approval v0.1, and no Phase 0 evidence transcripts/drill
+  exist (`current-todo.md:50-63`). "No ceremony starts while a Phase 0 gate is
+  pending" still holds.
+
+### Remaining contradictions
+
+- `C14` stale dependency persists: the checklist links unqualified
+  [C0 approval runbook] (`:9`) to
+  `docs/operations/root/c0-approval-runbook.md`, which remains verified against
+  `3f554b9` and describes the v0.1 root-only single-signature ADR 0013 flow
+  (`c0-approval-runbook.md:1-15`), not the checklist's C0Approval v2 root
+  threshold + two seats (`:36-38`). No new v2 runbook exists and the link is
+  still unannotated.
+- The Phase 0 table still marks all gates pending (`:34-47`), while
+  `current-todo.md:54-56` records partial C0-approval/nonce progress; this is
+  not a false current claim (the checklist requires evidence transcripts and
+  the gates are not complete), but it should record "partial" or link the
+  code/tests if used as status.
+- Phase 1/2 target wording references ADR 0037 bootstrap/old root and a
+  RootManifest; those remain target/unimplemented (no RootManifest code; root
+  solo/1).
+
+### Eligibility and owner decisions
+
+- Move from `blocked-decision` to `design-judged`: **no** — remaining includes
+  doc drift (stale v0.1 runbook link) and owner go/no-go/authorization for path
+  B execution, not only target/deferred.
+- Owner decisions: doc owner annotates the C0 runbook link v0.1/root-only or
+  replaces it after C0Approval v2 lands; product/root fill named inputs
+  (`:15-27`); engineering attaches Phase 0 transcripts/gate evidence; owner
+  records go/no-go and authorizes ceremony/enforce only after gates pass.
+
+### Close verdict
+
+- `blocked-decision` (remains open): annotate/replace the C14 link, fill
+  inputs/transcripts, record owner go/no-go; not eligible for design-judged
+  close.

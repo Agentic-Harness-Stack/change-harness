@@ -1,0 +1,10 @@
+docs/design/adoption/first-value.md
+docs/design/ui/product-system-v2/validation.md
+docs/design/adoption/live-enablement-decision.md
+docs/operations/pilots/pptforge-true-release.md
+docs/operations/root/new-deployment-root.md
+docs/operations/root/r1-design-partner-plan.md
+docs/operations/root/r1-execution-checklist.md
+docs/operations/root/r1-repo-onboarding.md
+docs/operations/start/setup.md
+docs/releases/v0.3.md

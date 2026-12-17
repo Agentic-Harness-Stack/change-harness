@@ -215,6 +215,7 @@
 - [operations__pilots__pptforge-true-release.md](operations__pilots__pptforge-true-release.md)
 - [operations__policy-calibration.md](operations__policy-calibration.md)
 - [operations__providers__gitlab-self-hosted.md](operations__providers__gitlab-self-hosted.md)
+- [operations__r1__current-todo.md](operations__r1__current-todo.md)
 - [operations__r1__r1-canary.claims.md](operations__r1__r1-canary.claims.md)
 - [operations__r1__r1-canary.md](operations__r1__r1-canary.md)
 - [operations__r1__r1-ceremony.md](operations__r1__r1-ceremony.md)

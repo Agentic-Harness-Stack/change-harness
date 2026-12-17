@@ -35,8 +35,8 @@ the audit base. It is valid YAML at current main, but the line-based pin check
 still has no strict YAML/format refusal; see
 `plans/sync-drift-implementation-fixes.md`.
 
-- Pages inventoried: 578 (latest main; 204 design-bearing)
-- Design-bearing triage: 204 / 578 pages
+- Pages inventoried: 585 (latest main; 210 design-bearing)
+- Design-bearing triage: 210 / 585 pages
 - Claims extracted: 204 pages / 3,058 ledger-tracked claims
 - Code-verified: 69 current/mixed pages at base
 - Design-evaluated: 29 target pages at base

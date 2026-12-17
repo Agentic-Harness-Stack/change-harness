@@ -26,7 +26,7 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 - `ci.yml` Linux PR jobs target ECS self-hosted runners; no hosted fallback;
 - `CI_RUNNER_LABELS=["self-hosted","Linux","X64","ecs"]`;
 - `evidence.yml` / `verdict.yml` moved to ECS but remain disabled;
-- `ui-browser` / `ui-cross-browser` use a venv and are push/manual;
+- `ui-browser` / `ui-cross-browser` use a venv and are push-only (no manual dispatch);
 - verdict provenance / signed permits, required-check App binding, host-neutral
   identity provisioner, and UI/identity flows merged;
 - C0 per-change target branch wired (#1001), two-reviewer + root routing added
@@ -53,7 +53,7 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 |---|---|
 | C0Approval v2 target branch + two-seat/root route + binding | **partial**: #1001/#1039/#1037 merged; no shipped policy enables it |
 | remove `c0_delegation` / old root-only approval path | **done**: policy load rejects `c0_delegation`; verifier legacy branch removed |
-| nonce replay store for C0 approval | target binding/nonce tests landed in #1037; production policy activation pending |
+| nonce replay store for C0 approval | durable file-backed `FileNonceStore` merged in #1045; production policy activation pending |
 | persistent lease/fencing + takeover/reconcile | pending |
 | isolated test result channel + base-controlled test/config inputs | partial; D-15 remains |
 | root-pinned ledger key + default event signing | pending |

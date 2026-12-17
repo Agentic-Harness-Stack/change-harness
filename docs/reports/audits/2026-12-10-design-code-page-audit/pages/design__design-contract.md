@@ -73,3 +73,27 @@ tests, and the live ruleset at `74b3f62`/2026-12-13.
   ALLOW/DENY vocabulary and correct the ledger lifecycle label to a design
   contract. Do not describe C0 or the public profile as live before those
   decisions.
+
+## Post-merge revalidation 2026-12-17
+
+Target: `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98` (#1001/#1037/#1039/#1045).
+
+### Fixed claims
+- The current-status C0 paragraph is updated and verified: `docs/design/design-contract.md:362-364` now says `roles.py` routes C0 as per-change root + two reviewers, no shipped policy enables `c0_approval`, no active root exists, required verdict is not live, and C0 remains target-only. `src/change_harness/policy/roles.py:153-167` matches (2 reviewers + root + verifier/adjudicator/merger).
+- The evidence-item section was updated after the audit base to reference the public profile v1 shape (`:390-401`); this is design evolution, not a contradiction.
+
+### Remaining contradictions
+- `C09` remains material: the target C0 quorum (`:337,356-360`, two C0-scoped seats, no standing grant) conflicts with `src/change_harness/review/r3_seats.py:45-50,216-223` and `src/change_harness/review/review_policy.py:118-130` enforcing C0 3-of-3 with root, and with `root/grants.py:233-237` plus `review/r3_seats.py:75` still supporting `C0-SCOPED`; legacy `_c0_delegation_errors` remains at `verify.py:1999+`.
+- Stale current line: `:1084-1085` says "Current C0 has 0 reviewers", contradicting `:362-364` and `roles.py`'s 2-reviewer route (cf. `docs/design/admission/role-contract.md:32-35` also still saying 0).
+- Test-tier conflict: `:413-414` says ordinary test/fixture edits remain R2, while shipped policy has `tests/**` in `r1` (`policies/change-harness.policy.json:182`) and `phase0-implementation-spec.md:92-94` now says ordinary test/fixture edits remain R1; `conftest.py`/`sitecustomize*.py`/`pytest.ini` are in shipped `r2` (`policy:14,23,33,39`), not C0-C.
+- `C08` target/current vocabulary warning is still absent: current code still uses `PASS`/`FAIL`/`INCOMPLETE` (`verification/publisher.py:124`) and `BLOCKED` (`cli/audit.py:383`) while the glossary target is `ALLOW|DENY|INCOMPLETE`.
+
+### Eligibility (`blocked-decision` -> `design-judged`)
+- Not eligible: the C09 C0 target/code contradiction and C0/R1 owner reconciliation remain; ledger lifecycle still mislabels/needs a design-contract label.
+
+### Owner decisions
+- D47 decided the target C0 model; owner/architecture must still reconcile the 3-of-3 review-policy floor and legacy C0-SCOPED grant code with that target, decide R1/R2 test-tier wording alignment with the Phase 0 spec, and authorize any live C0/ruleset change.
+
+### Evidence
+- Same 44-test C0/roles/guard/consistency run passes; `review_policy.py:118-130`, `r3_seats.py:45-50,75`, `grants.py:233-237`, `roles.py:153-167` cited above.
+- Shipped policy classification greps (`policies/change-harness.policy.json:14,23,33,39,181-183`).

@@ -42,3 +42,63 @@ This page is new since the ledger base. No ledger, source, or existing doc was e
 - `repair_target`: both.
 - `owner_decision`: yes — correct the per-App permission table, choose the ledger key env/flag, remove the live ruleset bypass, and name the repo/trustees/seats/operator.
 - Next action: split App permissions by adjudicator vs merger; replace or implement `CHANGE_HARNESS_LEDGER_KEY_FILE`; mark root-pin as target; do not run the runbook until Phase 0 and the root ceremony pass.
+
+## Post-merge revalidation 2026-12-17
+
+Basis: current main `5d98d0fd` in `/tmp/kilo/ch-wave3`; re-read the updated
+runbook, `root/apps.yaml`, `design/permits/merger-identity.md`, `cli/main.py`,
+`admission_cli.py`, `gate/github/merge_pr.mjs`, `verification/ledger.py`,
+`docs/status.md`, `current-todo.md`, and `design-contract.md`; ran targeted unit
+tests (34 OK across C0 approval/helper/validator/setup/demo). No
+source/doc/ledger edits.
+
+### Fixed claims
+
+- `C08` fixed: the page now documents
+  `ch consume --ledger-key-file <path>` + `CHANGE_HARNESS_LEDGER_PASSPHRASE`
+  (`r1-repo-onboarding.md:56-58`); the CLI supports `--ledger-key-file`
+  (`cli/main.py:114-117,1934-1935`; `admission_cli.py:639`), and the unread
+  `CHANGE_HARNESS_LEDGER_KEY_FILE` name is gone from the page (no code/docs
+  reference remains). `GH_LEDGER_SIGNING_KEY`/`GH_LEDGER_KEY_ID` remain read
+  (`gate/github/merge_pr.mjs:967-968`) and partial pair configuration refuses
+  (`:969-971`).
+- Doc updated with tests-only/docs scope/residual risk (`:6-7`), ruleset
+  evidence acceptance (`:122-123`), and delegated-key custody wording
+  (`:125-126`); C01-C05/C07/C10/C11-C14 remain verified/target as reported.
+
+### Remaining contradictions
+
+- `C06` still contradicted: the permission table `:40-47` still conflates
+  adjudicator and merger and says `pull requests: read`; canonical identities:
+  adjudicator `checks: write`, `contents: read`, `pull_requests: read`
+  (`root/apps.yaml:8-13`); merger `actions: read`, `checks: read`,
+  `contents: write`, `pull_requests: write` (`root/apps.yaml:25-31`;
+  `merger-identity.md:14-22`). Split the table per App identity.
+- `C09` still mixes current/target: the root-pin claim (`:68-71`) remains
+  target, not current — `current-todo.md:59` says root-pinned ledger key
+  pending; `verification/ledger.py:552` says root-pinned key is a follow-up;
+  workflows pass no ledger key. Partial-key refusal is current
+  (`merge_pr.mjs:969-971`; `scripts/ledger_record.py`), so label root-pin
+  explicitly target.
+- `C07` live bypass gap remains: page rule "Do not grant admin bypass" is
+  target; `docs/status.md:46` says the User `always` bypass remains and
+  `current-todo.md:87-88` records ruleset removal as pending.
+- Target prerequisites/rollout/enforce/rollback/acceptance (`:29-36,85-127`)
+  remain unmet: no root ceremony/C0 drill, no R1 observe/shadow/enforce, no
+  real landing; inputs `:17-26` are placeholders.
+
+### Eligibility and owner decisions
+
+- Move from `blocked-decision` to `design-judged`: **no** — remaining includes
+  doc contradictions (C06/C09 wording) and owner decisions (name
+  repo/branch/operator/reviewer/producers/rollback owner/App installation;
+  remove the live ruleset bypass), not only target/deferred.
+- Owner decisions: doc owner splits the per-App permission table and marks
+  root-pin as target; product/root/admission name the path-B inputs and choose
+  repo/trustees/seats; repository owner authorizes removal of the `always`
+  bypass only under the D1 staged sequence.
+
+### Close verdict
+
+- `blocked-decision` (remains open): fix C06/C09 and name owner inputs/bypass
+  decision; not eligible for design-judged close.

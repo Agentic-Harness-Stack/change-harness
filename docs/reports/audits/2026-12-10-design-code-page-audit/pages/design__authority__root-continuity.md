@@ -43,3 +43,27 @@ This page is new since the ledger base. No ledger, source, or existing doc was e
 - `repair_target`: both — doc repair for L149-L158; implementation for RootManifest/checkpoint/rotation/re-adoption and the removal of the dormant C0 delegation path.
 - `owner_decision`: yes — root provisioning, ceremony/drill execution, and the Phase 0 C0-delegation removal are owner/implementation decisions; the continuity design itself is already accepted.
 - Next action: fix "Accept ADR 0046" to "implement ADR 0046"; keep the current-state audit as the baseline; implement P0-3/P0-5 root lifecycle and remove `c0_delegation` before any C0-live claim.
+
+## Post-merge revalidation 2026-12-17
+
+Target: `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98`. Page doc unchanged since base `08a96e85`.
+
+### Fixed claims
+- Current-state claims re-verified verbatim: `root_state_audit.py` still reports `historical-root-no-active-signer`, fingerprint `c6:6f:23:29:...:a3:75`, profile `solo/1-of-1`, authority `R0-only-preview / R0`, `c0.lock=False`, `external-anchor=False`, `signer-available=False`. ADR 0046 is Accepted (design, implementation none); ADR 0037 still the bootstrap exception; ADR 0028/0029/0033/0034 Deferred/Experimental; no active root.
+- C08's shipped-policy guard still holds and was extended: `tests/contract/authority/test_c0_standing_grant_guard.py` now rejects both `c0_delegation` and `c0_approval` in shipped policies; the new `c0_approval` branch (`verify.py:1618-1628,1875-1997`) and durable nonce store (`c0_approval.py:51-71`) are opt-in only and do not create a live C0 path. Legacy `_c0_delegation_errors` remains (`verify.py:1999+`).
+
+### Remaining contradictions
+- `C15` remains unfixed: `root-continuity.md:152` still says "Accept ADR 0046 and this continuity design" although ADR 0046 is already Accepted (design) and this page is the accepted target design; it should say implement ADR 0046 / record the remaining action.
+- C08 caveat still applies: `load_policy` accepts a policy carrying `c0_delegation` (temp-copy probe; no load-time rejection), and legacy `_c0_delegation_errors` remains; only shipped-policy guard and Phase 0 P0-2 removal hold the line.
+- Target gaps unchanged: no RootManifest/RootCheckpoint/rotation/re-adoption implementation; permit/ledger lack target fields/events; no active root; path B new Standard 2-of-3 root not provisioned; no consumer `adopt-root` implementation (C11 target).
+
+### Eligibility (`blocked-decision` -> `design-judged`)
+- Not eligible as written: the stale migration-step contradiction remains, and root provisioning/ceremony/drill execution plus Phase 0 `c0_delegation` removal are still owner/implementation actions. The continuity design and path B are already owner-accepted, so after the L152 doc repair and treating root provisioning as deferred execution rather than a new approval, the remaining design is target/deferred.
+
+### Owner decisions
+- Owner decision path B is recorded (`root-continuity.md:115-117`; `docs/operations/root/new-deployment-root.md:3-17`): retire old 1-of-1 root, new Standard 2-of-3 deployment root, no continuity claimed, consumers re-adopt.
+- Still pending: provision the new root/run ceremony/drills, and complete removal of the legacy C0 delegation path (D11-c0-design workstream pending). Deferred ADRs 0033/0028 remain deferred.
+
+### Evidence
+- `PYTHONPATH=src python3 tests/contract/authority/root_state_audit.py` output matches above.
+- 44-test C0/roles/guard/consistency run passes; temp-copy `load_policy` accepted `c0_delegation` and `c0_approval`.

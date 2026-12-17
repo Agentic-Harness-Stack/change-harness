@@ -50,3 +50,90 @@ Code verifier: Kilo (wave2-2, same session; commands re-run read-only)
 - `repair_target`: doc.
 - `owner_decision`: yes for the root/publication owner: confirm whether the v1 public profile/schemas are root-authorized as `spec/public/README.md` states. If yes, update the packet, `docs/design/verification/public-profile.md`, and `docs/design/verification/schemas/README.md`; if no, correct `spec/public/README.md` and the publication claim first.
 - Next action: doc owner changes the public-profile row to "published v1 draft (spec/public/profile.md); no conformance/interop claim", and changes the blocker to "D6 neutral namespace; external producer/consumer; versioned conformance vectors". Root owner confirms publication authorization. No source or ledger edits from this report.
+
+## Post-merge revalidation 2026-12-17
+
+**Basis.** `HEAD` = live `origin/main` = `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98`.
+#998 (`01443f24`, commit `faa4350b`, merged 2026-12-15) changed
+`spec/public/README.md`, `spec/public/profile.md`, `spec/public/schemas/*`
+(including a new `dsse-envelope.schema.json`), fixtures, and tests; it did
+**not** change this packet. Read-only checks at 5d98d0fd:
+
+- `spec/public/README.md:3-19` — published public draft v1, owner-bootstrap
+  (not root-signed C0 approval), six wire-object schemas + DSSE envelope
+  schema, ACA planned; `spec/public/profile.md:3-13` repeats the label.
+- Schema `$id`s under `https://changeharness.dev/spec/public/v1/` in all seven
+  `spec/public/schemas/*.schema.json`; asserted by
+  `tests/contract/schemas/test_public_schemas.py:40-58` (4 tests OK).
+- Fixture/schema/bundle/negative tests: `test_public_profile_fixtures` 3 OK,
+  `test_public_bundle_fixtures` 4 OK, `test_public_negative_fixtures` 1 OK;
+  `test_landing_model` 10 OK (22 total). Decision register count re-parsed:
+  51 unique decisions — 43 decided, 4 recommended, 3 deferred, 1
+  blocked-on-root, 0 open.
+- C0 progress since packet: #1001 (per-change branch opt-in), #1037 (binding +
+  shared nonce-store tests), #1039 (`roles.py` C0 2 reviewers + root;
+  `src/change_harness/policy/roles.py`), #1045 (`FileNonceStore` in
+  `src/change_harness/root/c0_approval.py:51-70`). No shipped
+  `policies/*.json` declares `c0_approval`; guard test asserts absence
+  (`tests/contract/authority/test_c0_standing_grant_guard.py:15-24`).
+  `_c0_delegation_errors` remains (`verify.py:1999+`); `root-approval.schema.json`
+  remains v0.1 root-only.
+
+| Claim | Status at 5d98d0fd | Evidence |
+|---|---|---|
+| C01 review-packet status (L3-4) | verified | No review result/certification artifact; status label honest. |
+| C02 evidence-index labels (L39-41) | verified | `design-contract.md:3-4` synthesis/target; `c0-definition.md:3-5` normative target and route not live; `landing-authority.md:3-5` reviewed target design. |
+| C03 public-profile row "draft target" (L42) | contradicted | Page now labels itself design source for **published public draft v1** (`docs/design/verification/public-profile.md:3-9`); normative `spec/public/profile.md:3-10` is published v1 draft. Row should say "published v1 draft (spec/public/profile.md); design rationale in docs/design/verification/public-profile.md". |
+| C04 R2 executable corpus (L43) | verified | Five `docs/design/verification/fixtures/public-profile/r2-*.json`; validated by fixture test. |
+| C05 fixture test passes (L44) | verified | 3 tests OK on 2026-12-17. |
+| C06 formal bounded model (L45) | verified | `tests/formal/landing_model.py:1-18`; 10 tests OK. |
+| C07 conformance vectors (L46) | verified | `conformance-vectors.md:3-6` updated by #998: executable R2 corpus, illustrative vectors remain. |
+| C08 ledger signature vector (L47) | verified | Python `tests/unit/admission/test_ledger.py:337-352`; Node `gate/github/tests/merge_pr.test.mjs:874`. |
+| C09 decision register 43/4/0 (L48) | verified | 51 unique rows: 43 decided, 4 recommended, 0 open (+3 deferred, 1 blocked-on-root). |
+| C10 C0 blockers recorded, not fixed (L49) | verified blocker; partial progress | `design-contract.md:1062-1067` still records `c0_delegation` and root-only `root-approval` schema; `verify.py:1999+` and `spec/admission/schemas/root-approval.schema.json` confirm. Target branch/routing/binding/nonce primitives merged (#1001/#1037/#1039/#1045) but no policy enables them and no live root. |
+| C11 target not live (L51-52) | verified | `root/authority.yaml:19-21` `current_mode: R0-only-preview`, ceiling R0; live ruleset `main protection` requires only test/test-311/ledger-integrity and has an always `User` bypass (gh api 2026-12-17). |
+| C12 conformance protocol (L58-68) | verified target / partial corpus | Five executable fixtures cover missing type, wrong candidate, forged signer, one seat; expired/tampered/replay remain illustrative, not executable. |
+| C13 benchmark protocol (L72-82) | verified target | No benchmark harness/results or external reproduction in tree. |
+| C14 known blockers (L86-91) | contradicted (stale publication bullet; C0 bullet partial) | `spec/public/profile.md` + seven versioned `$id` schemas are published (`spec/public/README.md:3-19`), so the publication-existence bullet is false. C0Approval v2 is partially implemented (#1001/#1037/#1039/#1045) but not policy-enabled/live; lease/fencing, test isolation, root-pinned ledger still open. D6/D8 remain recommended (`design-decision-register.md:22,24`); no TLA+/Alloy, independent review, or benchmark artifact. |
+| C15 target/internal, not externally validated (L93-94) | verified | No external producer/consumer or independent review result; D8/D6 recommended. |
+
+### Findings
+
+- **Stale publication status (C03, C14).** The packet predates #998. It should
+  point readers to `spec/public/profile.md` as the normative published v1
+  draft, add `spec/public/README.md`/schemas to the evidence index, and remove
+  "`spec/public/profile.md` and versioned JSON Schema `$id` publication" from
+  §5 blockers. Remaining blocker there is D6 neutral namespace, not
+  publication existence.
+- **C0 blocker wording needs status precision.** C0Approval v2 now has a
+  merged opt-in branch, binding checks, two-reviewer/root role routing, and a
+  durable `FileNonceStore` (#1001/#1037/#1039/#1045), but no shipped policy
+  enables `c0_approval`, no active root exists, and the legacy
+  `c0_delegation`/root-only schema remain. The bullet "C0Approval v2, ..."
+  should say "activation/remaining Phase 0 gates" rather than imply no code
+  exists.
+- **Cross-page:** `docs/design/verification/public-profile.md` still carries
+  stale pre-#998 text (schema `$id` unpublished, missing `issued_at`,
+  receipt/bundle field drift); `docs/design/verification/schemas/README.md`
+  now has aligned publication status but its local draft validation claim is
+  false. The packet's evidence index should not cite those as current
+  normative artifacts without the spec pointers.
+- `C09` count is correct but the register's V3 recommendations table repeats
+  D6/D8/D16; unique-ID count is 51, not 54.
+
+### Proposed disposition (2026-12-17)
+
+- `drift_type`: `sync-drift`/`doc-drift` for C03/C14 and the missing
+  `spec/public` evidence row; rest of packet is target/review-packet and
+  correctly not live.
+- `design_disposition`: `update-doc`.
+- `repair_target`: doc.
+- `owner_decision`: yes for D6 (neutral namespace/home), D8 (first external
+  producer/consumer), and root owner confirmation of the owner-bootstrap
+  publication wording/ceremony; no new code owner decision for the packet.
+- Close verdict: **close as `update-doc`** after fixing L42, §5 L88-90, and
+  adding `spec/public` artifacts; no source change required for this page.
+- Next action: update evidence index row/L88 blocker; keep C0Approval v2
+  wording as "activation + remaining Phase 0 gates"; link
+  `spec/public/profile.md` and schemas. No source or ledger edits from this
+  report.

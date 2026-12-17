@@ -65,3 +65,24 @@ implementation searches on 2026-12-13.
   onboarding/runbook, fixed check, eight named test classes, migration, and the
   v0.1/ADR 0040/0046 wording change; do not treat the target check as live
   until those artifacts exist.
+
+## Post-merge revalidation 2026-12-17
+
+Target: `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98`. Page doc unchanged since base `74b3f62`.
+
+### Fixed claims
+- None in the page text. Dependency status refresh: ADR 0046 is now Accepted (design, implementation none) in `docs/adr/status.json` and `docs/adr/0046-root-lifecycle.md:3`; the report's C02/C05 "0046 and 0049 Proposed" evidence is stale, and the page's "ADR 0046 proposes" wording (`:32-33`) is mildly stale. ADR 0049 remains Proposed.
+
+### Remaining contradictions
+- No material target-design contradiction found. Target artifacts remain absent: grep over `src/`, `tests/`, `spec/`, `.github/`, `policies/`, and `scripts/` finds no `release-manifest`, `deployment-pin`, `change-harness/bootstrap`, or deployment-owner-key implementation, and no bootstrap check is live.
+- All other related-ADR status dependencies hold (0033/0028 Deferred, 0040 Accepted, 0037 Accepted bootstrap).
+
+### Eligibility (`blocked-decision` -> `design-judged`)
+- Not eligible: Proposed ADR 0049 requires owner acceptance (and a release-key ceremony); this is owner approval, not target/deferred work.
+
+### Owner decisions
+- Still open: owner accepts or rejects ADR 0049; if accepted, release-manifest/key ceremony, bootstrap verifier and `change-harness/bootstrap` check, onboarding runbook, eight named test classes, migration path, and ADR 0040/0046 wording update.
+
+### Evidence
+- `docs/adr/status.json` rows 0046 (`Accepted`, implementation `none`) and 0049 (`Proposed`, implementation `none`).
+- Repo-wide grep for the ADR 0049 artifacts returns no implementation; live ruleset/bootstrap check remains target per current docs.

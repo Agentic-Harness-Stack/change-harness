@@ -71,3 +71,65 @@ users were involved (L62-65). That label is correct. The open acceptance gates
   reference; record approval; reconcile `design-system.md` vs
   `product-design-system.md`; then run the walkthrough and check the boxes with
   evidence.
+
+## Post-merge revalidation 2026-12-17
+
+Basis: current main `5d98d0fd` in `/tmp/kilo/ch-wave3`; re-read
+`validation.md`, `penpot.md`, `product-system-v2/README.md`,
+`information-architecture.md`, D12, `tests/contract/ui/test_design_tokens.py`,
+`tests/ui/`, `tests/integration/ui/`, `services/control-plane/tests`, and the
+`ui-browser`/`ui-cross-browser` CI jobs. No source/doc/ledger edits.
+
+### Fixed claims
+
+- The page now says seven-page IA (matches `information-architecture.md:31-40`)
+  and documents nine frames/eight components (matches `penpot.md:28-37,58-70`).
+  The target method/tasks/non-claim remain verified.
+- Token direction is resolved by D12 (`D12-design-system.md:8-14`) and the token
+  parity contract exists (`tests/contract/ui/test_design_tokens.py:38-59`).
+- Known-limitations wording now matches the current limits (no real users, live
+  Remote OAuth/TLS unverified, manual screen-reader audit incomplete,
+  non-required cross-browser coverage, static prototype).
+
+### Remaining contradictions
+
+- Acceptance/signoff conflict: `validation.md:69-74` claims Penpot/clickable
+  owner signoff and UI v2/browser gates complete (2026-12-13), but
+  `penpot.md:128-133` still lists "Run the validation walkthrough and collect
+  sign-off" as remaining; `product-system-v2/README.md:100-110` still reports 6
+  frames/2 comments and "remaining ... sign-off work"; D12:3 says "UI doc
+  handoff pending" and that the record is not a claim the UI docs/Penpot pack
+  are fully reconciled. No committed Penpot review/signoff record exists, and
+  the heuristic checklist at `validation.md:38-48` is entirely unchecked.
+- Acceptance gates 1-2 (`validation.md:64-65`): no walkthrough transcript or
+  evidence for the three high-fidelity pages; no approval record for the
+  seven-page IA/capability matrix. "multi-role PASS" (`:71-72`) has no repo
+  artifact; Penpot review comments are private/external.
+- Method counts (`validation.md:8-11`) are stale/not reproducible at current
+  main: `tests/integration/ui` has 313 `def test_` methods at `5d98d0fd` (214
+  at `cef1bc8a`), not 149; remote `test_control_plane_web.py` (81) +
+  `test_remote_ui_sanitization.py` (10) = 91 matches; `tests/ui` has 104
+  `test()` declarations across prototype/production configs at HEAD (72 at
+  `cef1bc8a`), so "Chromium 36, Firefox/WebKit 86" is not corroborated by any
+  committed config or run log.
+- `C9` residual: D12 says to mark `docs/design/ui/design-system.md`
+  superseded/historical and point it to v2, but `design-system.md:1-6` still
+  presents itself as a target spec with the old `--ch-*` system; the doc handoff
+  remains pending.
+
+### Eligibility and owner decisions
+
+- Move from `blocked-decision` to `design-judged`: **no** — remaining includes
+  owner/acceptance signoff and approval contradictions (`penpot.md` vs
+  `validation.md`, no signoff record) plus doc/evidence gaps, not only
+  target/deferred.
+- Owner decisions: owner/Product records or withdraws Penpot/clickable signoff
+  and the validation walkthrough/IA-capability approval; UI docs owner marks
+  `design-system.md` superseded per D12 and reconciles stale test counts/Penpot
+  status.
+
+### Close verdict
+
+- `blocked-decision` (remains open): resolve signoff-evidence contradictions
+  and stale counts; not eligible for design-judged close until owner signoff is
+  evidenced.

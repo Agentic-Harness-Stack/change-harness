@@ -81,3 +81,98 @@ this page conflicts with that label; the page is target/draft.
 - Next action: add `spec/public/profile.md` and schemas, make the R2 vector
   executable, then add an external producer/consumer. Keep the page's status
   warning until all five interoperability gates are met.
+
+## Post-merge revalidation 2026-12-17
+
+**Basis.** `HEAD` = live `origin/main` = `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98`
+(checked via `gh api repos/Agentic-Harness-Stack/change-harness/commits/main`).
+#998 (`01443f24`, commit `faa4350b`, merged 2026-12-15) changed this page and
+`spec/public/**`; 67 commits landed since the prior audit base. Read-only checks
+at 5d98d0fd:
+
+- `spec/public/README.md:3-31` and `spec/public/profile.md:3-10` now label the
+  publication **published public draft v1**, owner-bootstrap (not a root-signed
+  C0 approval; Standard 2-of-3 root still required).
+- Seven schemas exist under `spec/public/schemas/` with `$id` prefix
+  `https://changeharness.dev/spec/public/v1/`: evidence-collection,
+  evidence-policy, evidence-summary, decision-receipt, landing-receipt,
+  verification-bundle, dsse-envelope. ACA remains planned
+  (`spec/public/README.md:12-19`).
+- Tests (all OK): `tests.contract.docs.test_public_profile_fixtures` (3),
+  `tests.contract.schemas.test_public_schemas` (4),
+  `tests.contract.schemas.test_public_bundle_fixtures` (4),
+  `tests.contract.schemas.test_public_negative_fixtures` (1),
+  `tests.formal.test_landing_model` (10) — 22 tests total.
+- Local design draft
+  `docs/design/verification/schemas/evidence-collection.schema.json` fails all
+  five R2 fixtures (`unexpected field 'issued_at'`) because it was not updated
+  by #998; the published schema passes.
+
+| Claim (current lines) | Status at 5d98d0fd | Evidence |
+|---|---|---|
+| C1 status/dependency (L3-9) | verified (superseded label) | Page now says "design source for published public draft v1"; matches `spec/public/README.md:3-7`; no `conforms` claim (`standards-claim-register.md:18-20`). |
+| C2 public/internal object boundary (L33-45) | verified target | Matches `spec/public/profile.md:33-47`; no ACA/DecisionReceipt/LandingReceipt implementation in `src/`; authorization remains permit-only. |
+| C3 DSSE/JCS (L49-60) | contradicted as implemented; target | `src/change_harness/evidence/dsse.py:21` still hardcodes `application/vnd.in-toto+json` and rejects other payload types (`:107-111`); `evidence/canonical.py:15-25` is sorted compact JSON, not RFC 8785 JCS. |
+| C4 payload-type table (L62-73) | contradicted header; table matches spec | L62 "schema `$id` is not yet published" is false: seven published schemas carry versioned `$id`s; table matches `spec/public/profile.md:72-80` for six wire objects; ACA schema planned. |
+| C5 immutable versioned `$id` (L75-79) | verified policy; stale surrounding text | Published schema `$id`s + `spec/public/README.md:26-28`; but L62/L275 still say schemas/$ids are unpublished. |
+| C6 evidence item fields (L83-104) | contradicted (stale vs normative spec) | Page item block L96 lacks required `issued_at`; `spec/public/profile.md:104` and `spec/public/schemas/evidence-collection.schema.json` require it; all five R2 fixtures include it. |
+| C7 required-type mapping (L106-119) | verified target | Matches `spec/public/profile.md:106-118`; no runtime mapping implementation. |
+| C8 EvidenceCollection fields/digest (L121-155) | verified design; not production | Matches `spec/public/profile.md:121-155`; published schema validates R2 positive collection (`test_public_schemas.py:71-84`); executable fixture computes collection digest (`test_public_profile_fixtures.py`); no production JCS/collection engine. |
+| C9 verified/claimed/raw rule (L153-155) | verified target / partial vectors | Matches spec; executable fixtures cover missing required type/wrong candidate/forged signer/one seat (`test_public_profile_fixtures.py:183-205`), not expired/conflict cases. |
+| C10 EvidenceSummary (L157-173) | contradicted (coverage wording) | Page L171 says "activity/independence coverage"; `spec/public/profile.md:179-181` (from #998) says activity/**authority** coverage and independence as `independence_class` on receipts. Published summary schema validates R2 summary. |
+| C11 receipts (L175-195) | contradicted (stale fields); legacy half verified | Page DecisionReceipt fields omit `issued_at/expires_at/nonce`, LandingReceipt omits `receipt_id/coverage/issued_at/nonce`; `spec/public/profile.md:190-201`, `decision-receipt.schema.json:151-175`, `landing-receipt.schema.json:7` require them. Current `receipt/v0.1` remains legacy (`verification/receipt.py:22-45`). |
+| C12 VerificationBundle (L197-234) | contradicted (stale required sets) | Page L226-230 omits permit/keys requirements now in `spec/public/profile.md:231-240` (landing requires permit; decision permit optional/null; `keys` non-empty for landing). Published bundle schema + fixtures pass. |
+| C13 error semantics (L236-251) | verified target | Matches spec §8; no production collection/summary engine to exercise table. |
+| C14 existing artifacts (L253-270) | partially contradicted | Executable R2 corpus + cross-language ledger vector verified (`tests/unit/admission/test_ledger.py:337-352`; `gate/github/tests/merge_pr.test.mjs:874`). L266 "illustrative for the future schema" is stale: schemas are published and positive collection/policy/summary validate against them (`test_public_schemas.py:59-87`). |
+| C15 interoperability gates/open items (L272-290) | contradicted (stale gate state) | L275-277 still says "publish ... EvidenceCollection (then Policy/Summary/Receipt)" and "make the positive R2 vector executable ... against the schema"; six schemas are published and the positive fixture is validated by `test_public_schemas.py:59-84`. Remaining gates: ACA schema, external producer/consumer, D6 neutral home, full JCS vectors. |
+
+### Findings
+
+- **#998 corrected the normative spec but not this design source.** A direct
+  diff of `docs/design/verification/public-profile.md` against
+  `spec/public/profile.md` shows this page is missing the #998 corrections:
+  DSSE payload/wrapper distinction and digest definitions, `issued_at`, the
+  activity/authority coverage split, receipt freshness fields, bundle required
+  sets, and the updated conformance-artifact list. The page is still labeled
+  "design source" next to a normative publication that now disagrees with it;
+  that is a doc-to-doc contradiction, not just target-not-implemented.
+- **Publication status is only partly fixed here.** L62 "schema `$id` is not
+  yet published", L57 "before publishing the schema", and L275 item 2 remain
+  stale after `spec/public` publication. L77 "not a published C0 schema" is
+  technically true of the *local draft* but ambiguous because published v1
+  drafts now exist with owner-bootstrap status.
+- **The local draft schema is stale.** `docs/design/verification/schemas/evidence-collection.schema.json:1-4,50+`
+  has draft `$id` and lacks `issued_at`; none of the five R2 fixtures validates
+  against it. It is linked from this page L76 as the design draft.
+- **Target implementation gaps remain real.** DSSE payload-type limitation,
+  non-JCS canonicalization, and absent EvidenceCollection/EvidenceSummary/
+  VerificationBundle runtime remain `valid-unimplemented`; the page should not
+  be read as an implementation claim.
+- **Ledger metadata (not edited):** the ledger still carries this page as
+  `"lifecycle": "target"` with finding summary "target; spec/public absent";
+  the latter is now stale. Coordinator should correct the ledger summary.
+- **Cross-page:** `docs/design/research/external-review-packet.md:42,88` still
+  calls this public profile "draft target" and lists spec/public publication as
+  a blocker; `docs/design/verification/schemas/README.md:12-13` still claims
+  the local draft validates all five fixtures (it does not).
+
+### Proposed disposition (2026-12-17)
+
+- `drift_type`: `sync-drift` (design source vs normative spec/public after
+  #998) + `valid-unimplemented` for the target wire objects.
+- `design_disposition`: `update-doc` — either port the #998 corrections into
+  this design source or trim it to rationale + pointer to `spec/public/profile.md`
+  (remove duplicated normative field lists that keep drifting). Do not keep
+  two divergent normative descriptions.
+- `repair_target`: doc (public-profile design source, schema draft, packet,
+  schemas README); implementation remains future work.
+- `owner_decision`: yes for D6 (neutral namespace/home) and D8 (first external
+  producer/consumer); root ceremony/live C0 remains a root-owner decision
+  (`spec/public/README.md:3-6`). No new owner decision needed for the
+  owner-bootstrap publication label.
+- Close verdict: **not closeable as `keep-current`**; close as `update-doc`
+  after syncing the design source with #998. Target implementation stays open.
+- Next action: sync L54-79, L96, L171-195, L226-230, L266-290 with
+  `spec/public/profile.md`; fix or retire the local EvidenceCollection draft;
+  update the packet/schemas README rows; then revalidate against the normative
+  spec. No source, doc outside this report, or ledger edits from this task.

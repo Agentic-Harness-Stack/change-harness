@@ -93,3 +93,26 @@ statement with no implementation expected, with label/dependencies checked.
   schema/loader, root/policy pin, revocation consumption, attestation/permit
   binding. Do not claim verified independence before the live registry and
   per-seat signers exist.
+
+## Post-merge revalidation 2026-12-17
+
+Target: `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98` (#1001/#1037 C0 approval branch+binding, #1039 C0 route, #1045 durable nonce store).
+
+### Fixed claims
+- C0 integration is now recorded and verified: `docs/design/admission/seat-registry.md:127-130` says `roles.py` routes C0 with two reviewers + root, no shipped `c0_approval` policy/root exists, and C0 remains target-only. `src/change_harness/policy/roles.py:153-167` sets C0 reviewers=2 with root/verifier/adjudicator/merger; `tests/contract/authority/test_c0_standing_grant_guard.py` rejects `c0_approval` in shipped policies and passes.
+- The new opt-in `c0_approval` branch, mandatory nonce store, and durable `FileNonceStore` do not make a live registry; the page's target/current boundary (L152-161) remains accurate (no `root/seat-registry.json`, only the example; R1 blocked).
+
+### Remaining contradictions
+- `C7` remains: `seat-registry.md:60,79,98,101` uses `provider`, while current attestation/schema/registry use `vendor` (`spec/admission/schemas/attestation.schema.json:16,39`; `src/change_harness/verification/attestation.py:106`; `src/change_harness/custody/registry.py:46,161`). Current registry schema is v0.1 (`custody/registry.py:41`); no v1 seat-registry schema/loader exists.
+- Target v1 fields, DSSE/threshold signing, trust-domain/credential, revocation lifecycle, and cross-object digest/version/epoch binding remain unimplemented (valid-unimplemented).
+- The report's v1-replaces-vs-wraps-v0.1 relationship is still not recorded; D34 is deferred; D33/D36/D37 are decided.
+
+### Eligibility (`blocked-decision` -> `design-judged`)
+- Not eligible as written: the active `provider`/`vendor` contradiction and unrecorded v1-vs-v0.1 relationship remain. No live registry owner approval is requested by this target page; the remaining design work is target/deferred once those two design/doc points are resolved.
+
+### Owner decisions
+- D33 (signer/threshold), D36 (cadence/expiry), D37 (author-overlay interaction) decided; D34 (trust-domain/credential source) deferred (`docs/design/research/design-decision-register.md:49-53`). Record whether v1 supersedes v0.1 or carries an explicit compatibility mapping.
+
+### Evidence
+- `PYTHONPATH=src python3 -m unittest tests.unit.verification.test_c0_per_change tests.unit.root.test_c0_approval tests.contract.authority.test_c0_standing_grant_guard tests.contract.authority.test_c0_authority_consistency tests.unit.policy.test_roles -q` -> 44 tests OK.
+- Field-name grep above; `root_state_audit.py` remains historical-root-no-active-signer; no live registry artifact in `root/`.

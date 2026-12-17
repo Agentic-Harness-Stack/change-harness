@@ -42,3 +42,28 @@ Code verifier: kilo (page-first audit)
 - `repair_target`: both — doc correction for C06/C09, implementation follow-up for the C0-SCOPED standing-grant path and the C0-C/C0-S migration if the target is to become live.
 - `owner_decision`: yes (C0 authority model, standing-grant removal, live ruleset).
 - Next action: revise L177-179 to state that the branch is present but not declared by the live policy, record the code-vs-target conflict, and route the C0-C/C0-S migration through the owner queue.
+
+## Post-merge revalidation 2026-12-17
+
+Target: `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98` (#1001/#1037/#1039/#1045).
+
+### Fixed claims
+- C04's "roles.py has C0 0 reviewers + per-change root / no C0 seat-quorum profile" is fixed: `src/change_harness/policy/roles.py:153-167` now routes C0 with 2 reviewers + root plus verifier/adjudicator/merger, and `docs/design/authority/c0-definition.md:179-183` records this. `tests/unit/policy/test_roles.py` and `tests/contract/authority/test_c0_standing_grant_guard.py` updated and pass.
+- The "not wired" state of the per-change primitive is fixed: `verify.py:1618-1628` routes a policy `c0_approval` to `_c0_per_change_errors` (`:1875-1997`), which requires a verified live binding and a nonce store (`:1901-1906`) and binds repo/base/head/candidate/policy/epoch/c0_paths/evidence digests; `src/change_harness/root/c0_approval.py:51-71` adds durable `FileNonceStore` (O_EXCL, 0600, fsync). No shipped policy declares `c0_approval` (`test_c0_standing_grant_guard.py:19-26`), so C0 remains not live, as the page says.
+
+### Remaining contradictions
+- L66-67 still says "It is not routed in the current reference deployment; the current `C0` route is root-only with zero reviewers" — contradicts L179-183 and `roles.py:153-167` (the earlier paragraph was missed by #1039).
+- L181-182 "legacy `c0_delegation` branch is guarded off and does not independently verify signatures/quorum": the legacy branch is still present/callable when a policy declares `c0_delegation` (`verify.py:1999`, `root/grants.py:183-241`, which consumes policy-supplied `signature_valid`/`quorum_ok` plus seat checks). A temp-file probe shows `load_policy` accepts both `c0_delegation` and `c0_approval`; the only guard is the shipped-policy contract test.
+- L209-211 still lists "root-threshold and seat-proof nonce replay" as an open implementation gap; the durable nonce store and mandatory nonce binding have landed. Remaining gaps: root-signed C0-C manifest, lock split, required verdict/docs-only coverage, D-13.
+- C05 target "No C0 standing grant" still conflicts with code: `root/grants.py:233-237` still supports `C0-SCOPED`, `review/r3_seats.py:75` includes `C0-SCOPED` in delegable risks, and `review/review_policy.py:118-130` still enforces C0 3-of-3 while the target says two C0-scoped seats. No shipped policy declares `c0_delegation`; legacy `_c0_delegation_errors` remains in `verify.py`.
+
+### Eligibility (`blocked-decision` -> `design-judged`)
+- Not eligible: active target-vs-code conflicts (`C0-SCOPED`, 3-of-3 review floor, stale doc lines) remain and D11-c0-design is still owner-deferred pending the C0 workstream/live policy; D1's live ruleset remains preview-only owner-gated.
+
+### Owner decisions
+- D47 decided the target model (per-change root + two C0-scoped seats, no standing grant); D11-c0-design is owner-deferred to the C0 design workstream and still pending. Owner must authorize removal of the legacy C0-SCOPED/`c0_delegation` path and any live C0 policy/ruleset change.
+
+### Evidence
+- `PYTHONPATH=src python3 -m unittest tests.unit.verification.test_c0_per_change tests.unit.root.test_c0_approval tests.contract.authority.test_c0_standing_grant_guard tests.contract.authority.test_c0_authority_consistency tests.unit.policy.test_roles -q` -> 44 tests OK.
+- `PYTHONPATH=src python3 tests/contract/authority/c0_effective_map.py --check` -> `c0-effective check: OK`; `root_state_audit.py` unchanged historical-root-no-active-signer.
+- Temp-copy `load_policy` probe accepted policies containing `c0_delegation` and `c0_approval`.

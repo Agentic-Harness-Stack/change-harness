@@ -1,0 +1,10 @@
+docs/adr/0026-verdict-phase-supply-is-explicit.md
+docs/adr/0049-upgrade-bootstrap-independent-of-the-gate.md
+docs/design/admission/seat-registry.md
+docs/design/authority/c0-definition.md
+docs/design/design-contract.md
+docs/operations/root/root-lifecycle-runbook.md
+docs/design/authority/c0-critical-manifest.md
+docs/design/authority/root-continuity.md
+docs/design/verification/formal/landing-model.md
+docs/design/verification/phase0-implementation-spec.md

@@ -51,3 +51,26 @@ Code verifier: Kilo (wave2-2, same session; commands re-run read-only)
 - `repair_target`: implementation (model + tests), doc clarification.
 - `owner_decision`: no for the replay rule itself (the design is explicit); yes if the design owner wants to confirm that post-landing takeover is intentionally out of scope.
 - Next action: model owner adds a foreign-owner/different-attempt consume test, fixes `consume` to check owner/attempt/fence before returning idempotent, and decides whether `takeover` must refuse landed objects; doc owner narrows the page's consume bullet to the same-owner/attempt/fence case until the model is fixed. No source or ledger edits from this report.
+
+## Post-merge revalidation 2026-12-17
+
+Target: `5d98d0fd4f0d5b743b99ffab51c8068ec54f6f98`. Page, `tests/formal/landing_model.py`, and `tests/formal/test_landing_model.py` are unchanged since base `08a96e85`.
+
+### Fixed claims
+- None: no previously contradicted claim is fixed at current main.
+
+### Remaining contradictions
+- `F1`/`C12` remains: `landing_model.py:205-206` returns `IDEMPOTENT` when `permit_id in self.consumed` before any owner/attempt/fence check. Re-probe at HEAD: `owner-a` consume -> `CONSUMED`; then `owner-b` consume -> `IDEMPOTENT`. The page (`:45-47`) says a new consume on a consumed permit is replay; `landing-authority.md` treats completed-permit attempts as replay; the test only covers same owner (`test_landing_model.py:30`).
+- `F2` remains: `landing_model.py:158-181` still allows takeover after landing. Re-probe: `owner-a` lands, clock reaches lease deadline, `owner-b` takeover succeeds with attempt 2/fence 2 and then consumes (`CONSUMED`). Design says a permit authorizes at most one eventual landing.
+- `C14` remains (minor): `explore` dedup key (`landing_model.py:363-386`) omits `epoch`, ledger checkpoint and root anchor, so states differing only there merge; bounded-model approximation as page says.
+- `C13` environment note unchanged: `python3.12` command works; the same tests run under worktree `python3` 3.11.
+
+### Eligibility (`blocked-decision` -> `design-judged`)
+- Not eligible: active model/design contradictions F1/F2 remain; this is neither target/deferred nor owner approval. No owner approval is needed to enforce the documented replay/one-landing rule.
+
+### Owner decisions
+- Replay rule is explicit in the design (no owner decision needed). Report's conditional remains: confirm whether post-landing takeover is intentionally out of scope; current `landing-authority.md` evidence says it is not, so F2 is a model-fidelity fix owned by the model owner/test suite.
+
+### Evidence
+- `PYTHONPATH=src:services/control-plane python3 -m unittest tests.formal.test_landing_model -q` -> 10 tests OK.
+- Read-only probe: `owner-a` consume `CONSUMED`, `owner-b` consume `IDEMPOTENT`; takeover after landing succeeds and foreign owner consumes.
