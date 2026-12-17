@@ -9,6 +9,7 @@ from pathlib import Path
 
 from change_harness.root.c0_approval import (
     C0Proof,
+    FileNonceStore,
     InMemoryNonceStore,
     canonical_payload,
     verify_c0_approval,
@@ -355,6 +356,21 @@ class C0ApprovalTests(unittest.TestCase):
         errors = verify_c0_approval(second, second_proofs, _verify, nonce_store=store)
         self.assertEqual(errors, ["C0 approval nonce was already consumed"])
 
+
+    def test_file_nonce_store_is_durable_and_atomic(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = FileNonceStore(root)
+            second = FileNonceStore(root)
+            self.assertTrue(first.consume("nonce-1"))
+            self.assertFalse(first.consume("nonce-1"))
+            self.assertFalse(second.consume("nonce-1"))
+            self.assertTrue(second.consume("../escape/nonce-2"))
+            self.assertFalse(first.consume(""))
+            entries = list(root.iterdir())
+            self.assertEqual(len(entries), 2)
+            self.assertTrue(all(len(entry.name) == 64 for entry in entries))
+            self.assertFalse((root.parent / "escape").exists())
 
 if __name__ == "__main__":
     unittest.main()

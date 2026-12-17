@@ -1,13 +1,16 @@
 """Per-change C0 approval verification primitives.
 
-This module is not yet wired into the C0 admission path. It provides the pure
-payload/seat/threshold rules so the verifier can be migrated without embedding
-policy in a CLI. Signature verification is injected by the caller.
+The verifier branch is wired into verification/verify.py behind an explicit
+policy opt-in; no shipped policy declares c0_approval. It provides the pure
+payload/seat/threshold rules without embedding policy in a CLI, and signature
+verification is injected by the caller.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,6 +45,29 @@ class InMemoryNonceStore:
         if not nonce or nonce in self._used:
             return False
         self._used.add(nonce)
+        return True
+
+
+class FileNonceStore:
+    """Durable one-file-per-nonce store; O_EXCL makes consumption atomic."""
+
+    def __init__(self, directory: Path) -> None:
+        self._directory = Path(directory)
+        self._directory.mkdir(parents=True, exist_ok=True)
+
+    def consume(self, nonce: str) -> bool:
+        if not nonce:
+            return False
+        name = hashlib.sha256(nonce.encode("utf-8")).hexdigest()
+        path = self._directory / name
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            return False
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("consumed\n")
+            handle.flush()
+            os.fsync(handle.fileno())
         return True
 
 
