@@ -7199,8 +7199,9 @@
     if (host === "github") {
       children.push(
         el(
-          "div",
+          "details",
           { class: "identity-handoff" },
+          el("summary", { text: "高级：本地凭据引用（无需填写）" }),
           el("strong", { text: "私钥与 admission 环境 secret 交接" }),
           el("p", {
             class: "small",

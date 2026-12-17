@@ -3553,3 +3553,8 @@ td code {
   list-style: disc;
   overflow-wrap: anywhere;
 }
+
+.identity-handoff summary {
+  cursor: pointer;
+  font-weight: 600;
+}
