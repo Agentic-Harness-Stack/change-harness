@@ -95,8 +95,9 @@ class DetectionCardAssetContractTests(unittest.TestCase):
     def test_verification_config_card_is_reused_by_detection_and_prepare(self) -> None:
         card = function_block(self.script, "detectionCard")
         self.assertIn("verificationConfigCard(document)", card)
+        self.assertIn("!setupReadOnly", self.script)
         self.assertIn(
-            'selected.id === "prepare" ? verificationConfigCard(setupVerificationDocument(document)) : null',
+            "verificationConfigCard(setupVerificationDocument(document))",
             self.script,
         )
         self.assertIn("function setupVerificationDocument", self.script)
