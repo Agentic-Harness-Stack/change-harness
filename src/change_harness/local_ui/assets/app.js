@@ -8824,6 +8824,7 @@
                 type: "button",
                 text: error.message,
                 onclick: () => {
+                  openAncestorDetails(control);
                   try {
                     control.scrollIntoView({ block: "center", behavior: "smooth" });
                   } catch {
