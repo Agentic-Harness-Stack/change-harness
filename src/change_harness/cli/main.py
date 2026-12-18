@@ -2367,6 +2367,158 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
     )
     test_parser.add_argument("--json", action="store_true")
 
+    run_parser = commands.add_parser(
+        "run",
+        help=(
+            "run one reviewer seat through http-json, WorkBuddy, or Kilo Cloud "
+            "and write signed findings and attestation evidence"
+        ),
+    )
+    run_parser.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="consumer repository root holding root/seat-roster.json (default: cwd)",
+    )
+    run_parser.add_argument(
+        "--seat",
+        default=None,
+        help="reviewer seat name (fallback: CH_REVIEW_SEAT)",
+    )
+    run_parser.add_argument(
+        "--provider",
+        choices=reviewers_provider_choices(),
+        default=None,
+        help="provider adapter: http-json, workbuddy, or kilo-cloud (fallback: CH_REVIEW_PROVIDER)",
+    )
+    run_parser.add_argument(
+        "--request",
+        type=Path,
+        default=None,
+        help="reviewer-request/v0.1 JSON document",
+    )
+    run_parser.add_argument("--repo", default=None, help="consumer repository (owner/name)")
+    run_parser.add_argument("--change-id", default=None, help="change or PR identifier")
+    run_parser.add_argument(
+        "--base", "--base-sha", dest="base", default=None, help="base commit SHA"
+    )
+    run_parser.add_argument(
+        "--head", "--head-sha", dest="head", default=None, help="head commit SHA"
+    )
+    run_parser.add_argument(
+        "--tree", "--tree-sha", dest="tree", default=None, help="head tree SHA"
+    )
+    run_parser.add_argument("--policy-digest", default=None, help="sha256:... policy digest")
+    run_parser.add_argument(
+        "--evidence-digest", default=None, help="sha256:... evidence bundle digest"
+    )
+    run_parser.add_argument("--grant-id", default=None, help="permit grant id")
+    run_parser.add_argument("--diff", type=Path, default=None, help="PR unified diff file")
+    run_parser.add_argument(
+        "--output-dir",
+        "--out-dir",
+        dest="output_dir",
+        type=Path,
+        default=None,
+        help="directory for findings.json and attestation.json (default: reviewer-output)",
+    )
+    run_parser.add_argument(
+        "--findings", type=Path, default=None, help="override normalized findings path"
+    )
+    run_parser.add_argument(
+        "--attestation", type=Path, default=None, help="override signed attestation path"
+    )
+    run_parser.add_argument("--principal", default=None, help="reviewer principal identity")
+    run_parser.add_argument("--vendor", default=None, help="reviewer vendor")
+    run_parser.add_argument("--model-family", default=None, help="reviewer model family")
+    run_parser.add_argument("--framework", default=None, help="reviewer framework")
+    run_parser.add_argument("--context", default=None, help="reviewer context")
+    run_parser.add_argument(
+        "--key-id", default=None, help="reviewer key id (derived from public key if omitted)"
+    )
+    run_parser.add_argument(
+        "--public-key", default=None, help="reviewer public key PEM file"
+    )
+    run_parser.add_argument(
+        "--url", default=None, help="http-json reviewer endpoint URL"
+    )
+    run_parser.add_argument(
+        "--token-env",
+        default=None,
+        help="environment variable holding a bearer token for http-json (never the value)",
+    )
+    run_parser.add_argument(
+        "--model", default=None, help="Kilo model name override"
+    )
+    run_parser.add_argument(
+        "--kilo-api-url",
+        default=None,
+        help="override Kilo Gateway chat completions URL",
+    )
+    run_parser.add_argument(
+        "--kilo-cloud-command",
+        default=None,
+        help=(
+            "explicit kilo Cloud CLI executable for the documented start/result "
+            "flow; fails closed when unavailable"
+        ),
+    )
+    run_parser.add_argument(
+        "--workbuddy-bridge",
+        type=Path,
+        default=None,
+        help="override path to workbuddy_bridge.py",
+    )
+    run_parser.add_argument(
+        "--workbuddy-code-command",
+        default=None,
+        help=(
+            "WorkBuddy/CodeBuddy Code CLI executable for workbuddy-code-cli "
+            "(default: codebuddy from PATH)"
+        ),
+    )
+    run_parser.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="overall provider timeout in seconds (default: 180)",
+    )
+    run_parser.add_argument(
+        "--retries",
+        type=int,
+        default=None,
+        help="retry attempts for retryable provider failures (default: 1)",
+    )
+    run_parser.add_argument(
+        "--retry-delay",
+        type=float,
+        default=None,
+        help="base retry delay in seconds (default: 0.5)",
+    )
+    run_parser.add_argument(
+        "--expires-minutes",
+        type=int,
+        default=None,
+        help="attestation lifetime in minutes (default: 120)",
+    )
+    run_parser.add_argument(
+        "--signing-backend",
+        choices=("auto", "node", "cosign"),
+        default=None,
+        help="signing backend for the seat reviewer key (default: auto)",
+    )
+    run_parser.add_argument(
+        "--cosign", default=None, help="cosign executable (default: cosign)"
+    )
+    run_parser.add_argument(
+        "--node", default=None, help="Node.js executable (default: node)"
+    )
+    run_parser.add_argument("--json", action="store_true")
+
+
+def reviewers_provider_choices() -> tuple[str, ...]:
+    return ("http-json", "workbuddy", "workbuddy-code-cli", "kilo-cloud")
+
 
 def _run_reviewer(args: argparse.Namespace) -> int:
     from ..review import reviewer_onboarding
@@ -2468,6 +2620,30 @@ def _run_reviewer(args: argparse.Namespace) -> int:
                 json.dumps({"ok": False, "error": str(exc)}, indent=2, sort_keys=True),
                 file=sys.stderr,
             )
+            return exc.exit_code
+        print(json.dumps(document, indent=2, sort_keys=True))
+        return 0 if document.get("ok") else 1
+
+    if args.reviewer_command == "run":
+        from ..review import reviewers
+
+        try:
+            document = reviewers.run_reviewer_command(args, env=os.environ)
+        except reviewers.ReviewerRunnerError as exc:
+            if getattr(args, "json", False):
+                print(
+                    json.dumps(
+                        {
+                            "ok": False,
+                            "error": {"code": exc.code, "message": exc.message},
+                        },
+                        indent=2,
+                        sort_keys=True,
+                    ),
+                    file=sys.stderr,
+                )
+            else:
+                print(f"{exc.code}: {exc.message}", file=sys.stderr)
             return exc.exit_code
         print(json.dumps(document, indent=2, sort_keys=True))
         return 0 if document.get("ok") else 1

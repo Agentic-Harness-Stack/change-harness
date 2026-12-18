@@ -1,25 +1,22 @@
-# TEMPLATE ONLY - this file is not an active workflow.
+# Template only: copy to a consumer repository's workflow directory and pin
+# CHANGE_HARNESS_REPO/REF to a reviewed change-harness commit before use.
 #
-# Copy it to .github/workflows/reviewer-attestation.yml in a CONSUMER repository
-# and replace the placeholders below. It runs one user-owned reviewer per seat,
-# signs one attestation per seat with scripts/agent_attest.py, and uploads the
-# attestations as artifacts. It contains no secrets.
+# Trigger contract:
+# - `pull_request` only, never a target-style event.
+# - Jobs that receive environment secrets run only for same-repository PRs;
+#   fork PRs have no access to environment secrets and are skipped explicitly.
+# - The consumer checkout is the trusted base ref. The PR head object is fetched
+#   only as data to compute a diff and tree SHA; PR code is never executed.
 #
-# Required protected environment secrets:
-#   REVIEWER_PRIVATE_KEY_B64  base64 of the encrypted cosign private key
-#   COSIGN_PASSWORD           password for that key
-# Required repository variables (example names, replace them):
-#   CHANGE_HARNESS_REPO       owner/name of the change-harness checkout
-#   CHANGE_HARNESS_REF        pinned commit for that checkout
-#   REVIEWER_<SEAT>_AGENT, REVIEWER_<SEAT>_PRINCIPAL,
-#   REVIEWER_<SEAT>_VENDOR, REVIEWER_<SEAT>_MODEL_FAMILY,
-#   REVIEWER_<SEAT>_FRAMEWORK, REVIEWER_<SEAT>_CONTEXT,
-#   REVIEWER_<SEAT>_COMMAND  the reviewer agent command
-#
-# There is no managed reviewer pool. The runner labels and model/token budget
-# belong to the reviewer owner.
-
-name: reviewer-attestation-template
+# Required environment secrets (environment: reviewer-attestations):
+#   CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY
+#     base64-encoded encrypted cosign/PKCS#8 private key for that seat.
+#   CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY_PASSWORD  (or COSIGN_PASSWORD)
+#   CHANGE_HARNESS_KILO_API_KEY        (for --provider kilo-cloud)
+#   CHANGE_HARNESS_WORKBUDDY_API_KEY   (for --provider workbuddy or
+#     workbuddy-code-cli; mapped to CODEBUDDY_API_KEY for the personal CLI)
+# See templates/hosts/reviewers/README.md and docs/operations/r1/reviewer-runner.md.
+name: reviewer-evidence
 
 on:
   pull_request:
@@ -32,135 +29,308 @@ concurrency:
   group: reviewer-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-jobs:
-  reviewer:
-    if: github.event.pull_request.draft == false
-    runs-on: [self-hosted, reviewer]
-    environment: reviewer-attestations
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - seat: primary_reviewer
-            agent: ${{ vars.REVIEWER_PRIMARY_AGENT }}
-            principal: ${{ vars.REVIEWER_PRIMARY_PRINCIPAL }}
-            vendor: ${{ vars.REVIEWER_PRIMARY_VENDOR }}
-            model_family: ${{ vars.REVIEWER_PRIMARY_MODEL_FAMILY }}
-            framework: ${{ vars.REVIEWER_PRIMARY_FRAMEWORK }}
-            context: ${{ vars.REVIEWER_PRIMARY_CONTEXT }}
-            command: ${{ vars.REVIEWER_PRIMARY_COMMAND }}
-          - seat: adversarial_reviewer
-            agent: ${{ vars.REVIEWER_ADVERSARIAL_AGENT }}
-            principal: ${{ vars.REVIEWER_ADVERSARIAL_PRINCIPAL }}
-            vendor: ${{ vars.REVIEWER_ADVERSARIAL_VENDOR }}
-            model_family: ${{ vars.REVIEWER_ADVERSARIAL_MODEL_FAMILY }}
-            framework: ${{ vars.REVIEWER_ADVERSARIAL_FRAMEWORK }}
-            context: ${{ vars.REVIEWER_ADVERSARIAL_CONTEXT }}
-            command: ${{ vars.REVIEWER_ADVERSARIAL_COMMAND }}
-          - seat: contracts_reviewer
-            agent: ${{ vars.REVIEWER_CONTRACTS_AGENT }}
-            principal: ${{ vars.REVIEWER_CONTRACTS_PRINCIPAL }}
-            vendor: ${{ vars.REVIEWER_CONTRACTS_VENDOR }}
-            model_family: ${{ vars.REVIEWER_CONTRACTS_MODEL_FAMILY }}
-            framework: ${{ vars.REVIEWER_CONTRACTS_FRAMEWORK }}
-            context: ${{ vars.REVIEWER_CONTRACTS_CONTEXT }}
-            command: ${{ vars.REVIEWER_CONTRACTS_COMMAND }}
-    steps:
-      - name: Check out the pull-request head
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
+env:
+  CHANGE_HARNESS_POLICY_PATH: ${{ vars.CHANGE_HARNESS_POLICY_PATH }}
 
-      - name: Check out the pinned change-harness tooling
-        uses: actions/checkout@v4
+jobs:
+  prepare:
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.repo.fork == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pull-request base only (no PR code execution)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: ${{ vars.CHANGE_HARNESS_REPO }}
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: consumer
+
+      - name: Fetch head object and render diff as data (no PR code execution)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          case "$BASE_SHA" in (*[!0-9a-f]*|'') echo "invalid base sha" >&2; exit 1;; esac
+          case "$HEAD_SHA" in (*[!0-9a-f]*|'') echo "invalid head sha" >&2; exit 1;; esac
+          test "${#BASE_SHA}" -eq 40
+          test "${#HEAD_SHA}" -eq 40
+          CONSUMER="$GITHUB_WORKSPACE/consumer"
+          git -C "$CONSUMER" fetch --no-tags origin "$HEAD_SHA"
+          git -C "$CONSUMER" cat-file -e "$HEAD_SHA^{commit}"
+          TREE_SHA="$(git -C "$CONSUMER" rev-parse "$HEAD_SHA^{tree}")"
+          POLICY_PATH="${CHANGE_HARNESS_POLICY_PATH:-.change-harness/policies/universal.policy.json}"
+          if [ ! -f "$CONSUMER/$POLICY_PATH" ]; then
+            echo "missing policy file: $POLICY_PATH (set vars.CHANGE_HARNESS_POLICY_PATH)" >&2
+            exit 1
+          fi
+          POLICY_DIGEST="sha256:$(sha256sum "$CONSUMER/$POLICY_PATH" | awk '{print $1}')"
+          export TREE_SHA POLICY_DIGEST
+          mkdir -p "$RUNNER_TEMP/review-request"
+          git -C "$CONSUMER" diff --no-ext-diff --no-textconv --binary \
+            "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/review-request/change.diff"
+          python3 - "$RUNNER_TEMP/review-request/request.json" <<'PY'
+          import json
+          import os
+          import sys
+
+          document = {
+              "schema": "change-harness/reviewer-request/v0.1",
+              "repo": os.environ["REPO"],
+              "change_id": os.environ["PR_NUMBER"],
+              "base_sha": os.environ["BASE_SHA"],
+              "head_sha": os.environ["HEAD_SHA"],
+              "tree_sha": os.environ["TREE_SHA"],
+              "policy_digest": os.environ["POLICY_DIGEST"],
+          }
+          with open(sys.argv[1], "w", encoding="utf-8") as handle:
+              json.dump(document, handle, indent=2, sort_keys=True)
+              handle.write("\n")
+          PY
+
+      - name: Upload review request artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reviewer-request
+          path: ${{ runner.temp }}/review-request/
+          if-no-files-found: error
+          retention-days: 3
+
+  primary_reviewer:
+    needs: prepare
+    runs-on: ubuntu-latest
+    environment: reviewer-attestations
+    env:
+      REVIEWER_PROVIDER: workbuddy-code-cli
+      CODEBUDDY_INTERNET_ENVIRONMENT: internal
+    steps:
+      - name: Check out pull-request base (trusted roster and policy)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          path: consumer
+
+      - name: Download review request artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: reviewer-request
+          path: ${{ runner.temp }}/review-request
+
+      - name: Check out pinned change-harness tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ vars.CHANGE_HARNESS_REPO || 'Agentic-Harness-Stack/change-harness' }}
           ref: ${{ vars.CHANGE_HARNESS_REF }}
           path: ${{ runner.temp }}/change-harness-tools
           persist-credentials: false
 
-      - name: Install the pinned tooling without network dependencies
-        run: |
-          python -m pip install --no-deps --disable-pip-version-check \
-            -e "$RUNNER_TEMP/change-harness-tools"
-
-      - name: Materialize the reviewer key outside the checkout
-        env:
-          REVIEWER_PRIVATE_KEY_B64: ${{ secrets.REVIEWER_PRIVATE_KEY_B64 }}
-        run: |
-          set -euo pipefail
-          umask 077
-          key="$RUNNER_TEMP/reviewer.key"
-          printf '%s' "$REVIEWER_PRIVATE_KEY_B64" | base64 -d > "$key"
-          echo "REVIEWER_KEY=$key" >> "$GITHUB_ENV"
-
-      - name: Run the reviewer agent
-        shell: bash
-        env:
-          REVIEWER_COMMAND: ${{ matrix.command }}
-          CH_REVIEW_SEAT: ${{ matrix.seat }}
-          CH_REVIEW_PRINCIPAL: ${{ matrix.principal }}
-          CH_REVIEW_REPO: ${{ github.repository }}
-          CH_REVIEW_CHANGE_ID: ${{ github.event.pull_request.number }}
-          CH_REVIEW_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CH_REVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          mkdir -p reviewer-output reviewer-attestations
-          # The command must write structured JSON or SARIF to
-          # reviewer-output/findings.json. Prose comments are not authority.
-          bash -c "$REVIEWER_COMMAND"
-
-      - name: Choose the verdict from structured findings
-        run: |
-          set -euo pipefail
-          VERDICT=$(jq -r '
-            .verdict // (
-              if any(.findings[]?; .severity == "error") then "REJECT" else "APPROVE" end
-            )
-          ' reviewer-output/findings.json)
-          test "$VERDICT" = APPROVE || test "$VERDICT" = REJECT
-          echo "VERDICT=$VERDICT" >> "$GITHUB_ENV"
-
-      - name: Sign the reviewer attestation
-        env:
-          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-          REVIEWER_SEAT: ${{ matrix.seat }}
-          REVIEWER_PRINCIPAL: ${{ matrix.principal }}
-          REVIEWER_VENDOR: ${{ matrix.vendor }}
-          REVIEWER_MODEL_FAMILY: ${{ matrix.model_family }}
-          REVIEWER_FRAMEWORK: ${{ matrix.framework }}
-          REVIEWER_CONTEXT: ${{ matrix.context }}
-          REVIEWER_AGENT: ${{ matrix.agent }}
-        run: |
-          set -euo pipefail
-          python "$RUNNER_TEMP/change-harness-tools/scripts/agent_attest.py" \
-            --key "$REVIEWER_KEY" \
-            --public-key "root/reviewer-pubkeys/${REVIEWER_AGENT}.pub" \
-            --seat "$REVIEWER_SEAT" \
-            --principal "$REVIEWER_PRINCIPAL" \
-            --vendor "$REVIEWER_VENDOR" \
-            --model-family "$REVIEWER_MODEL_FAMILY" \
-            --framework "$REVIEWER_FRAMEWORK" \
-            --context "$REVIEWER_CONTEXT" \
-            --change-id "${{ github.event.pull_request.number }}" \
-            --repo "${{ github.repository }}" \
-            --base "${{ github.event.pull_request.base.sha }}" \
-            --head "${{ github.event.pull_request.head.sha }}" \
-            --verdict "$VERDICT" \
-            --expires "$(date -u -d '+2 hours' +%Y-%m-%dT%H:%M:%SZ)" \
-            --out "reviewer-attestations/${REVIEWER_SEAT}.json"
-
-      - name: Upload reviewer artifacts
-        uses: actions/upload-artifact@v4
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          name: reviewer-attestations-${{ matrix.seat }}
-          path: |
-            reviewer-attestations/
-            reviewer-output/
-          if-no-files-found: error
+          python-version: '3.12'
 
-      - name: Remove the materialized key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/reviewer.key"
+      - name: Set up Node.js for WorkBuddy Code CLI
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '20'
+
+      - name: Install pinned WorkBuddy Code CLI
+        # Official npm package from https://www.codebuddy.ai/docs/cli/installation
+        # and headless flags from https://www.codebuddy.ai/docs/cli/headless.
+        # The CLI runs in headless mode with `-y` (no approval prompts), but the
+        # runner restricts it to read-only Read/Grep/Glob tools, a fresh temp
+        # cwd without PR code, and an ephemeral runner with only contents:read.
+        run: |
+          npm install -g @tencent-ai/codebuddy-code@2.191.3
+          npm ls -g --depth=0 @tencent-ai/codebuddy-code | grep -F "@tencent-ai/codebuddy-code@2.191.3"
+          codebuddy --version
+
+      - name: Install pinned change-harness tooling
+        run: python -m pip install --no-deps --disable-pip-version-check -e "$RUNNER_TEMP/change-harness-tools"
+
+      - name: Install pinned cosign
+        run: |
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 10 --max-time 120 \
+            -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  /tmp/cosign" | sha256sum -c -
+          chmod +x /tmp/cosign
+
+      - name: Run reviewer seat against PR diff
+        env:
+          CHANGE_HARNESS_REVIEWER_PRIMARY_REVIEWER_PRIVATE_KEY: ${{ secrets.CHANGE_HARNESS_REVIEWER_PRIMARY_REVIEWER_PRIVATE_KEY }}
+          CHANGE_HARNESS_REVIEWER_PRIMARY_REVIEWER_PRIVATE_KEY_PASSWORD: ${{ secrets.CHANGE_HARNESS_REVIEWER_PRIMARY_REVIEWER_PRIVATE_KEY_PASSWORD }}
+          CHANGE_HARNESS_KILO_API_KEY: ${{ secrets.CHANGE_HARNESS_KILO_API_KEY }}
+          CHANGE_HARNESS_WORKBUDDY_API_KEY: ${{ secrets.CHANGE_HARNESS_WORKBUDDY_API_KEY }}
+          CODEBUDDY_API_KEY: ${{ secrets.CHANGE_HARNESS_WORKBUDDY_API_KEY }}
+        run: |
+          set -euo pipefail
+          ch reviewer run \
+            --root "$GITHUB_WORKSPACE/consumer" \
+            --seat primary_reviewer \
+            --provider "$REVIEWER_PROVIDER" \
+            --request "$RUNNER_TEMP/review-request/request.json" \
+            --diff "$RUNNER_TEMP/review-request/change.diff" \
+            --output-dir "$RUNNER_TEMP/reviewer-output" \
+            --timeout 180 \
+            --cosign /tmp/cosign
+
+      - name: Upload signed reviewer evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reviewer-evidence-primary_reviewer
+          path: |
+            ${{ runner.temp }}/reviewer-output/findings.json
+            ${{ runner.temp }}/reviewer-output/attestation.json
+          if-no-files-found: error
+          retention-days: 7
+
+  adversarial_reviewer:
+    needs: prepare
+    runs-on: ubuntu-latest
+    environment: reviewer-attestations
+    env:
+      REVIEWER_PROVIDER: kilo-cloud
+    steps:
+      - name: Check out pull-request base (trusted roster and policy)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          path: consumer
+
+      - name: Download review request artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: reviewer-request
+          path: ${{ runner.temp }}/review-request
+
+      - name: Check out pinned change-harness tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ vars.CHANGE_HARNESS_REPO || 'Agentic-Harness-Stack/change-harness' }}
+          ref: ${{ vars.CHANGE_HARNESS_REF }}
+          path: ${{ runner.temp }}/change-harness-tools
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+
+      - name: Install pinned change-harness tooling
+        run: python -m pip install --no-deps --disable-pip-version-check -e "$RUNNER_TEMP/change-harness-tools"
+
+      - name: Install pinned cosign
+        run: |
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 10 --max-time 120 \
+            -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  /tmp/cosign" | sha256sum -c -
+          chmod +x /tmp/cosign
+
+      - name: Run reviewer seat against PR diff
+        env:
+          CHANGE_HARNESS_REVIEWER_ADVERSARIAL_REVIEWER_PRIVATE_KEY: ${{ secrets.CHANGE_HARNESS_REVIEWER_ADVERSARIAL_REVIEWER_PRIVATE_KEY }}
+          CHANGE_HARNESS_REVIEWER_ADVERSARIAL_REVIEWER_PRIVATE_KEY_PASSWORD: ${{ secrets.CHANGE_HARNESS_REVIEWER_ADVERSARIAL_REVIEWER_PRIVATE_KEY_PASSWORD }}
+          CHANGE_HARNESS_KILO_API_KEY: ${{ secrets.CHANGE_HARNESS_KILO_API_KEY }}
+          CHANGE_HARNESS_WORKBUDDY_API_KEY: ${{ secrets.CHANGE_HARNESS_WORKBUDDY_API_KEY }}
+        run: |
+          set -euo pipefail
+          ch reviewer run \
+            --root "$GITHUB_WORKSPACE/consumer" \
+            --seat adversarial_reviewer \
+            --provider "$REVIEWER_PROVIDER" \
+            --request "$RUNNER_TEMP/review-request/request.json" \
+            --diff "$RUNNER_TEMP/review-request/change.diff" \
+            --output-dir "$RUNNER_TEMP/reviewer-output" \
+            --timeout 180 \
+            --cosign /tmp/cosign
+
+      - name: Upload signed reviewer evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reviewer-evidence-adversarial_reviewer
+          path: |
+            ${{ runner.temp }}/reviewer-output/findings.json
+            ${{ runner.temp }}/reviewer-output/attestation.json
+          if-no-files-found: error
+          retention-days: 7
+
+  contracts_reviewer:
+    needs: prepare
+    runs-on: ubuntu-latest
+    environment: reviewer-attestations
+    env:
+      REVIEWER_PROVIDER: workbuddy
+    steps:
+      - name: Check out pull-request base (trusted roster and policy)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          path: consumer
+
+      - name: Download review request artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: reviewer-request
+          path: ${{ runner.temp }}/review-request
+
+      - name: Check out pinned change-harness tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ vars.CHANGE_HARNESS_REPO || 'Agentic-Harness-Stack/change-harness' }}
+          ref: ${{ vars.CHANGE_HARNESS_REF }}
+          path: ${{ runner.temp }}/change-harness-tools
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+
+      - name: Install pinned change-harness tooling
+        run: python -m pip install --no-deps --disable-pip-version-check -e "$RUNNER_TEMP/change-harness-tools"
+
+      - name: Install pinned cosign
+        run: |
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 10 --max-time 120 \
+            -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  /tmp/cosign" | sha256sum -c -
+          chmod +x /tmp/cosign
+
+      - name: Run reviewer seat against PR diff
+        env:
+          CHANGE_HARNESS_REVIEWER_CONTRACTS_REVIEWER_PRIVATE_KEY: ${{ secrets.CHANGE_HARNESS_REVIEWER_CONTRACTS_REVIEWER_PRIVATE_KEY }}
+          CHANGE_HARNESS_REVIEWER_CONTRACTS_REVIEWER_PRIVATE_KEY_PASSWORD: ${{ secrets.CHANGE_HARNESS_REVIEWER_CONTRACTS_REVIEWER_PRIVATE_KEY_PASSWORD }}
+          CHANGE_HARNESS_KILO_API_KEY: ${{ secrets.CHANGE_HARNESS_KILO_API_KEY }}
+          CHANGE_HARNESS_WORKBUDDY_API_KEY: ${{ secrets.CHANGE_HARNESS_WORKBUDDY_API_KEY }}
+        run: |
+          set -euo pipefail
+          ch reviewer run \
+            --root "$GITHUB_WORKSPACE/consumer" \
+            --seat contracts_reviewer \
+            --provider "$REVIEWER_PROVIDER" \
+            --request "$RUNNER_TEMP/review-request/request.json" \
+            --diff "$RUNNER_TEMP/review-request/change.diff" \
+            --output-dir "$RUNNER_TEMP/reviewer-output" \
+            --timeout 180 \
+            --cosign /tmp/cosign
+
+      - name: Upload signed reviewer evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reviewer-evidence-contracts_reviewer
+          path: |
+            ${{ runner.temp }}/reviewer-output/findings.json
+            ${{ runner.temp }}/reviewer-output/attestation.json
+          if-no-files-found: error
+          retention-days: 7
