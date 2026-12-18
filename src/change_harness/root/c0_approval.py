@@ -159,6 +159,14 @@ def verify_c0_approval(
         errors.append("root public keys are not distinct")
     if len({proof.key_id for proof in seat_proofs}) != len(seat_proofs):
         errors.append("C0 seat key ids are not distinct")
+    root_key_ids = {proof.key_id for proof in root_proofs}
+    seat_key_ids = {proof.key_id for proof in seat_proofs}
+    root_public_keys = {str(proof.public_key) for proof in root_proofs}
+    seat_public_keys = {str(proof.public_key) for proof in seat_proofs}
+    if root_key_ids & seat_key_ids:
+        errors.append("root and C0 seat key ids must be distinct")
+    if root_public_keys & seat_public_keys:
+        errors.append("root and C0 seat public keys must be distinct")
     if len({str(proof.public_key) for proof in seat_proofs}) != len(seat_proofs):
         errors.append("C0 seat public keys are not distinct")
     if len({proof.seat for proof in seat_proofs}) != len(seat_proofs):

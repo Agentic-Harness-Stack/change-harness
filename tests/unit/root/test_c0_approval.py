@@ -444,6 +444,38 @@ class C0ApprovalTests(unittest.TestCase):
                         errors,
                     )
 
+    def test_root_key_cannot_double_as_a_c0_seat_key(self) -> None:
+        duplicate = C0Proof(
+            "c0-seat",
+            "root1",
+            self.public["root1"],
+            self.proofs[0].signature,
+            "seat-x",
+            "principal-x",
+            "verified",
+        )
+        proofs = self.proofs[:1] + self.proofs[2:3] + [duplicate]
+        errors = verify_c0_approval(self.payload, proofs, _verify)
+        self.assertTrue(
+            any("root and C0 seat key ids must be distinct" in error for error in errors),
+            errors,
+        )
+        same_public = C0Proof(
+            "c0-seat",
+            "seat-x",
+            self.public["root1"],
+            self.proofs[0].signature,
+            "seat-x",
+            "principal-x",
+            "verified",
+        )
+        proofs = self.proofs[:1] + self.proofs[2:3] + [same_public]
+        errors = verify_c0_approval(self.payload, proofs, _verify)
+        self.assertTrue(
+            any("root and C0 seat public keys must be distinct" in error for error in errors),
+            errors,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
