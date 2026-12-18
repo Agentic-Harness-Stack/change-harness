@@ -91,7 +91,7 @@ test.describe("GitHub identity wizard", () => {
     await expect(cards.nth(0).locator("h3")).toContainText("Adjudicator App");
     await expect(cards.nth(1).locator("h3")).toContainText("Merger App");
     await expect(cards.nth(2).locator("h3")).toHaveText("admission 环境");
-    await expect(cards.nth(3).locator("h3")).toHaveText("Reviewer 公钥与席位");
+    await expect(cards.nth(3).locator("h3")).toHaveText("Reviewer 部署与席位");
 
     const badges = cards.locator(".status-pill");
     await expect(badges.nth(0)).toHaveText("模板占位，未安装/未验证");
@@ -103,7 +103,7 @@ test.describe("GitHub identity wizard", () => {
     await expect(cards.nth(3)).toContainText("dual（2 个自动评审席");
     await expect(cards.nth(3)).toContainText("C0");
     await expect(cards.nth(3)).toContainText("R1/pilot");
-    await expect(cards.nth(3)).toContainText("公钥未导入");
+    await expect(cards.nth(3)).toContainText("reviewer 密钥待自动生成");
 
     // Only two primary identity actions; environment and reviewer actions are secondary.
     const primary = page.locator(".identity-wizard .btn-primary");
@@ -118,12 +118,13 @@ test.describe("GitHub identity wizard", () => {
     for (const index of [0, 1, 2]) {
       await expect(cards.nth(index).locator("input, textarea, select")).toHaveCount(0);
     }
-    await expect(page.locator('.identity-wizard input[type="password"]')).toHaveCount(0);
-    // Reviewer onboarding is a real UI flow with assurance plus public-key input/file.
+    // Reviewer deployment is a real UI flow: masked cloud API keys only, no manual public-key fields.
     await expect(cards.nth(3).locator("#reviewer-assurance")).toHaveValue("triple");
     await expect(cards.nth(3).locator(".reviewer-registration-seat")).toHaveCount(3);
-    await expect(cards.nth(3).locator("#reviewer-register-0-public_key")).toBeHidden();
-    await expect(cards.nth(3).locator("#reviewer-register-0-public_key_file")).toBeHidden();
+    await expect(cards.nth(3).locator('input[type="password"]')).toHaveCount(2);
+    await expect(cards.nth(3).locator("#reviewer-register-0-public_key")).toHaveCount(0);
+    await expect(cards.nth(3).locator("#reviewer-register-0-public_key_file")).toHaveCount(0);
+    await expect(cards.nth(3).locator("#reviewer-register-0-keygen-replace")).toHaveCount(0);
     await expect(cards.nth(3)).not.toContainText("ch reviewer setup");
     await expect(cards.nth(3)).not.toContainText("ch reviewer add");
 

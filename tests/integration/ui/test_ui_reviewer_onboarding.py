@@ -847,12 +847,15 @@ class ReviewerUiAssetContractTests(unittest.TestCase):
             "assuranceMeta.executionOptions",
             "assuranceMeta.signingOptions",
             'defaultReviewerProviderFor',
+            'return "vendor-managed-kilo-cloud"',
+            'return "workbuddy-personal"',
             'return "local-agent"',
-            'return "vendor-managed-agent"',
             "reviewerProviderField",
             "reviewerRunnerLocationField",
             "applyReviewerProviderPreset",
-            "remote-invite",
+            "allowedRunners",
+            "normalizeReviewerRunnerForProvider",
+            "GitHub Actions（推荐，cloud API）",
             "不会自动创建 human 或 import 席位",
         ):
             with self.subTest(needle=needle):
@@ -861,63 +864,53 @@ class ReviewerUiAssetContractTests(unittest.TestCase):
         self.assertIn('["human", "人工"]', self.script)
         self.assertIn('["import-attestation", "导入证明"]', self.script)
 
-    def test_reviewer_form_exposes_required_fields_and_public_key_only_inputs(
+    def test_reviewer_form_exposes_only_provider_runner_credential_and_key_status(
         self,
     ) -> None:
-        self.assertIn("reviewer-register-${seatIndex}-seat", self.script)
-        for field in (
-            "owner",
-            "agent",
-            "principal",
-            "vendor",
-            "model_family",
-            "framework",
-            "context",
-        ):
-            with self.subTest(field=field):
-                self.assertIn(f'["{field}",', self.script)
-        for option in ("execution", "signing"):
-            with self.subTest(option=option):
-                self.assertIn(
-                    f"reviewer-register-${{seatIndex}}-{option}", self.script
-                )
         for needle in (
+            "function reviewerCredentialField",
+            "function setupPasswordField",
+            "function ensureReviewerKeyForPreview",
+            "自动生成并同步 reviewer 密钥",
+            "function deploymentSummaryCard",
+            "GitHub Actions (ubuntu-latest)",
+            "Kilo API key",
+            "WorkBuddy API key",
+            "function reviewerCloudAdvancedFields",
+            "Kilo Cloud 组织与模型（可选）",
+            "reviewer-register-${seatIndex}-keygen-status",
+            "reviewer-register-${seatIndex}-key-status",
+            "${prefix}-${index}-api_key",
+            "reviewer-form-security",
+            "function reviewerRegistrationErrors",
+            "function reviewerWriteFeedbackNode",
+            "评审计划与 Reviewer 密钥已写入，保护尚未生效",
+            "function reviewerProviderField",
+            "function reviewerRunnerLocationField",
+            "Provider",
+            "Runner",
+            "type: \"password\"",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.script)
+        for forbidden in (
             "reviewer-register-${seatIndex}-public_key",
             "reviewer-register-${seatIndex}-public_key_file",
-            "setupPublicKeyFileField",
-            'accept: ".pub,text/plain"',
-            'type: "file"',
-            'data-public-key-file": "true"',
-            "function reviewerPublicKeyError",
-            "只接受 .pub 公钥内容；不要粘贴或上传私钥",
-            "只选择公钥文件",
-            "PRIVATE",
-            "reviewer-form-security",
-            "永远不要输入、粘贴或上传私钥",
-            "function reviewerRegistrationErrors",
-            "function reviewerTestFeedback",
-            "待公钥",
-            "待测试",
-            "reviewerWriteFeedbackNode",
-            "评审计划/公钥已写入，保护尚未生效",
+            "reviewer-register-${seatIndex}-keygen`",
+            "reviewer-register-${seatIndex}-keygen-replace",
+            "reviewer-register-${seatIndex}-toggle-public-key",
+            "reviewer-register-${seatIndex}-remote-invite",
+            "reviewer-register-${seatIndex}-vendor",
+            "reviewer-register-${seatIndex}-model_family",
+            "reviewer-register-${seatIndex}-framework",
+            "reviewer-register-${seatIndex}-context",
+            "reviewer-register-${seatIndex}-signing",
+            "reviewer-register-${seatIndex}-execution",
+            "reviewer-seat-advanced",
+            "确认替换/轮换该席位已有公钥与本机密钥（replace）",
         ):
-            with self.subTest(needle=needle):
-                self.assertIn(needle, self.script)
-        self.assertIn(
-            'SETUP_REVIEWER_REQUIRED_FIELDS = new Set(["owner", "agent", "principal"])',
-            self.script,
-        )
-        for needle in (
-            "reviewer-keygen",
-            "REVIEWER_KEYGEN_MESSAGE",
-            "function generateReviewerKey",
-            "remote-invite",
-            "Provider / 适配器",
-            "密钥与 runner 归属",
-        ):
-            with self.subTest(needle=needle):
-                self.assertIn(needle, self.script)
-        self.assertNotIn('type: "password"', self.script)
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.script)
         self.assertNotIn("ch reviewer setup", self.script)
         self.assertNotIn("ch reviewer add", self.script)
         self.assertNotIn('name: "private', self.script)
@@ -940,7 +933,7 @@ class ReviewerUiAssetContractTests(unittest.TestCase):
             "ui.reviewer.invalid_public_key",
             "ui.reviewer.partial",
             "C0 在 dual 模式下受阻",
-            "只登记评审计划与公钥，不代表 R2 或保护已启用",
+            "只登记评审计划与 Reviewer 密钥，不代表保护或 R2 已完成",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.script)
@@ -950,7 +943,7 @@ class ReviewerUiAssetContractTests(unittest.TestCase):
     ) -> None:
         self.assertIn("trueRelease: false", self.script)
         self.assertIn("不能声称已受保护", self.script)
-        self.assertIn("不代表已启用 R2", self.script)
+        self.assertIn("不代表 R2 或仓库保护已就绪", self.script)
         self.assertIn("保护尚未生效", self.script)
         self.assertNotIn("ch reviewer setup", self.script)
         self.assertNotIn("ch reviewer add", self.script)

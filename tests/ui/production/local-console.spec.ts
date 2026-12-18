@@ -35,6 +35,8 @@ const HARNESS_SHA = "470e1acde88d98d232dc057356bd5a8f6381e967";
 async function revealSetupForm(page: Page): Promise<void> {
   await openLocalArea(page, "setup");
   await page.locator(".stepper .step").first().click();
+  await expect(page.locator("#setup-candidate-advanced")).toBeVisible();
+  await page.locator("#setup-candidate-advanced > summary").click();
   await expect(page.locator("#setup-plan-form")).toBeVisible();
 }
 
@@ -405,7 +407,7 @@ test.describe("real local console", () => {
     await expect(page.locator('input[type="password"], textarea')).toHaveCount(0);
 
     await expect(page.locator(".seat-grid .seat")).toHaveCount(3);
-    await page.getByRole("button", { name: "注册 Reviewer 公钥", exact: true }).click();
+    await page.getByRole("button", { name: "配置 Reviewer 部署", exact: true }).click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expect(page.locator("#drawer")).not.toContainText("ch reviewer setup");
     await expect(page.locator("#drawer")).not.toContainText("ch reviewer add");

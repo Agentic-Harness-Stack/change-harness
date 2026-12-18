@@ -735,45 +735,50 @@ class ReviewerKeygenUiAssetContractTests(unittest.TestCase):
             ROOT / "src" / "change_harness" / "local_ui" / "assets" / "styles.css"
         ).read_text(encoding="utf-8")
 
-    def test_ui_has_per_seat_keygen_action_autofill_status_and_no_private_input(
-        self,
-    ) -> None:
+    def test_ui_has_automatic_keygen_status_and_minimal_provider_runner_cards(self) -> None:
         for needle in (
-            "生成本机 reviewer 密钥",
-            "公钥已生成（私钥由本机 SecretStore 保管，不显示）",
-            "reviewer-register-${seatIndex}-keygen",
+            "REVIEWER_KEY_SYNC_STATUS",
+            "自动生成并同步 reviewer 密钥",
             "reviewer-register-${seatIndex}-keygen-status",
-            "reviewer-register-${seatIndex}-keygen-replace",
-            "确认替换/轮换该席位已有公钥与本机密钥（replace）",
+            "reviewer-register-${seatIndex}-key-status",
+            "${prefix}-${index}-api_key",
             "/actions/reviewer-keygen",
-            "function generateReviewerKey",
+            "function ensureReviewerKeyForPreview",
             "function reviewerKeygenErrorText",
             "ui.reviewer.keygen_unavailable",
             "ui.reviewer.key_exists",
             "REVIEWER_PROVIDER_PRESETS",
-            "local-agent",
-            "vendor-managed-agent",
-            "raw-model-api",
-            "id: \"local-agent-openclaw\"",
-            "id: \"local-agent-hermes\"",
-            "id: \"vendor-managed-kilo-cloud\"",
-            "id: \"vendor-managed-workbuddy\"",
-            "reviewer-remote-invite",
-            "reviewer-register-${seatIndex}-remote-invite",
+            'id: "local-agent"',
+            'id: "workbuddy-personal"',
+            'id: "vendor-managed-agent"',
+            'id: "raw-model-api"',
+            'id: "local-agent-openclaw"',
+            'id: "local-agent-hermes"',
+            'id: "vendor-managed-kilo-cloud"',
+            'id: "vendor-managed-workbuddy"',
             "function reviewerProviderField",
             "function reviewerRunnerLocationField",
-            "Provider / 适配器",
-            "密钥与 runner 归属",
-            "SETUP_REVIEWER_REQUIRED_FIELDS = new Set([\"owner\", \"agent\", \"principal\"])",
+            "GitHub Actions（推荐，cloud API）",
+            "function reviewerCredentialField",
+            "function setupPasswordField",
+            'type: "password"',
+            "function deploymentSummaryCard",
+            "function reviewerCloudAdvancedFields",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.script)
-        self.assertNotIn('type: "password"', self.script)
+        for forbidden in (
+            "reviewer-register-${seatIndex}-public_key",
+            "reviewer-register-${seatIndex}-public_key_file",
+            "reviewer-register-${seatIndex}-keygen-replace",
+            "reviewer-register-${seatIndex}-toggle-public-key",
+            "reviewer-register-${seatIndex}-remote-invite",
+            "确认替换/轮换该席位已有公钥与本机密钥（replace）",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.script)
         self.assertNotIn('name: "private', self.script)
-        self.assertIn("reviewer-seat-advanced", self.script)
-        self.assertNotIn("reviewer-seat-advanced\" open", self.script)
-        self.assertIn(".reviewer-keygen-actions", self.styles)
-
+        self.assertIn(".deployment-summary", self.styles)
 
 if __name__ == "__main__":
     unittest.main()
