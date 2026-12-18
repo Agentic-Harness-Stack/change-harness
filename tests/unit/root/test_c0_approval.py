@@ -505,5 +505,34 @@ class C0ApprovalTests(unittest.TestCase):
                 self.assertTrue(errors, errors)
 
 
+    def test_exact_format_and_registry_validation_messages(self) -> None:
+        cases = (
+            ("base_sha", "xyz", "base_sha must be 40 hex characters"),
+            ("head_sha", "A" * 40, "head_sha must be 40 hex characters"),
+            ("candidate_tree", "short", "candidate_tree must be 40 hex characters"),
+            ("policy_digest", "sha256:short", "policy_digest must be sha256:<64 hex>"),
+            ("c0_paths_digest", "md5:" + "1" * 64, "c0_paths_digest must be sha256:<64 hex>"),
+            ("evidence_collection_digest", "sha256:" + "G" * 64, "evidence_collection_digest must be sha256:<64 hex>"),
+            ("evidence_summary_digest", "sha256:summary", "evidence_summary_digest must be sha256:<64 hex>"),
+            ("verifier_provenance_digest", "sha256:provenance", "verifier_provenance_digest must be sha256:<64 hex>"),
+            ("seat_registry_digest", "sha256:registry", "seat_registry_digest must be sha256:<64 hex>"),
+            ("epoch", -1, "epoch must be a non-negative integer"),
+            ("epoch", "1", "epoch must be a non-negative integer"),
+            ("epoch", True, "epoch must be a non-negative integer"),
+            ("nonce", "", "missing payload field: nonce"),
+            ("nonce", "   ", "nonce must be a non-empty string"),
+            ("nonce", 1, "nonce must be a non-empty string"),
+            ("seat_registry_version", 0, "seat_registry_version must be a positive integer"),
+            ("seat_registry_version", True, "seat_registry_version must be a positive integer"),
+            ("seat_registry_epoch", -1, "seat_registry_epoch must be a non-negative integer"),
+            ("seat_registry_epoch", "1", "seat_registry_epoch must be a non-negative integer"),
+        )
+        for field, value, message in cases:
+            payload = dict(self.payload)
+            payload[field] = value
+            with self.subTest(field=field, value=value):
+                self.assertEqual(verify_c0_approval(payload, [], _verify), [message])
+
+
 if __name__ == "__main__":
     unittest.main()
