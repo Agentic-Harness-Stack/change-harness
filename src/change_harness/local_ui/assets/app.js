@@ -6188,7 +6188,18 @@
       const replaceWrap = window.document.getElementById(
         `reviewer-register-${seatIndex}-keygen-replace-wrap`
       );
-      if (replaceWrap) replaceWrap.hidden = false;
+      if (replaceWrap) replaceWrap.hidden = !existingKey;
+      if (button && button.isConnected) {
+        button.hidden = true;
+        const actions = button.closest(".reviewer-keygen-actions");
+        if (actions && !actions.querySelector(".reviewer-keygen-existing-note")) {
+          const note = window.document.createElement("p");
+          note.className = "muted small setup-hint reviewer-keygen-existing-note";
+          note.textContent =
+            "该席位已有 reviewer 密钥，无需重复生成；直接预览并写入评审计划即可。";
+          actions.insertBefore(note, button);
+        }
+      }
       toast("本机 reviewer 密钥已生成；公钥已填入表单，私钥仅保存在本机 SecretStore。");
     } catch (error) {
       if (isAuthError(error)) {
@@ -7589,14 +7600,14 @@
         ),
         statusText ? badge(statusText, tone) : null
       ),
-      ...children,
       action
         ? el(
             "div",
             { class: "identity-card-actions" },
             identityPrimaryButton(action, card?.repoId, card?.role, actionVariant)
           )
-        : null
+        : null,
+      ...children
     );
   }
 

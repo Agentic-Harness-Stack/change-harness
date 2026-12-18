@@ -290,6 +290,8 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     await fillDualReviewerSeats(page);
     await page.locator("#reviewer-register-0-runner_location").selectOption("remote");
     await page.locator("#reviewer-register-1-runner_location").selectOption("remote");
+    await page.locator("#reviewer-register-0-toggle-public-key").click();
+    await page.locator("#reviewer-register-1-toggle-public-key").click();
     await expect(page.locator("#reviewer-register-0-public_key")).toBeVisible();
 
     await page.locator("#reviewer-register-0-public_key").fill(PUBLIC_KEY_A);
@@ -607,6 +609,7 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     await expect(page.locator(".reviewer-registration-seat")).toHaveCount(2);
     await fillDualReviewerSeats(page);
     await page.locator("#reviewer-register-0-runner_location").selectOption("remote");
+    await page.locator("#reviewer-register-0-toggle-public-key").click();
     await expect(page.locator("#reviewer-register-0-public_key")).toBeVisible();
 
     const requests: string[] = [];
