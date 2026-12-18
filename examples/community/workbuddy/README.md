@@ -6,12 +6,23 @@ acceptance or release artifact. Copy it to a reviewer-owned runner only if you
 explicitly choose it; pin the copy and keep credentials in that runner's
 protected environment.
 
+> Personal API keys (`ck_...`) use a different path: `ch reviewer run
+> --provider workbuddy-code-cli` runs the official
+> `@tencent-ai/codebuddy-code` CLI in headless mode with read-only tools and
+> signs locally. The Managed Agent bridge below is the separate optional
+> enterprise/agent path; see the
+> [reviewer runner runbook](../../../docs/operations/r1/reviewer-runner.md).
+
 The bridge turns a normalized reviewer request into a WorkBuddy OpenAPI session
 plus ACP prompt, collects the `agent_message_chunk` stream, and writes a
 `change-harness/reviewer-result/v0.1` findings document. It does **not** sign
-anything. After it exits successfully, the reviewer runner calls the existing
-[`scripts/agent_attest.py`](../../../scripts/agent_attest.py) step with the
-seat-owned cosign key, exactly as the
+anything. The production runner can invoke the bridge directly with
+`ch reviewer run --provider workbuddy`, which reads
+`CHANGE_HARNESS_WORKBUDDY_API_KEY` from the environment, passes it through the
+bridge's `WORKBUDDY_API_KEY_ENV` contract (never argv), re-validates the
+findings, and signs locally with the seat reviewer key. For a manual run, call
+the existing [`scripts/agent_attest.py`](../../../scripts/agent_attest.py) step
+afterward with the seat-owned cosign key, exactly as the
 [reviewer runner runbook](../../../docs/operations/r1/reviewer-runner.md)
 describes.
 

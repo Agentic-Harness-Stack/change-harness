@@ -236,7 +236,22 @@ It must write:
 
 - `reviewer-output/findings.json` with the `reviewer-result/v0.1` shape;
 - `reviewer-output/attestation.json`, using the same `agent_attest.py` producer
-  and the reviewer key.
+  and the reviewer key (the cloud runner's `ch reviewer run --provider ...`
+  produces both files and signs internally).
+
+For a cloud provider, the wrapper can simply invoke the product runner:
+
+```bash
+ch reviewer run --root . --seat adversarial_reviewer \
+  --provider workbuddy \
+  --request "$CH_REVIEW_REQUEST" --diff "$CH_REVIEW_DIFF" \
+  --output-dir reviewer-output
+```
+
+The runner also accepts the fixture `CH_REVIEW_*` environment variables
+directly, so a fixture command can call `ch reviewer run --provider http-json
+--url "$REVIEWER_URL" --token-env REVIEWER_TOKEN` with the seat private key and
+provider credentials supplied only through the environment.
 
 For an HTTP/JSON reviewer that returns both findings and a signed attestation,
 use the external-signer form:
@@ -287,13 +302,156 @@ existing status command still reports roster/registry readiness separately.
 The command, HTTP/JSON, human, and import-attestation paths are implemented as
 fixture tests; live canary remains target.
 
+## Cloud reviewer runner (`ch reviewer run`)
+
+`ch reviewer run` is the production runner path for runners without a local
+reviewer host, including GitHub-hosted `ubuntu-latest` jobs. It accepts the
+seat/provider, the PR diff, the change binding (`repo`, `change_id`,
+`base_sha`, `head_sha`, `tree_sha`), optional policy/evidence/grant bindings,
+request/output paths, and credentials from the environment. It is fail-closed:
+missing configuration, provider errors, malformed findings, binding mismatch,
+bad signatures, and timeouts return non-zero exit codes and leave no stale
+findings or attestation files.
+
+### Inputs and environment
+
+CLI flags override a `--request` document, which overrides `CH_REVIEW_*`
+environment values. `--request` accepts `change-harness/reviewer-request/v0.1`
+with `repo`, `change_id`, `base_sha`, `head_sha`, `tree_sha`, optional
+`policy_digest`, `evidence_bundle_digest`, `grant_id`, inline `diff` (or use
+`--diff PATH`), and optional `reviewer` metadata. Seat metadata can also come
+from the trusted base checkout's `root/seat-roster.json` via `--root`.
+
+| Input | Value |
+|---|---|
+| `--seat` / `CH_REVIEW_SEAT` | One of the configured reviewer seats. |
+| `--provider` / `CH_REVIEW_PROVIDER` | `http-json`, `workbuddy`, `workbuddy-code-cli`, or `kilo-cloud`. |
+| `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY` | **Secret.** Base64-encoded encrypted cosign/PKCS#8 reviewer private key (PEM or a key file path is also accepted for local tests). `<SEAT>` is the seat name uppercased with non-alphanumerics replaced by `_`; for example `CHANGE_HARNESS_REVIEWER_PRIMARY_REVIEWER_PRIVATE_KEY`. |
+| `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY_PASSWORD` or `COSIGN_PASSWORD` | **Secret.** Password for the encrypted reviewer private key. Required when the key is encrypted. |
+| `CHANGE_HARNESS_KILO_API_KEY` | **Secret.** Kilo Gateway API key for `--provider kilo-cloud`. |
+| `CHANGE_HARNESS_WORKBUDDY_API_KEY` | **Secret.** WorkBuddy credential: the Managed Agent service key for `--provider workbuddy`, or the personal `ck_...` API key for `--provider workbuddy-code-cli` (mapped to `CODEBUDDY_API_KEY` in the CLI child environment). |
+| `CH_REVIEW_DIFF` / `--diff` | Unified diff file; non-empty and at most 4 MiB. |
+| `CH_REVIEW_OUTPUT_DIR` / `--output-dir` | Output directory (default `reviewer-output`). |
+| `CH_REVIEW_FINDINGS` / `--findings` | Normalized findings path (default `<output-dir>/findings.json`). |
+| `CH_REVIEW_ATTESTATION` / `--attestation` | Signed review path (default `<output-dir>/attestation.json`). |
+| `--timeout` / `CH_REVIEW_TIMEOUT_SECONDS` | Overall provider deadline in seconds (default 180, maximum 600). |
+| `--retries` / `CH_REVIEW_RETRIES` | Bounded retries for retryable transport failures (0-5, default 1). |
+| `--signing-backend` | `auto`, `node`, or `cosign`; `auto` prefers cosign when installed, otherwise Node.js. |
+
+Credentials are read only from environment variables or secret files; they are
+never accepted on the command line, never logged, and are redacted from error
+messages. Provider output is scanned for configured secret values and key
+material before anything is written.
+
+### Providers
+
+- **`http-json`**: POSTs the `reviewer-request/v0.1` JSON (with reviewer
+  metadata and diff) to `--url` / `CHANGE_HARNESS_REVIEWER_URL` /
+  `CH_REVIEW_URL`. An optional bearer token is read from the environment
+  variable named by `--token-env` (or `CHANGE_HARNESS_REVIEWER_HTTP_TOKEN`).
+  The endpoint may return a `reviewer-result/v0.1` object directly or
+  `{"findings": {...}}`; the runner always validates and signs locally.
+- **`workbuddy`**: invokes the repository's
+  [WorkBuddy bridge](../../../examples/community/workbuddy/workbuddy_bridge.py)
+  as a bounded subprocess (override path with `CHANGE_HARNESS_WORKBUDDY_BRIDGE`).
+  The runner maps `CHANGE_HARNESS_WORKBUDDY_API_KEY` into the bridge's
+  `WORKBUDDY_API_KEY_ENV` contract without putting it on argv, passes the
+  existing `WORKBUDDY_*` configuration, and strictly re-validates and re-binds
+  the bridge's findings before signing.
+- **`workbuddy-code-cli`**: runs the official personal
+  WorkBuddy/CodeBuddy Code CLI in headless mode. Verified from the official
+  docs (`https://www.codebuddy.ai/docs/cli/installation` and
+  `https://www.codebuddy.ai/docs/cli/headless`): install
+  `npm install -g @tencent-ai/codebuddy-code`, pinned in the workflow template
+  to `@tencent-ai/codebuddy-code@2.191.3` (Node.js 18.20+). No Enterprise ID,
+  Agent ID, or Session ID is required; this is a separate optional path from
+  the Managed Agent bridge (`workbuddy`). The adapter maps
+  `CHANGE_HARNESS_WORKBUDDY_API_KEY` to the child's `CODEBUDDY_API_KEY` only
+  (never argv), defaults `CODEBUDDY_INTERNET_ENVIRONMENT=internal` for the
+  China endpoint (override with
+  `CHANGE_HARNESS_WORKBUDDY_CODE_INTERNET_ENVIRONMENT`; set it empty to omit),
+  and sets `CODEBUDDY_DISABLE_AUTO_MEMORY=1`,
+  `CODEBUDDY_DISABLE_PARENT_MEMORY=1`, and
+  `CODEBUDDY_CODE_DISABLE_BACKGROUND_TASKS=1`. It runs in a fresh temporary
+  directory with no PR checkout and pipes the untrusted diff prompt via stdin:
+
+  ```bash
+  codebuddy -p -y --output-format json \
+    --json-schema '<reviewer-result schema>' \
+    --tools "Read,Grep,Glob" \
+    --allowedTools "Read,Grep,Glob" \
+    --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Agent" \
+    --setting-sources user
+  ```
+
+  `-y`/`--dangerously-skip-permissions` is required for headless CodeBuddy
+  execution and bypasses ordinary approval prompts. It is limited here to
+  read-only tools (`Read`, `Grep`, `Glob`; write/edit/Bash/web/sub-agent tools
+  are disallowed/not in the whitelist), an ephemeral GitHub-hosted runner,
+  same-repository trusted PRs with protected environment secrets, base-only
+  checkout, and no GitHub write/merge token passed to the child. The agent
+  never receives `CODEBUDDY_IS_SANDBOX=1` (full-pass bypass). Output must
+  contain a strict JSON `structured_output` object matching the schema and
+  `reviewer-result/v0.1`; missing CLI, missing key, non-zero exit, invalid
+  JSON/structured output, or binding mismatch fail closed with no signed
+  evidence written.
+
+- **`kilo-cloud`**: calls the documented Kilo Gateway OpenAI-compatible chat
+  completions API (`POST https://ai-gateway.kilo.ai/api/v1/chat/completions`,
+  `Authorization: Bearer $CHANGE_HARNESS_KILO_API_KEY`, model default
+  `anthropic/claude-sonnet-4.5`, override with `CHANGE_HARNESS_KILO_MODEL` or
+  `--model`; URL override with `CHANGE_HARNESS_KILO_API_URL`). It sends a
+  stateless review prompt with the diff marked as untrusted input and parses
+  the assistant message as strict JSON. Missing credentials, unavailable
+  endpoints, non-2xx responses, and malformed or non-JSON messages fail closed;
+  the adapter never fabricates a successful provider response.
+
+  **Kilo Cloud Agent CLI research:** the official Kilo CLI exposes
+  `kilo cloud start --prompt-stdin --repo <owner/repo> --repo-type github
+  --branch <branch>` (prints a JSON start response containing
+  `kiloSessionId`/`cloudAgentSessionId`, `messageId`) followed by
+  `kilo cloud result --session-id <id> --message-id <id>` (prints JSON with
+  `status` and, on `completed`, `assistant.text`). That CLI path requires a
+  signed-in Kilo account store (`kilo auth login`), which a bare
+  `CHANGE_HARNESS_KILO_API_KEY` cannot provision in GitHub Actions. The adapter
+  auto-selects the CLI when `kilo` is on `PATH` and no explicit API URL is set,
+  can be selected explicitly with `--kilo-cloud-command` /
+  `CHANGE_HARNESS_KILO_CLOUD_COMMAND` or `CHANGE_HARNESS_KILO_BACKEND=cli`, and
+  fails closed when the command is missing, exits non-zero, or the task ends
+  `failed`/`interrupted`. Set `CHANGE_HARNESS_KILO_BACKEND=gateway` (or an
+  explicit `CHANGE_HARNESS_KILO_API_URL`) to force the Gateway API path, which
+  is the headless CI adapter on stock `ubuntu-latest` runners.
+
+### Runner contract
+
+For every provider the runner:
+
+1. Treats the diff as untrusted text; it never executes PR code, finding
+   targets, fixes, or commands returned by a model.
+2. Parses provider output as strict JSON (duplicate keys, NaN/Infinity, prose,
+   and Markdown fences are rejected), requires `verdict` `APPROVE`/`REJECT`,
+   normalizes findings to `code`/`severity`/`target`/`message`/`fix`, and binds
+   `repo`/`base_sha`/`head_sha`/`tree_sha` to the request.
+3. Signs the `Attestation` with the seat reviewer key (DSSE over canonical
+   payload, same fields/encoding as `scripts/agent_attest.py`) and verifies the
+   signature against the seat public key when one is configured.
+4. Writes findings atomically and `attestation.json` with the existing
+   `{"envelope": ..., "compatibility": ...}` shape consumed by
+   `ch reviewer test` and the verdict attestation path, plus duplicated
+   top-level `payloadType`/`payload`/`signatures` fields so
+   `check_admission_inputs.load_attestations` can consume the file directly;
+   then prints a JSON summary. Error codes match the bridge contract: `REV-RUNNER-MISSING` (2),
+   `REV-COMMAND-FAILED` (3), `REV-OUTPUT-INVALID` / `REV-BINDING-MISMATCH` /
+   `REV-KEY-MISMATCH` / `REV-ATTESTATION-BAD` (4), `REV-TIMEOUT` (5), and
+   `REV-KEY-MISSING` (2).
+
 ## User-owned reviewer runner
 
 There is no managed reviewer pool. The reviewer owner supplies the runner,
 model/provider credentials, and the token/cost budget. A typical setup is one
 self-hosted runner per seat, or one runner with three protected environments
 and seat-specific variables. The runner executes the reviewer agent against the
-PR head, accepts only structured findings (JSON/SARIF), maps the reviewer
+PR diff, accepts only structured findings (JSON/SARIF), maps the reviewer
 decision to `APPROVE`/`REJECT`, and signs one attestation per seat.
 
 Cost and token ownership stay explicit:
@@ -307,28 +465,43 @@ Cost and token ownership stay explicit:
 
 Templates are provided as starting points, not active workflows:
 
-- `templates/hosts/reviewers/github-reviewer.yml`
-- `templates/hosts/reviewers/gitlab-reviewer.yml`
-- [WorkBuddy Managed Agents bridge](../../../examples/community/workbuddy/README.md) — community example, not a product-supported adapter
-  — the headless OpenAPI + ACP recipe (findings only; the runner still signs)
+- `templates/hosts/reviewers/github-reviewer.yml` — GitHub Actions cloud
+  provider template for `ubuntu-latest` consumer repos (same-repo `pull_request`
+  only, base checkout + data-only head fetch, environment secrets, signed
+  evidence upload). Its primary seat uses `workbuddy-code-cli` with a pinned
+  Node.js setup and `@tencent-ai/codebuddy-code@2.191.3`; the other examples
+  select `kilo-cloud` and the optional Managed Agent `workbuddy` path.
+- `templates/hosts/reviewers/gitlab-reviewer.yml` — self-hosted GitLab reviewer
+  example.
+- [WorkBuddy Managed Agents bridge](../../../examples/community/workbuddy/README.md)
+  — community example, not a product-supported adapter; `ch reviewer run
+  --provider workbuddy` invokes it and signs locally.
 
 Copy one into the consumer repository's CI configuration, replace the
-placeholders, and keep the key/password in a protected environment. The
-templates do not contain secrets. They assume the reviewer command writes
-structured findings and that the signed attestation is uploaded as an artifact
-for the verdict path to consume.
+placeholders, and keep the key/password and provider keys in a protected
+environment. The templates do not contain secrets. They assume the reviewer
+command writes structured findings and that the signed attestation is uploaded
+as an artifact for the verdict path to consume. The GitHub template's required
+environment secrets are `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY`,
+`CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY_PASSWORD` (or `COSIGN_PASSWORD`),
+`CHANGE_HARNESS_KILO_API_KEY`, and `CHANGE_HARNESS_WORKBUDDY_API_KEY`; see
+`templates/hosts/reviewers/README.md`.
 
 ### GitHub protection checklist
 
-- Trigger on `pull_request` for the PR head, never `pull_request_target`.
+- Trigger on `pull_request` from the same repository only; never use
+  `pull_request_target` to run PR-controlled code or expose secrets to forks.
 - Use a protected `environment` for each seat or one reviewer environment with
   required reviewers.
-- Store the cosign private key and `COSIGN_PASSWORD` as environment secrets.
-- Keep `permissions: contents: read`; add only what the upload needs.
-- Run the reviewer command from the checked-out head, not from a branch the PR
-  can rewrite.
+- Store the seat private key and password, plus provider API keys, as
+  environment secrets; do not put them in repository-level secrets.
+- Check out the trusted base ref only and fetch the PR head object as data for
+  `git diff`; do not check out or execute PR head code in a secrets job.
+- Keep `permissions: contents: read`; add only what artifact upload needs.
 - Upload the attestation JSON and the structured findings as artifacts; do not
   publish a required check from an untrusted runner.
+- Pin change-harness tooling (`vars.CHANGE_HARNESS_REF`) and GitHub Actions to
+  reviewed commit SHAs before enabling the workflow.
 
 ### GitLab protection checklist
 
@@ -350,6 +523,11 @@ for the verdict path to consume.
 | `cosign executable not found` | Install the pinned cosign version or pass `--cosign`. |
 | status exit `1` with shared dimensions | Use independent vendor/model/framework/context values, or record an explicit `R3` waiver in the review policy. |
 | `signed registry present` | The candidate path is already root-signed. Root must promote a new candidate through the offline ceremony; the wizard will not overwrite it. |
+| `REV-RUNNER-MISSING` / exit `2` | Missing seat metadata, request/diff, provider URL, or credential environment variable; no provider call was accepted as evidence. |
+| `REV-COMMAND-FAILED` / exit `3` | Provider transport, HTTP status, or CLI failure; retryable 429/5xx failures are bounded by `--retries` and `--timeout`. |
+| `REV-OUTPUT-INVALID` / `REV-BINDING-MISMATCH` / exit `4` | Provider returned non-strict JSON, invalid findings/verdict, a mismatched repo/base/head/tree binding, or secret material. |
+| `REV-KEY-MISSING` / `REV-KEY-MISMATCH` / `REV-ATTESTATION-BAD` / exit `2` or `4` | Reviewer private key/password missing, key does not match the public key/key_id, or DSSE signing failed. |
+| `REV-TIMEOUT` / exit `5` | Overall provider deadline elapsed; no signed evidence is written. |
 
 ## Remaining gaps
 
