@@ -102,6 +102,9 @@ class C0ApprovalTests(unittest.TestCase):
             "evidence_collection_digest": "sha256:evidence",
             "evidence_summary_digest": "sha256:summary",
             "verifier_provenance_digest": "sha256:provenance",
+            "seat_registry_digest": "sha256:registry",
+            "seat_registry_version": 1,
+            "seat_registry_epoch": 2,
             "nonce": "nonce-1",
             "issued_at": now.isoformat(),
             "expires_at": (now + timedelta(minutes=5)).isoformat(),
@@ -198,6 +201,7 @@ class C0ApprovalTests(unittest.TestCase):
             "evidence_collection_digest",
             "evidence_summary_digest",
             "verifier_provenance_digest",
+            "seat_registry_digest",
             "nonce",
             "issued_at",
             "expires_at",
@@ -408,6 +412,23 @@ class C0ApprovalTests(unittest.TestCase):
                 self.assertTrue(store.consume("nonce-1"))
                 fsync.assert_called_once()
             self.assertFalse(store.consume("nonce-1"))
+    def test_seat_registry_fields_are_validated(self) -> None:
+        for field, value, message in (
+            ("seat_registry_version", 0, "seat_registry_version"),
+            ("seat_registry_version", True, "seat_registry_version"),
+            ("seat_registry_epoch", -1, "seat_registry_epoch"),
+            ("seat_registry_epoch", "1", "seat_registry_epoch"),
+        ):
+            payload = dict(self.payload)
+            payload[field] = value
+            with self.subTest(field=field, value=value):
+                self.assertTrue(
+                    any(
+                        message in error
+                        for error in verify_c0_approval(payload, [], _verify)
+                    )
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

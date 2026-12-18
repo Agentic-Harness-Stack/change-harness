@@ -96,12 +96,27 @@ def verify_c0_approval(
         "evidence_collection_digest",
         "evidence_summary_digest",
         "verifier_provenance_digest",
+        "seat_registry_digest",
         "nonce",
         "issued_at",
         "expires_at",
     ):
         if not payload.get(field):
             errors.append(f"missing payload field: {field}")
+    registry_version = payload.get("seat_registry_version")
+    if (
+        not isinstance(registry_version, int)
+        or isinstance(registry_version, bool)
+        or registry_version < 1
+    ):
+        errors.append("seat_registry_version must be a positive integer")
+    registry_epoch = payload.get("seat_registry_epoch")
+    if (
+        not isinstance(registry_epoch, int)
+        or isinstance(registry_epoch, bool)
+        or registry_epoch < 0
+    ):
+        errors.append("seat_registry_epoch must be a non-negative integer")
     if errors:
         return errors
 

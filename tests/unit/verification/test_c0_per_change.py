@@ -35,6 +35,9 @@ def _payload(policy: dict) -> dict:
         "evidence_collection_digest": digest({"collected": ["a"]}),
         "evidence_summary_digest": digest({"summary": "s"}),
         "verifier_provenance_digest": digest({"provenance": "p"}),
+        "seat_registry_digest": digest({"registry": 1}),
+        "seat_registry_version": 3,
+        "seat_registry_epoch": 5,
         "nonce": "nonce-1",
         "issued_at": now.isoformat(),
         "expires_at": (now + timedelta(minutes=5)).isoformat(),
@@ -49,6 +52,9 @@ def _bundle(payload: dict) -> dict:
         "evidence_collection": {"collected": ["a"]},
         "evidence_summary": {"summary": "s"},
         "verifier_provenance": {"provenance": "p"},
+        "seat_registry_digest": digest({"registry": 1}),
+        "seat_registry_version": 3,
+        "seat_registry_epoch": 5,
     }
 
 
@@ -134,6 +140,15 @@ class C0PerChangeTests(unittest.TestCase):
             [],
         )
         self.assertEqual(permit["c0_approval"]["path"], "per-change-root-plus-seats")
+        self.assertEqual(
+            permit["c0_approval"]["seat_registry_digest"],
+            payload["seat_registry_digest"],
+        )
+        self.assertEqual(permit["c0_approval"]["seat_registry_version"], 3)
+        self.assertEqual(permit["c0_approval"]["seat_registry_epoch"], 5)
+        self.assertTrue(
+            permit["c0_approval"]["payload_digest"].startswith("sha256:")
+        )
 
     def test_missing_binding_fails_closed(self) -> None:
         errors = self._run(binding=False)
@@ -175,6 +190,9 @@ class C0PerChangeTests(unittest.TestCase):
             ("evidence_collection_digest", digest({"collected": ["other"]})),
             ("evidence_summary_digest", digest({"summary": "other"})),
             ("verifier_provenance_digest", digest({"provenance": "other"})),
+            ("seat_registry_digest", digest({"registry": 2})),
+            ("seat_registry_version", 4),
+            ("seat_registry_epoch", 6),
         ):
             with self.subTest(field=field):
                 original = _payload(policy)
@@ -261,6 +279,42 @@ class C0PerChangeTests(unittest.TestCase):
             bundle=_bundle(payload), changed_paths=CHANGED, classify=None,
         )
         self.assertTrue(any("nonce" in error for error in errors))
+
+    def test_missing_seat_registry_binding_fails_closed(self) -> None:
+        policy = _policy()
+        payload = _payload(policy)
+        bundle = _bundle(payload)
+        for field in (
+            "seat_registry_digest",
+            "seat_registry_version",
+            "seat_registry_epoch",
+        ):
+            bundle.pop(field)
+        errors = self._run(policy=policy, payload=payload, bundle=bundle)
+        self.assertTrue(
+            any("seat_registry" in error for error in errors), errors
+        )
+
+    def test_seat_registry_section_is_derived_when_explicit_fields_absent(self) -> None:
+        policy = _policy()
+        payload = _payload(policy)
+        bundle = _bundle(payload)
+        registry = {
+            "schema": "change-harness/seat-registry/v0.1",
+            "version": 3,
+            "epoch": 5,
+            "bindings": [],
+            "digest": payload["seat_registry_digest"],
+        }
+        for field in (
+            "seat_registry_digest",
+            "seat_registry_version",
+            "seat_registry_epoch",
+        ):
+            bundle.pop(field)
+        bundle["seat_registry"] = registry
+        errors = self._run(policy=policy, payload=payload, bundle=bundle)
+        self.assertFalse(any("seat_registry" in error for error in errors), errors)
 
 
 if __name__ == "__main__":

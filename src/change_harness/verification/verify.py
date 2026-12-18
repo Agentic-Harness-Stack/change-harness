@@ -1837,6 +1837,35 @@ def _verifier_provenance_digest(bundle: dict[str, Any]) -> str | None:
     return None
 
 
+
+def _seat_registry_fields(bundle: dict[str, Any]) -> dict[str, Any]:
+    """Return the expected seat registry digest/version/epoch binding."""
+
+    explicit = {
+        "seat_registry_digest": bundle.get("seat_registry_digest"),
+        "seat_registry_version": bundle.get("seat_registry_version"),
+        "seat_registry_epoch": bundle.get("seat_registry_epoch"),
+    }
+    if any(value is not None for value in explicit.values()):
+        return explicit
+    registry = bundle.get("seat_registry")
+    if isinstance(registry, dict):
+        digest_value = registry.get("digest")
+        if not isinstance(digest_value, str):
+            from ..custody.registry import registry_digest
+
+            try:
+                digest_value = registry_digest(registry)
+            except Exception:
+                digest_value = None
+        return {
+            "seat_registry_digest": digest_value,
+            "seat_registry_version": registry.get("version"),
+            "seat_registry_epoch": registry.get("epoch"),
+        }
+    return explicit
+
+
 def _c0_per_change_errors(
     base_policy: dict[str, Any] | None,
     live_bindings: dict[str, Any] | None,
@@ -1887,6 +1916,7 @@ def _c0_per_change_errors(
     bundle_digest = bundle_policy.get("bundle_digest") if isinstance(bundle_policy, dict) else None
     if permit_digest != bundle_digest:
         return [C0_APPROVAL_ERROR, "C0 approval permit policy does not match the bundle"]
+    seat_registry_fields = _seat_registry_fields(bundle)
     expected_fields = {
         "repo": bundle.get("repo"),
         "base_sha": subject.get("base_sha"),
@@ -1895,6 +1925,9 @@ def _c0_per_change_errors(
         "policy_digest": permit_digest,
         "epoch": permit.get("epoch"),
         "verifier_provenance_digest": _verifier_provenance_digest(bundle),
+        "seat_registry_digest": seat_registry_fields.get("seat_registry_digest"),
+        "seat_registry_version": seat_registry_fields.get("seat_registry_version"),
+        "seat_registry_epoch": seat_registry_fields.get("seat_registry_epoch"),
     }
     bound_errors = [
         f"C0 approval payload {name} does not match the current change"
@@ -1956,7 +1989,12 @@ def _c0_per_change_errors(
             "path": "per-change-root-plus-seats",
             "root_threshold": int(config.get("root_threshold", 2)),
             "seat_threshold": int(config.get("seat_threshold", 2)),
-            "payload_digest": hashlib.sha256(c0_module.canonical_payload(payload)).hexdigest(),
+            "payload_digest": "sha256:"
+            + hashlib.sha256(c0_module.canonical_payload(payload)).hexdigest(),
+            "seat_registry_digest": payload.get("seat_registry_digest"),
+            "seat_registry_version": payload.get("seat_registry_version"),
+            "seat_registry_epoch": payload.get("seat_registry_epoch"),
+            "verifier_provenance_digest": payload.get("verifier_provenance_digest"),
         }
     )
     return []
