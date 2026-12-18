@@ -26,7 +26,9 @@ if str(_REPO_SRC) not in sys.path:
 from change_harness.verification.ledger import (  # noqa: E402
     check_ledger_text,
     parse_events,
-    parse_trusted_keys,
+)
+from change_harness.verification.ledger_trust import (  # noqa: E402
+    resolve_ledger_trusted_keys,
 )
 
 # Ledger lines written before the merge_style rule existed. Each is pinned by the
@@ -275,6 +277,17 @@ def main(argv: list[str] | None = None) -> int:
         help="verify every event signature against this trusted Ed25519 key; "
         "repeat for earlier signers",
     )
+    parser.add_argument(
+        "--trust-policy",
+        type=Path,
+        help="trust-policy.json carrying a root-pinned ledger public key",
+    )
+    parser.add_argument(
+        "--root-dir",
+        type=Path,
+        help="deployment root used to resolve the policy's public_key paths "
+        "(defaults to --repo)",
+    )
     args = parser.parse_args(argv)
     try:
         text = args.events.read_bytes().decode("utf-8")
@@ -282,11 +295,15 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": f"cannot read ledger: {exc}"}, indent=2), file=sys.stderr)
         return 2
     try:
-        trusted_keys = (
-            parse_trusted_keys(args.ledger_trusted_key)
-            if args.ledger_trusted_key
-            else None
-        )
+        if args.ledger_trusted_key or args.trust_policy is not None:
+            trusted_keys = resolve_ledger_trusted_keys(
+                args.ledger_trusted_key,
+                policy_path=args.trust_policy,
+                root_dir=args.root_dir or args.repo,
+                require_policy_anchor=args.trust_policy is not None,
+            )
+        else:
+            trusted_keys = None
     except ValueError as exc:
         print(
             json.dumps({"ok": False, "error": str(exc)}, indent=2),
