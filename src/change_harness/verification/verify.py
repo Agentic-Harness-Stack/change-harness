@@ -1979,12 +1979,26 @@ def _c0_per_change_errors(
     if evidence_errors:
         return [C0_APPROVAL_ERROR, *evidence_errors]
 
+    root_threshold = config.get("root_threshold", 2)
+    seat_threshold = config.get("seat_threshold", 2)
+    if (
+        not isinstance(root_threshold, int)
+        or isinstance(root_threshold, bool)
+        or root_threshold < 2
+        or not isinstance(seat_threshold, int)
+        or isinstance(seat_threshold, bool)
+        or seat_threshold < 2
+    ):
+        return [
+            C0_APPROVAL_ERROR,
+            "C0 approval thresholds must be integers >= 2",
+        ]
     errors = c0_module.verify_c0_approval(
         payload,
         proofs,
         verifier,
-        root_threshold=int(config.get("root_threshold", 2)),
-        seat_threshold=int(config.get("seat_threshold", 2)),
+        root_threshold=root_threshold,
+        seat_threshold=seat_threshold,
         now=now,
         nonce_store=nonce_store,
     )
@@ -1993,8 +2007,8 @@ def _c0_per_change_errors(
     permit.setdefault("c0_approval", {}).update(
         {
             "path": "per-change-root-plus-seats",
-            "root_threshold": int(config.get("root_threshold", 2)),
-            "seat_threshold": int(config.get("seat_threshold", 2)),
+            "root_threshold": root_threshold,
+            "seat_threshold": seat_threshold,
             "payload_digest": "sha256:"
             + hashlib.sha256(c0_module.canonical_payload(payload)).hexdigest(),
             "seat_registry_digest": payload.get("seat_registry_digest"),

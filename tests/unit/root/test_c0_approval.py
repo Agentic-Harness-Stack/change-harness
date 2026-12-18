@@ -429,6 +429,21 @@ class C0ApprovalTests(unittest.TestCase):
                     )
                 )
 
+    def test_thresholds_cannot_be_lowered_below_two(self) -> None:
+        for key in ("root_threshold", "seat_threshold"):
+            for value in (1, 0, -1, True, "2"):
+                with self.subTest(key=key, value=value):
+                    errors = verify_c0_approval(
+                        self.payload,
+                        self.proofs,
+                        _verify,
+                        **{key: value},
+                    )
+                    self.assertTrue(
+                        any("threshold must be at least 2" in error for error in errors),
+                        errors,
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

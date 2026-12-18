@@ -85,6 +85,18 @@ def verify_c0_approval(
     """Return an empty list only when the per-change C0 approval is valid."""
     errors: list[str] = []
     now = now or datetime.now(timezone.utc)
+    if (
+        not isinstance(root_threshold, int)
+        or isinstance(root_threshold, bool)
+        or root_threshold < 2
+    ):
+        errors.append("root_threshold must be at least 2")
+    if (
+        not isinstance(seat_threshold, int)
+        or isinstance(seat_threshold, bool)
+        or seat_threshold < 2
+    ):
+        errors.append("seat_threshold must be at least 2")
     for field in (
         "repo",
         "base_sha",

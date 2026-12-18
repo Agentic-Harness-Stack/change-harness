@@ -80,6 +80,18 @@ class C0DelegationRemovedTests(unittest.TestCase):
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertNotIn("c0_delegation", data, path.name)
 
+    def test_policy_loader_rejects_c0_approval_thresholds_below_two(self) -> None:
+        for key in ("root_threshold", "seat_threshold"):
+            for value in (1, 0, True, "2"):
+                with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as tmp:
+                    path = self._write(
+                        Path(tmp),
+                        "bad.policy.json",
+                        _policy(c0_approval={"root_threshold": 2, "seat_threshold": 2, key: value}),
+                    )
+                    with self.assertRaisesRegex(PolicyError, f"c0_approval {key}"):
+                        load_policy(path)
+
 
 if __name__ == "__main__":
     unittest.main()
