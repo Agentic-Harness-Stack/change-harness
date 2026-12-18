@@ -95,6 +95,7 @@ def verify_c0_approval(
         "c0_paths_digest",
         "evidence_collection_digest",
         "evidence_summary_digest",
+        "verifier_provenance_digest",
         "nonce",
         "issued_at",
         "expires_at",
