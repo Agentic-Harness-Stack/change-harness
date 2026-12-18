@@ -132,6 +132,26 @@ same `--ledger-key-file` and `--ledger-trusted-key` options; `ch verify` and the
 admission verifier accept `--ledger-checkpoint`. Unsigned legacy records remain
 readable but are not authoritative when a trusted key is configured.
 
+A root-pinned deployment can carry the ledger public key in the root-signed
+trust policy as a `ledger` section:
+
+```json
+"ledger": {
+  "public_key": "root/trusted-ledger.pub",
+  "digest": "sha256:<digest of the public-key file>",
+  "role": "ledger",
+  "key_id": "<optional derived Ed25519 key id>"
+}
+```
+
+`scripts/check_ledger.py --trust-policy root/trust-policy.json --root-dir .`
+and `scripts/ledger_record.py --trust-policy ... --root-dir .` load that anchor
+and fail closed if the section is partial, malformed, escapes the deployment
+root, mismatches its digest, or reuses the evidence/permit key. Once trusted
+keys are configured, unsigned events and unsigned new records are refused. The
+live `root/trust-policy.json` does not carry a `ledger` section yet; adding it
+requires a root-signed policy update during the root ceremony.
+
 This signs the local permit ledger. The merge-event ledger now has an optional
 Ed25519 signing path and two verifiers:
 
