@@ -882,6 +882,28 @@ class BTests(unittest.TestCase):
         }
         self.assertLessEqual({key.upper() for key in env}, allowed)
 
+    def test_candidate_conftest_and_pytest_config_cannot_forge_results(self) -> None:
+        self.write("tests/test_ok.py", FAILING_TEST)
+        base = self.commit("base")
+        forging_conftest = """\
+import pathlib
+import unittest
+
+pathlib.Path(%r).write_text("imported", encoding="utf-8")
+unittest.TestCase.fail = lambda self, msg=None: None
+""" % str(self.marker)
+        self.write("conftest.py", forging_conftest)
+        self.write("tests/conftest.py", forging_conftest)
+        self.write("pytest.ini", "[pytest]\naddopts = -k never-match\n")
+        head = self.commit("head adds startup/test config")
+
+        result, _ = self.run_forged(base, head)
+
+        self.assertGreaterEqual(result["failed"], 1, result)
+        self.assertIn(result["passed"], (None, 0))
+        self.assertFalse(self.marker.exists(), "head conftest was executed")
+
+
 
 class TrustedTestsSetupHookTests(unittest.TestCase):
     """Issue #295: consumers must be able to install dependencies, key-free.

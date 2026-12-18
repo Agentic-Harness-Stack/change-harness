@@ -1,12 +1,10 @@
 name: evidence
 
 on:
+  # Every pull request, including docs-only changes, runs evidence so the
+  # verdict check is produced for all PRs. Required-check coverage is enforced
+  # at the ruleset; path filters here would leave docs-only PRs without one.
   pull_request:
-    # A pull request that only touches prose cannot change what the suite
-    # measures, so the evidence run would produce the same artifact twice.
-    paths-ignore:
-      - "docs/**"
-      - "**.md"
 
 concurrency:
   group: evidence-${{ github.event.pull_request.number }}

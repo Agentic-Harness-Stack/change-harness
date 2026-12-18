@@ -3844,7 +3844,7 @@
     );
   }
 
-  function verificationConfigCard(document) {
+  function verificationConfigCard(document, options = {}) {
     const verification = verificationDocument(document);
     const runner = verificationRunner(document);
     const configuration = configurationCheckModel(document);
@@ -3992,7 +3992,13 @@
         text: `${readOnlyNote}要求就绪不代表仓库已受保护。`,
       }),
       configurationCheckSection(document, configuration),
-      verificationRows(rows),
+      verificationRows(
+        options.compact
+          ? rows.filter((row) =>
+              ["test", "build", "static", "readiness", "runner"].includes(row.id)
+            )
+          : rows
+      ),
       testNote,
       verificationAdvanced(verification, runner)
     );
@@ -9895,7 +9901,7 @@
         ? prepareBranchPanel(document)
         : null,
       selected.id === "prepare" && !setupReadOnly
-        ? verificationConfigCard(setupVerificationDocument(document))
+        ? verificationConfigCard(setupVerificationDocument(document), { compact: true })
         : null,
       selected.id === "prepare" && !setupReadOnly
         ? el(
