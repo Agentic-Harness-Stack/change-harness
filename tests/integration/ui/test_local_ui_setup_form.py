@@ -121,7 +121,9 @@ class SetupFormAssetContractTests(unittest.TestCase):
         self.assertIn("reviewers: draft.reviewers.map", self.script)
 
     def test_form_has_no_secret_inputs_and_rejects_secret_like_values(self) -> None:
-        self.assertNotIn('type: "password"', self.script)
+        start = self.script.index("function setupFormPanel(document) {")
+        end = self.script.index("async function previewSetup(", start)
+        self.assertNotIn('type: "password"', self.script[start:end])
         self.assertNotIn("<textarea", self.html)
         self.assertIn("SETUP_SECRET_PATTERNS", self.script)
         self.assertIn("PRIVATE KEY", self.script)

@@ -3632,3 +3632,145 @@ td code {
 .reviewer-key-fields.show-public-key [data-setup-field-wrap$="-public_key_file"] {
   display: block;
 }
+
+.setup-candidate-advanced {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.setup-candidate-advanced > summary {
+  padding: 10px 12px;
+  color: var(--accent-strong);
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.setup-candidate-advanced[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.setup-candidate-advanced > .setup-form {
+  padding: 12px;
+  min-width: 0;
+}
+
+.deployment-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.deployment-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.deployment-summary-head h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.deployment-summary-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+
+.deployment-summary-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.deployment-summary-value {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.deployment-summary-runner {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.deployment-reviewer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.deployment-summary-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.deployment-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.deployment-summary-actions .btn {
+  min-height: 36px;
+}
+
+.reviewer-registration-seat [data-setup-field-wrap$="-api_key"] {
+  grid-column: 1 / -1;
+}
+
+.reviewer-credential-status {
+  display: block;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.reviewer-cloud-advanced {
+  min-width: 0;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.reviewer-cloud-advanced > summary {
+  color: var(--accent-strong);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reviewer-cloud-advanced[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reviewer-cloud-advanced .setup-field {
+  margin-top: 0;
+}
+
+@media (max-width: 760px) {
+  .deployment-summary-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
