@@ -173,6 +173,7 @@ GATE_SCRIPT_FILES = (
     "tools/upstream_watch.py",
     "upstream/upstream_check.py",
     "src/change_harness/policy/roles.py",
+    "src/change_harness/verification/lease.py",
     "src/change_harness/verification/receipts.py",
     "src/change_harness/verification/runtime.py",
     "src/change_harness/verification/signature.py",
