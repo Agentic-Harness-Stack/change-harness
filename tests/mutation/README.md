@@ -102,9 +102,9 @@ Combined bounded run:
 
 | Status | Count |
 |---|---:|
-| Generated mutants | 2691 |
-| Killed | **2615** |
-| Survived | **76** |
+| Generated mutants | 2819 |
+| Killed | **2735** |
+| Survived | **84** |
 | No tests | 0 |
 | Timeouts | 0 |
 | Suspicious | 0 |
@@ -114,11 +114,11 @@ Per-module results:
 | Module | Generated | Killed | Survived | Kill ratio |
 |---|---:|---:|---:|---:|
 | `local_ui/workspace.py` | 712 | 659 | 53 | 92.6% |
-| `root/c0_approval.py` | 227 | 219 | 8 | 96.5% |
-| `verification/permit.py` | 553 | 550 | 3 | 99.5% |
+| `root/c0_approval.py` | 335 | 319 | 16 | 95.2% |
+| `verification/permit.py` | 573 | 570 | 3 | 99.5% |
 | `policy/roles.py` | 237 | 237 | 0 | 100% |
 | `verification/receipt.py` | 962 | 950 | 12 | 98.8% |
-| **Combined** | **2691** | **2615** | **76** | **97.2%** |
+| **Combined** | **2819** | **2735** | **84** | **97.0%** |
 
 The workspace first run killed 252 / 594 with 311 survivors and 31 no-test
 mutants; the behavior tests moved it to 546 / 594 with no no-test mutants. The
@@ -163,22 +163,19 @@ covered paths. The audit does not claim all remaining mutants are proven
 equivalent for every possible input, only that the bounded audit found no
 actionable test gap on the exercised contracts.
 
-### `root/c0_approval.py` (8)
+### `root/c0_approval.py` (16)
 
-Four survivors are the no-op `Z` normalization mutation in the `expires_at` and
-`issued_at` parsing:
-
-- `x_verify_c0_approval__mutmut_43`, `44` (`expires_at`);
-- `x_verify_c0_approval__mutmut_55`, `56` (`issued_at`).
-
-Python 3.12 `datetime.fromisoformat` already accepts a trailing `Z`, so the
-mutants parse the same bytes. The other four survivors are `FileNonceStore`
-encoding variants in `consume` (`UTF-8` vs `utf-8`, `encoding=None`, and default
-`fdopen` encoding): on the UTF-8 locale under test they produce the same durable
-file content. Tests assert the 64-hex hashed filename, `consumed\n` content,
-mode `0600`, nested-directory creation, `fsync`, duplicate rejection, empty nonce
-rejection, and traversal-safe naming. The module is a verifier primitive behind
-an explicit policy opt-in, so this audit does not claim live admission coverage.
+Four survivors are `FileNonceStore` encoding variants in `consume` (`UTF-8` vs
+`utf-8`, `encoding=None`, and default `fdopen` encoding): on the UTF-8 locale
+under test they produce the same durable file content. Tests assert the 64-hex
+hashed filename, `consumed\n` content, mode `0600`, nested-directory creation,
+`fsync`, duplicate rejection, empty nonce rejection, and traversal-safe naming.
+The other twelve (`x_verify_c0_approval__mutmut_13`, `21`, `73`, `74`, `113`,
+`114`, `137`, `138`, `149`, `150`, `218`, `223`) are validation condition/message
+mutants in the newly added format/registry/seat checks; they remain explicit
+triage debt until an exact-message matrix and the next audit reduce them. The
+module is a verifier primitive behind an explicit policy opt-in, so this audit
+does not claim live admission coverage.
 
 
 ### `policy/roles.py` (0)
@@ -242,7 +239,7 @@ xǁWorkspaceǁsummary: 8, 9, 11, 12, 13, 14, 15, 24, 26
 C0 approval ids use the prefix `change_harness.root.c0_approval.`:
 
 ```text
-x_verify_c0_approval: 45, 46, 57, 58
+x_verify_c0_approval: 13, 21, 73, 74, 113, 114, 137, 138, 149, 150, 218, 223
 xǁFileNonceStoreǁconsume: 7, 23, 26, 30
 ```
 
@@ -285,7 +282,9 @@ needed:
   be consumed and a replay is still rejected;
 - a durable `FileNonceStore` across instances, atomic duplicate rejection,
   hashed filenames, `0600` mode/content/fsync, nested directory creation, empty
-  nonce rejection and path-traversal-safe naming.
+  nonce rejection and path-traversal-safe naming;
+- exact format/registry validation messages for base/head/candidate SHAs,
+  sha256 digests, epoch/nonce and seat-registry version/epoch.
 
 `tests/unit/admission/test_permit.py` adds the permit rejection/boundary paths:
 
@@ -300,6 +299,9 @@ needed:
 
 `tests/unit/policy/test_roles.py` adds the roles validation coverage described
 above.
+
+`tests/unit/admission/test_permit.py` pins the `decision_receipt_digest`
+binding/required/format behavior introduced by #1129.
 
 `tests/unit/test_receipt.py` adds the exact receipt shape/chain/build/binding/
 ledger-event/checkpoint matrix and the BOM/optional-field/UTC timestamp cases.
