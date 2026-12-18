@@ -62,48 +62,6 @@ def strict_json_loads(text: str) -> Any:
         parse_float=finite_float,
     )
 
-#: Paths a standing grant may never delegate, restated in the verifier itself.
-#: This is intentionally a separate copy of the rules in ``grants``: the two
-#: barriers must be able to fail independently, so deleting one does not
-#: silently remove the other.
-_NON_DELEGABLE_PREFIXES = (
-    "root/",
-    ".github/",
-    "spec/",
-    "policies/",
-    "gate/",
-    "src/change_harness/verify.py",
-    "src/change_harness/verification/verify.py",
-    "src/change_harness/grants.py",
-    "src/change_harness/root/grants.py",
-    "src/change_harness/r3_seats.py",
-    "src/change_harness/review/r3_seats.py",
-    "src/change_harness/hidden_tests.py",
-    "src/change_harness/verification/hidden_tests.py",
-    "src/change_harness/review_policy.py",
-    "src/change_harness/review/review_policy.py",
-    "scripts/ops/build_action_bundle.py",
-)
-
-
-def _resolve_for_barriers(path: str) -> str:
-    """The resolved form of ``path``, for prefix barriers only.
-
-    A barrier that compares names must compare the destination: "a/../root/x"
-    and "root/x" are the same file, and only one of the two spellings starts
-    with "root/". This is a private copy of the grant module's helper on
-    purpose - see the comment at its call site.
-    """
-
-    cleaned = path.replace("\\", "/")
-    while cleaned.startswith("./"):
-        cleaned = cleaned[2:]
-    cleaned = cleaned.lstrip("/")
-    if not cleaned:
-        return cleaned
-    return posixpath.normpath(cleaned)
-
-
 _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
 #: The single C0 failure string every root-approval failure collapses into.
