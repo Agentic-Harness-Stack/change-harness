@@ -11,12 +11,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
 SignatureVerifier = Callable[[bytes, str, Path], bool]
+_SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
 def canonical_payload(payload: dict[str, Any]) -> bytes:
@@ -129,6 +132,28 @@ def verify_c0_approval(
         or registry_epoch < 0
     ):
         errors.append("seat_registry_epoch must be a non-negative integer")
+    if errors:
+        return errors
+
+    for field in ("base_sha", "head_sha", "candidate_tree"):
+        if _SHA40_RE.fullmatch(str(payload.get(field))) is None:
+            errors.append(f"{field} must be 40 hex characters")
+    for field in (
+        "policy_digest",
+        "c0_paths_digest",
+        "evidence_collection_digest",
+        "evidence_summary_digest",
+        "verifier_provenance_digest",
+        "seat_registry_digest",
+    ):
+        if _SHA256_RE.fullmatch(str(payload.get(field))) is None:
+            errors.append(f"{field} must be sha256:<64 hex>")
+    epoch = payload.get("epoch")
+    if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 0:
+        errors.append("epoch must be a non-negative integer")
+    nonce = payload.get("nonce")
+    if not isinstance(nonce, str) or not nonce.strip():
+        errors.append("nonce must be a non-empty string")
     if errors:
         return errors
 
