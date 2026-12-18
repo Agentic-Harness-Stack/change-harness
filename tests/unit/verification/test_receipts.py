@@ -208,6 +208,30 @@ class ReceiptBindingTests(unittest.TestCase):
                 permit=self.permit,
             )
 
+    def test_decision_receipt_binds_c0_approval_digest(self) -> None:
+        payload = decision()
+        payload["c0_approval_digest"] = D
+        envelope = build_decision_envelope(payload, signer)
+        permit = dict(self.permit)
+        permit["c0_approval"] = {"payload_digest": D}
+        permit["decision_receipt_digest"] = envelope_digest(envelope)
+        verified = verify_decision_receipt(envelope, verifier, permit=permit)
+        self.assertEqual(verified["c0_approval_digest"], D)
+        bad_approval = dict(permit)
+        bad_approval["c0_approval"] = {"payload_digest": "sha256:" + "e" * 64}
+        with self.assertRaises(ReceiptError):
+            verify_decision_receipt(envelope, verifier, permit=bad_approval)
+        missing = dict(permit)
+        missing_payload = decision()
+        missing_envelope = build_decision_envelope(missing_payload, signer)
+        missing["decision_receipt_digest"] = envelope_digest(missing_envelope)
+        with self.assertRaises(ReceiptError):
+            verify_decision_receipt(missing_envelope, verifier, permit=missing)
+        malformed = decision()
+        malformed["c0_approval_digest"] = "sha256:bad"
+        with self.assertRaises(ReceiptError):
+            validate_decision_payload(malformed)
+
 
 if __name__ == "__main__":
     unittest.main()
