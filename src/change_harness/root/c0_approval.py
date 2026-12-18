@@ -31,6 +31,7 @@ class C0Proof:
     signature: str
     seat: str | None = None
     principal: str | None = None
+    independence: str = "claimed"
 
 
 class NonceStore(Protocol):
@@ -138,6 +139,8 @@ def verify_c0_approval(
         errors.append("C0 seat principals are not distinct")
     if any(not proof.seat or not proof.principal for proof in seat_proofs):
         errors.append("C0 seat proof lacks seat/principal")
+    if not any(proof.independence == "verified" for proof in seat_proofs):
+        errors.append("C0 approval requires at least one verified independent/security seat")
     for proof in proofs:
         if not verify_signature(canonical, proof.signature, proof.public_key):
             errors.append(f"invalid signature for {proof.role}:{proof.key_id}")
