@@ -85,8 +85,8 @@ must be fixed or explicitly documented.
 
 The release-matrix `local` profile (root=4, service=1) and `ci` profile (root=4,
 service=0) are checkout profiles. The manual `v02-acceptance.yml` workflow uses
-its explicit hosted acceptance override `root=14,service=2`; keep that profile
-and this document in sync when optional/material skips change.
+the named `acceptance` profile (`root=14,service=2`); keep that profile, the
+workflow, and this document in sync when optional/material skips change.
 
 ## Service tests
 
@@ -165,6 +165,7 @@ Expected skips come from a named profile:
 |---|---:|---:|---|
 | `local` (default) | 4 | 1 | checkout without the service `server` extra |
 | `ci` | 4 | 0 | CI with `services/control-plane[server]` installed, so the FastAPI-absence skip does not apply |
+| `acceptance` | 14 | 2 | manual hosted `v02-acceptance.yml` profile for optional/material environment skips |
 
 Override individual entries with `--expected-skips`, for example
 `--expected-skips root=4,service=0`. Any other skip is a failure.

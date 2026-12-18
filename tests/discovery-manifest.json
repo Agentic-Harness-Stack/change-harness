@@ -1,8 +1,8 @@
 {
   "schema": "change-harness/test-discovery-manifest/v0.1",
   "pattern": "test*.py",
-  "minimum_test_file_count": 367,
-  "minimum_test_count": 5800,
+  "minimum_test_file_count": 368,
+  "minimum_test_count": 6200,
   "optional_modules": {
     "unit.property.test_core_properties": "hypothesis"
   }

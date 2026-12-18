@@ -48,7 +48,7 @@ jobs:
       - name: Run reproducible release matrix
         run: |
           PYTHONPATH=src:scripts:tests python3 -m tests.run_release_matrix \
-            --expected-skips root=14,service=2 \
+            --skip-profile acceptance \
             --evidence "$RUNNER_TEMP/v0.2-matrix.json" \
             --log-dir "$RUNNER_TEMP/v0.2-logs"
 

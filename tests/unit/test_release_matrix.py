@@ -121,6 +121,10 @@ class ReleaseMatrixOptionTests(unittest.TestCase):
             matrix._resolve_expected_skips("ci", {"service": 1}),
             {"root": 4, "service": 1},
         )
+        self.assertEqual(
+            matrix._resolve_expected_skips("acceptance", None),
+            {"root": 14, "service": 2},
+        )
         with self.assertRaises(ValueError):
             matrix._resolve_expected_skips("unknown", None)
 

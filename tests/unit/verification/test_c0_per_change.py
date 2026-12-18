@@ -34,6 +34,7 @@ def _payload(policy: dict) -> dict:
         ),
         "evidence_collection_digest": digest({"collected": ["a"]}),
         "evidence_summary_digest": digest({"summary": "s"}),
+        "verifier_provenance_digest": digest({"provenance": "p"}),
         "nonce": "nonce-1",
         "issued_at": now.isoformat(),
         "expires_at": (now + timedelta(minutes=5)).isoformat(),
@@ -47,6 +48,7 @@ def _bundle(payload: dict) -> dict:
         "policy": {"bundle_digest": "sha256:" + "3" * 64},
         "evidence_collection": {"collected": ["a"]},
         "evidence_summary": {"summary": "s"},
+        "verifier_provenance": {"provenance": "p"},
     }
 
 
@@ -172,6 +174,7 @@ class C0PerChangeTests(unittest.TestCase):
             ("c0_paths_digest", digest({"c0": []})),
             ("evidence_collection_digest", digest({"collected": ["other"]})),
             ("evidence_summary_digest", digest({"summary": "other"})),
+            ("verifier_provenance_digest", digest({"provenance": "other"})),
         ):
             with self.subTest(field=field):
                 original = _payload(policy)
@@ -197,6 +200,11 @@ class C0PerChangeTests(unittest.TestCase):
         bundle.pop("evidence_summary")
         self.assertTrue(
             any("cannot bind evidence_collection_digest" in e for e in self._run(policy=policy, payload=payload, bundle=bundle))
+        )
+        provenance_bundle = _bundle(payload)
+        provenance_bundle.pop("verifier_provenance")
+        self.assertTrue(
+            any("verifier_provenance_digest" in e for e in self._run(policy=policy, payload=payload, bundle=provenance_bundle))
         )
         self.assertTrue(
             any("without changed paths" in e for e in self._run(policy=policy, payload=payload, changed_paths=None))
