@@ -903,11 +903,11 @@ def _grant_seats() -> list[dict[str, str]]:
 
 
 def _check_c0_grant() -> dict[str, Any]:
-    from change_harness.root.grants import GrantError, authorize_c0, verify_grant
+    from change_harness.root.grants import authorize_r3_grant, verify_grant
 
     grant = _grant_fixture()
     seats = _grant_seats()
-    positive_ok, positive_reason = authorize_c0(
+    rejected_ok, rejected_reason = authorize_r3_grant(
         grant,
         [C0_PATH],
         now=NOW,
@@ -915,192 +915,20 @@ def _check_c0_grant() -> dict[str, Any]:
         quorum_ok=True,
         seats=seats,
     )
-    checks: dict[str, bool] = {
-        "positive": positive_ok is True
-        and positive_reason == "authorized by standing grant"
+    verify_ok, verify_reason = verify_grant(
+        grant,
+        [C0_PATH],
+        lambda _grant: True,
+        now=NOW,
+        quorum_ok=True,
+        seats=seats,
+    )
+    checks = {
+        "c0_standing_grant_rejected": rejected_ok is False
+        and "C0 scope is rejected" in rejected_reason,
+        "verify_grant_rejected": verify_ok is False
+        and "C0 scope is rejected" in verify_reason,
     }
-    details: dict[str, Any] = {}
-
-    def negative(
-        name: str,
-        func: Callable[[], tuple[bool, str]],
-        expected: str,
-    ) -> None:
-        try:
-            ok, reason = func()
-        except GrantError as exc:
-            ok, reason = False, str(exc)
-        passed = ok is False and expected in reason
-        checks[name] = passed
-        details[name] = {
-            "ok": ok,
-            "reason": _safe_text(reason),
-        }
-
-    unsigned = dict(grant)
-    unsigned.pop("signature", None)
-    negative(
-        "missing_signature",
-        lambda: authorize_c0(
-            unsigned,
-            [C0_PATH],
-            now=NOW,
-            signature_verified=True,
-            quorum_ok=True,
-            seats=seats,
-        ),
-        "signature",
-    )
-    negative(
-        "unverified_signature",
-        lambda: authorize_c0(
-            grant,
-            [C0_PATH],
-            now=NOW,
-            signature_verified=False,
-            quorum_ok=True,
-            seats=seats,
-        ),
-        "signature is not verified",
-    )
-    negative(
-        "no_quorum",
-        lambda: authorize_c0(
-            grant,
-            [C0_PATH],
-            now=NOW,
-            signature_verified=True,
-            quorum_ok=False,
-            seats=seats,
-        ),
-        "quorum",
-    )
-    negative(
-        "missing_seat",
-        lambda: authorize_c0(
-            grant,
-            [C0_PATH],
-            now=NOW,
-            signature_verified=True,
-            quorum_ok=True,
-            seats=seats[:1],
-        ),
-        "has no attestation",
-    )
-    duplicate_principal = [seats[0], {**seats[1], "principal": seats[0]["principal"]}]
-    negative(
-        "duplicate_principal",
-        lambda: authorize_c0(
-            grant,
-            [C0_PATH],
-            now=NOW,
-            signature_verified=True,
-            quorum_ok=True,
-            seats=duplicate_principal,
-        ),
-        "distinct principals",
-    )
-    duplicate_key = [seats[0], {**seats[1], "key_id": seats[0]["key_id"]}]
-    negative(
-        "duplicate_key",
-        lambda: authorize_c0(
-            grant,
-            [C0_PATH],
-            now=NOW,
-            signature_verified=True,
-            quorum_ok=True,
-            seats=duplicate_key,
-        ),
-        "distinct key ids",
-    )
-    negative(
-        "expired",
-        lambda: authorize_c0(
-            grant,
-            [C0_PATH],
-            now=datetime(2027, 3, 1, tzinfo=UTC),
-            signature_verified=True,
-            quorum_ok=True,
-            seats=seats,
-        ),
-        "validity window",
-    )
-    negative(
-        "not_yet_valid",
-        lambda: authorize_c0(
-            grant,
-            [C0_PATH],
-            now=datetime(2026, 10, 1, tzinfo=UTC),
-            signature_verified=True,
-            quorum_ok=True,
-            seats=seats,
-        ),
-        "validity window",
-    )
-    negative(
-        "protected_root_path",
-        lambda: authorize_c0(
-            grant,
-            ["root/trustees.yaml"],
-            now=NOW,
-            signature_verified=True,
-            quorum_ok=True,
-            seats=seats,
-        ),
-        "not delegable",
-    )
-    negative(
-        "traversal_to_protected_path",
-        lambda: authorize_c0(
-            grant,
-            ["docs/../root/trustees.yaml"],
-            now=NOW,
-            signature_verified=True,
-            quorum_ok=True,
-            seats=seats,
-        ),
-        "not delegable",
-    )
-    negative(
-        "outside_scope",
-        lambda: authorize_c0(
-            grant,
-            ["src/core.py"],
-            now=NOW,
-            signature_verified=True,
-            quorum_ok=True,
-            seats=seats,
-        ),
-        "not covered",
-    )
-    negative(
-        "signature_verifier_false",
-        lambda: verify_grant(
-            grant,
-            [C0_PATH],
-            lambda _grant: False,
-            now=NOW,
-            quorum_ok=True,
-            seats=seats,
-        ),
-        "signature failed",
-    )
-    single_seat_scope = copy.deepcopy(grant)
-    single_seat_scope["scopes"][0]["required_seats"] = ["primary_reviewer"]
-    single_seat_scope["required_seats"] = ["primary_reviewer"]
-    negative(
-        "one_seat_c0_scope",
-        lambda: authorize_c0(
-            single_seat_scope,
-            [C0_PATH],
-            now=NOW,
-            signature_verified=True,
-            quorum_ok=True,
-            seats=seats[:1],
-        ),
-        "two distinct seats",
-    )
-
     failed = [name for name, value in checks.items() if value is not True]
     reasons = (
         ["C0 grant checks failed: " + ", ".join(failed)] if failed else []
@@ -1117,8 +945,8 @@ def _check_c0_grant() -> dict[str, Any]:
         },
         evidence={
             "checks": checks,
-            "positive_reason": _safe_text(positive_reason),
-            "case_details": details,
+            "positive_reason": _safe_text(rejected_reason),
+            "verify_reason": _safe_text(verify_reason),
         },
     )
 

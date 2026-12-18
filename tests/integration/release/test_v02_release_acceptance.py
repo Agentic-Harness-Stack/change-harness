@@ -324,24 +324,14 @@ class V02ReleaseAcceptanceTests(unittest.TestCase):
         check = self.module._check_c0_grant()
         self.assertEqual(check["status"], "pass", check["reasons"])
         self.assertTrue(all(check["evidence"]["checks"].values()))
-        self.assertIn("authorized", check["evidence"]["positive_reason"])
-        for name in (
-            "missing_signature",
-            "unverified_signature",
-            "no_quorum",
-            "missing_seat",
-            "duplicate_principal",
-            "duplicate_key",
-            "expired",
-            "not_yet_valid",
-            "protected_root_path",
-            "traversal_to_protected_path",
-            "outside_scope",
-            "signature_verifier_false",
-            "one_seat_c0_scope",
-        ):
-            with self.subTest(case=name):
-                self.assertTrue(check["evidence"]["checks"][name])
+        self.assertIn(
+            "C0 scope is rejected",
+            check["evidence"]["positive_reason"],
+        )
+        self.assertIn(
+            "C0 scope is rejected",
+            check["evidence"]["verify_reason"],
+        )
 
     def test_publication_and_merger_fail_closed(self) -> None:
         check = self.module._check_publication_merger()
