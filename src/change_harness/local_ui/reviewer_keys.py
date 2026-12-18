@@ -30,6 +30,13 @@ STATE_FILENAME = "reviewer-keys.json"
 OPENSSL_TIMEOUT_SECONDS = 15
 
 
+def default_reviewer_key_reference(repo_id: str, seat: str) -> SecretReference:
+    return SecretReference(
+        backend="local",
+        name=f"reviewer/{repo_id}/{seat}/private-key",
+    )
+
+
 class ReviewerKeyError(ValueError):
     """A safe, browser-facing local reviewer key generation failure."""
 
@@ -273,10 +280,7 @@ class ReviewerKeyService:
 
     def reference_for(self, repo_id: str, seat: str) -> SecretReference:
         try:
-            return SecretReference(
-                backend="local",
-                name=f"reviewer/{repo_id}/{seat}/private-key",
-            )
+            return default_reviewer_key_reference(repo_id, seat)
         except ValueError:
             raise ReviewerKeyError(
                 "ui.reviewer.invalid",

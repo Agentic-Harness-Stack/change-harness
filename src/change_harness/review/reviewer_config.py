@@ -34,6 +34,26 @@ from types import MappingProxyType
 from typing import Any
 
 from ..hosts import consumer_config
+from ..hosts.reviewer_providers import (
+    KILO_API_KEY_RUNTIME_ENV,
+    KILO_API_KEY_SECRET,
+    PROVIDER_KILO_CLOUD,
+    PROVIDER_LOCAL_AGENT,
+    PROVIDER_RUNTIME_ENV_NAMES,
+    PROVIDER_WORKBUDDY_CODE_CLI,
+    PROVIDER_WORKBUDDY_MANAGED_AGENT,
+    RUNNER_LOCATION_GITHUB_ACTIONS,
+    RUNNER_LOCATION_LOCAL,
+    WORKBUDDY_API_KEY_RUNTIME_ENV,
+    WORKBUDDY_API_KEY_SECRET,
+    ReviewerProviderError,
+    ReviewerProviderPreset,
+    analyze_reviewer_seats,
+    get_provider,
+    normalize_seat_provider_config,
+    provider_presets,
+    public_provider_presets,
+)
 from ..verification.attestation import QuorumPolicy
 
 INDEPENDENCE_DIMENSIONS = ("vendor", "model_family", "framework", "context")
@@ -705,6 +725,13 @@ load_reviewer_config = load_reviewers_config
 
 __all__ = [
     "INDEPENDENCE_DIMENSIONS",
+    "KILO_API_KEY_RUNTIME_ENV",
+    "KILO_API_KEY_SECRET",
+    "PROVIDER_KILO_CLOUD",
+    "PROVIDER_LOCAL_AGENT",
+    "PROVIDER_RUNTIME_ENV_NAMES",
+    "PROVIDER_WORKBUDDY_CODE_CLI",
+    "PROVIDER_WORKBUDDY_MANAGED_AGENT",
     "QUORUM_SPEC_SCHEMA",
     "RISK_FLOORS",
     "ROOT_REQUIRED_RISKS",
@@ -720,6 +747,17 @@ __all__ = [
     "ReviewerConfigError",
     "ReviewersConfig",
     "ReviewerSpec",
+    "RUNNER_LOCATION_GITHUB_ACTIONS",
+    "RUNNER_LOCATION_LOCAL",
+    "ReviewerProviderError",
+    "ReviewerProviderPreset",
+    "WORKBUDDY_API_KEY_RUNTIME_ENV",
+    "WORKBUDDY_API_KEY_SECRET",
+    "analyze_reviewer_seats",
+    "get_provider",
     "load_reviewer_config",
     "load_reviewers_config",
+    "normalize_seat_provider_config",
+    "provider_presets",
+    "public_provider_presets",
 ]

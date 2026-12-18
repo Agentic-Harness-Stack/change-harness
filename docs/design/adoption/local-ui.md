@@ -153,8 +153,9 @@ ch protection status [--json]
 | POST | `/api/v1/repos/{id}/actions/scaffold` | 预览/写入本地脚手架 |
 | POST | `/api/v1/repos/{id}/actions/ci-binding` | 预览/确认非 secret CI 绑定（仅本地状态，不改仓库/不启用保护） |
 | POST | `/api/v1/repos/{id}/actions/reviewer-keygen` | 为单个本地 reviewer 席位生成 ECDSA P-256 密钥：请求仅 `seat`/`replace`；私钥只写入本机 SecretStore（0600），响应仅 `public_key`/`key_id`/`status`；已有公钥/本机密钥须 `replace:true`；无 OpenSSL 等失败关闭返回中文错误；不写仓库 |
-| GET | `/api/v1/repos/{id}/identity/environment` | 只读不透明 admission 环境/密钥同步状态（无 secret 值） |
-| POST | `/api/v1/repos/{id}/identity/environment/sync` | 预览/确认 admission 环境与映射密钥同步（`preview_token` 绑定，不使用浏览器 token/secret 值） |
+| POST | `/api/v1/repos/{id}/actions/provider-credentials` | 仅接收 `provider` 与 `api_key`，把 Kilo Cloud / WorkBuddy personal API key 写入本机 SecretStore（稳定引用名），响应仅返回 provider、GitHub secret 名、runtime env 名与引用，绝不返回或记录 key 值；未知 provider/字段失败关闭 |
+| GET | `/api/v1/repos/{id}/identity/environment` | 只读不透明 admission 环境/密钥同步状态（无 secret 值）；含 reviewer plan 要求的 provider/reviewer 密钥映射与 `CODEBUDDY_INTERNET_ENVIRONMENT` 变量名 |
+| POST | `/api/v1/repos/{id}/identity/environment/sync` | 预览/确认 admission 环境与映射密钥/变量同步（`preview_token` 绑定，不使用浏览器 token/secret 值）；保留原 10 个 secret 流程并按 reviewer provider/runner 合同增量映射 |
 | POST | `/api/v1/workspace/repos` | 添加仓库：接受 `source` URL 或绝对路径；URL 由本机 clone |
 | POST | `/api/v1/workspace/active` | 切换 active repo |
 
@@ -183,8 +184,19 @@ ch protection status [--json]
   Raw-model API（base URL+model+key，非 Agent 框架，非默认）；`runner_location=remote` 的席位
   隐藏本机 keygen，使用非 secret 邀请/加入流程由远端生成并仅返回 `.pub` 公钥。高级
   vendor/model_family/framework/context/signing 由 Provider 预设派生或折叠，不强制用户填写。
+  后端 provider/runner 合同（`change_harness.hosts.reviewer_providers`）默认 cloud/HTTP 与
+  `workbuddy-code-cli`/`kilo-cloud` 为 `runner_location=github-actions`，`local-agent` 保持
+  `local`；`workbuddy-code-cli` 为个人 Code CLI 路径，只要求个人 API key（`ck_...`），不要求也不
+  接受 Enterprise ID/Agent ID/Session ID；`workbuddy-managed-agent` 作为独立可选适配器仅在
+  自身 provider 下要求这些字段。`/config` 与 setup `plan_defaults` 暴露 provider presets。
+- Environment sync 在原 10 个 admission secret 之外，按已写入的 `.change-harness/reviewer-plan.json`
+  增量映射 `CHANGE_HARNESS_KILO_API_KEY`、`CHANGE_HARNESS_WORKBUDDY_API_KEY` 与每个
+  `github-actions` 席位的 `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY`，并为 WorkBuddy Code CLI
+  写入非 secret 变量 `CODEBUDDY_INTERNET_ENVIRONMENT=internal`；缺失 API 凭据或 reviewer 密钥
+  作为 blocker 报告且不编造值。preview/confirm/idempotency 与旧 10-secret 流程保持兼容；响应、
+  日志、审计记录与仓库计划均不含 secret 值。
   剩余设计假设：供应商标识/凭据的本机安全输入/keyring 流程与 raw-model endpoint/model 字段
-  尚未进入 plan schema。
+  尚未完全进入前端 plan schema；本切片仅提供后端凭据存入口与合同。
 - 状态/仓库视图默认不联网；仅 GitHub Manifest loopback 回调以及显式注入只读
   `ci_transport`/`ci_token_provider` 时的 CI check-run 观测访问 GitHub API（测试用离线
   fake）；私钥等只进本地 `SecretStore` 引用（当前为 0600 文件 fallback，未接
@@ -219,6 +231,11 @@ ch protection status [--json]
   无写入、确认、缺失 auth/repo/branch/identity/secret、命令失败、无 secret 泄露与幂等重跑；
   `tests/unit/hosts/test_environment_secret_sync.py` 与
   `tests/unit/hosts/test_github_admin_transport.py` 覆盖 domain 与 `gh` transport。
+- `tests/integration/ui/test_ui_environment_sync_github_actions.py`、
+  `tests/unit/hosts/test_environment_secret_sync_github_actions.py` 与
+  `tests/unit/review/test_reviewer_providers.py`：最小 WorkBuddy CLI/Kilo Cloud 配置、provider/
+  runner 兼容性、secret 名称到 runtime env 映射、缺失/重复 blocker、provider credential 入口、
+  无 secret 泄露、旧 10-secret 流程与 legacy Managed Agent 行为。
 - `tests/integration/ui/test_local_ui_ci_binding_ui.py` 与
   `tests/integration/ui/test_local_ui_environment_sync_ui.py`：前端契约守卫（候选/观测
   分离、中文 auth/错误、预览令牌、环境同步状态、无 secret 输入/泄露、无虚假保护声明）。

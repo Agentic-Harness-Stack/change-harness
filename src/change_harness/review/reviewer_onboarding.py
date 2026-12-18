@@ -33,6 +33,12 @@ from typing import Any, NoReturn
 
 from .. import resources
 from ..hosts import consumer_config
+from ..hosts.reviewer_providers import (
+    ReviewerProviderError,
+    normalize_seat_provider_config,
+    normalized_provider_fields,
+    provider_plan_defaults,
+)
 from . import review_policy
 from .reviewer_config import INDEPENDENCE_DIMENSIONS
 
@@ -868,6 +874,7 @@ def _plan_secret_scan(value: Any, path: str = "plan") -> None:
             or "AKIA" in upper
             or "XOXB-" in upper
             or "XOXP-" in upper
+            or re.search(r"\b(?:sk|ck)_[A-Za-z0-9_-]{8,}", value) is not None
         ):
             _fail(f"{path} must not contain secret material")
 
@@ -915,8 +922,26 @@ def build_reviewer_plan(document: Mapping[str, Any]) -> dict[str, Any]:
         if seat in seen_seats:
             _fail(f"reviewer plan contains duplicate seat {seat}")
         seen_seats.add(seat)
-        execution = _required_text(raw.get("execution"), f"{label}.execution")
-        signing = _required_text(raw.get("signing"), f"{label}.signing")
+        try:
+            provider_config = normalize_seat_provider_config(raw, label=label)
+        except ReviewerProviderError as exc:
+            _fail(str(exc))
+        defaults = (
+            provider_plan_defaults(provider_config, seat=seat)
+            if provider_config is not None
+            else {}
+        )
+
+        def field_value(name: str) -> object:
+            value = raw.get(name)
+            if value is None or (
+                isinstance(value, str) and not value.strip()
+            ) and name in defaults:
+                return defaults.get(name)
+            return value
+
+        execution = _required_text(field_value("execution"), f"{label}.execution")
+        signing = _required_text(field_value("signing"), f"{label}.signing")
         if execution not in PLAN_EXECUTION:
             _fail(
                 f"{label}.execution must be one of: " + ", ".join(PLAN_EXECUTION)
@@ -927,26 +952,32 @@ def build_reviewer_plan(document: Mapping[str, Any]) -> dict[str, Any]:
             _fail(
                 f"{label}.signing=advisory requires a human or pre-signed execution"
             )
-        agent = _agent_name(raw.get("agent"))
+        agent = _agent_name(field_value("agent"))
         if agent in seen_agents:
             _fail(f"reviewer plan contains duplicate agent {agent}")
         seen_agents.add(agent)
-        principal = _plan_field(raw, "principal", label)
+        principal = _required_text(field_value("principal"), f"{label}.principal")
         if principal in seen_principals:
             _fail(f"reviewer plan contains duplicate principal {principal}")
         seen_principals.add(principal)
         item = {
             "seat": seat,
-            "owner": _plan_field(raw, "owner", label),
+            "owner": _required_text(field_value("owner"), f"{label}.owner"),
             "agent": agent,
             "principal": principal,
-            "vendor": _plan_field(raw, "vendor", label),
-            "model_family": _plan_field(raw, "model_family", label),
-            "framework": _plan_field(raw, "framework", label),
-            "context": _plan_field(raw, "context", label),
+            "vendor": _required_text(field_value("vendor"), f"{label}.vendor"),
+            "model_family": _required_text(
+                field_value("model_family"), f"{label}.model_family"
+            ),
+            "framework": _required_text(
+                field_value("framework"), f"{label}.framework"
+            ),
+            "context": _required_text(field_value("context"), f"{label}.context"),
             "execution": execution,
             "signing": signing,
         }
+        if provider_config is not None:
+            item.update(normalized_provider_fields(provider_config))
         for dimension in INDEPENDENCE_DIMENSIONS:
             value = item.get(dimension)
             if isinstance(value, str) and value:

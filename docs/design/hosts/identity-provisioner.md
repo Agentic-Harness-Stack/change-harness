@@ -142,15 +142,20 @@ so every operation returns an unsupported blocker instead of a fake flow.
 ## Admission environment secret sync
 
 `change_harness.hosts.environment_sync` owns the host-neutral preview/confirm
-state machine for the `admission` environment and the ten
-`CHANGE_HARNESS_*` environment secrets. Host access is behind the
+state machine for the `admission` environment and the legacy ten
+`CHANGE_HARNESS_*` environment secrets, plus optional minimal GitHub Actions
+provider/reviewer secrets and non-secret variables derived from
+`.change-harness/reviewer-plan.json` through
+`change_harness.hosts.reviewer_providers`. Host access is behind the
 `EnvironmentAdminTransport` protocol. The local production implementation,
 `GhCliGitHubAdminTransport`, uses an already-authorized local `gh` login:
 `gh auth status` checks authentication, `gh api -i --input -` sends non-secret
-environment/branch-policy payloads on stdin, and `gh secret set NAME --env
-admission --repo OWNER/REPO` receives the secret value on stdin. It never calls
-`gh auth token`, reads or returns a token, puts a secret value in `argv`, or
-echoes subprocess output. Errors contain only fixed text and HTTP statuses.
+environment/branch-policy payloads on stdin, `gh secret set NAME --env
+admission --repo OWNER/REPO` receives the secret value on stdin, and
+`gh variable set NAME --env admission --repo OWNER/REPO` receives the
+non-secret variable value on stdin. It never calls `gh auth token`, reads or
+returns a token, puts a secret value in `argv`, or echoes subprocess output.
+Errors contain only fixed text and HTTP statuses.
 
 The local console API is backend/domain only; no frontend asset changed:
 
@@ -180,20 +185,36 @@ Secret mapping is exact and never invented:
 | `CHANGE_HARNESS_APP_ID`, `CHANGE_HARNESS_INSTALLATION_ID`, `CHANGE_HARNESS_MERGER_APP_ID`, `CHANGE_HARNESS_MERGER_INSTALLATION_ID` | Non-placeholder `root/apps.yaml`, checked against persisted local identity records when present. |
 | `CHANGE_HARNESS_APP_PRIVATE_KEY`, `CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY` | Local `SecretStore` refs from the identity record, or canonical `github/<role>/<app_id>/private-key` refs. |
 | `CHANGE_HARNESS_EVIDENCE_KEY`, `CHANGE_HARNESS_EVIDENCE_PASSWORD`, `CHANGE_HARNESS_PERMIT_KEY`, `CHANGE_HARNESS_PERMIT_PASSWORD` | Local `SecretStore` refs (`change-harness/admission/evidence-key`, `evidence-password`, `permit-key`, `permit-password`) when present; otherwise reported in `missing_secrets`. |
+| `CHANGE_HARNESS_KILO_API_KEY` (only when a `kilo-cloud` GitHub Actions seat is configured) | Local `SecretStore` ref `change-harness/provider/kilo-api-key` (or injected provider reference override); workflow runtime env `KILO_API_KEY`. |
+| `CHANGE_HARNESS_WORKBUDDY_API_KEY` (only when a `workbuddy-code-cli` GitHub Actions seat is configured) | Local `SecretStore` ref `change-harness/provider/workbuddy-api-key` (WorkBuddy personal `ck_...`); workflow runtime env `CODEBUDDY_API_KEY`. |
+| `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY` (one per `runner_location=github-actions` seat) | Local reviewer key ref `reviewer/<repo_id>/<seat>/private-key`; `<SEAT>` is uppercase with non-alphanumerics replaced by `_`. Missing keys are blockers. |
+| Variable `CODEBUDDY_INTERNET_ENVIRONMENT=internal` (for `workbuddy-code-cli` GitHub Actions seats) | Non-secret provider-preset region variable; written to the same environment through `set_environment_variable`; included in preview/status/audit without any secret value. |
 
 Responses carry only names, sources, availability, safe reasons, actions, and a
 plan digest over non-secret fields. Secret values remain in memory between the
 local secret store read and the transport write; previews, errors, logs, reprs,
 `root/apps.yaml`, and the non-secret `environment-sync-*.json` audit record
 under the state directory never contain values. Required App secrets (the six
-App values) must be available before confirm writes anything. Missing or
+App values), selected provider API credentials, and GitHub Actions reviewer
+private keys must be available before confirm writes anything; missing groups
+are reported as explicit blockers without inventing values. Missing or
 placeholder signing secrets are skipped and reported; confirmation then returns
 `status: partial`, `complete: false`, and the remaining names rather than
-inventing values. Re-running with the same state converges idempotently:
+inventing values. Reviewer plans without provider/runner fields keep the exact
+legacy ten-secret mapping. Re-running with the same state converges idempotently:
 environment/branch writes disappear when already correct and all available
-secrets are re-set through GitHub's idempotent set operation because secret
-values cannot be read back. `protected`, `verified`, and `protection_claimed`
-are always `false`; only `ch protection refresh` can verify protection.
+secrets/variables are re-set through GitHub's idempotent set operation because
+secret values cannot be read back. `protected`, `verified`, and
+`protection_claimed` are always `false`; only `ch protection refresh` can verify
+protection.
+
+Provider credentials are stored only through the local SecretStore (the
+`POST /api/v1/repos/{repo_id}/actions/provider-credentials` backend action
+accepts `provider` and `api_key` and returns only provider, GitHub secret name,
+runtime env name, and reference). The plan schema rejects API-key values and
+`ck_`/`sk_`-like material; Enterprise/Agent/Session provider fields are required
+only for the optional `workbuddy-managed-agent` provider and are rejected for
+`workbuddy-code-cli`.
 
 ## Limits
 

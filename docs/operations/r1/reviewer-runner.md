@@ -108,6 +108,67 @@ For a local/self-hosted runner seat, the card offers **“生成本机 reviewer 
   tokens in the plan form. Credential secure input/keyring and raw-model
   endpoint/model persistence remain follow-up adapter work outside this slice.
 
+## Minimal personal GitHub Actions deployment contract
+
+For PPTForge-style personal/local setup, the reviewer provider and runner
+contract is intentionally small:
+
+- Provider `kilo-cloud` is a cloud HTTP reviewer (`http-json`). It defaults to
+  `runner_location=github-actions` and needs only the Kilo API key.
+- Provider `workbuddy-code-cli` is the personal WorkBuddy Code CLI (headless
+  command adapter). It defaults to `runner_location=github-actions` and needs
+  only the WorkBuddy personal API key (`ck_...`). It does **not** require or
+  accept Enterprise ID, Agent ID, Session ID, or workspace fields.
+- Provider `workbuddy-managed-agent` remains a separate optional Managed Agent
+  adapter. Only this provider requires `enterprise_id`, `agent_id`, and
+  `session_id` (`workspace_id` optional); legacy plans using it keep working.
+- `local-agent` and its local agent templates remain
+  `runner_location=local`; cloud/HTTP providers default to `github-actions`
+  (an explicit `local` override is allowed where compatible).
+- Legacy reviewer plans without provider/runner fields keep their existing
+  behavior and the existing ten-secret environment sync flow.
+
+The backend provider presets are exposed through `/api/v1/repos/{id}/config`
+and setup `plan_defaults.reviewer_providers`; plan fields are secret-free and
+may include per-seat `provider`, `runner_location`, and provider fields
+(`enterprise_id`, `agent_id`, `session_id`, `workspace_id`,
+`internet_environment`, or the same fields under `provider_config`). When a
+provider is selected, non-secret metadata such as agent/vendor/model_family/
+framework/context/execution/signing is derived from the preset if omitted.
+
+### GitHub Actions environment secret and variable contract
+
+Environment sync (`POST /api/v1/repos/{id}/identity/environment/sync`) previews
+and confirms the legacy ten admission secrets plus the minimal extra items
+required by the reviewer plan. Values are read only from the local
+`SecretStore`, written over stdin by the `gh` transport, and never returned in
+responses, logs, preview documents, plans, audit records, or repository files:
+
+| GitHub Actions environment secret/variable | Local SecretStore reference | Workflow runtime mapping |
+|---|---|---|
+| `CHANGE_HARNESS_KILO_API_KEY` | `change-harness/provider/kilo-api-key` | `KILO_API_KEY` |
+| `CHANGE_HARNESS_WORKBUDDY_API_KEY` | `change-harness/provider/workbuddy-api-key` | `CODEBUDDY_API_KEY` |
+| `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY` (per `github-actions` seat) | `reviewer/<repo_id>/<seat>/private-key` | same secret env name for that seat |
+| Variable `CODEBUDDY_INTERNET_ENVIRONMENT` (`internal`) | provider preset (`workbuddy-code-cli`), non-secret | `CODEBUDDY_INTERNET_ENVIRONMENT=internal` |
+
+The workflow contract consumes the secrets by their
+`CHANGE_HARNESS_*` names and maps the two personal API credentials to the
+runtime environment variable names `KILO_API_KEY` and `CODEBUDDY_API_KEY`; the
+region variable is `CODEBUDDY_INTERNET_ENVIRONMENT=internal` (non-secret).
+Reviewer keys are mapped to `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY` where
+`<SEAT>` is the uppercase seat name with non-alphanumeric characters replaced
+by `_`. The local backend credential endpoint
+`POST /api/v1/repos/{id}/actions/provider-credentials` accepts only
+`provider` and `api_key`, stores the key in the local SecretStore, and returns
+no secret value.
+
+Preview is read-only and reports missing provider API credentials and reviewer
+keys as blockers; confirmation refuses until they are available, never invents
+fake secrets, remains bound to the preview digest, and is idempotent on rerun
+(environment/branch policy writes disappear when unchanged; available secrets
+are re-set through the idempotent GitHub operation). Legacy plans with no
+provider/runner fields still map exactly the original ten secrets.
+
 ## Generate a key pair outside the repository
 
 `--generate-key` takes a prefix, not a `.pub` path:

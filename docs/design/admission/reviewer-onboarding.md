@@ -285,6 +285,51 @@ users. The local console never asks for or returns private key material. A seat
 that already has a public key requires an explicit replace/rotation confirmation
 before keygen will overwrite anything.
 
+### 5.2.1 Minimal GitHub Actions deployment contract
+
+The backend reviewer provider contract (`change_harness.hosts.reviewer_providers`)
+keeps provider identity separate from runner placement:
+
+- `local-agent` (and local CLI templates such as `local-agent-kilo-cli`,
+  `local-agent-openclaw`, `local-agent-hermes`) remains `runner_location=local`;
+  an explicit `github-actions` location is rejected for local-agent providers.
+- Cloud/HTTP and cloud-CLI providers default to
+  `runner_location=github-actions`; `local` remains an explicit override where
+  allowed. `kilo-cloud` is the HTTP Kilo Cloud provider; `workbuddy-code-cli` is
+  the personal WorkBuddy Code CLI (headless command) adapter.
+- `workbuddy-code-cli` is personal: it requires only the WorkBuddy personal API
+  key (`ck_...`, stored locally, never in the plan) and accepts no Enterprise
+  ID, Agent ID, Session ID, or workspace fields. Its provider preset declares
+  the non-secret GitHub environment variable
+  `CODEBUDDY_INTERNET_ENVIRONMENT=internal`.
+- `workbuddy-managed-agent` remains an optional separate Managed Agent adapter.
+  Its required provider fields (`enterprise_id`, `agent_id`, `session_id`, with
+  optional `workspace_id`) are enforced only for that provider; other providers,
+  including the WorkBuddy personal CLI, reject those fields.
+
+Per-seat reviewer plans may carry `provider`, `runner_location`, and the
+provider-specific fields (flat or under `provider_config`); when a provider is
+present and metadata is omitted, the backend derives non-secret owner/agent/
+principal/vendor/model_family/framework/context/execution/signing defaults from
+the provider preset. A legacy plan without provider fields is unchanged. Plan
+files, responses, logs, and errors stay secret-free; values matching `ck_`/`sk_`
+or secret field names are rejected.
+
+Environment sync uses the same contract for GitHub Actions seats:
+
+| GitHub environment secret/variable | Source / runtime contract |
+|---|---|
+| `CHANGE_HARNESS_KILO_API_KEY` | Local SecretStore ref `change-harness/provider/kilo-api-key`; workflow maps it to runtime `KILO_API_KEY`. |
+| `CHANGE_HARNESS_WORKBUDDY_API_KEY` | Local SecretStore ref `change-harness/provider/workbuddy-api-key` (WorkBuddy personal `ck_...`); workflow maps it to runtime `CODEBUDDY_API_KEY`. |
+| `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY` | Local reviewer key ref `reviewer/<repo_id>/<seat>/private-key` for each `github-actions` seat; `<SEAT>` is uppercased with non-alphanumerics mapped to `_`. |
+| `CODEBUDDY_INTERNET_ENVIRONMENT=internal` | Non-secret GitHub environment variable emitted for `workbuddy-code-cli` GitHub Actions seats. |
+
+The existing ten admission secrets remain the legacy base mapping; provider and
+reviewer secrets are added only when the reviewer plan declares matching
+providers or `github-actions` seats. Missing provider credentials or reviewer
+keys are explicit blockers with no fake values; preview/confirm/idempotency and
+existing ten-secret behavior are preserved.
+
 ### 5.3 Runtime adapter
 
 The user chooses one execution shape. The adapter is a contract; the reviewer
