@@ -210,6 +210,9 @@ The preview is a design aid, not a manifest. It must not be copied into
 - `src/change_harness/root/c0_manifest.py` validates the target schema,
   threshold >=2, kernel/merge/oracle binding, path hashes and signature via an
   injected verifier; file loading is fail-closed on missing/invalid JSON.
+- `src/change_harness/root/c0_lock.py` provides read-only dual-lock validation
+  (legacy when root/c0.lock is absent; split mode validates the C0 manifest and
+  rejects R2 overlap).
 - No root-signed C0-C manifest, `root/c0.lock`, R2 lock or live wiring exists.
 - Unit tests cover valid/path hash/missing/threshold/signature/kernel failures.
 
