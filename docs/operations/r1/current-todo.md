@@ -1,6 +1,6 @@
 # R1 current status and TODO
 
-Status: **working snapshot**, 2026-12-17 (synced after #1061). This is a coordination checklist, not
+Status: **working snapshot**, 2026-12-18 (synced after #1108/#1110). This is a coordination checklist, not
 an authorization, root ceremony, or live-enforcement claim.
 
 Related: [R1 plan](../root/r1-design-partner-plan.md),
@@ -51,15 +51,15 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 
 | Gate | Status |
 |---|---|
-| C0Approval v2 target branch + two-seat/root route + binding | **partial**: #1001/#1039/#1037/#1045 merged; no shipped policy enables it |
-| C0-Critical manifest validator | **done**: #1061/#1078 merged; manifest is not root-signed/live |
+| C0Approval v2 target branch + two-seat/root route + binding | **partial**: #1001/#1039/#1037/#1045 merged; verified independent C0 seat added #1110; no shipped policy enables it |
+| C0-Critical manifest validator | **done**: #1061/#1078 merged; read-only dual-lock #1103; manifest is not root-signed/live |
 | standing C0 grant authority | **done**: C0/C0-scoped grants rejected by load/authority/admission; grants are R3-only |
 | remove `c0_delegation` / old root-only approval path | **done**: policy load rejects `c0_delegation`; verifier legacy branch removed |
 | nonce replay store for C0 approval | durable file-backed `FileNonceStore` merged in #1045; production policy activation pending |
-| persistent lease/fencing + takeover/reconcile | pending |
+| persistent lease/fencing + takeover/reconcile | **primitive landed**: #1108 LeaseStore; merger/ledger wiring pending |
 | isolated test result channel + base-controlled test/config inputs | partial; D-15 remains |
 | root-pinned ledger key + default event signing | pending |
-| Decision/LandingReceipt DSSE wiring | pending |
+| Decision/LandingReceipt DSSE wiring | **primitive landed**: #1096 module; permit/ledger/gate wiring pending |
 | R1 routing + candidate-tree permit | pending |
 | root-signed seat registry (R1 + C0 seats) | pending |
 | independent security/distributed review gate | pending or explicit root defer |
