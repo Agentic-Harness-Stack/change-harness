@@ -147,6 +147,7 @@ def _permit_document(
     effective_verification_digest: str,
     effective_artifact_digest: str,
     candidate_tree_sha: str | None,
+    decision_receipt_digest: str | None,
 ) -> dict[str, Any]:
     permit = {
         "schema": (
@@ -192,6 +193,8 @@ def _permit_document(
     }
     if candidate_tree_sha is not None:
         permit["candidate_tree_sha"] = candidate_tree_sha
+    if decision_receipt_digest is not None:
+        permit["decision_receipt_digest"] = decision_receipt_digest
     return permit
 
 
@@ -327,6 +330,8 @@ def build_permit(
     audit_required: bool = False,
     candidate_tree_sha: str | None = None,
     require_candidate_tree: bool = False,
+    decision_receipt_digest: str | None = None,
+    require_decision_receipt: bool = False,
 ) -> dict[str, Any]:
     candidate = (
         _tree_sha(candidate_tree_sha, "candidate_tree_sha")
@@ -335,6 +340,12 @@ def build_permit(
     )
     if candidate is None and require_candidate_tree:
         raise ValueError("candidate_tree_sha is required for this permit")
+    if decision_receipt_digest is None and require_decision_receipt:
+        raise ValueError("decision_receipt_digest is required for this permit")
+    if decision_receipt_digest is not None:
+        decision_receipt_digest = _sha256(
+            decision_receipt_digest, "decision_receipt_digest"
+        )
     current, expires = _ttl_context(now, ttl_seconds, max_ttl_seconds)
     subject, policy, change_id, risk_class = _bundle_context(bundle)
     effective_app_id, effective_installation_id = _audit_identity(
@@ -387,6 +398,7 @@ def build_permit(
         effective_verification_digest=effective_verification_digest,
         effective_artifact_digest=effective_artifact_digest,
         candidate_tree_sha=candidate,
+        decision_receipt_digest=decision_receipt_digest,
     )
     _attach_admission(
         permit,
