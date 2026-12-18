@@ -97,7 +97,7 @@ class DetectionCardAssetContractTests(unittest.TestCase):
         self.assertIn("verificationConfigCard(document)", card)
         self.assertIn("!setupReadOnly", self.script)
         self.assertIn(
-            "verificationConfigCard(setupVerificationDocument(document))",
+            "verificationConfigCard(setupVerificationDocument(document), { compact: true })",
             self.script,
         )
         self.assertIn("function setupVerificationDocument", self.script)
