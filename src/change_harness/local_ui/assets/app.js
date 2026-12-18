@@ -9862,7 +9862,9 @@
           )
         : null;
 
-    const setupReadOnly = document.classification === "self-hosted";
+    const setupReadOnly =
+      ["self-hosted", "maintainer"].includes(String(document.classification || "")) ||
+      String(protection.display_state || protection.state || "") === "self-hosted";
     const stepPanel = el(
       "section",
       { class: "panel step-panel active", id: bodyId },
@@ -9903,22 +9905,22 @@
             ciBindingCard(state.ciBindingByRepo[repo.repo_id] || null, document)
           )
         : null,
-      selected.id === "identity"
-        ? setupReadOnly
-          ? el(
-              "div",
-              { class: "callout" },
-              el("strong", { text: "维护者实例只读" }),
-              " 本实例不执行消费者接入；身份创建、环境同步、CI 绑定和配置修复在维护者实例上不可用。"
-            )
-          : identityWizard(document)
-        : el(
+      setupReadOnly
+        ? el(
             "div",
-            { class: "task-list" },
-            ...array(selected.tasks).map((task) =>
-              renderTask(task, repo.repo_id, Boolean(nextScaffoldTask))
-            )
-          ),
+            { class: "callout" },
+            el("strong", { text: "维护者实例只读" }),
+            " 本实例不执行消费者接入；身份创建、环境同步、CI 绑定和配置修复在维护者实例上不可用。"
+          )
+        : selected.id === "identity"
+          ? identityWizard(document)
+          : el(
+              "div",
+              { class: "task-list" },
+              ...array(selected.tasks).map((task) =>
+                renderTask(task, repo.repo_id, Boolean(nextScaffoldTask))
+              )
+            ),
       setupReadOnly
         ? null
         : el(

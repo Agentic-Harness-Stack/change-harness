@@ -65,6 +65,15 @@ def prepare_checkout(root: Path, scenario: str) -> str:
     git(root, "init", "-q")
     git(root, "config", "user.email", "ui-browser@example.test")
     git(root, "config", "user.name", "UI Browser Fixture")
+    if scenario == "self-hosted":
+        write(
+            root / "root" / "self-hosted.json",
+            '{"schema": "change-harness/self-hosted-root/v0.1"}\n',
+        )
+        git(root, "add", ".")
+        git(root, "commit", "-qm", "self-hosted instance fixture")
+        git(root, "branch", "-m", "main")
+        return "acme/demo"
     if scenario == "configured":
         write(root / "change-harness.yaml", CONFIG)
         write(
@@ -224,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--scenario",
-        choices=("configured", "empty", "pptforge-placeholder"),
+        choices=("configured", "empty", "pptforge-placeholder", "self-hosted"),
         default="configured",
     )
     args = parser.parse_args(argv)
