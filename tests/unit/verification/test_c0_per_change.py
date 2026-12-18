@@ -8,7 +8,11 @@ import unittest
 from change_harness.policy import load_policy
 from change_harness.root.c0_approval import C0Proof, InMemoryNonceStore
 from change_harness.verification import root_approval
-from change_harness.verification.verify import _c0_per_change_errors, digest
+from change_harness.verification.verify import (
+    _c0_approval_errors,
+    _c0_per_change_errors,
+    digest,
+)
 
 REPO = Path(__file__).resolve().parents[3]
 CHANGED = ["src/change_harness/root/c0_approval.py"]
@@ -315,6 +319,30 @@ class C0PerChangeTests(unittest.TestCase):
         bundle["seat_registry"] = registry
         errors = self._run(policy=policy, payload=payload, bundle=bundle)
         self.assertFalse(any("seat_registry" in error for error in errors), errors)
+
+    def test_root_only_approval_cannot_satisfy_c0_approval_policy(self) -> None:
+        policy = _policy()
+        errors = _c0_approval_errors(
+            {},
+            {},
+            now=datetime.now(timezone.utc),
+            root_approval={},
+            root_approval_bundle={},
+            root_cosign_verifier=None,
+            root_key_id="root-key",
+            root_approval_paths=CHANGED,
+            base_tree=None,
+            root_approval_schema={},
+            root_approval_policy=policy,
+            root_approval_classify=None,
+            root_approval_schema_path=None,
+            root_approval_policy_path=None,
+            root_approval_epoch=1,
+        )
+        self.assertTrue(
+            any("root-only approval is not sufficient" in error for error in errors),
+            errors,
+        )
 
 
 if __name__ == "__main__":

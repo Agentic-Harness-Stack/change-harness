@@ -1766,6 +1766,12 @@ def _c0_approval_errors(
     if reasons or schema is None or base_policy is None:
         return [C0_APPROVAL_ERROR, *reasons]
 
+    if "c0_approval" in base_policy:
+        return [
+            C0_APPROVAL_ERROR,
+            "policy enables per-change C0Approval; root-only approval is not sufficient",
+        ]
+
     classify = root_approval_classify or approval_module.default_classifier(base_policy)
     target = {
         "repo": permit.get("repo"),
