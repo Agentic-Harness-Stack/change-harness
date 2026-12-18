@@ -30,6 +30,7 @@ SUITE_ORDER = ("root", "service", "node", "hidden")
 SKIP_PROFILES: dict[str, dict[str, int]] = {
     "local": {"root": ROOT_SKIPS, "service": SERVICE_SKIPS},
     "ci": {"root": ROOT_SKIPS, "service": 0},
+    "acceptance": {"root": 14, "service": 2},
 }
 DEFAULT_SKIP_PROFILE = "local"
 SKIP_SUITE_NAMES = ("root", "service")
@@ -377,7 +378,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--skip-profile",
         choices=tuple(SKIP_PROFILES),
         default=DEFAULT_SKIP_PROFILE,
-        help="expected-skip profile; local expects root=4/service=1, ci root=4/service=0",
+        help="expected-skip profile: local root=4/service=1, ci root=4/service=0, acceptance root=14/service=2",
     )
     parser.add_argument(
         "--expected-skips",
