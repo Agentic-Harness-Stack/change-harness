@@ -9617,7 +9617,7 @@
         { class: "callout", attrs: { role: "note" } },
         el("strong", { text: "本页不接收私钥；云 API key 通过密码字段提交到本机凭据存储，不写入计划或仓库。" }),
         " 也不会声称保护或 R2 已完成。",
-        " App 权限由角色配置固定：adjudicator（准入 App）只写 verdict 检查，merger（合并 App）可写内容并合并但没有 checks:write（检查写入）权限；两者使用独立的 secret 引用（只保存名称，不保存密钥值）。"
+        " adjudicator（准入 App）只写 verdict；merger（合并 App）可写内容并合并，但没有 checks:write（检查写入）；两者使用独立的 secret 引用（只保存名称，不保存密钥值）。"
       ),
       el(
         "section",
@@ -9628,7 +9628,7 @@
           el("h3", { id: "identity-create-heading", text: "先创建两个独立身份" }),
           el("p", {
             class: "muted small",
-            text: "adjudicator（准入 App）与 merger（合并 App）使用各自的主操作、权限配置和 secret 引用，不能复用同一个身份。",
+            text: "两个 App 必须使用独立的主操作、权限配置与 secret 引用。",
           })
         ),
         el(
