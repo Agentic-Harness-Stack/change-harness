@@ -52,9 +52,10 @@ integrity, not authority.
 The trusted CLI/evidence closure is not closed. `evidence/__init__.py`
 eagerly imports `evidence.intoto` and `evidence.junit`; all three are R2 and
 outside the pin set. `scripts/check_admission_inputs.py` reaches an unpinned
-review/hosts closure. A new root `setup.py` or `src/sitecustomize.py` would be
-R2 and execute in the trusted install/test path; `conftest.py`, `.pth`, pytest
-configuration, and dependency lockfiles are R2 and outside the pin patterns.
+review/hosts closure. Startup hooks and test configuration (root `setup.py`,
+`setup.cfg`, `conftest.py`, `.pth`, `sitecustomize`/`usercustomize`,
+`pytest.ini`, `tox.ini`, `pyproject.toml`) are now classified C0 in the
+self-policy, but dependency lockfiles remain R2 and outside the pin patterns.
 Ceremony `.mjs` files are in `GATE_UNPINNED_DEV`, while the `.ps1` files remain
 unpinned. The closure test misses parent package initializers and
 `from X import Y` aliases. The required PR check runs the PR's own checker; the
