@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import unittest
 
 from change_harness.verification.receipts import (
@@ -9,10 +10,13 @@ from change_harness.verification.receipts import (
     ReceiptError,
     build_decision_envelope,
     build_landing_envelope,
+    envelope_digest,
     payload_digest,
     validate_decision_payload,
     validate_landing_payload,
+    verify_decision_receipt,
     verify_envelope,
+    verify_landing_receipt,
 )
 
 D = "sha256:" + "a" * 64
@@ -121,6 +125,88 @@ class ReceiptTests(unittest.TestCase):
     def test_digest_is_deterministic(self) -> None:
         self.assertEqual(payload_digest(decision()), payload_digest(decision()))
         self.assertNotEqual(payload_digest(decision()), payload_digest(landing()))
+
+
+class ReceiptBindingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        from change_harness.evidence.canonical import digest
+        from change_harness.verification.lease import landing_object_id_from_permit
+
+        self.decision_envelope = build_decision_envelope(decision(), signer)
+        self.permit = {
+            "permit_id": "permit-1",
+            "schema": "change-harness/merge-permit/v0.2",
+            "repo": "org/repo",
+            "base_sha": "1" * 40,
+            "head_sha": "2" * 40,
+            "head_tree_sha": "3" * 40,
+            "candidate_tree_sha": "c" * 40,
+            "result_tree_sha": "c" * 40,
+            "policy_digest": "sha256:" + "4" * 64,
+            "evidence_bundle_digest": "sha256:" + "5" * 64,
+            "risk_class": "R1",
+            "decision_receipt_digest": envelope_digest(self.decision_envelope),
+        }
+        self.object_id = landing_object_id_from_permit(self.permit)
+        self.permit_digest = digest(self.permit)
+
+    def test_decision_receipt_binds_to_permit_and_rejects_replay(self) -> None:
+        payload = verify_decision_receipt(
+            self.decision_envelope, verifier, permit=self.permit
+        )
+        self.assertEqual(payload["verdict"], "ALLOW")
+        class Store:
+            def __init__(self) -> None:
+                self.used = set()
+            def consume(self, nonce: str) -> bool:
+                if nonce in self.used:
+                    return False
+                self.used.add(nonce)
+                return True
+        store = Store()
+        verify_decision_receipt(
+            self.decision_envelope, verifier, permit=self.permit, nonce_store=store
+        )
+        with self.assertRaises(ReceiptError):
+            verify_decision_receipt(
+                self.decision_envelope, verifier, permit=self.permit, nonce_store=store
+            )
+        bad = dict(self.permit)
+        bad["decision_receipt_digest"] = D
+        with self.assertRaises(ReceiptError):
+            verify_decision_receipt(self.decision_envelope, verifier, permit=bad)
+        denied = decision()
+        denied["verdict"] = "DENY"
+        with self.assertRaises(ReceiptError):
+            verify_decision_receipt(
+                build_decision_envelope(denied, signer), verifier, permit=self.permit
+            )
+
+    def test_landing_receipt_binds_permit_and_tree(self) -> None:
+        payload = landing()
+        payload["permit_digest"] = self.permit_digest
+        payload["landing_object_id"] = self.object_id
+        payload["landed_tree"] = "c" * 40
+        payload["decision_receipt_digest"] = self.permit["decision_receipt_digest"]
+        envelope = build_landing_envelope(payload, signer)
+        verified = verify_landing_receipt(
+            envelope, verifier, permit=self.permit, landed_tree="c" * 40
+        )
+        self.assertEqual(verified["receipt_id"], "receipt-1")
+        bad = json.loads(json.dumps(payload))
+        bad["landed_tree"] = "d" * 40
+        with self.assertRaises(ReceiptError):
+            verify_landing_receipt(
+                build_landing_envelope(bad, signer), verifier, permit=self.permit
+            )
+        tampered_payload = json.loads(json.dumps(payload))
+        tampered_payload["decision_receipt_digest"] = D
+        with self.assertRaises(ReceiptError):
+            verify_landing_receipt(
+                build_landing_envelope(tampered_payload, signer),
+                verifier,
+                permit=self.permit,
+            )
 
 
 if __name__ == "__main__":
