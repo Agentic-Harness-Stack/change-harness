@@ -11,6 +11,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+_SOURCE_ROOT = Path(__file__).resolve().parents[1] / "src"
+if str(_SOURCE_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SOURCE_ROOT))
+
+from change_harness.verification.ledger_trust import (  # noqa: E402
+    LedgerTrustError,
+    ledger_trust_anchor_from_document,
+)
+
 
 # Gate-critical files pinned by `root/gates.lock`. Keep this list explicit and
 # in one place: adding a new gate script, workflow, or gate-critical module must
@@ -911,6 +920,14 @@ def main() -> int:
         "max-permit-ttl": valid_max_permit_ttl(policy),
         "self-hosted-marker": not marker_gaps,
     }
+    ledger_error: str | None = None
+    if policy.get("ledger") is not None:
+        try:
+            ledger_trust_anchor_from_document(policy, root_dir=repo, require=True)
+            checks["ledger-policy"] = True
+        except LedgerTrustError as exc:
+            checks["ledger-policy"] = False
+            ledger_error = str(exc)
     if code_pins:
         verifier_path = repo / "src/change_harness/verification/verify.py"
         checks["verifier-pin"] = verifier_path.is_file() and gate_digest(
@@ -940,6 +957,7 @@ def main() -> int:
                     "missing": scripts_missing + workflows_missing,
                     "extra": scripts_extra + workflows_extra,
                     "r2_allowlist_c0": r2_allowlist_c0,
+                    **({"ledger_error": ledger_error} if ledger_error else {}),
                 },
                 indent=2,
             ),
