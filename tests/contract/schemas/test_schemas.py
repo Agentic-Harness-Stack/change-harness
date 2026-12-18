@@ -538,6 +538,19 @@ class PolicyProfileSchemaTests(unittest.TestCase):
         document["default_risk"] = "R9"
         assert_invalid("policy-profile.schema.json", document)
 
+    def test_c0_approval_policy_shape_is_schema_validated(self) -> None:
+        document = json.loads(
+            (REPO_ROOT / "policies" / "change-harness.policy.json").read_text(
+                encoding="utf-8-sig"
+            )
+        )
+        document["c0_approval"] = {"root_threshold": 1, "seat_threshold": 2}
+        assert_invalid("policy-profile.schema.json", document)
+        document["c0_approval"] = {"root_threshold": 2, "seat_threshold": 2}
+        assert_valid("policy-profile.schema.json", document)
+        document["c0_approval"] = {"root_threshold": 2}
+        assert_invalid("policy-profile.schema.json", document)
+
     def test_unknown_field_is_rejected(self) -> None:
         document = json.loads(
             (REPO_ROOT / "policies" / "change-harness.policy.json").read_text(

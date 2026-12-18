@@ -52,6 +52,15 @@
         {"$ref": "#/$defs/pathList"}
       ]
     },
+    "c0_approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root_threshold", "seat_threshold"],
+      "properties": {
+        "root_threshold": {"type": "integer", "minimum": 2},
+        "seat_threshold": {"type": "integer", "minimum": 2}
+      }
+    },
     "risk_overrides": {
       "type": "object",
       "additionalProperties": {"enum": ["R0", "R1", "R2", "R3", "C0"]}
