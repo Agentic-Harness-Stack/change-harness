@@ -1,5 +1,22 @@
 # R1 Readiness
 
+## 2026-12-18 sync
+
+- **Current state:** R1 live remains blocked on external owner inputs and the
+  remaining Phase 0 gates; no live enforcement claim.
+- **ECS CI:** operational on three self-hosted runners; required checks
+  `test`, `test-311`, `ledger-integrity`. `ui-browser` passed on main #1090;
+  `evidence`/`verdict` and most other workflows remain disabled; coverage
+  ratchet is manual-acceptance-only.
+- **C0/R3 updates:** old `c0_delegation` branch and policy field are rejected;
+  standing grants are R3-only (C0/C0-scoped/C0-critical rejected in
+  load/authority/admission); C0Approval per-change binding and durable
+  `FileNonceStore` primitive are merged; no shipped `c0_approval` policy is
+  active. See [current TODO](current-todo.md) for the running gate table.
+- The 2026-12-08 sections below are the historical baseline and may be stale
+  where superseded by the current TODO (notably C0 delegation, grant scope,
+  and test/CI gate status).
+
 ## 2026-12-08 update
 
 - **R1 registry/attestation machinery**: `scripts/ops/r1/r1_e2e.py` passed with ephemeral keys; two seats, signed registry, per-agent attestations, and all fail-closed negatives. Production root-signed registry/per-agent keys are still missing.
