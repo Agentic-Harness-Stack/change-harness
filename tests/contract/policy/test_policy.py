@@ -352,6 +352,14 @@ class PolicyTests(unittest.TestCase):
                 else:
                     self.assertEqual(result["risk"], "C0")
 
+    def test_target_c0_approval_is_enabled_without_delegation(self) -> None:
+        policy = load_policy(CHANGE_POLICY)
+        self.assertEqual(
+            policy.get("c0_approval"),
+            {"root_threshold": 2, "seat_threshold": 2},
+        )
+        self.assertNotIn("c0_delegation", policy)
+
 
 if __name__ == "__main__":
     unittest.main()

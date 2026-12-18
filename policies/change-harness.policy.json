@@ -211,5 +211,9 @@
     "docs/reviews/**",
     "docs/roadmap.md",
     "docs/status.md"
-  ]
+  ],
+  "c0_approval": {
+    "root_threshold": 2,
+    "seat_threshold": 2
+  }
 }
