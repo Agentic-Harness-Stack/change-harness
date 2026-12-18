@@ -11,7 +11,10 @@
   passed on main in #1090. `evidence`/`verdict` and the other release/platform
   workflows remain disabled; coverage ratchet runs only in manual
   `v02-acceptance`, not in PR/main CI.
-- **Phase 0 code:** C0 target routing/binding, C0-Critical manifest validator,
+- **Phase 0 code:** docs-only verdict workflow coverage is prepared
+  (`evidence.yml` has no docs path filter; `verdict.yml` accepts R0), though
+  `evidence`/`verdict` remain disabled and the required check/bypass ruleset
+  change is pending. C0 target routing/binding, C0-Critical manifest validator,
   R3-only standing grants (C0/C0-scoped grants rejected), and removal of the
   old `c0_delegation` branch are merged. Remaining gates: production activation
   of `c0_approval` (no shipped policy enables it), durable nonce store wired

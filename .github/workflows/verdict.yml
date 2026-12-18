@@ -746,9 +746,14 @@ jobs:
           fi
           # ADR 0013: R1/R2/R3 need the signed verification report. C0 needs the
           # root approval instead, which is checked by `ch verify`/`ch consume`
-          # below. Every other risk is refused here rather than silently
-          # computing evidence without either authority.
+          # below. R0 (docs-only) uses the R0 evidence path, which needs no
+          # verification report; `trusted_evidence.py` emits no report for it
+          # on success, so the step below recomputes and verifies the R0
+          # evidence directly. Every other risk is refused here rather than
+          # silently computing evidence without either authority.
           case "$RISK" in
+            R0)
+              ;;
             R1|R2|R3)
               REPORT="$RUNNER_TEMP/verification-report/verification.json"
               if [ ! -f "$REPORT" ]; then
