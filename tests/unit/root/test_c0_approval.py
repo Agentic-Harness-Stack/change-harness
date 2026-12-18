@@ -102,6 +102,9 @@ class C0ApprovalTests(unittest.TestCase):
             "evidence_collection_digest": "sha256:evidence",
             "evidence_summary_digest": "sha256:summary",
             "verifier_provenance_digest": "sha256:provenance",
+            "seat_registry_digest": "sha256:registry",
+            "seat_registry_version": 1,
+            "seat_registry_epoch": 2,
             "nonce": "nonce-1",
             "issued_at": now.isoformat(),
             "expires_at": (now + timedelta(minutes=5)).isoformat(),
@@ -198,6 +201,7 @@ class C0ApprovalTests(unittest.TestCase):
             "evidence_collection_digest",
             "evidence_summary_digest",
             "verifier_provenance_digest",
+            "seat_registry_digest",
             "nonce",
             "issued_at",
             "expires_at",
@@ -408,6 +412,70 @@ class C0ApprovalTests(unittest.TestCase):
                 self.assertTrue(store.consume("nonce-1"))
                 fsync.assert_called_once()
             self.assertFalse(store.consume("nonce-1"))
+    def test_seat_registry_fields_are_validated(self) -> None:
+        for field, value, message in (
+            ("seat_registry_version", 0, "seat_registry_version"),
+            ("seat_registry_version", True, "seat_registry_version"),
+            ("seat_registry_epoch", -1, "seat_registry_epoch"),
+            ("seat_registry_epoch", "1", "seat_registry_epoch"),
+        ):
+            payload = dict(self.payload)
+            payload[field] = value
+            with self.subTest(field=field, value=value):
+                self.assertTrue(
+                    any(
+                        message in error
+                        for error in verify_c0_approval(payload, [], _verify)
+                    )
+                )
+
+    def test_thresholds_cannot_be_lowered_below_two(self) -> None:
+        for key in ("root_threshold", "seat_threshold"):
+            for value in (1, 0, -1, True, "2"):
+                with self.subTest(key=key, value=value):
+                    errors = verify_c0_approval(
+                        self.payload,
+                        self.proofs,
+                        _verify,
+                        **{key: value},
+                    )
+                    self.assertTrue(
+                        any("threshold must be at least 2" in error for error in errors),
+                        errors,
+                    )
+
+    def test_root_key_cannot_double_as_a_c0_seat_key(self) -> None:
+        duplicate = C0Proof(
+            "c0-seat",
+            "root1",
+            self.public["root1"],
+            self.proofs[0].signature,
+            "seat-x",
+            "principal-x",
+            "verified",
+        )
+        proofs = self.proofs[:1] + self.proofs[2:3] + [duplicate]
+        errors = verify_c0_approval(self.payload, proofs, _verify)
+        self.assertTrue(
+            any("root and C0 seat key ids must be distinct" in error for error in errors),
+            errors,
+        )
+        same_public = C0Proof(
+            "c0-seat",
+            "seat-x",
+            self.public["root1"],
+            self.proofs[0].signature,
+            "seat-x",
+            "principal-x",
+            "verified",
+        )
+        proofs = self.proofs[:1] + self.proofs[2:3] + [same_public]
+        errors = verify_c0_approval(self.payload, proofs, _verify)
+        self.assertTrue(
+            any("root and C0 seat public keys must be distinct" in error for error in errors),
+            errors,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

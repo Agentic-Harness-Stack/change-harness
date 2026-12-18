@@ -1766,6 +1766,12 @@ def _c0_approval_errors(
     if reasons or schema is None or base_policy is None:
         return [C0_APPROVAL_ERROR, *reasons]
 
+    if "c0_approval" in base_policy:
+        return [
+            C0_APPROVAL_ERROR,
+            "policy enables per-change C0Approval; root-only approval is not sufficient",
+        ]
+
     classify = root_approval_classify or approval_module.default_classifier(base_policy)
     target = {
         "repo": permit.get("repo"),
@@ -1837,6 +1843,35 @@ def _verifier_provenance_digest(bundle: dict[str, Any]) -> str | None:
     return None
 
 
+
+def _seat_registry_fields(bundle: dict[str, Any]) -> dict[str, Any]:
+    """Return the expected seat registry digest/version/epoch binding."""
+
+    explicit = {
+        "seat_registry_digest": bundle.get("seat_registry_digest"),
+        "seat_registry_version": bundle.get("seat_registry_version"),
+        "seat_registry_epoch": bundle.get("seat_registry_epoch"),
+    }
+    if any(value is not None for value in explicit.values()):
+        return explicit
+    registry = bundle.get("seat_registry")
+    if isinstance(registry, dict):
+        digest_value = registry.get("digest")
+        if not isinstance(digest_value, str):
+            from ..custody.registry import registry_digest
+
+            try:
+                digest_value = registry_digest(registry)
+            except Exception:
+                digest_value = None
+        return {
+            "seat_registry_digest": digest_value,
+            "seat_registry_version": registry.get("version"),
+            "seat_registry_epoch": registry.get("epoch"),
+        }
+    return explicit
+
+
 def _c0_per_change_errors(
     base_policy: dict[str, Any] | None,
     live_bindings: dict[str, Any] | None,
@@ -1887,6 +1922,7 @@ def _c0_per_change_errors(
     bundle_digest = bundle_policy.get("bundle_digest") if isinstance(bundle_policy, dict) else None
     if permit_digest != bundle_digest:
         return [C0_APPROVAL_ERROR, "C0 approval permit policy does not match the bundle"]
+    seat_registry_fields = _seat_registry_fields(bundle)
     expected_fields = {
         "repo": bundle.get("repo"),
         "base_sha": subject.get("base_sha"),
@@ -1895,6 +1931,9 @@ def _c0_per_change_errors(
         "policy_digest": permit_digest,
         "epoch": permit.get("epoch"),
         "verifier_provenance_digest": _verifier_provenance_digest(bundle),
+        "seat_registry_digest": seat_registry_fields.get("seat_registry_digest"),
+        "seat_registry_version": seat_registry_fields.get("seat_registry_version"),
+        "seat_registry_epoch": seat_registry_fields.get("seat_registry_epoch"),
     }
     bound_errors = [
         f"C0 approval payload {name} does not match the current change"
@@ -1940,12 +1979,26 @@ def _c0_per_change_errors(
     if evidence_errors:
         return [C0_APPROVAL_ERROR, *evidence_errors]
 
+    root_threshold = config.get("root_threshold", 2)
+    seat_threshold = config.get("seat_threshold", 2)
+    if (
+        not isinstance(root_threshold, int)
+        or isinstance(root_threshold, bool)
+        or root_threshold < 2
+        or not isinstance(seat_threshold, int)
+        or isinstance(seat_threshold, bool)
+        or seat_threshold < 2
+    ):
+        return [
+            C0_APPROVAL_ERROR,
+            "C0 approval thresholds must be integers >= 2",
+        ]
     errors = c0_module.verify_c0_approval(
         payload,
         proofs,
         verifier,
-        root_threshold=int(config.get("root_threshold", 2)),
-        seat_threshold=int(config.get("seat_threshold", 2)),
+        root_threshold=root_threshold,
+        seat_threshold=seat_threshold,
         now=now,
         nonce_store=nonce_store,
     )
@@ -1954,9 +2007,14 @@ def _c0_per_change_errors(
     permit.setdefault("c0_approval", {}).update(
         {
             "path": "per-change-root-plus-seats",
-            "root_threshold": int(config.get("root_threshold", 2)),
-            "seat_threshold": int(config.get("seat_threshold", 2)),
-            "payload_digest": hashlib.sha256(c0_module.canonical_payload(payload)).hexdigest(),
+            "root_threshold": root_threshold,
+            "seat_threshold": seat_threshold,
+            "payload_digest": "sha256:"
+            + hashlib.sha256(c0_module.canonical_payload(payload)).hexdigest(),
+            "seat_registry_digest": payload.get("seat_registry_digest"),
+            "seat_registry_version": payload.get("seat_registry_version"),
+            "seat_registry_epoch": payload.get("seat_registry_epoch"),
+            "verifier_provenance_digest": payload.get("verifier_provenance_digest"),
         }
     )
     return []
