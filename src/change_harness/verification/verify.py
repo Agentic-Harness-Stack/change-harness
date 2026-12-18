@@ -2047,6 +2047,7 @@ def _c0_per_change_errors(
         seat_threshold=seat_threshold,
         now=now,
         nonce_store=nonce_store,
+        seat_registry=binding.get("seat_registry"),
     )
     if errors:
         return [C0_APPROVAL_ERROR, *errors]

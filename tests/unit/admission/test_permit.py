@@ -639,5 +639,23 @@ class PermitTests(unittest.TestCase):
         self.assertIn("decision_receipt_digest", permit)
 
 
+    def test_decision_receipt_digest_binding(self) -> None:
+        digest = "sha256:" + "7" * 64
+        permit = build_permit(make_bundle(), now=NOW, decision_receipt_digest=digest)
+        self.assertEqual(permit["decision_receipt_digest"], digest)
+        self.assertNotIn(
+            "decision_receipt_digest",
+            build_permit(make_bundle(), now=NOW),
+        )
+        with self.assertRaisesRegex(
+            ValueError, r"^decision_receipt_digest is required for this permit$"
+        ):
+            build_permit(make_bundle(), now=NOW, require_decision_receipt=True)
+        with self.assertRaisesRegex(
+            ValueError, r"^decision_receipt_digest must be sha256:<64 lowercase hex>$"
+        ):
+            build_permit(make_bundle(), now=NOW, decision_receipt_digest="bad")
+
+
 if __name__ == "__main__":
     unittest.main()

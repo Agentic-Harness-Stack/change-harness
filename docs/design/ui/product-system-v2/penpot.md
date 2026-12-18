@@ -25,16 +25,15 @@ Native tokens are active in the `light` theme / `core` set:
 - 3 border-radius tokens (`card`, `control`, `pill`).
 - 3 spacing tokens (`page`, `section`, `gap`).
 
-The file contains 8 native components with variants and 15 individual
+The file contains 8 native components with variants and 17 individual
 1440×1024 page frames, in addition to the page-level reference boards. The latest six frames capture the current identity wizard, reviewer onboarding,
-the folded Prepare/Identity step states, the config-repair surface, and CI
-binding/observation. Three review comments record the multi-role signoff on `02 Shell`,
+the folded Prepare/Identity step states, the config-repair surface, CI binding/observation, dual-seat deployment, and environment sync. Three review comments record the multi-role signoff on `02 Shell`,
 `06 Handoff`, and the setup-form delta. The imported/reference boards are retained as visual
 references; they are not a substitute for the native components and frames.
 
 What remains is prototype connectors and the target frames that are not yet
 split out individually (shell variants, the protected Overview, remote Setup,
-and auth/error). The native component library, fifteen primary frames, and
+and auth/error). The native component library, seventeen primary frames, and
 owner signoff are complete.
 
 The clickable HTML prototype remains the higher-fidelity interaction reference.

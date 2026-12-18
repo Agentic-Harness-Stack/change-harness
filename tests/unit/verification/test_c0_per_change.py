@@ -3,6 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 
 from change_harness.policy import load_policy
@@ -95,6 +96,7 @@ class C0PerChangeTests(unittest.TestCase):
         changed_paths=CHANGED,
         nonce_store=None,
         shared_store=None,
+        seat_registry=None,
     ):
         active_policy = policy if policy is not None else _policy()
         current_payload = payload if payload is not None else _payload(active_policy)
@@ -110,6 +112,8 @@ class C0PerChangeTests(unittest.TestCase):
                     nonce_store if nonce_store is not None else InMemoryNonceStore()
                 ),
             }
+            if seat_registry is not None:
+                live["c0_approval"]["seat_registry"] = seat_registry
         return _c0_per_change_errors(
             active_policy,
             live,
@@ -373,6 +377,30 @@ class C0PerChangeTests(unittest.TestCase):
         )
         self.assertTrue(
             any("root-only approval is not sufficient" in error for error in errors),
+            errors,
+        )
+
+    def test_live_binding_seat_registry_membership_is_enforced(self) -> None:
+        class Registry:
+            signature_verified = True
+            bindings = {
+                (proof.seat, proof.principal): SimpleNamespace(
+                    seat=proof.seat,
+                    principal=proof.principal,
+                    key_id=proof.key_id,
+                )
+                for proof in _proofs()[2:]
+            }
+        self.assertEqual(self._run(seat_registry=Registry()), [])
+        class WrongSeat(Registry):
+            bindings = {
+                ("seat-a", "principal-a"): SimpleNamespace(
+                    seat="seat-a", principal="principal-a", key_id="wrong-key"
+                )
+            }
+        errors = self._run(seat_registry=WrongSeat())
+        self.assertTrue(
+            any("does not match the seat registry" in error for error in errors),
             errors,
         )
 
