@@ -256,6 +256,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/hosts/host_contract.py",
     "src/change_harness/hosts/identity.py",
     "src/change_harness/hosts/protection.py",
+    "src/change_harness/hosts/reviewer_providers.py",
     "src/change_harness/hosts/webhook.py",
     "src/change_harness/merge_queue.py",
     "src/change_harness/review/r3.py",

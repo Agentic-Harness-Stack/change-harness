@@ -104,7 +104,7 @@ _SECRET_LIKE = re.compile(
     r"(?:private\s+key|begin\s+[a-z0-9 ]*key|"
     r"gh[pousr]_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|"
     r"glpat-[a-z0-9_-]{10,}|xox[baprs]-[a-z0-9-]{10,}|"
-    r"sk-[a-z0-9]{20,}|AKIA[0-9A-Z]{16}|"
+    r"sk-[a-z0-9]{20,}|ck_[a-z0-9_-]{8,}|AKIA[0-9A-Z]{16}|"
     r"(?:password|passwd|token|secret|api[_-]?key)\s*[:=]\s*\S+)",
     re.IGNORECASE,
 )

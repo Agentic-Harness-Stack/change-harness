@@ -41,6 +41,7 @@ from ..hosts.github_identity import (
 )
 from ..hosts.gitlab_identity import GITLAB_CAPABILITIES, GITLAB_ROLE_CONTRACTS
 from ..hosts.identity import role_profile
+from ..hosts.reviewer_providers import public_provider_presets
 from ..setup import PLAN_SCHEMA, SETUP_SCHEMA, SetupError
 from ..cli.audit import AuditError, observe_repo
 from ..policy import PolicyError
@@ -252,6 +253,7 @@ def build_config(context: UiContext) -> dict[str, Any]:
             "autonomy": None,
             "profile": None,
             "layout": None,
+            "reviewer_providers": list(public_provider_presets()),
         }
     return {
         "schema": CONFIG_SCHEMA,
@@ -266,6 +268,7 @@ def build_config(context: UiContext) -> dict[str, Any]:
         "branch": config.branch,
         "environment": config.environment,
         "required_checks": list(config.required_checks),
+        "reviewer_providers": list(public_provider_presets()),
     }
 
 
@@ -1369,6 +1372,8 @@ def _default_environment_sync_status(host: str) -> dict[str, Any]:
         "available_secret_names": [],
         "missing_secret_names": list(ADMISSION_SECRET_NAMES),
         "required_missing_secret_names": list(ADMISSION_SECRET_NAMES),
+        "variables": [],
+        "variable_names": [],
         "blockers": [],
         "last_sync": None,
     }
@@ -1696,6 +1701,21 @@ def build_setup_identity(
     required_seats = reviewers.get("required_seats")
     if not isinstance(required_seats, int) or isinstance(required_seats, bool) or required_seats <= 0:
         required_seats = reviewer_count
+    sync_document = (
+        dict(environment_sync)
+        if isinstance(environment_sync, Mapping)
+        else _default_environment_sync_status(host)
+    )
+    sync_secret_names = [
+        str(name)
+        for name in sync_document.get("secret_names") or []
+        if isinstance(name, str) and name
+    ] or list(ADMISSION_SECRET_NAMES)
+    sync_variable_names = [
+        str(name)
+        for name in sync_document.get("variable_names") or []
+        if isinstance(name, str) and name
+    ]
     settings_url = None
     if "/" in context.repo:
         owner, repo_name = context.repo.split("/", 1)
@@ -1745,24 +1765,32 @@ def build_setup_identity(
             ),
             "deployment_branch": "main",
             "admin_bypass": "must_be_disabled",
-            "secret_names": list(ADMISSION_SECRET_NAMES),
+            "secret_names": sync_secret_names,
+            "variable_names": sync_variable_names,
+            "variables": [
+                dict(item)
+                for item in sync_document.get("variables") or []
+                if isinstance(item, Mapping)
+            ],
             "docs": ADMISSION_DOCS,
             "settings_url": settings_url,
             "checklist": [
                 {"id": "branch", "label": "Deployment branch 只允许 main"},
                 {"id": "bypass", "label": "管理员不能绕过（no admin bypass）"},
-                {"id": "secrets", "label": "写入 10 个 CHANGE_HARNESS_* environment secrets"},
+                {
+                    "id": "secrets",
+                    "label": (
+                        f"写入 {len(sync_secret_names)} 个 CHANGE_HARNESS_* "
+                        "environment secrets"
+                    ),
+                },
             ],
             "next_action": {
                 "kind": "external" if settings_url else "docs",
                 "label": "打开 GitHub 环境设置" if settings_url else "打开环境文档",
                 "url": settings_url or ADMISSION_DOCS,
             },
-            "sync": (
-                dict(environment_sync)
-                if isinstance(environment_sync, Mapping)
-                else _default_environment_sync_status(host)
-            ),
+            "sync": sync_document,
         },
         "reviewers": {
             "overall_state": reviewers.get("overall_state"),
@@ -2604,6 +2632,14 @@ REVIEWER_SEAT_PLAN_KEYS = frozenset(
         "context",
         "execution",
         "signing",
+        "provider",
+        "runner_location",
+        "provider_config",
+        "enterprise_id",
+        "agent_id",
+        "session_id",
+        "workspace_id",
+        "internet_environment",
     }
 )
 REVIEWER_PUBLIC_KEY_ENTRY_KEYS = frozenset({"seat", "public_key"})
@@ -2855,6 +2891,7 @@ def _setup_plan_defaults(context: UiContext) -> dict[str, Any]:
         "assurance": assurance,
         "reviewer_count": len(seats),
         "reviewers": seats,
+        "reviewer_providers": list(public_provider_presets()),
     }
 
 
@@ -3053,18 +3090,26 @@ def _normalize_reviewer_action_plan(raw_plan: Any) -> dict[str, Any]:
             "ui.reviewer.secret_material",
             "reviewer plan contains secret or credential material",
         )
-    raw_seats = raw_plan.get("seats")
-    if isinstance(raw_seats, list):
-        for index, item in enumerate(raw_seats):
-            if not isinstance(item, Mapping):
-                continue
-            for key in item:
+    def check_secret_keys(value: Any) -> None:
+        if isinstance(value, Mapping):
+            for key, item in value.items():
                 key_text = str(key)
                 if any(marker in key_text.lower() for marker in _SECRET_KEY_MARKERS):
                     raise SetupActionError(
                         "ui.reviewer.secret_material",
                         "reviewer plan contains a field name that looks like secret material",
                     )
+                check_secret_keys(item)
+        elif isinstance(value, list):
+            for item in value:
+                check_secret_keys(item)
+
+    check_secret_keys(raw_plan)
+    raw_seats = raw_plan.get("seats")
+    if isinstance(raw_seats, list):
+        for index, item in enumerate(raw_seats):
+            if not isinstance(item, Mapping):
+                continue
             unknown_seat = sorted(
                 str(key) for key in item if str(key) not in REVIEWER_SEAT_PLAN_KEYS
             )
@@ -3073,6 +3118,30 @@ def _normalize_reviewer_action_plan(raw_plan: Any) -> dict[str, Any]:
                     "ui.reviewer.invalid",
                     f"reviewer plan seats[{index}] has unsupported keys",
                 )
+            provider_config = item.get("provider_config")
+            if provider_config is not None:
+                if not isinstance(provider_config, Mapping):
+                    raise SetupActionError(
+                        "ui.reviewer.invalid",
+                        f"reviewer plan seats[{index}].provider_config must be an object",
+                    )
+                unsupported_provider_keys = sorted(
+                    str(key)
+                    for key in provider_config
+                    if str(key)
+                    not in {
+                        "enterprise_id",
+                        "agent_id",
+                        "session_id",
+                        "workspace_id",
+                        "internet_environment",
+                    }
+                )
+                if unsupported_provider_keys:
+                    raise SetupActionError(
+                        "ui.reviewer.invalid",
+                        f"reviewer plan seats[{index}].provider_config has unsupported keys",
+                    )
     try:
         return reviewer_onboarding.build_reviewer_plan(dict(raw_plan))
     except reviewer_onboarding.ReviewerOnboardingError as exc:
@@ -5116,7 +5185,7 @@ _SECRET_PATTERNS = (
     re.compile(r"\b(?:github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b"),
     re.compile(
         r"\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|"
-        r"sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b"
+        r"sk-[A-Za-z0-9]{20,}|ck_[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{16})\b"
     ),
     re.compile(r"\bglpat-[A-Za-z0-9_-]{10,}\b"),
     re.compile(
@@ -5130,6 +5199,9 @@ _SECRET_KEY_MARKERS = (
     "token",
     "password",
     "credential",
+    "api_key",
+    "api-key",
+    "apikey",
 )
 _PATH_PATTERN = re.compile(r"(?<![\w.-])(?:[A-Za-z]:[\\/]|\\\\|\.{1,2}[\\/]|/)[^\s'\"`]+")
 _QUOTED_PATTERN = re.compile(r"'[^']*'|\"[^\"]*\"")

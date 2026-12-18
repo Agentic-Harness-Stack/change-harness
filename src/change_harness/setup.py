@@ -42,7 +42,16 @@ _OPTIONAL_PLAN_KEYS = frozenset(
         "seat_count",
     }
 )
-_SECRET_KEYS = ("private", "secret", "token", "password", "credential")
+_SECRET_KEYS = (
+    "private",
+    "secret",
+    "token",
+    "password",
+    "credential",
+    "api_key",
+    "api-key",
+    "apikey",
+)
 class SetupError(ValueError):
     """The setup plan is invalid or cannot be written."""
 
@@ -71,7 +80,12 @@ def _check_no_secrets(value: Any, path: str = "plan") -> None:
             _check_no_secrets(item, f"{path}[{index}]")
     elif isinstance(value, str):
         upper = value.upper()
-        if "PRIVATE KEY" in upper or "BEGIN " in upper or "GHP_" in upper:
+        if (
+            "PRIVATE KEY" in upper
+            or "BEGIN " in upper
+            or "GHP_" in upper
+            or re.search(r"\b(?:sk|ck)_[A-Za-z0-9_-]{8,}", value) is not None
+        ):
             _fail(f"{path} must not contain secret material")
 
 
@@ -87,24 +101,66 @@ def _reviewer_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
             "reviewers"
         )
     seats: list[dict[str, Any]] = []
+    provider_fields = (
+        "provider",
+        "runner_location",
+        "provider_config",
+        "enterprise_id",
+        "agent_id",
+        "session_id",
+        "workspace_id",
+        "internet_environment",
+    )
     for index, item in enumerate(raw):
         if not isinstance(item, Mapping):
             _fail(f"reviewers[{index}] must be an object")
         seat = _text(item.get("seat"), f"reviewers[{index}].seat")
-        seats.append(
-            {
-                "seat": seat,
-                "owner": _text(item.get("owner", "reviewer-owner"), f"reviewers[{index}].owner"),
-                "agent": _text(item.get("agent", f"reviewer-{index}"), f"reviewers[{index}].agent"),
-                "principal": _text(item.get("principal"), f"reviewers[{index}].principal"),
-                "vendor": _text(item.get("vendor"), f"reviewers[{index}].vendor"),
-                "model_family": _text(item.get("model_family"), f"reviewers[{index}].model_family"),
-                "framework": _text(item.get("framework"), f"reviewers[{index}].framework"),
-                "context": _text(item.get("context"), f"reviewers[{index}].context"),
-                "execution": _text(item.get("execution", "command"), f"reviewers[{index}].execution"),
-                "signing": _text(item.get("signing", "runtime"), f"reviewers[{index}].signing"),
-            }
+        has_provider = item.get("provider") is not None
+        entry: dict[str, Any] = {"seat": seat}
+        metadata = (
+            "owner",
+            "agent",
+            "principal",
+            "vendor",
+            "model_family",
+            "framework",
+            "context",
+            "execution",
+            "signing",
         )
+        for field in metadata:
+            value = item.get(field)
+            if value is None:
+                if has_provider:
+                    if field == "owner":
+                        entry[field] = "reviewer-owner"
+                    continue
+                if field == "owner":
+                    entry[field] = "reviewer-owner"
+                elif field == "agent":
+                    entry[field] = f"reviewer-{index}"
+                elif field == "execution":
+                    entry[field] = "command"
+                elif field == "signing":
+                    entry[field] = "runtime"
+                else:
+                    _fail(
+                        f"reviewers[{index}].{field} must be a non-empty string"
+                    )
+            else:
+                entry[field] = _text(value, f"reviewers[{index}].{field}")
+        for field in provider_fields:
+            if field not in item or item.get(field) is None:
+                continue
+            if field == "provider_config":
+                if not isinstance(item.get(field), Mapping):
+                    _fail(f"reviewers[{index}].provider_config must be an object")
+                entry[field] = dict(item[field])
+            else:
+                entry[field] = _text(
+                    item.get(field), f"reviewers[{index}].{field}"
+                )
+        seats.append(entry)
     try:
         return reviewer_onboarding.build_reviewer_plan(
             {

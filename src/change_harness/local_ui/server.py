@@ -114,10 +114,13 @@ REPO_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance|ci-binding|repair-plan))?$"
 )
 ACTION_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding|reviewers|reviewer-keygen|repair-config)$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding|reviewers|reviewer-keygen|provider-credentials|repair-config)$"
 )
 REVIEWER_KEYGEN_NESTED_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/reviewers/keygen$"
+)
+PROVIDER_CREDENTIALS_NESTED_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/providers/credentials$"
 )
 IDENTITY_BEGIN_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/begin$"
@@ -177,6 +180,7 @@ class UiServer(ThreadingHTTPServer):
         ci_observer: Any = None,
         environment_admin_transport: Any = None,
         environment_signing_secret_references: Any = None,
+        environment_provider_secret_references: Any = None,
     ) -> None:
         super().__init__(address, UiHandler)
         self.root = root
@@ -199,17 +203,6 @@ class UiServer(ThreadingHTTPServer):
             else default_identity_state_dir(workspace_path)
         )
         port = self.server_address[1]
-        self.identity = LocalIdentityService(
-            self.workspace,
-            state_dir=state_dir,
-            callback_uri=f"http://127.0.0.1:{port}{IDENTITY_CALLBACK_PATH}",
-            secret_store=identity_secret_store,
-            transport=identity_transport,
-            inspector=identity_inspector,
-            clock=identity_clock,
-            environment_admin_transport=environment_admin_transport,
-            environment_signing_secret_references=environment_signing_secret_references,
-        )
         reviewer_state = (
             Path(reviewer_state_dir).expanduser()
             if reviewer_state_dir is not None
@@ -220,6 +213,21 @@ class UiServer(ThreadingHTTPServer):
         elif reviewer_state_dir is not None:
             reviewer_store = LocalSecretStore(reviewer_state / "secrets")
         else:
+            reviewer_store = None
+        self.identity = LocalIdentityService(
+            self.workspace,
+            state_dir=state_dir,
+            callback_uri=f"http://127.0.0.1:{port}{IDENTITY_CALLBACK_PATH}",
+            secret_store=identity_secret_store,
+            transport=identity_transport,
+            inspector=identity_inspector,
+            clock=identity_clock,
+            environment_admin_transport=environment_admin_transport,
+            environment_signing_secret_references=environment_signing_secret_references,
+            environment_provider_secret_references=environment_provider_secret_references,
+            reviewer_secret_store=reviewer_store,
+        )
+        if reviewer_store is None:
             reviewer_store = self.identity.secrets
         self.reviewer_keys = ReviewerKeyService(
             state_dir=reviewer_state,
@@ -551,6 +559,10 @@ class UiHandler(BaseHTTPRequestHandler):
         if nested_keygen is not None:
             self._post_reviewer_keygen(nested_keygen.group(1))
             return
+        nested_credentials = PROVIDER_CREDENTIALS_NESTED_ROUTE.fullmatch(path)
+        if nested_credentials is not None:
+            self._post_provider_credentials(nested_credentials.group(1))
+            return
         action = ACTION_ROUTE.fullmatch(path)
         if action is not None:
             if action.group(2) == "setup":
@@ -563,6 +575,8 @@ class UiHandler(BaseHTTPRequestHandler):
                 self._post_reviewers(action.group(1))
             elif action.group(2) == "reviewer-keygen":
                 self._post_reviewer_keygen(action.group(1))
+            elif action.group(2) == "provider-credentials":
+                self._post_provider_credentials(action.group(1))
             elif action.group(2) == "repair-config":
                 self._post_repair_config(action.group(1))
             else:
@@ -1720,6 +1734,53 @@ class UiHandler(BaseHTTPRequestHandler):
             return
         self._send_json(HTTPStatus.OK, document)
 
+    def _post_provider_credentials(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        unknown = set(body) - {"provider", "api_key"}
+        if unknown:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.provider_credentials.invalid",
+                    "provider credential requests accept only provider and api_key",
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        try:
+            document = self.ui_server.identity.store_provider_api_key(
+                body.get("provider"), body.get("api_key")
+            )
+        except IdentityProvisioningError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - never echo credential details
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.provider_credentials.failed",
+                    "provider API key could not be stored locally",
+                ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
     def _post_repair_config(self, repo_id: str) -> None:
         if not self._origin_allowed():
             return
@@ -2240,6 +2301,7 @@ def create_server(
     ci_observer: Any = None,
     environment_admin_transport: Any = None,
     environment_signing_secret_references: Any = None,
+    environment_provider_secret_references: Any = None,
 ) -> UiServer:
     """Create (but do not start) a loopback-only console server."""
 
@@ -2267,6 +2329,7 @@ def create_server(
         ci_observer=ci_observer,
         environment_admin_transport=environment_admin_transport,
         environment_signing_secret_references=environment_signing_secret_references,
+        environment_provider_secret_references=environment_provider_secret_references,
     )
 
 

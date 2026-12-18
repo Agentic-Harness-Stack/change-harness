@@ -90,6 +90,7 @@
     "src/change_harness/hosts/host_contract.py",
     "src/change_harness/hosts/identity.py",
     "src/change_harness/hosts/protection.py",
+    "src/change_harness/hosts/reviewer_providers.py",
     "src/change_harness/hosts/webhook.py",
     "src/change_harness/identity.py",
     "src/change_harness/intoto.py",

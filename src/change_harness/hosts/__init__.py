@@ -28,6 +28,7 @@ from typing import Any, Protocol
 
 from .host_contract import Decision, HostEvent
 
+from . import reviewer_providers
 from .ci_binding import (
     CheckRunObservationResult,
     CheckRunObserver,
@@ -47,16 +48,21 @@ from .github import GitHubHostAdapter, GitHubWebhookError
 from .environment_sync import (
     ADMISSION_APP_SECRET_NAMES,
     ADMISSION_ENVIRONMENT,
+    ADMISSION_ENVIRONMENT_VARIABLE_NAMES,
+    ADMISSION_PROVIDER_SECRET_NAMES,
     ADMISSION_SECRET_NAMES,
     ADMISSION_SIGNING_SECRET_NAMES,
     AdminAuthStatus,
     AdmissionAppIdentity,
+    DEFAULT_PROVIDER_SECRET_REFERENCES,
+    DEFAULT_PROVIDER_VARIABLE_SETTINGS,
     DEFAULT_SIGNING_SECRET_REFERENCES,
     DeploymentBranchPolicy,
     EnvironmentAdminTransport,
     EnvironmentState,
     EnvironmentSyncError,
     EnvironmentSyncPlan,
+    EnvironmentVariableSetting,
     SecretMappingEntry,
     SecretMaterial,
     build_admission_secret_mapping,
@@ -108,6 +114,8 @@ __all__ = [
     "ADJUDICATOR_PROFILE",
     "ADMISSION_APP_SECRET_NAMES",
     "ADMISSION_ENVIRONMENT",
+    "ADMISSION_ENVIRONMENT_VARIABLE_NAMES",
+    "ADMISSION_PROVIDER_SECRET_NAMES",
     "ADMISSION_SECRET_NAMES",
     "ADMISSION_SIGNING_SECRET_NAMES",
     "AdminAuthStatus",
@@ -119,12 +127,15 @@ __all__ = [
     "CiBindingError",
     "CiBindingTarget",
     "ConsentTransaction",
+    "DEFAULT_PROVIDER_SECRET_REFERENCES",
+    "DEFAULT_PROVIDER_VARIABLE_SETTINGS",
     "DEFAULT_SIGNING_SECRET_REFERENCES",
     "DeploymentBranchPolicy",
     "EnvironmentAdminTransport",
     "EnvironmentState",
     "EnvironmentSyncError",
     "EnvironmentSyncPlan",
+    "EnvironmentVariableSetting",
     "GERRIT_CAPABILITIES",
     "GITHUB_CAPABILITIES",
     "GITLAB_CAPABILITIES",
@@ -169,6 +180,7 @@ __all__ = [
     "confirm_environment_sync",
     "preview_environment_sync",
     "resolve_environment_sync_plan",
+    "reviewer_providers",
     "role_profile",
 ]
 

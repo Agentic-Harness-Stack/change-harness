@@ -18,10 +18,11 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .environment_sync import (
-    ADMISSION_SECRET_NAMES,
+    ADMISSION_ENVIRONMENT_VARIABLE_NAMES,
     AdminAuthStatus,
     DeploymentBranchPolicy,
     EnvironmentState,
+    is_admission_environment_secret_name,
 )
 from .identity import SafeIdentityError
 
@@ -570,7 +571,7 @@ class GhCliGitHubAdminTransport:
     ) -> None:
         target_repo = self._repository_path(repository)
         target_env = _validate_environment(environment)
-        if name not in ADMISSION_SECRET_NAMES:
+        if not is_admission_environment_secret_name(name):
             raise GitHubAdminError(
                 "github_secret.invalid_name",
                 "environment secret name is not an admission secret",
@@ -599,6 +600,96 @@ class GhCliGitHubAdminTransport:
             raise GitHubAdminError(
                 "github_cli.failed",
                 f"GitHub CLI could not set environment secret {name}",
+            )
+
+
+    def list_variable_names(
+        self, repository: str, environment: str
+    ) -> frozenset[str]:
+        target_repo = self._repository_path(repository)
+        target_env = _validate_environment(environment)
+        endpoint = f"repos/{target_repo}/environments/{target_env}/variables"
+        status, payload = self._api_request("GET", endpoint)
+        if status == 404:
+            return frozenset()
+        if status != 200:
+            raise GitHubAdminError(
+                "github_api.failed",
+                f"GitHub API GET environment variables failed with HTTP {status}",
+            )
+        if not isinstance(payload, Mapping):
+            raise GitHubAdminError(
+                "github_api.malformed",
+                "GitHub environment variables response is not a JSON object",
+            )
+        raw_variables = payload.get("variables")
+        if not isinstance(raw_variables, list):
+            raise GitHubAdminError(
+                "github_api.malformed",
+                "GitHub environment variables response is missing variables",
+            )
+        total_count = payload.get("total_count")
+        if isinstance(total_count, int) and not isinstance(total_count, bool):
+            if total_count > len(raw_variables):
+                raise GitHubAdminError(
+                    "github_api.paginated",
+                    "GitHub environment variable list is paginated; refusing a partial read",
+                )
+        names: set[str] = set()
+        for item in raw_variables:
+            if not isinstance(item, Mapping):
+                raise GitHubAdminError(
+                    "github_api.malformed",
+                    "GitHub environment variable entry is malformed",
+                )
+            name = item.get("name")
+            if not isinstance(name, str) or not name:
+                raise GitHubAdminError(
+                    "github_api.malformed",
+                    "GitHub environment variable entry is malformed",
+                )
+            names.add(name)
+        return frozenset(names)
+
+    def list_environment_variable_names(
+        self, repository: str, environment: str
+    ) -> frozenset[str]:
+        return self.list_variable_names(repository, environment)
+
+    def set_environment_variable(
+        self, repository: str, environment: str, name: str, value: str
+    ) -> None:
+        target_repo = self._repository_path(repository)
+        target_env = _validate_environment(environment)
+        if name not in ADMISSION_ENVIRONMENT_VARIABLE_NAMES:
+            raise GitHubAdminError(
+                "github_variable.invalid_name",
+                "environment variable name is not allowed",
+            )
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or any(char in value for char in "\r\n\0")
+            or len(value) > 512
+        ):
+            raise GitHubAdminError(
+                "github_variable.invalid_value",
+                "environment variable value must be a safe non-empty string",
+            )
+        argv = [
+            "variable",
+            "set",
+            name,
+            "--env",
+            target_env,
+            "--repo",
+            target_repo,
+        ]
+        result = self._run(argv, input_text=value)
+        if result.returncode != 0:
+            raise GitHubAdminError(
+                "github_cli.failed",
+                f"GitHub CLI could not set environment variable {name}",
             )
 
 

@@ -25,21 +25,26 @@ from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 from .. import resources
-from ..hosts import consumer_config
+from ..hosts import consumer_config, reviewer_providers
 from ..hosts.environment_sync import (
     ADMISSION_APP_SECRET_NAMES,
     ADMISSION_ENVIRONMENT,
+    ADMISSION_PROVIDER_SECRET_NAMES,
     ADMISSION_SECRET_NAMES,
     ADMISSION_SIGNING_SECRET_NAMES,
     APP_SECRET_NAMES,
+    DEFAULT_PROVIDER_SECRET_REFERENCES,
     ENVIRONMENT_SYNC_RECORD_SCHEMA,
     ENVIRONMENT_SYNC_STATUS_SCHEMA,
     AdmissionAppIdentity,
     EnvironmentAdminTransport,
     EnvironmentSyncError,
+    EnvironmentVariableSetting,
     SecretMappingEntry,
     build_admission_secret_mapping,
     confirm_environment_sync,
+    environment_sync_blockers,
+    missing_required_secret_names,
     preview_environment_sync,
 )
 from ..hosts.gerrit_identity import GerritIdentityProvisioner
@@ -555,6 +560,11 @@ class LocalIdentityService:
             str, SecretReference | None
         ]
         | None = None,
+        environment_provider_secret_references: Mapping[
+            str, SecretReference | None
+        ]
+        | None = None,
+        reviewer_secret_store: SecretStore | None = None,
     ) -> None:
         self.workspace = workspace
         self.state_dir = Path(state_dir).expanduser()
@@ -563,6 +573,11 @@ class LocalIdentityService:
             secret_store
             if secret_store is not None
             else LocalSecretStore(self.state_dir / "secrets")
+        )
+        self._reviewer_secrets: SecretStore = (
+            reviewer_secret_store
+            if reviewer_secret_store is not None
+            else self.secrets
         )
         self._clock = clock if clock is not None else time.time
         self._lock = threading.RLock()
@@ -607,6 +622,28 @@ class LocalIdentityService:
                     )
                 override[name] = reference
             self._environment_signing_references = override
+        self._environment_provider_references: (
+            dict[str, SecretReference | None] | None
+        ) = None
+        if environment_provider_secret_references is not None:
+            if not isinstance(environment_provider_secret_references, Mapping):
+                raise ValueError(
+                    "environment provider secret references must be a mapping"
+                )
+            override = {}
+            for name, reference in environment_provider_secret_references.items():
+                if name not in ADMISSION_PROVIDER_SECRET_NAMES:
+                    raise ValueError(
+                        "unknown environment provider secret reference name"
+                    )
+                if reference is not None and not isinstance(
+                    reference, SecretReference
+                ):
+                    raise ValueError(
+                        "environment provider secret reference must be a SecretReference"
+                    )
+                override[name] = reference
+            self._environment_provider_references = override
         self._consents.prune_expired()
 
     def _state_path(self, repo_id: str) -> Path:
@@ -1010,23 +1047,215 @@ class LocalIdentityService:
             )
         return identities
 
+    def _environment_secret_reader(
+        self,
+    ) -> Callable[[SecretReference], str | None] | None:
+        stores: list[SecretStore] = []
+        for store in (self.secrets, self._reviewer_secrets):
+            if all(store is not existing for existing in stores):
+                stores.append(store)
+        readers: list[Callable[[SecretReference], Any]] = []
+        for store in stores:
+            read = getattr(store, "read", None)
+            if callable(read):
+                readers.append(read)
+        if not readers:
+            return None
+
+        def read_secret(reference: SecretReference) -> str | None:
+            for reader in readers:
+                try:
+                    value = reader(reference)
+                except Exception:
+                    continue
+                if isinstance(value, str) and value:
+                    return value
+            return None
+
+        return read_secret
+
+    @staticmethod
+    def _reviewer_private_key_reference(
+        repo_id: str, seat: str
+    ) -> SecretReference | None:
+        from .reviewer_keys import default_reviewer_key_reference
+
+        try:
+            return default_reviewer_key_reference(repo_id, seat)
+        except ValueError:
+            return None
+
+    def _environment_reviewer_plan(
+        self, target: _EnvironmentTarget
+    ) -> reviewer_providers.ReviewerDeploymentRequirements:
+        plan_path = target.root / ".change-harness" / "reviewer-plan.json"
+        empty = reviewer_providers.ReviewerDeploymentRequirements(
+            github_actions_seats=(),
+            reviewer_secret_names=(),
+            provider_secret_names=(),
+            variables=(),
+        )
+        if not plan_path.exists():
+            return empty
+        if plan_path.is_symlink() or not plan_path.is_file():
+            raise EnvironmentSyncError(
+                "environment.reviewer_plan_invalid",
+                "reviewer plan is not a regular file",
+            )
+        try:
+            raw_bytes = plan_path.read_bytes()
+        except OSError:
+            raise EnvironmentSyncError(
+                "environment.reviewer_plan_invalid",
+                "reviewer plan could not be read",
+            ) from None
+        if len(raw_bytes) > 512 * 1024:
+            raise EnvironmentSyncError(
+                "environment.reviewer_plan_invalid",
+                "reviewer plan is too large",
+            )
+        try:
+            document = json.loads(raw_bytes.decode("utf-8-sig"))
+        except (UnicodeDecodeError, ValueError):
+            raise EnvironmentSyncError(
+                "environment.reviewer_plan_invalid",
+                "reviewer plan is not valid JSON",
+            ) from None
+        if not isinstance(document, Mapping):
+            raise EnvironmentSyncError(
+                "environment.reviewer_plan_invalid",
+                "reviewer plan must be a JSON object",
+            )
+        seats = document.get("seats")
+        if not isinstance(seats, list):
+            raise EnvironmentSyncError(
+                "environment.reviewer_plan_invalid",
+                "reviewer plan has no seats list",
+            )
+        try:
+            return reviewer_providers.analyze_reviewer_seats(seats)
+        except reviewer_providers.ReviewerProviderError as exc:
+            message = str(exc)
+            upper = message.upper()
+            if (
+                "PRIVATE KEY" in upper
+                or "BEGIN " in upper
+                or re.search(r"\b(?:sk|ck)_[A-Za-z0-9_-]{8,}", message)
+                is not None
+            ):
+                message = "reviewer plan contains unsafe provider material"
+            raise EnvironmentSyncError(
+                "environment.reviewer_plan_invalid", message
+            ) from None
+
+    def _environment_sync_inputs(
+        self, target: _EnvironmentTarget
+    ) -> tuple[
+        tuple[SecretMappingEntry, ...],
+        tuple[EnvironmentVariableSetting, ...],
+    ]:
+        apps = self._load_app_identities(target)
+        requirements = self._environment_reviewer_plan(target)
+        provider_refs: dict[str, SecretReference | None] = dict(
+            DEFAULT_PROVIDER_SECRET_REFERENCES
+        )
+        if self._environment_provider_references is not None:
+            provider_refs.update(self._environment_provider_references)
+        selected_provider_refs = {
+            name: provider_refs.get(name)
+            for name in requirements.provider_secret_names
+        }
+        reviewer_refs = {
+            seat: self._reviewer_private_key_reference(target.repo_id, seat)
+            for seat in requirements.github_actions_seats
+        }
+        variables: list[EnvironmentVariableSetting] = []
+        for name, value in requirements.variables:
+            try:
+                variables.append(
+                    EnvironmentVariableSetting(
+                        name=name,
+                        value=value,
+                        source="workbuddy-code-cli",
+                    )
+                )
+            except ValueError:
+                raise EnvironmentSyncError(
+                    "environment.variable_mapping_invalid",
+                    "reviewer plan produced an invalid environment variable",
+                ) from None
+        entries = build_admission_secret_mapping(
+            apps,
+            secret_reader=self._environment_secret_reader(),
+            signing_references=self._environment_signing_references,
+            provider_references=selected_provider_refs,
+            reviewer_references=reviewer_refs,
+        )
+        return entries, tuple(variables)
+
     def _environment_secret_entries(
         self, target: _EnvironmentTarget
     ) -> tuple[SecretMappingEntry, ...]:
-        apps = self._load_app_identities(target)
-        read = getattr(self.secrets, "read", None)
-        reader: Callable[[SecretReference], str | None] | None = None
-        if callable(read):
-            def read_secret(reference: SecretReference) -> str | None:
-                value = read(reference)
-                return value if isinstance(value, str) else None
+        entries, _variables = self._environment_sync_inputs(target)
+        return entries
 
-            reader = read_secret
-        return build_admission_secret_mapping(
-            apps,
-            secret_reader=reader,
-            signing_references=self._environment_signing_references,
-        )
+    def store_provider_api_key(self, provider: object, api_key: object) -> dict[str, Any]:
+        try:
+            preset = reviewer_providers.get_provider(provider)
+        except reviewer_providers.ReviewerProviderError as exc:
+            raise IdentityProvisioningError(
+                "ui.provider_credentials.invalid", str(exc)
+            ) from None
+        if (
+            preset.api_key_secret_name is None
+            or preset.api_key_runtime_env is None
+            or preset.api_key_secret_name not in DEFAULT_PROVIDER_SECRET_REFERENCES
+        ):
+            raise IdentityProvisioningError(
+                "ui.provider_credentials.unsupported",
+                "provider does not use a personal API key secret",
+            )
+        if not isinstance(api_key, str) or not api_key.strip():
+            raise IdentityProvisioningError(
+                "ui.provider_credentials.invalid",
+                "api_key must be a non-empty string",
+            )
+        value = api_key.strip()
+        if (
+            any(char in value for char in "\r\n\0")
+            or len(value) > 4096
+        ):
+            raise IdentityProvisioningError(
+                "ui.provider_credentials.invalid",
+                "api_key must be a single-line token",
+            )
+        if "REPLACE_WITH" in value.upper():
+            raise IdentityProvisioningError(
+                "ui.provider_credentials.invalid",
+                "api_key still contains a placeholder",
+            )
+        reference = DEFAULT_PROVIDER_SECRET_REFERENCES[preset.api_key_secret_name]
+        store = getattr(self.secrets, "store", None)
+        if not callable(store):
+            raise IdentityProvisioningError(
+                "ui.provider_credentials.store_unavailable",
+                "local secret store cannot persist provider credentials",
+            )
+        try:
+            store(reference, value)
+        except Exception:
+            raise IdentityProvisioningError(
+                "ui.provider_credentials.store_failed",
+                "provider API key could not be stored locally",
+            ) from None
+        return {
+            "schema": "change-harness/ui-provider-credential/v0.1",
+            "provider": preset.id,
+            "secret_name": preset.api_key_secret_name,
+            "runtime_env": preset.api_key_runtime_env,
+            "stored": True,
+            "reference": reference.to_dict(),
+        }
 
     def _load_environment_record(self, repo_id: str) -> dict[str, Any] | None:
         if not repo_id:
@@ -1145,6 +1374,17 @@ class LocalIdentityService:
             "written_secret_names": [
                 str(name) for name in result.get("written_secret_names") or []
             ],
+            "variables": [
+                dict(item)
+                for item in result.get("variables") or []
+                if isinstance(item, Mapping)
+            ],
+            "variable_names": [
+                str(name) for name in result.get("variable_names") or []
+            ],
+            "written_variable_names": [
+                str(name) for name in result.get("written_variable_names") or []
+            ],
             "plan_digest": str(result.get("plan_digest") or ""),
             "protected": False,
             "verified": False,
@@ -1171,6 +1411,16 @@ class LocalIdentityService:
                 for item in record.get("written_secret_names") or []
                 if isinstance(item, str)
             ],
+            "variable_names": [
+                str(item)
+                for item in record.get("variable_names") or []
+                if isinstance(item, str)
+            ],
+            "written_variable_names": [
+                str(item)
+                for item in record.get("written_variable_names") or []
+                if isinstance(item, str)
+            ],
             "available_secrets": [
                 str(item)
                 for item in record.get("available_secrets") or []
@@ -1191,13 +1441,14 @@ class LocalIdentityService:
         self, entry: Any, *, branch: str | None = None
     ) -> dict[str, Any]:
         target = self._environment_target(entry, branch=branch)
-        entries = self._environment_secret_entries(target)
+        entries, variables = self._environment_sync_inputs(target)
         return preview_environment_sync(
             self._environment_admin,
             repository=target.repository,
             branch=target.branch,
             environment=target.environment,
             secret_entries=entries,
+            variables=variables,
         )
 
     def environment_sync_confirm(
@@ -1208,13 +1459,14 @@ class LocalIdentityService:
         expected_digest: str | None = None,
     ) -> dict[str, Any]:
         target = self._environment_target(entry, branch=branch)
-        entries = self._environment_secret_entries(target)
+        entries, variables = self._environment_sync_inputs(target)
         result = confirm_environment_sync(
             self._environment_admin,
             repository=target.repository,
             branch=target.branch,
             environment=target.environment,
             secret_entries=entries,
+            variables=variables,
             expected_digest=expected_digest,
         )
         record = self._environment_record_payload(
@@ -1250,6 +1502,8 @@ class LocalIdentityService:
             "available_secret_names": [],
             "missing_secret_names": list(ADMISSION_SECRET_NAMES),
             "required_missing_secret_names": list(ADMISSION_APP_SECRET_NAMES),
+            "variables": [],
+            "variable_names": [],
             "blockers": [],
             "last_sync": self._last_sync_summary(record),
             "api": {
@@ -1280,7 +1534,7 @@ class LocalIdentityService:
             return document
         document["deployment_branch"] = target.branch
         try:
-            entries = self._environment_secret_entries(target)
+            entries, variables = self._environment_sync_inputs(target)
         except EnvironmentSyncError as exc:
             document["state"] = "blocked"
             document["status"] = "blocked"
@@ -1291,15 +1545,9 @@ class LocalIdentityService:
         missing = [
             entry_item.name for entry_item in entries if not entry_item.available
         ]
-        required_missing = [
-            name for name in ADMISSION_APP_SECRET_NAMES if name not in available
-        ]
-        blockers: list[str] = []
-        if required_missing:
-            blockers.append(
-                "required App environment secrets are missing: "
-                + ", ".join(required_missing)
-            )
+        required_missing = list(missing_required_secret_names(entries))
+        blockers = environment_sync_blockers(entries)
+        variable_names = [item.name for item in variables]
         state = "missing_secrets" if required_missing else "ready"
         if not required_missing and isinstance(record, Mapping):
             recorded_available = [
@@ -1312,11 +1560,22 @@ class LocalIdentityService:
                 for item in record.get("missing_secrets") or []
                 if isinstance(item, str)
             ]
+            recorded_variables = [
+                str(item)
+                for item in record.get("variable_names") or []
+                if isinstance(item, str)
+            ]
+            record_variables_ok = (
+                recorded_variables == variable_names
+                if "variable_names" in record
+                else not variable_names
+            )
             if (
                 record.get("repository") == target.repository
                 and record.get("deployment_branch") == target.branch
                 and recorded_available == available
                 and recorded_missing == missing
+                and record_variables_ok
                 and record.get("status") in {"synced", "partial"}
             ):
                 state = str(record.get("status"))
@@ -1327,12 +1586,15 @@ class LocalIdentityService:
                 "status": state,
                 "can_preview": True,
                 "can_confirm": not required_missing,
+                "secret_names": [entry_item.name for entry_item in entries],
                 "secret_mapping": [
                     entry_item.public_dict() for entry_item in entries
                 ],
                 "available_secret_names": available,
                 "missing_secret_names": missing,
                 "required_missing_secret_names": required_missing,
+                "variables": [item.public_dict() for item in variables],
+                "variable_names": variable_names,
                 "blockers": blockers,
             }
         )

@@ -25,6 +25,18 @@ from functools import partial
 from typing import Any, Protocol, runtime_checkable
 
 from .identity import SafeIdentityError, SecretReference
+from .reviewer_providers import (
+    KILO_API_KEY_SECRET,
+    PROVIDER_RUNTIME_ENV_NAMES,
+    PROVIDER_SECRET_NAMES,
+    REVIEWER_PRIVATE_KEY_SECRET_PREFIX,
+    REVIEWER_PRIVATE_KEY_SECRET_SUFFIX,
+    WORKBUDDY_API_KEY_SECRET,
+    WORKBUDDY_CODE_CLI_ENVIRONMENT_VALUE,
+    WORKBUDDY_CODE_CLI_ENVIRONMENT_VARIABLE,
+    is_reviewer_private_key_secret_name,
+    reviewer_private_key_secret_name,
+)
 
 ENVIRONMENT_SYNC_SCHEMA = "change-harness/environment-secret-sync/v0.1"
 ENVIRONMENT_SYNC_STATUS_SCHEMA = "change-harness/environment-sync-status/v0.1"
@@ -59,6 +71,27 @@ ADMISSION_SIGNING_SECRET_NAMES: tuple[str, ...] = (
     "CHANGE_HARNESS_PERMIT_KEY",
     "CHANGE_HARNESS_PERMIT_PASSWORD",
 )
+
+DEFAULT_PROVIDER_SECRET_REFERENCES: Mapping[str, SecretReference] = {
+    KILO_API_KEY_SECRET: SecretReference(
+        "local", "change-harness/provider/kilo-api-key"
+    ),
+    WORKBUDDY_API_KEY_SECRET: SecretReference(
+        "local", "change-harness/provider/workbuddy-api-key"
+    ),
+}
+
+ADMISSION_PROVIDER_SECRET_NAMES: tuple[str, ...] = PROVIDER_SECRET_NAMES
+
+ADMISSION_ENVIRONMENT_VARIABLE_NAMES: tuple[str, ...] = (
+    WORKBUDDY_CODE_CLI_ENVIRONMENT_VARIABLE,
+)
+
+DEFAULT_PROVIDER_VARIABLE_SETTINGS: Mapping[str, str] = {
+    WORKBUDDY_CODE_CLI_ENVIRONMENT_VARIABLE: (
+        WORKBUDDY_CODE_CLI_ENVIRONMENT_VALUE
+    ),
+}
 
 DEFAULT_SIGNING_SECRET_REFERENCES: Mapping[str, SecretReference] = {
     "CHANGE_HARNESS_EVIDENCE_KEY": SecretReference(
@@ -171,6 +204,97 @@ class DeploymentBranchPolicy:
             raise ValueError("deployment branch policy type must be non-empty")
 
 
+def is_admission_environment_secret_name(name: object) -> bool:
+    if not isinstance(name, str) or not name:
+        return False
+    if name in ADMISSION_SECRET_NAMES or name in ADMISSION_PROVIDER_SECRET_NAMES:
+        return True
+    return is_reviewer_private_key_secret_name(name)
+
+
+def expected_secret_name_order(names: Iterable[str]) -> tuple[str, ...]:
+    present = set(names)
+    ordered = [name for name in ADMISSION_SECRET_NAMES if name in present]
+    ordered.extend(
+        name for name in ADMISSION_PROVIDER_SECRET_NAMES if name in present
+    )
+    reviewer_names = [
+        name
+        for name in present
+        if is_reviewer_private_key_secret_name(name)
+    ]
+
+    def reviewer_key(name: str) -> tuple[int, str]:
+        middle = name[
+            len(REVIEWER_PRIVATE_KEY_SECRET_PREFIX) : -len(
+                REVIEWER_PRIVATE_KEY_SECRET_SUFFIX
+            )
+        ]
+        known = (
+            "PRIMARY_REVIEWER",
+            "ADVERSARIAL_REVIEWER",
+            "CONTRACTS_REVIEWER",
+        )
+        if middle in known:
+            return (0, f"{known.index(middle):02d}")
+        return (1, middle)
+
+    ordered.extend(sorted(reviewer_names, key=reviewer_key))
+    return tuple(ordered)
+
+
+def is_optional_admission_secret_name(name: str) -> bool:
+    return name in ADMISSION_SIGNING_SECRET_NAMES
+
+
+def missing_required_secret_names(
+    entries: Iterable[SecretMappingEntry],
+) -> tuple[str, ...]:
+    return tuple(
+        entry.name
+        for entry in entries
+        if not entry.available and not is_optional_admission_secret_name(entry.name)
+    )
+
+
+def environment_sync_blockers(
+    entries: Iterable[SecretMappingEntry],
+) -> list[str]:
+    items = list(entries)
+    missing = {
+        item.name for item in items if not item.available
+    }
+    app_missing = [
+        name for name in ADMISSION_APP_SECRET_NAMES if name in missing
+    ]
+    provider_missing = [
+        name for name in ADMISSION_PROVIDER_SECRET_NAMES if name in missing
+    ]
+    reviewer_missing = [
+        item.name
+        for item in items
+        if not item.available
+        and is_reviewer_private_key_secret_name(item.name)
+    ]
+    blockers: list[str] = []
+    if app_missing:
+        blockers.append(
+            "required App environment secrets are missing from the local secret store: "
+            + ", ".join(app_missing)
+        )
+    if provider_missing:
+        blockers.append(
+            "required provider API credentials are missing from the local secret store: "
+            + ", ".join(provider_missing)
+        )
+    if reviewer_missing:
+        blockers.append(
+            "required GitHub Actions reviewer private keys are missing from the local secret store: "
+            + ", ".join(reviewer_missing)
+        )
+    return blockers
+
+
 @dataclass(frozen=True)
 class SecretMaterial:
     """Internal secret material whose repr never exposes the value."""
@@ -180,7 +304,7 @@ class SecretMaterial:
     value: str = field(repr=False)
 
     def __post_init__(self) -> None:
-        if self.name not in ADMISSION_SECRET_NAMES:
+        if not is_admission_environment_secret_name(self.name):
             raise ValueError("secret name is not an admission environment secret")
         if not isinstance(self.source, str) or _SOURCE_RE.fullmatch(self.source) is None:
             raise ValueError("secret source must be a safe label")
@@ -205,7 +329,7 @@ class SecretMappingEntry:
     material: SecretMaterial | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
-        if self.name not in ADMISSION_SECRET_NAMES:
+        if not is_admission_environment_secret_name(self.name):
             raise ValueError("secret name is not an admission environment secret")
         if not isinstance(self.source, str) or _SOURCE_RE.fullmatch(self.source) is None:
             raise ValueError("secret source must be a safe label")
@@ -238,6 +362,39 @@ class SecretMappingEntry:
             f"SecretMappingEntry(name={self.name!r}, source={self.source!r}, "
             f"available={self.available!r}, reason={self.reason!r})"
         )
+
+
+@dataclass(frozen=True)
+class EnvironmentVariableSetting:
+    """One non-secret GitHub environment variable setting."""
+
+    name: str
+    value: str
+    source: str = "provider-preset"
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.name, str)
+            or self.name not in ADMISSION_ENVIRONMENT_VARIABLE_NAMES
+        ):
+            raise ValueError("variable name is not an allowed environment variable")
+        if (
+            not isinstance(self.value, str)
+            or not self.value.strip()
+            or any(char in self.value for char in "\r\n\0")
+            or len(self.value) > 512
+        ):
+            raise ValueError("variable value must be a safe non-empty string")
+        if not isinstance(self.source, str) or _SOURCE_RE.fullmatch(self.source) is None:
+            raise ValueError("variable source must be a safe label")
+
+    def public_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "value": self.value,
+            "source": self.source,
+            "action": "set",
+        }
 
 
 @dataclass(frozen=True)
@@ -355,8 +512,10 @@ def build_admission_secret_mapping(
     *,
     secret_reader: Callable[[SecretReference], str | None] | None,
     signing_references: Mapping[str, SecretReference | None] | None = None,
+    provider_references: Mapping[str, SecretReference | None] | None = None,
+    reviewer_references: Mapping[str, SecretReference | None] | None = None,
 ) -> tuple[SecretMappingEntry, ...]:
-    """Map the ten admission secret names to metadata or local SecretStore refs."""
+    """Map admission secret names to metadata or local SecretStore references."""
 
     if not isinstance(apps, Mapping) or any(
         role not in apps for role in APP_SECRET_NAMES
@@ -392,6 +551,58 @@ def build_admission_secret_mapping(
                     "signing secret references must be SecretReference values",
                 )
             references[name] = reference
+    provider_refs: dict[str, SecretReference | None] = {}
+    if provider_references is not None:
+        if not isinstance(provider_references, Mapping):
+            raise EnvironmentSyncError(
+                "environment.config_invalid",
+                "provider secret references must be a mapping",
+            )
+        for name, reference in provider_references.items():
+            if name not in ADMISSION_PROVIDER_SECRET_NAMES:
+                raise EnvironmentSyncError(
+                    "environment.config_invalid",
+                    "unknown provider secret reference name",
+                )
+            if reference is not None and not isinstance(reference, SecretReference):
+                raise EnvironmentSyncError(
+                    "environment.config_invalid",
+                    "provider secret references must be SecretReference values",
+                )
+            provider_refs[name] = reference
+    reviewer_refs: dict[str, SecretReference | None] = {}
+    if reviewer_references is not None:
+        if not isinstance(reviewer_references, Mapping):
+            raise EnvironmentSyncError(
+                "environment.config_invalid",
+                "reviewer secret references must be a mapping",
+            )
+        seen_reviewer_secret_names: set[str] = set()
+        for seat, reference in reviewer_references.items():
+            if not isinstance(seat, str) or not seat:
+                raise EnvironmentSyncError(
+                    "environment.config_invalid",
+                    "reviewer secret reference seat is invalid",
+                )
+            try:
+                secret_name = reviewer_private_key_secret_name(seat)
+            except Exception:
+                raise EnvironmentSyncError(
+                    "environment.config_invalid",
+                    "reviewer secret reference seat is invalid",
+                ) from None
+            if secret_name in seen_reviewer_secret_names:
+                raise EnvironmentSyncError(
+                    "environment.secret_mapping_invalid",
+                    "secret mapping contains a duplicate reviewer key name",
+                )
+            seen_reviewer_secret_names.add(secret_name)
+            if reference is not None and not isinstance(reference, SecretReference):
+                raise EnvironmentSyncError(
+                    "environment.config_invalid",
+                    "reviewer secret references must be SecretReference values",
+                )
+            reviewer_refs[secret_name] = reference
 
     entries: dict[str, SecretMappingEntry] = {}
     for role in ("adjudicator", "merger"):
@@ -416,7 +627,23 @@ def build_admission_secret_mapping(
             secret_reader,
             missing_reference_reason="no local secret reference configured",
         )
-    return tuple(entries[name] for name in ADMISSION_SECRET_NAMES)
+    for name in ADMISSION_PROVIDER_SECRET_NAMES:
+        if name not in provider_refs:
+            continue
+        entries[name] = _stored_secret_entry(
+            name,
+            provider_refs[name],
+            secret_reader,
+            missing_reference_reason="no local provider credential reference configured",
+        )
+    for name in expected_secret_name_order(reviewer_refs):
+        entries[name] = _stored_secret_entry(
+            name,
+            reviewer_refs[name],
+            secret_reader,
+            missing_reference_reason="no local reviewer private-key reference configured",
+        )
+    return tuple(entries[name] for name in expected_secret_name_order(entries))
 
 
 @runtime_checkable
@@ -484,14 +711,27 @@ class EnvironmentSyncPlan:
     branch_policies_remove: tuple[int, ...]
     secret_entries: tuple[SecretMappingEntry, ...]
     plan_digest: str
+    variable_entries: tuple[EnvironmentVariableSetting, ...] = ()
 
     def __post_init__(self) -> None:
         if self.environment_action not in {"create", "update", "unchanged"}:
             raise ValueError("invalid environment action")
-        if len(self.secret_entries) != len(ADMISSION_SECRET_NAMES):
+        names = tuple(entry.name for entry in self.secret_entries)
+        if len(names) != len(set(names)):
+            raise ValueError("secret mapping contains duplicate names")
+        if not set(ADMISSION_SECRET_NAMES).issubset(names):
             raise ValueError("secret mapping must contain every admission secret")
-        if tuple(entry.name for entry in self.secret_entries) != ADMISSION_SECRET_NAMES:
-            raise ValueError("secret mapping names are not the exact admission allowlist")
+        if not all(is_admission_environment_secret_name(name) for name in names):
+            raise ValueError("secret mapping names contain an unsupported secret")
+        if names != expected_secret_name_order(names):
+            raise ValueError("secret mapping names are not in the canonical order")
+        variable_names = tuple(entry.name for entry in self.variable_entries)
+        if len(variable_names) != len(set(variable_names)):
+            raise ValueError("variable mapping contains duplicate names")
+        if variable_names != tuple(
+            sorted(variable_names)
+        ):
+            raise ValueError("variable mapping names are not in canonical order")
 
     @property
     def available_secret_names(self) -> tuple[str, ...]:
@@ -500,6 +740,10 @@ class EnvironmentSyncPlan:
     @property
     def missing_secret_names(self) -> tuple[str, ...]:
         return tuple(entry.name for entry in self.secret_entries if not entry.available)
+
+    @property
+    def missing_required_secret_names(self) -> tuple[str, ...]:
+        return missing_required_secret_names(self.secret_entries)
 
     @property
     def missing_required_app_names(self) -> tuple[str, ...]:
@@ -511,6 +755,14 @@ class EnvironmentSyncPlan:
         return tuple(
             entry.material for entry in self.secret_entries if entry.material is not None
         )
+
+    @property
+    def variable_names(self) -> tuple[str, ...]:
+        return tuple(entry.name for entry in self.variable_entries)
+
+    @property
+    def variable_document(self) -> tuple[dict[str, Any], ...]:
+        return tuple(entry.public_dict() for entry in self.variable_entries)
 
 
 def _validate_repository(repository: object) -> str:
@@ -574,12 +826,43 @@ def _validate_entries(
                 "secret mapping contains a duplicate name",
             )
         by_name[entry.name] = entry
-    if set(by_name) != set(ADMISSION_SECRET_NAMES):
+    if not set(ADMISSION_SECRET_NAMES).issubset(by_name):
         raise EnvironmentSyncError(
             "environment.secret_mapping_invalid",
-            "secret mapping must name exactly the ten admission secrets",
+            "secret mapping must include all ten admission secrets",
         )
-    return tuple(by_name[name] for name in ADMISSION_SECRET_NAMES)
+    if not all(is_admission_environment_secret_name(name) for name in by_name):
+        raise EnvironmentSyncError(
+            "environment.secret_mapping_invalid",
+            "secret mapping contains an unsupported secret name",
+        )
+    return tuple(by_name[name] for name in expected_secret_name_order(by_name))
+
+
+def _validate_variables(
+    variables: object,
+) -> tuple[EnvironmentVariableSetting, ...]:
+    if variables is None:
+        return ()
+    if isinstance(variables, (str, bytes)) or not isinstance(variables, (list, tuple)):
+        raise EnvironmentSyncError(
+            "environment.variable_mapping_invalid",
+            "environment variables must be a sequence",
+        )
+    by_name: dict[str, EnvironmentVariableSetting] = {}
+    for item in variables:
+        if not isinstance(item, EnvironmentVariableSetting):
+            raise EnvironmentSyncError(
+                "environment.variable_mapping_invalid",
+                "environment variable entries are invalid",
+            )
+        if item.name in by_name:
+            raise EnvironmentSyncError(
+                "environment.variable_mapping_invalid",
+                "environment variable mapping contains a duplicate name",
+            )
+        by_name[item.name] = item
+    return tuple(by_name[name] for name in sorted(by_name))
 
 
 def _transport_call(label: str, action: Callable[[], Any]) -> Any:
@@ -641,6 +924,7 @@ def _plan_digest(
     branch_policies_add: tuple[str, ...],
     branch_policies_remove: tuple[int, ...],
     secret_entries: tuple[SecretMappingEntry, ...],
+    variable_entries: tuple[EnvironmentVariableSetting, ...] = (),
 ) -> str:
     payload = {
         "schema": "change-harness/environment-sync-plan/v0.1",
@@ -669,6 +953,9 @@ def _plan_digest(
         "secret_entries": [
             entry.public_dict() for entry in secret_entries
         ],
+        "variable_entries": [
+            entry.public_dict() for entry in variable_entries
+        ],
     }
     encoded = json.dumps(
         payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
@@ -683,6 +970,7 @@ def resolve_environment_sync_plan(
     branch: str,
     environment: str = ADMISSION_ENVIRONMENT,
     secret_entries: tuple[SecretMappingEntry, ...] | list[SecretMappingEntry],
+    variables: tuple[EnvironmentVariableSetting, ...] | list[EnvironmentVariableSetting] | None = None,
 ) -> EnvironmentSyncPlan:
     """Read remote state and build a no-write, value-free plan."""
 
@@ -690,6 +978,7 @@ def resolve_environment_sync_plan(
     target_environment = _validate_environment(environment)
     target_branch = _validate_branch(branch)
     entries = _validate_entries(secret_entries)
+    variable_entries = _validate_variables(variables)
     host = getattr(transport, "host", "github")
     if not isinstance(host, str) or not host:
         raise EnvironmentSyncError(
@@ -777,6 +1066,7 @@ def resolve_environment_sync_plan(
         branch_policies_add=add_branches,
         branch_policies_remove=remove,
         secret_entries=entries,
+        variable_entries=variable_entries,
     )
     return EnvironmentSyncPlan(
         host=host,
@@ -791,6 +1081,7 @@ def resolve_environment_sync_plan(
         branch_policies_remove=remove,
         secret_entries=entries,
         plan_digest=digest,
+        variable_entries=variable_entries,
     )
 
 
@@ -800,18 +1091,14 @@ def _plan_document(
     preview: bool,
     status: str,
     written_secret_names: tuple[str, ...] = (),
+    written_variable_names: tuple[str, ...] = (),
     environment_written: bool = False,
     branch_policies_changed: bool = False,
 ) -> dict[str, Any]:
-    missing_required = plan.missing_required_app_names
+    missing_required = plan.missing_required_secret_names
     missing = plan.missing_secret_names
     can_confirm = not missing_required
-    blockers: list[str] = []
-    if missing_required:
-        blockers.append(
-            "required App environment secrets are missing from the local secret store: "
-            + ", ".join(missing_required)
-        )
+    blockers = environment_sync_blockers(plan.secret_entries)
     state = plan.environment_state
     environment_actions: list[str] = []
     if preview:
@@ -831,6 +1118,10 @@ def _plan_document(
             )
         for name in plan.available_secret_names:
             environment_actions.append(f"set environment secret {name}")
+        for variable in plan.variable_entries:
+            environment_actions.append(
+                f"set environment variable {variable.name}={variable.value}"
+            )
         status = "planned"
     document: dict[str, Any] = {
         "schema": ENVIRONMENT_SYNC_SCHEMA,
@@ -871,6 +1162,9 @@ def _plan_document(
         "available_secrets": list(plan.available_secret_names),
         "missing_secrets": list(missing),
         "written_secret_names": list(written_secret_names),
+        "variables": list(plan.variable_document),
+        "variable_names": list(plan.variable_names),
+        "written_variable_names": list(written_variable_names),
         "environment_written": environment_written,
         "branch_policies_changed": branch_policies_changed,
         "environment_actions": environment_actions,
@@ -882,9 +1176,9 @@ def _plan_document(
         "verified": False,
         "protection_claimed": False,
         "note": (
-            "Preview is read-only; confirmation writes only the mapped secrets and "
-            "environment policy, never claims protection or verification, and "
-            "never returns secret values."
+            "Preview is read-only; confirmation writes only the mapped secrets, "
+            "non-secret variables, and environment policy, never claims protection "
+            "or verification, and never returns secret values."
         ),
     }
     return document
@@ -897,6 +1191,7 @@ def preview_environment_sync(
     branch: str,
     environment: str = ADMISSION_ENVIRONMENT,
     secret_entries: tuple[SecretMappingEntry, ...] | list[SecretMappingEntry],
+    variables: tuple[EnvironmentVariableSetting, ...] | list[EnvironmentVariableSetting] | None = None,
 ) -> dict[str, Any]:
     """Return a read-only value-free preview document."""
 
@@ -906,6 +1201,7 @@ def preview_environment_sync(
         branch=branch,
         environment=environment,
         secret_entries=secret_entries,
+        variables=variables,
     )
     return _plan_document(plan, preview=True, status="planned")
 
@@ -917,6 +1213,7 @@ def confirm_environment_sync(
     branch: str,
     environment: str = ADMISSION_ENVIRONMENT,
     secret_entries: tuple[SecretMappingEntry, ...] | list[SecretMappingEntry],
+    variables: tuple[EnvironmentVariableSetting, ...] | list[EnvironmentVariableSetting] | None = None,
     expected_digest: str | None = None,
 ) -> dict[str, Any]:
     """Apply the previewed plan idempotently and return a value-free result."""
@@ -927,17 +1224,18 @@ def confirm_environment_sync(
         branch=branch,
         environment=environment,
         secret_entries=secret_entries,
+        variables=variables,
     )
     if expected_digest is not None and plan.plan_digest != expected_digest:
         raise EnvironmentSyncError(
             "environment.preview_stale",
             "the environment sync plan changed; run preview again before confirming",
         )
-    missing_required = plan.missing_required_app_names
+    missing_required = plan.missing_required_secret_names
     if missing_required:
         raise EnvironmentSyncError(
             "environment.missing_secret",
-            "required App environment secrets are missing from the local secret store: "
+            "required environment secrets are missing from the local secret store: "
             + ", ".join(missing_required),
         )
 
@@ -1001,6 +1299,26 @@ def confirm_environment_sync(
         )
         written.append(entry.name)
 
+    written_variables: list[str] = []
+    for variable in plan.variable_entries:
+        setter = getattr(transport, "set_environment_variable", None)
+        if not callable(setter):
+            raise EnvironmentSyncError(
+                "environment.transport_failed",
+                "local environment admin transport does not support environment variables",
+            )
+        _transport_call(
+            f"environment variable write for {variable.name}",
+            partial(
+                setter,
+                plan.repository,
+                plan.environment,
+                variable.name,
+                variable.value,
+            ),
+        )
+        written_variables.append(variable.name)
+
     present = _safe_secret_names(
         _transport_call(
             "environment secret name verification",
@@ -1014,6 +1332,25 @@ def confirm_environment_sync(
             "environment.verification_failed",
             "GitHub did not confirm every written environment secret name",
         )
+
+    if written_variables:
+        list_variables = getattr(transport, "list_variable_names", None)
+        if not callable(list_variables):
+            list_variables = getattr(
+                transport, "list_environment_variable_names", None
+            )
+        if callable(list_variables):
+            present_variables = _safe_secret_names(
+                _transport_call(
+                    "environment variable name verification",
+                    lambda: list_variables(plan.repository, plan.environment),
+                )
+            )
+            if not set(written_variables).issubset(present_variables):
+                raise EnvironmentSyncError(
+                    "environment.verification_failed",
+                    "GitHub did not confirm every written environment variable name",
+                )
 
     if environment_written:
         current = _transport_call(
@@ -1056,6 +1393,7 @@ def confirm_environment_sync(
         preview=False,
         status=status,
         written_secret_names=tuple(written),
+        written_variable_names=tuple(written_variables),
         environment_written=environment_written,
         branch_policies_changed=branch_policies_changed,
     )
@@ -1066,12 +1404,21 @@ __all__ = [
     "ADMISSION_APP_SECRET_NAMES",
     "ADMISSION_ENVIRONMENT",
     "ADMISSION_SECRET_NAMES",
+    "ADMISSION_ENVIRONMENT_VARIABLE_NAMES",
+    "ADMISSION_PROVIDER_SECRET_NAMES",
     "ADMISSION_SIGNING_SECRET_NAMES",
     "APP_SECRET_NAMES",
     "AdminAuthStatus",
     "AdmissionAppIdentity",
+    "DEFAULT_PROVIDER_SECRET_REFERENCES",
+    "DEFAULT_PROVIDER_VARIABLE_SETTINGS",
     "DEFAULT_SIGNING_SECRET_REFERENCES",
     "DeploymentBranchPolicy",
+    "REVIEWER_PRIVATE_KEY_SECRET_PREFIX",
+    "REVIEWER_PRIVATE_KEY_SECRET_SUFFIX",
+    "PROVIDER_RUNTIME_ENV_NAMES",
+    "WORKBUDDY_CODE_CLI_ENVIRONMENT_VALUE",
+    "WORKBUDDY_CODE_CLI_ENVIRONMENT_VARIABLE",
     "ENVIRONMENT_SYNC_RECORD_SCHEMA",
     "ENVIRONMENT_SYNC_SCHEMA",
     "ENVIRONMENT_SYNC_STATUS_SCHEMA",
@@ -1079,10 +1426,15 @@ __all__ = [
     "EnvironmentState",
     "EnvironmentSyncError",
     "EnvironmentSyncPlan",
+    "EnvironmentVariableSetting",
     "SecretMappingEntry",
     "SecretMaterial",
     "build_admission_secret_mapping",
     "confirm_environment_sync",
+    "environment_sync_blockers",
+    "expected_secret_name_order",
+    "is_admission_environment_secret_name",
+    "missing_required_secret_names",
     "preview_environment_sync",
     "resolve_environment_sync_plan",
 ]
