@@ -4,6 +4,7 @@ import base64
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -503,6 +504,57 @@ class C0ApprovalTests(unittest.TestCase):
             with self.subTest(field=field, value=value):
                 errors = verify_c0_approval(payload, [], _verify)
                 self.assertTrue(errors, errors)
+
+    def test_seat_registry_membership_is_enforced_when_supplied(self) -> None:
+        class Registry:
+            signature_verified = True
+            bindings = {
+                (proof.seat, proof.principal): SimpleNamespace(
+                    seat=proof.seat,
+                    principal=proof.principal,
+                    key_id=proof.key_id,
+                )
+                for proof in self.proofs[2:]
+            }
+        self.assertEqual(
+            verify_c0_approval(
+                self.payload, self.proofs, _verify, seat_registry=Registry()
+            ),
+            [],
+        )
+        class Unverified(Registry):
+            signature_verified = False
+        errors = verify_c0_approval(
+            self.payload, self.proofs, _verify, seat_registry=Unverified()
+        )
+        self.assertIn("C0 seat registry is not verified", errors)
+        class MissingSeat(Registry):
+            bindings = {
+                ("other", "principal"): SimpleNamespace(
+                    seat="other", principal="principal", key_id="other-key"
+                )
+            }
+        errors = verify_c0_approval(
+            self.payload, self.proofs, _verify, seat_registry=MissingSeat()
+        )
+        self.assertTrue(
+            any("not in the seat registry" in error for error in errors), errors
+        )
+        class WrongKey(Registry):
+            bindings = {
+                (proof.seat, proof.principal): SimpleNamespace(
+                    seat=proof.seat,
+                    principal=proof.principal,
+                    key_id="wrong-key",
+                )
+                for proof in self.proofs[2:]
+            }
+        errors = verify_c0_approval(
+            self.payload, self.proofs, _verify, seat_registry=WrongKey()
+        )
+        self.assertTrue(
+            any("does not match the seat registry" in error for error in errors), errors
+        )
 
 
     def test_exact_format_and_registry_validation_messages(self) -> None:

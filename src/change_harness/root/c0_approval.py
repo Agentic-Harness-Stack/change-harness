@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -84,6 +85,7 @@ def verify_c0_approval(
     seat_threshold: int = 2,
     now: datetime | None = None,
     nonce_store: NonceStore | None = None,
+    seat_registry: Any = None,
 ) -> list[str]:
     """Return an empty list only when the per-change C0 approval is valid."""
     errors: list[str] = []
@@ -200,6 +202,36 @@ def verify_c0_approval(
         errors.append("C0 seat principals are not distinct")
     if any(not proof.seat or not proof.principal for proof in seat_proofs):
         errors.append("C0 seat proof lacks seat/principal")
+    if seat_registry is not None:
+        if (
+            hasattr(seat_registry, "signature_verified")
+            and getattr(seat_registry, "signature_verified") is not True
+        ):
+            errors.append("C0 seat registry is not verified")
+        bindings = getattr(seat_registry, "bindings", None)
+        if not isinstance(bindings, Mapping):
+            errors.append("C0 seat registry has no bindings")
+        else:
+            registry_bindings = {
+                (getattr(binding, "seat", None), getattr(binding, "principal", None)): binding
+                for binding in bindings.values()
+            }
+            for proof in seat_proofs:
+                binding = registry_bindings.get((proof.seat, proof.principal))
+                if binding is None:
+                    errors.append(
+                        f"C0 seat proof is not in the seat registry: {proof.seat}"
+                    )
+                    continue
+                registered_key = getattr(binding, "key_id", None)
+                if not isinstance(registered_key, str) or not registered_key:
+                    errors.append(
+                        f"C0 seat registry binding has no content-signing key: {proof.seat}"
+                    )
+                elif registered_key != proof.key_id:
+                    errors.append(
+                        f"C0 seat proof key does not match the seat registry: {proof.seat}"
+                    )
     if not any(proof.independence == "verified" for proof in seat_proofs):
         errors.append("C0 approval requires at least one verified independent/security seat")
     for proof in proofs:
