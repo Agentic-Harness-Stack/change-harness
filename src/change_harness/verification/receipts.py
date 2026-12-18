@@ -261,6 +261,87 @@ def payload_digest(payload: Mapping[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(_canonical(payload)).hexdigest()
 
 
+def envelope_digest(envelope: Mapping[str, Any]) -> str:
+    """Return ``sha256:<hex>`` over the JCS canonical DSSE envelope."""
+
+    return "sha256:" + hashlib.sha256(_canonical(envelope)).hexdigest()
+
+
+def _consume_nonce(nonce_store: Any, nonce: str) -> None:
+    if nonce_store is None:
+        return
+    consume = getattr(nonce_store, "consume", None)
+    if not callable(consume):
+        raise ReceiptError("nonce_store must expose consume(nonce)")
+    if consume(nonce) is not True:
+        raise ReceiptError("receipt nonce was already used")
+
+
+def verify_decision_receipt(
+    envelope: Mapping[str, Any],
+    verifier: Callable[[str, bytes, bytes], bool],
+    *,
+    permit: Mapping[str, Any] | None = None,
+    nonce_store: Any = None,
+) -> dict[str, Any]:
+    """Verify a DecisionReceipt DSSE envelope and optionally bind it to a permit."""
+
+    payload = validate_decision_payload(
+        verify_envelope(envelope, DECISION_PAYLOAD_TYPE, verifier)
+    )
+    if payload.get("verdict") != "ALLOW":
+        raise ReceiptError("only an ALLOW decision receipt can authorize a permit")
+    if permit is not None:
+        expected = permit.get("decision_receipt_digest")
+        if not isinstance(expected, str) or not expected:
+            raise ReceiptError("permit does not bind a decision_receipt_digest")
+        if expected != envelope_digest(envelope):
+            raise ReceiptError("permit decision_receipt_digest mismatch")
+        permit_object = permit.get("landing_object_id")
+        if isinstance(permit_object, str) and permit_object != payload.get("landing_object_id"):
+            raise ReceiptError("decision receipt landing_object_id mismatch")
+    _consume_nonce(nonce_store, str(payload["nonce"]))
+    return payload
+
+
+def verify_landing_receipt(
+    envelope: Mapping[str, Any],
+    verifier: Callable[[str, bytes, bytes], bool],
+    *,
+    permit: Mapping[str, Any] | None = None,
+    landed_tree: str | None = None,
+    nonce_store: Any = None,
+) -> dict[str, Any]:
+    """Verify a LandingReceipt DSSE envelope and bind it to permit/tree."""
+
+    payload = validate_landing_payload(
+        verify_envelope(envelope, LANDING_PAYLOAD_TYPE, verifier)
+    )
+    if permit is not None:
+        from ..evidence.canonical import digest
+        from .lease import LeaseError, landing_object_id_from_permit
+
+        if payload.get("permit_digest") != digest(permit):
+            raise ReceiptError("landing receipt permit_digest mismatch")
+        try:
+            object_id = landing_object_id_from_permit(permit)
+        except LeaseError as exc:
+            raise ReceiptError(f"permit subject is invalid: {exc}") from exc
+        if payload.get("landing_object_id") != object_id:
+            raise ReceiptError("landing receipt landing_object_id mismatch")
+        authorized = permit.get("candidate_tree_sha") or permit.get("result_tree_sha")
+        if payload.get("landed_tree") != authorized:
+            raise ReceiptError("landing receipt landed_tree mismatch")
+        decision_digest = permit.get("decision_receipt_digest")
+        if isinstance(decision_digest, str) and decision_digest:
+            if payload.get("decision_receipt_digest") != decision_digest:
+                raise ReceiptError("landing receipt decision_receipt_digest mismatch")
+    if landed_tree is not None and payload.get("landed_tree") != landed_tree:
+        raise ReceiptError("landing receipt landed_tree mismatch")
+    _consume_nonce(nonce_store, str(payload["nonce"]))
+    return payload
+
+
 __all__ = [
     "DECISION_PAYLOAD_TYPE",
     "LANDING_PAYLOAD_TYPE",
@@ -268,8 +349,11 @@ __all__ = [
     "build_decision_envelope",
     "build_envelope",
     "build_landing_envelope",
+    "envelope_digest",
     "payload_digest",
     "validate_decision_payload",
     "validate_landing_payload",
+    "verify_decision_receipt",
     "verify_envelope",
+    "verify_landing_receipt",
 ]
