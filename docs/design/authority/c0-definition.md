@@ -216,7 +216,8 @@ the per-change root threshold plus two distinct C0-scoped seats fails closed.
 
 `src/change_harness/root/c0_approval.py` contains the per-change approval rules
 (two root proofs, two distinct C0-scoped seats with at least one verified
-independent/security seat, expiry, nonce replay, wrong payload). `verify.py` has a `c0_approval` policy branch that requires a verified
+independent/security seat, verifier provenance digest binding, expiry, nonce
+replay, wrong payload). `verify.py` has a `c0_approval` policy branch that requires a verified
 live binding; **no shipped policy declares it**, so the default path is
 unchanged. It is not live C0.
 

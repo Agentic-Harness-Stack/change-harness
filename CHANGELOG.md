@@ -23,6 +23,8 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Added
 
+- Bind `verifier_provenance_digest` into the C0 approval payload and require it
+  in the verifier; mismatched/missing provenance now fails closed.
 - Require at least one verified independent/security C0-scoped seat in the
   per-change approval verifier; an unverified two-seat quorum now fails.
 - Add read-only dual-lock validation (`c0_lock.py`): missing root/c0.lock keeps
