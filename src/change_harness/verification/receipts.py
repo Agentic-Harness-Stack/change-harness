@@ -112,6 +112,10 @@ def validate_decision_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         raise ReceiptError("decision receipt verdict must be ALLOW/DENY/INCOMPLETE")
     if payload.get("independence_class") not in _INDEPENDENCE:
         raise ReceiptError("independence_class must be claimed|verified")
+    if "c0_approval_digest" in payload and not _digest_ok(
+        payload.get("c0_approval_digest")
+    ):
+        raise ReceiptError("c0_approval_digest must be sha256:<64 hex>")
     _require_digest(
         payload,
         (
@@ -297,6 +301,11 @@ def verify_decision_receipt(
             raise ReceiptError("permit does not bind a decision_receipt_digest")
         if expected != envelope_digest(envelope):
             raise ReceiptError("permit decision_receipt_digest mismatch")
+        approval = permit.get("c0_approval")
+        if isinstance(approval, Mapping) and approval.get("payload_digest") is not None:
+            expected_approval = approval.get("payload_digest")
+            if payload.get("c0_approval_digest") != expected_approval:
+                raise ReceiptError("decision receipt c0_approval_digest mismatch")
         permit_object = permit.get("landing_object_id")
         if isinstance(permit_object, str) and permit_object != payload.get("landing_object_id"):
             raise ReceiptError("decision receipt landing_object_id mismatch")

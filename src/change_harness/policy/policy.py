@@ -695,6 +695,21 @@ def load_policy(path: Path | str, _seen: frozenset[Path] | None = None) -> dict[
             "policy field c0_delegation is forbidden; use per-change c0_approval"
         )
 
+    if "c0_approval" in policy:
+        config = policy.get("c0_approval")
+        if not isinstance(config, dict):
+            raise PolicyError("policy field c0_approval must be an object")
+        for name in ("root_threshold", "seat_threshold"):
+            value = config.get(name)
+            if (
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 2
+            ):
+                raise PolicyError(
+                    f"c0_approval {name} must be an integer >= 2"
+                )
+
     return policy
 
 

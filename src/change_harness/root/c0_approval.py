@@ -85,6 +85,18 @@ def verify_c0_approval(
     """Return an empty list only when the per-change C0 approval is valid."""
     errors: list[str] = []
     now = now or datetime.now(timezone.utc)
+    if (
+        not isinstance(root_threshold, int)
+        or isinstance(root_threshold, bool)
+        or root_threshold < 2
+    ):
+        errors.append("root_threshold must be at least 2")
+    if (
+        not isinstance(seat_threshold, int)
+        or isinstance(seat_threshold, bool)
+        or seat_threshold < 2
+    ):
+        errors.append("seat_threshold must be at least 2")
     for field in (
         "repo",
         "base_sha",
@@ -96,12 +108,27 @@ def verify_c0_approval(
         "evidence_collection_digest",
         "evidence_summary_digest",
         "verifier_provenance_digest",
+        "seat_registry_digest",
         "nonce",
         "issued_at",
         "expires_at",
     ):
         if not payload.get(field):
             errors.append(f"missing payload field: {field}")
+    registry_version = payload.get("seat_registry_version")
+    if (
+        not isinstance(registry_version, int)
+        or isinstance(registry_version, bool)
+        or registry_version < 1
+    ):
+        errors.append("seat_registry_version must be a positive integer")
+    registry_epoch = payload.get("seat_registry_epoch")
+    if (
+        not isinstance(registry_epoch, int)
+        or isinstance(registry_epoch, bool)
+        or registry_epoch < 0
+    ):
+        errors.append("seat_registry_epoch must be a non-negative integer")
     if errors:
         return errors
 
@@ -132,6 +159,14 @@ def verify_c0_approval(
         errors.append("root public keys are not distinct")
     if len({proof.key_id for proof in seat_proofs}) != len(seat_proofs):
         errors.append("C0 seat key ids are not distinct")
+    root_key_ids = {proof.key_id for proof in root_proofs}
+    seat_key_ids = {proof.key_id for proof in seat_proofs}
+    root_public_keys = {str(proof.public_key) for proof in root_proofs}
+    seat_public_keys = {str(proof.public_key) for proof in seat_proofs}
+    if root_key_ids & seat_key_ids:
+        errors.append("root and C0 seat key ids must be distinct")
+    if root_public_keys & seat_public_keys:
+        errors.append("root and C0 seat public keys must be distinct")
     if len({str(proof.public_key) for proof in seat_proofs}) != len(seat_proofs):
         errors.append("C0 seat public keys are not distinct")
     if len({proof.seat for proof in seat_proofs}) != len(seat_proofs):

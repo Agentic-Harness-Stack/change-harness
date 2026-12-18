@@ -61,6 +61,21 @@
     "admission_quorum_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "integrator": {"type": "string"},
     "upstreams": {"type": "object", "additionalProperties": {"type": "string"}},
+    "c0_approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "root_threshold", "seat_threshold", "payload_digest", "seat_registry_digest", "seat_registry_version", "seat_registry_epoch", "verifier_provenance_digest"],
+      "properties": {
+        "path": {"const": "per-change-root-plus-seats"},
+        "root_threshold": {"type": "integer", "minimum": 2},
+        "seat_threshold": {"type": "integer", "minimum": 2},
+        "payload_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "seat_registry_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "seat_registry_version": {"type": "integer", "minimum": 1},
+        "seat_registry_epoch": {"type": "integer", "minimum": 0},
+        "verifier_provenance_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+      }
+    },
     "signatures": {
       "type": "array",
       "const": [],
