@@ -25,7 +25,10 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 
 - `ci.yml` Linux PR jobs target ECS self-hosted runners; no hosted fallback;
 - `CI_RUNNER_LABELS=["self-hosted","Linux","X64","ecs"]`;
-- `evidence.yml` / `verdict.yml` moved to ECS but remain disabled;
+- `evidence.yml` / `verdict.yml` remain disabled; docs-only coverage is
+  prepared in the workflows (no path filter on `evidence.yml`; `verdict.yml`
+  handles `R0` without a verification report), but the required check and
+  bypass removal remain open;
 - `ui-browser` / `ui-cross-browser` use a venv and are push-only (no manual dispatch);
 - verdict provenance / signed permits, required-check App binding, host-neutral
   identity provisioner, and UI/identity flows merged;
@@ -56,6 +59,7 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 | standing C0 grant authority | **done**: C0/C0-scoped grants rejected by load/authority/admission; grants are R3-only |
 | remove `c0_delegation` / old root-only approval path | **done**: policy load rejects `c0_delegation`; verifier legacy branch removed |
 | nonce replay store for C0 approval | durable file-backed `FileNonceStore` merged in #1045; production policy activation pending |
+| docs-only verdict coverage | **workflow prepared**: `evidence.yml` runs on every PR and `verdict.yml` accepts R0; workflows remain disabled and `change-harness/verdict` is not yet required |
 | persistent lease/fencing + takeover/reconcile | **primitive landed**: #1108 LeaseStore; merger/ledger wiring pending |
 | isolated test result channel + base-controlled test/config inputs | partial; D-15 remains |
 | root-pinned ledger key + default event signing | pending |
