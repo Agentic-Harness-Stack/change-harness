@@ -23,6 +23,9 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Added
 
+- Add read-only dual-lock validation (`c0_lock.py`): missing root/c0.lock keeps
+  legacy mode; split mode validates the C0-C manifest and rejects R2 overlap.
+  No live lock files are created.
 - Add fail-closed C0 manifest file loading (`load_c0_manifest` /
   `verify_c0_manifest_file`) on top of the validated manifest schema.
 - Add the pinned C0-C manifest validator and unit tests. It validates the
