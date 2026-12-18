@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -297,6 +298,34 @@ class LeaseLedgerWiringTests(unittest.TestCase):
             permit, owner="merger-b", now=NOW + timedelta(seconds=12)
         )
         self.assertEqual((taken.attempt, taken.fence), (2, 2))
+
+    def test_ledger_record_binds_decision_and_c0_approval_digests(self) -> None:
+        receipt = "sha256:" + "7" * 64
+        approval = "sha256:" + "8" * 64
+        permit = make_permit(
+            decision_receipt_digest=receipt,
+            c0_approval={"payload_digest": approval},
+        )
+        lease = self.ledger.acquire_lease(permit, owner="merger-a", now=NOW)
+        result = self.ledger.consume_with_lease(
+            permit,
+            "req-1",
+            owner="merger-a",
+            fence=lease.fence,
+            landed_tree=TREE_A,
+            now=NOW + timedelta(seconds=5),
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.record["decision_receipt_digest"], receipt)
+        self.assertEqual(result.record["c0_approval_digest"], approval)
+        record_path = next((self.root / "permits").glob("*.json"))
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        record["decision_receipt_digest"] = "sha256:" + "9" * 64
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+        lookup = self.ledger.lookup(permit, "req-1")
+        self.assertFalse(lookup.ok)
+        self.assertEqual(lookup.state, "BINDING_MISMATCH")
+        self.assertIn("decision_receipt_digest", lookup.reason)
 
 
 if __name__ == "__main__":

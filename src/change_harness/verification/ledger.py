@@ -321,6 +321,12 @@ class LocalLedger:
             "result_tree_sha": permit.get("result_tree_sha"),
             "candidate_tree_sha": candidate_tree_sha,
             "epoch": permit.get("epoch"),
+            "decision_receipt_digest": permit.get("decision_receipt_digest"),
+            "c0_approval_digest": (
+                permit.get("c0_approval", {}).get("payload_digest")
+                if isinstance(permit.get("c0_approval"), Mapping)
+                else None
+            ),
             "consumed_at": current.isoformat().replace("+00:00", "Z"),
             "state": "CONSUMED",
         }
@@ -595,14 +601,21 @@ class LocalLedger:
             return LedgerResult(False, state, signature_errors[0])
         if record.get("permit_digest") != digest(permit):
             return LedgerResult(False, "BINDING_MISMATCH", "ledger record permit digest mismatch")
-        for field in (
-            "repo",
-            "head_sha",
-            "head_tree_sha",
-            "result_tree_sha",
-            "candidate_tree_sha",
+        expected_c0_digest = (
+            permit.get("c0_approval", {}).get("payload_digest")
+            if isinstance(permit.get("c0_approval"), Mapping)
+            else None
+        )
+        for field, expected in (
+            ("repo", permit.get("repo")),
+            ("head_sha", permit.get("head_sha")),
+            ("head_tree_sha", permit.get("head_tree_sha")),
+            ("result_tree_sha", permit.get("result_tree_sha")),
+            ("candidate_tree_sha", permit.get("candidate_tree_sha")),
+            ("decision_receipt_digest", permit.get("decision_receipt_digest")),
+            ("c0_approval_digest", expected_c0_digest),
         ):
-            if record.get(field) != permit.get(field):
+            if record.get(field) != expected:
                 return LedgerResult(False, "BINDING_MISMATCH", f"ledger record {field} mismatch")
         if record.get("request_id") != request_id:
             return LedgerResult(False, "REQUEST_MISMATCH", "ledger record request id mismatch")
@@ -623,14 +636,21 @@ class LocalLedger:
             return LedgerResult(False, state, signature_errors[0], existing)
         if existing.get("permit_digest") != digest(permit):
             return LedgerResult(False, "BINDING_MISMATCH", "existing permit digest mismatch", existing)
-        for field in (
-            "repo",
-            "head_sha",
-            "head_tree_sha",
-            "result_tree_sha",
-            "candidate_tree_sha",
+        expected_c0_digest = (
+            permit.get("c0_approval", {}).get("payload_digest")
+            if isinstance(permit.get("c0_approval"), Mapping)
+            else None
+        )
+        for field, expected in (
+            ("repo", permit.get("repo")),
+            ("head_sha", permit.get("head_sha")),
+            ("head_tree_sha", permit.get("head_tree_sha")),
+            ("result_tree_sha", permit.get("result_tree_sha")),
+            ("candidate_tree_sha", permit.get("candidate_tree_sha")),
+            ("decision_receipt_digest", permit.get("decision_receipt_digest")),
+            ("c0_approval_digest", expected_c0_digest),
         ):
-            if existing.get(field) != permit.get(field):
+            if existing.get(field) != expected:
                 return LedgerResult(False, "BINDING_MISMATCH", f"existing {field} mismatch", existing)
         if existing.get("request_id") == request_id:
             return LedgerResult(True, "ALREADY_CONSUMED", "idempotent retry", existing)
