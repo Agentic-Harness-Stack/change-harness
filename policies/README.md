@@ -19,10 +19,11 @@ normative. It separates:
 - **R2/R3**: the product/gate surface and truth documents.
 
 The current policy files and the monolithic `root/gates.lock` are the
-conservative implementation: the self-policy still classifies exactly three
-paths as C0, while pin coupling makes many R2 gate/policy/build files effective
-C0. Do not infer the canonical C0-C range from the current `c0` list or from a
-pin. The migration is tracked in the canonical page. Use
+conservative implementation: the self-policy classifies root/spec/workflow
+paths plus import/test startup hooks and test configuration as C0, while pin
+coupling makes many R2 gate/policy/build files effective C0. Do not infer the
+canonical C0-C range from the current `c0` list or from a pin. The migration is
+tracked in the canonical page. Use
 `PYTHONPATH=src python3 tests/contract/authority/c0_effective_map.py --check` to see the current
 effective C0/hidden-C0/pin-gap map; it is read-only.
 
@@ -42,10 +43,11 @@ initializer, its eager `intoto`/`junit` imports, and the review/hosts closure
 reached by `check_admission_inputs.py` are outside the pin set. Authority-bearing
 operator tools live under `scripts/ops/` and are pinned; read-only `tools/`
 helpers and non-closure `scripts/` utilities are listed in `GATE_UNPINNED_DEV`.
-The registration rule covers only `GATE_SCRIPT_PATTERNS`. Executable hooks
-outside those patterns (`setup.py`/`setup.cfg`, `conftest.py`, `.pth`,
-`sitecustomize`/`usercustomize`, dependency lockfiles) and dynamic loads are R2
-and unpinned today; see [ADR 0036 §Implementation
+The registration rule covers only `GATE_SCRIPT_PATTERNS`. Test/import startup
+hooks and configuration (root `setup.py`, `setup.cfg`/`conftest.py`, `.pth`,
+`sitecustomize`/`usercustomize`, `pytest.ini`, `tox.ini`, `pyproject.toml`) are
+now classified C0 in the self-policy; dependency lockfiles remain R2 in the
+self-policy and are pinned where registered. See [ADR 0036 §Implementation
 status](../docs/adr/0036-minimal-c0-trust-base.md#implementation-status-2026-12-10).
 A path matching an explicit lower-tier rule does not fall to
 `default_risk: C0`; the backstop is for unclassified paths.

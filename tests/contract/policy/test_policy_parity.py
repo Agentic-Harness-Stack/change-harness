@@ -70,9 +70,9 @@ class CorpusTests(unittest.TestCase):
     def test_corpus_covers_required_categories(self) -> None:
         corpus = self.module.load_corpus(CASES)
         risks = {case["expected"]["risk"] for case in corpus["cases"]}
-        # The minimal C0 model keeps root/** and spec/** at C0, truth documents
-        # at R3, gate/policy material at pinned R2, and the ordinary tiers
-        # unchanged. Assert the exact set the corpus can reach.
+        # The C0 model keeps root/**, spec/**, workflows, and startup test
+        # hooks/config at C0, truth documents at R3, gate/policy material at
+        # pinned R2, and the ordinary tiers unchanged.
         self.assertEqual(risks, {"R0", "R1", "R2", "R3", "C0"})
         ids = {case["id"] for case in corpus["cases"]}
         for expected_id in (

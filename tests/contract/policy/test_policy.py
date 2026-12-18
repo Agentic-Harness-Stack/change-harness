@@ -6,10 +6,7 @@ except ImportError:
     from paths import repo_root
 
 import importlib.util
-import json
-import tempfile
 import unittest
-from pathlib import Path
 
 from change_harness.policy import classify, load_policy
 
@@ -183,9 +180,47 @@ class PolicyTests(unittest.TestCase):
         policy = load_policy(CHANGE_POLICY)
         self.assertEqual(
             sorted(policy["c0"]),
-            [".github/workflows/**", "root/**", "spec/**"],
+            [
+                "**/*.pth",
+                "**/conftest.py",
+                "**/pytest.ini",
+                "**/setup.cfg",
+                "**/sitecustomize*.py",
+                "**/tox.ini",
+                "**/usercustomize*.py",
+                "*.pth",
+                ".github/workflows/**",
+                "/setup.py",
+                "conftest.py",
+                "pyproject.toml",
+                "pytest.ini",
+                "root/**",
+                "setup.cfg",
+                "sitecustomize*.py",
+                "spec/**",
+                "tox.ini",
+                "usercustomize*.py",
+            ],
         )
         self.assertEqual(policy["default_risk"], "C0")
+        for path in (
+            "conftest.py",
+            "a/b/conftest.py",
+            "sitecustomize.py",
+            "src/sitecustomize.py",
+            "usercustomize.py",
+            "pkg/x.pth",
+            "pytest.ini",
+            "pkg/pytest.ini",
+            "tox.ini",
+            "setup.cfg",
+            "setup.py",
+            "pyproject.toml",
+        ):
+            with self.subTest(path=path):
+                decision = classify([path], policy)
+                self.assertEqual(decision["risk"], "C0", path)
+                self.assertTrue(decision["c0"], path)
 
     def test_policy_material_and_trusted_closure_are_pinned(self) -> None:
         pinned = _gate_script_files()

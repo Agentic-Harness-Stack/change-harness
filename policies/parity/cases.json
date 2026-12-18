@@ -171,7 +171,7 @@
     },
     {
       "id": "c0-workflow",
-      "description": "ADR 0034 §4: the pinned change-harness workflows are C0 here, never R2.",
+      "description": "ADR 0034 \u00a74: the pinned change-harness workflows are C0 here, never R2.",
       "paths": [
         ".github/workflows/change-harness-pr.yml"
       ],
@@ -216,13 +216,13 @@
     },
     {
       "id": "r2-conftest-root",
-      "description": "A root conftest.py is R2 here.",
+      "description": "A root conftest.py is startup test machinery and is C0-C.",
       "paths": [
         "conftest.py"
       ],
       "expected": {
-        "risk": "R2",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "conftest.py"
@@ -231,13 +231,13 @@
     },
     {
       "id": "r2-conftest-nested",
-      "description": "A nested conftest.py matches **/conftest.py and is R2.",
+      "description": "A nested conftest.py matches the C0-C startup-hook rule.",
       "paths": [
         "a/b/conftest.py"
       ],
       "expected": {
-        "risk": "R2",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "a/b/conftest.py"
@@ -246,15 +246,15 @@
     },
     {
       "id": "r2-pytest-config",
-      "description": "pytest.ini, tox.ini, and setup.cfg are all R2; multiple matched paths are reported.",
+      "description": "pytest.ini, tox.ini, and setup.cfg can alter test results and are C0-C.",
       "paths": [
         "pytest.ini",
         "tox.ini",
         "setup.cfg"
       ],
       "expected": {
-        "risk": "R2",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "pytest.ini",
@@ -265,13 +265,13 @@
     },
     {
       "id": "r2-pyproject",
-      "description": "pyproject.toml is R2 here.",
+      "description": "pyproject.toml can carry pytest configuration and is C0-C.",
       "paths": [
         "pyproject.toml"
       ],
       "expected": {
-        "risk": "R2",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "pyproject.toml"
@@ -295,13 +295,13 @@
     },
     {
       "id": "r2-pth-globstar",
-      "description": "Nested .pth files match the globstar rule and are R2 here.",
+      "description": "Nested .pth files are import startup hooks and are C0-C.",
       "paths": [
         "pkg/vendor/x.pth"
       ],
       "expected": {
-        "risk": "R2",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "pkg/vendor/x.pth"
@@ -915,6 +915,74 @@
         "match": true,
         "matched_paths": [
           "tools/pptforge_pilot.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-startup-hook-root",
+      "description": "Root sitecustomize/usercustomize/setup.py startup hooks are C0-C.",
+      "paths": [
+        "sitecustomize.py",
+        "usercustomize.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "sitecustomize.py",
+          "usercustomize.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-startup-hook-nested",
+      "description": "Nested sitecustomize/usercustomize/startup hooks match the basename C0-C rules.",
+      "paths": [
+        "pkg/sitecustomize_hook.py",
+        "pkg/usercustomize_hook.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "pkg/sitecustomize_hook.py",
+          "pkg/usercustomize_hook.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-nested-test-config",
+      "description": "Nested pytest/tox/setup.cfg/setup.py files are C0-C hooks that can change test execution.",
+      "paths": [
+        "a/b/pytest.ini",
+        "a/b/tox.ini",
+        "a/b/setup.cfg"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "a/b/pytest.ini",
+          "a/b/tox.ini",
+          "a/b/setup.cfg"
+        ]
+      }
+    },
+    {
+      "id": "c0-root-setup-hook",
+      "description": "The root setup.py install hook is C0-C.",
+      "paths": [
+        "setup.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "setup.py"
         ]
       }
     }
