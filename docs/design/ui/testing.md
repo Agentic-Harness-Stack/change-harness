@@ -346,19 +346,19 @@ Nightly 目标仍未实施：WebKit/Firefox、完整视口矩阵、完整视觉 
 
 ## 13. 追溯矩阵（目标模板）
 
-下表保留为目标追溯模板；已提交套件的实际 spec 名称见 §3，二者尚未一一对应。
+下表已对齐当前生产测试的主要入口；具体断言以 `tests/ui/production` 和 `tests/integration/ui` 为准。
 
 | 需求 | 路由/组件 | 测试 | 证据 |
 |---|---|---|---|
-| 四状态正确显示 | `#/r/<id>` | `local-states.spec.ts` | 截图 + 断言 |
-| 主行动唯一 | 概览 hero | `local-states.spec.ts` | 截图 + DOM |
-| 手风琴语义 | 接入 phase | `local-setup.spec.ts` | axe + 键盘 |
-| 抽屉焦点 | 检查详情 | `local-keyboard.spec.ts` | trace + 人工 |
-| 安全写预览 | scaffold drawer | `local-setup.spec.ts` | 截图 + API 断言 |
-| 无 secret/path | 所有页面/错误 | `redaction.ts` | 文本断言 |
-| 对比度 | tokens | `contrast.ts` | 计算报告 |
-| WCAG 2.2 AA | 全部 | `axe.spec.ts` | axe JSON |
-| Remote 错误页 | `/ui/*` | `remote-auth-errors.spec.ts` | 仅实例 |
+| 四状态正确显示 | `#/r/<id>` | `local-console.spec.ts` / `local-empty.spec.ts` | 截图 + 断言 |
+| 主行动唯一 | 概览 hero | `local-console.spec.ts` / `local-empty.spec.ts` | 截图 + DOM |
+| 手风琴语义 | 接入 phase | `local-console.spec.ts` / `config-repair.spec.ts` | axe + 键盘 |
+| 抽屉焦点 | 检查详情 | `local-console.spec.ts` | trace + 人工 |
+| 安全写预览 | scaffold drawer | `local-console.spec.ts` / `config-repair.spec.ts` | 截图 + API 断言 |
+| 无 secret/path | 所有页面/错误 | `remote_ui_sanitization.py` / production text assertions | 文本断言 |
+| 对比度 | tokens | `tests/contract/ui/test_design_tokens.py` + axe | 计算报告 |
+| WCAG 2.2 AA | 全部 | `production/*.spec.ts` axe gate | axe JSON |
+| Remote 错误页 | `/ui/*` | `remote-console.spec.ts` | 仅实例 |
 
 ## 14. 退出标准与 gap 登记
 
