@@ -290,7 +290,6 @@ jobs:
 
   ui-browser:
     if: github.event_name == 'push'
-    continue-on-error: true
     # Playwright + axe harness for the UI v2 static prototype and the real
     # local (`ch ui`) and Remote UI (`services/control-plane`) production
     # surfaces. It is a separate job and deliberately not a required check: a

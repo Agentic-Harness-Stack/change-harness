@@ -68,6 +68,7 @@ async function openPrepare(page: Page): Promise<void> {
   await gotoLocalConsole(page, fixture.ready.url);
   await openLocalArea(page, "setup");
   await page.locator(".stepper .step").first().click();
+  await page.locator("#prepare-ci-advanced > summary").click();
   await expect(page.locator(".ci-guidance-card")).toBeVisible();
 }
 

@@ -148,6 +148,7 @@ test("previews exact replacements without writing, confirms with the preview tok
 
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
+    await expect(page.locator("#repair-config-preview")).toBeFocused();
     expect(readFileSync(profile, "utf8")).toBe(profileBefore);
     expect(rootFiles(fixture)).toEqual(rootBefore);
 
