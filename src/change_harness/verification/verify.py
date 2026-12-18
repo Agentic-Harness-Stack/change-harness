@@ -1818,6 +1818,25 @@ def _c0_approval_errors(
     return [C0_APPROVAL_ERROR, *specific]
 
 
+def _verifier_provenance_digest(bundle: dict[str, Any]) -> str | None:
+    explicit = bundle.get("verifier_provenance_digest")
+    if isinstance(explicit, str) and explicit:
+        return explicit
+    provenance = bundle.get("verifier_provenance")
+    if provenance is not None:
+        return digest(provenance)
+    collection = bundle.get("evidence_collection")
+    if isinstance(collection, dict):
+        for item in collection.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("kind") == "verifier" or item.get("type") == "https://slsa.dev/provenance/v1":
+                if isinstance(item.get("digest"), str):
+                    return item["digest"]
+                return digest(item)
+    return None
+
+
 def _c0_per_change_errors(
     base_policy: dict[str, Any] | None,
     live_bindings: dict[str, Any] | None,
@@ -1875,6 +1894,7 @@ def _c0_per_change_errors(
         "candidate_tree": permit.get("result_tree_sha"),
         "policy_digest": permit_digest,
         "epoch": permit.get("epoch"),
+        "verifier_provenance_digest": _verifier_provenance_digest(bundle),
     }
     bound_errors = [
         f"C0 approval payload {name} does not match the current change"
