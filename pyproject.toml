@@ -77,6 +77,7 @@ only_mutate = [
   "src/change_harness/root/c0_approval.py",
   "src/change_harness/verification/permit.py",
   "src/change_harness/policy/roles.py",
+  "src/change_harness/verification/receipt.py",
 ]
 pytest_add_cli_args_test_selection = [
   "tests/unit/test_mutation_import_provenance.py",
@@ -85,6 +86,7 @@ pytest_add_cli_args_test_selection = [
   "tests/unit/root/test_c0_approval.py",
   "tests/unit/admission/test_permit.py",
   "tests/unit/policy/test_roles.py",
+  "tests/unit/test_receipt.py",
 ]
 
 [project.urls]

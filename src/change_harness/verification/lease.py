@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -113,6 +114,33 @@ def _parse(value: str) -> datetime:
         return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
     except ValueError as exc:
         raise LeaseError("LEASE_CORRUPT", "lease timestamp is invalid") from exc
+
+
+def landing_object_id_from_permit(permit: Mapping[str, Any]) -> str:
+    """Derive the subject-only landing object id from a permit.
+
+    Permit envelope fields (permit_id, nonce, expiry, epoch, revocation,
+    ledger_seq, proofs) are excluded so reissue/freshness does not change the
+    object identity.
+    """
+
+    from ..evidence.canonical import digest
+
+    candidate = permit.get("candidate_tree_sha") or permit.get("result_tree_sha")
+    evidence = permit.get("evidence_collection_digest") or permit.get("evidence_bundle_digest")
+    subject = {
+        "repo": permit.get("repo"),
+        "base_sha": permit.get("base_sha"),
+        "head_sha": permit.get("head_sha"),
+        "head_tree_sha": permit.get("head_tree_sha"),
+        "candidate_tree_sha": candidate,
+        "policy_digest": permit.get("policy_digest"),
+        "evidence_digest": evidence,
+        "risk_class": permit.get("risk_class"),
+    }
+    if not all(isinstance(value, str) and value for value in subject.values()):
+        raise LeaseError("INVALID_PERMIT", "permit lacks required subject fields")
+    return digest(dict(subject))
 
 
 class LeaseStore:
@@ -279,4 +307,10 @@ class LeaseStore:
         return updated
 
 
-__all__ = ["LEASE_SCHEMA", "Lease", "LeaseError", "LeaseStore"]
+__all__ = [
+    "LEASE_SCHEMA",
+    "Lease",
+    "LeaseError",
+    "LeaseStore",
+    "landing_object_id_from_permit",
+]
