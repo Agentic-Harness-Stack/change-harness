@@ -1065,9 +1065,10 @@ Implementation status for C0 (code owner, target-only):
 - **landed:** the target `c0_approval` branch/binding, two-seat + root routing,
   durable nonce store, legacy `c0_delegation` rejection, and the C0-Critical
   manifest validator (#1001/#1037/#1039/#1045/#1053/#1061);
-- **not live:** no shipped policy enables `c0_approval`; root-approval/lock
-  split, root-signed manifests/registry, freeze/reissue wiring, and C0 drill
-  remain target;
+- **not live:** the shipped self-policy enables `c0_approval` with 2/2
+  thresholds, but missing live binding/nonce/root fails closed; root-approval/
+  lock split, root-signed manifests/registry, freeze/reissue wiring, and C0
+  drill remain target;
 - **remaining blockers:** lease/fencing, isolated test/config inputs,
   root-pinned ledger key/default
   signing, Decision/LandingReceipt DSSE, R1 routing, and the standing-grant

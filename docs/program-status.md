@@ -14,7 +14,7 @@
 - **Phase 0 code:** C0 target routing/binding, C0-Critical manifest validator,
   R3-only standing grants (C0/C0-scoped grants rejected), and removal of the
   old `c0_delegation` branch are merged. Remaining gates: production activation
-  of `c0_approval` (no shipped policy enables it), durable nonce store wired
+  of `c0_approval` (shipped policy now enables 2/2 but no root/seat registry/live binding), durable nonce store wired
   into the live binding, persistent lease/fencing + takeover/reconcile,
   D-15 isolated test/config inputs, root-pinned ledger key/default signing,
   Decision/LandingReceipt DSSE, R1 routing + candidate-tree permit, root-signed

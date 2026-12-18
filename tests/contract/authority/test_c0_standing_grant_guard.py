@@ -23,7 +23,13 @@ class C0StandingGrantGuardTests(unittest.TestCase):
             with self.subTest(policy=path.name):
                 data = json.loads(path.read_text())
                 self.assertNotIn("c0_delegation", data)
-                self.assertNotIn("c0_approval", data)
+                if path.name == "change-harness.policy.json":
+                    self.assertEqual(
+                        data.get("c0_approval"),
+                        {"root_threshold": 2, "seat_threshold": 2},
+                    )
+                else:
+                    self.assertNotIn("c0_approval", data)
 
     def test_authority_c0_is_root_only_and_not_auto_merge(self) -> None:
         authority = yaml.safe_load((REPO / "root/authority.yaml").read_text())

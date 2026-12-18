@@ -11,8 +11,8 @@
 - **C0/R3 updates:** old `c0_delegation` branch and policy field are rejected;
   standing grants are R3-only (C0/C0-scoped/C0-critical rejected in
   load/authority/admission); C0Approval per-change binding and durable
-  `FileNonceStore` primitive are merged; no shipped `c0_approval` policy is
-  active. See [current TODO](current-todo.md) for the running gate table.
+  `FileNonceStore` primitive are merged; the shipped self-policy enables `c0_approval` 2/2 but no live root/seat
+  registry exists; see [current TODO](current-todo.md) for the running gate table.
 - The 2026-12-08 sections below are the historical baseline and may be stale
   where superseded by the current TODO (notably C0 delegation, grant scope,
   and test/CI gate status).
@@ -51,8 +51,8 @@ R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework,
 | Admission-input verdict tool | `scripts/check_admission_inputs.py` implemented and tested; `trusted_evidence --admission-inputs` validates and binds the verdict (authority set hash, registry digest, attestation set digest) into evidence | engineering |
 | R1+ gate authority | implemented: `trusted_evidence` runs `admission_gate` with a signed registry, attestations, quorum policy, per-seat key verification and a verification report; shadow admission cannot pass a non-R0 change; `permit_issue` and `verify_documents` reject shadow authority | engineering |
 | Reviewer independence scope | the gate requires distinct principal/seat and, by default, distinct vendor, model family, framework, and context; a policy may waive a dimension explicitly. The gate does **not** check credential or trust-domain distinctness, because attestations carry no such fields — see D-20 before relying on the stronger claim in the design docs. | engineering |
-| C0 routing | **partially implemented**: `roles.py` now routes C0 as per-change root + two reviewers; no shipped `c0_approval` policy or active root exists. No C0 standing grant; implement root/approval wiring and required verdict. | engineering/root |
-| C0 approval verification | **not live**: no policy declares a per-change C0 approval path; the existing `c0_delegation` branch must not be used as a C0 grant; the verifier trusts policy-declared `signature_valid`/`quorum_ok`/`seats` instead of verifying attestations and recomputing quorum. Keep disabled. | engineering/root |
+| C0 routing | **partially implemented**: `roles.py` routes C0 as per-change root + two reviewers and shipped policy enables `c0_approval` 2/2; no live root/seat registry or required verdict exists. No C0 standing grant. | engineering/root |
+| C0 approval verification | **not live**: shipped policy declares `c0_approval` 2/2 and missing live binding/nonce fails closed; no root-signed manifest/seat registry or required verdict exists. The legacy `c0_delegation` path is removed. | engineering/root |
 | C0 test boundary | **not enforced**: `tests/` is not in the protected-prefix table, so the C0 no-test-change rule is a target requirement, not a structural guarantee. | engineering |
 | Permit audit fields | app id, installation id, epoch, and gate digest are derived from `root/gates.lock` at issue time; `revocation_digest` is derived from `root/revocations.json` after validating its schema and per-entry `key_id`/`reason`/`revoked_at`; a non-R0 permit missing any of them is refused; issued-time `ledger_seq` and report/ledger signatures remain open (D-07) | engineering |
 | Main-controlled hidden tests | implemented and wired; results are main-computed but not yet an independent oracle (see D-15) | engineering |

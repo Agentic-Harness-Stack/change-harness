@@ -30,8 +30,8 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 - verdict provenance / signed permits, required-check App binding, host-neutral
   identity provisioner, and UI/identity flows merged;
 - C0 per-change target branch wired (#1001), two-reviewer + root routing added
-  (#1039), and approval binding/nonce/replay hardening added (#1037); no shipped
-  policy enables `c0_approval` yet;
+  (#1039), and approval binding/nonce/replay hardening added (#1037); shipped
+  policy now enables `c0_approval` 2/2, still fail-closed without root/seat/live binding;
 - policy allowlist includes `runner_capability.py`;
 - ECS CI now has 3 online runners and a required-checks run passed on ECS
   (`run 49956444437`: test/test-311/ledger-integrity/quality/node-gate/
@@ -51,11 +51,11 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 
 | Gate | Status |
 |---|---|
-| C0Approval v2 target branch + two-seat/root route + binding | **partial**: #1001/#1039/#1037/#1045 merged; verified independent C0 seat added #1110; no shipped policy enables it |
+| C0Approval v2 target branch + two-seat/root route + binding | **partial**: #1001/#1039/#1037/#1045 merged; verified independent C0 seat added #1110; shipped policy enables 2/2, no live root/seat registry |
 | C0-Critical manifest validator | **done**: #1061/#1078 merged; read-only dual-lock #1103; manifest is not root-signed/live |
 | standing C0 grant authority | **done**: C0/C0-scoped grants rejected by load/authority/admission; grants are R3-only |
 | remove `c0_delegation` / old root-only approval path | **done**: policy load rejects `c0_delegation`; verifier legacy branch removed |
-| nonce replay store for C0 approval | durable file-backed `FileNonceStore` merged in #1045; production policy activation pending |
+| nonce replay store for C0 approval | durable file-backed `FileNonceStore` merged in #1045; policy enables 2/2 but live binding/root pending |
 | persistent lease/fencing + takeover/reconcile | **primitive landed**: #1108 LeaseStore; merger/ledger wiring pending |
 | isolated test result channel + base-controlled test/config inputs | partial; D-15 remains |
 | root-pinned ledger key + default event signing | pending |
