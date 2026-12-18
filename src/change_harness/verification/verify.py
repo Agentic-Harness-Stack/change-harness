@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -17,6 +18,49 @@ from ..evidence.canonical import digest
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _TREE_RE = re.compile(r"^[0-9a-f]{40}$")
 _QUORUM_RISKS = frozenset({"R1", "R2", "R3"})
+
+
+def strict_json_loads(text: str) -> Any:
+    """Parse a trust-chain JSON document, failing closed on ambiguity.
+
+    ``json.loads`` silently accepts duplicate object keys (last value wins) and
+    the non-standard ``NaN``/``Infinity`` constants. Evidence bundles, permits
+    and observation inputs are read by more than one boundary: the signature
+    check covers the raw bytes while structural verification and consumption
+    judge the parsed object. If those boundaries resolve a key differently,
+    the signed bytes and the object that authorizes a merge diverge. Refuse
+    the ambiguous spellings here instead of picking one value silently, so a
+    document that does not have one unambiguous meaning cannot be trusted.
+    Overflowing numbers (``1e999``) are refused too: they decode to inf without
+    going through ``parse_constant``.
+    """
+
+    def reject_duplicate(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate JSON key: {key}")
+            result[key] = value
+        return result
+
+    def reject_constant(value: str) -> Any:
+        raise ValueError(f"non-finite JSON constant: {value}")
+
+    def finite_float(value: str) -> float:
+        # ``json.loads`` maps overflowing exponents such as ``1e999`` to inf
+        # without calling ``parse_constant``. A float that is not finite has
+        # no exact JSON spelling, so refuse it as well as NaN/Infinity.
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError(f"non-finite JSON number: {value}")
+        return number
+
+    return json.loads(
+        text,
+        object_pairs_hook=reject_duplicate,
+        parse_constant=reject_constant,
+        parse_float=finite_float,
+    )
 
 _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
@@ -280,7 +324,9 @@ def load_live_bindings(gates_path: Path, revocations_path: Path) -> dict[str, An
     if not revocations_path.is_file():
         raise ValueError(f"live revocation list is missing: {revocations_path}")
     try:
-        revocations = json.loads(revocations_path.read_text(encoding="utf-8-sig"))
+        revocations = strict_json_loads(
+            revocations_path.read_text(encoding="utf-8-sig")
+        )
     except (OSError, ValueError) as exc:
         raise ValueError(f"live revocation list is unreadable: {exc}") from exc
     if not isinstance(revocations, dict):
@@ -320,7 +366,7 @@ def load_live_bindings_lightweight(policy_path: Path) -> dict[str, Any]:
         raise ValueError(f"live lightweight policy is missing: {policy_path}")
     raw = policy_path.read_bytes()
     try:
-        policy = json.loads(raw.decode("utf-8-sig"))
+        policy = strict_json_loads(raw.decode("utf-8-sig"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"live lightweight policy is unreadable: {exc}") from exc
     epoch = policy.get("epoch")
