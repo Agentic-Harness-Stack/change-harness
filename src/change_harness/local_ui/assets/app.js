@@ -9048,8 +9048,18 @@
         el("p", {
           class: "small",
           text:
-            "远端 runner / 供应商 API 模式：本机不生成也不接收私钥。通过邀请/加入流程让远端 runner 自行生成密钥并仅返回 .pub 公钥，" +
-            "收到后填入下方公钥字段或读取 .pub 文件；绝不粘贴或上传私钥。Provider API 凭据只应通过本机安全输入/keyring 管理，不在此表单、响应或仓库中回显。",
+            "远端 runner / 供应商 API 模式：本机不生成也不接收私钥。通过邀请/加入流程让远端 runner 自行生成密钥并仅返回 .pub 公钥；" +
+            "通常无需手动填写。Provider API 凭据只应通过本机安全输入/keyring 管理，不在此表单、响应或仓库中回显。",
+        }),
+        el("button", {
+          id: `reviewer-register-${seatIndex}-toggle-public-key`,
+          class: "btn btn-ghost btn-small",
+          type: "button",
+          text: "高级：手动导入已有公钥",
+          onclick: (event) => {
+            const wrapper = event.currentTarget.closest(".reviewer-key-fields");
+            if (wrapper) wrapper.classList.toggle("show-public-key");
+          },
         }),
         el(
           "label",
