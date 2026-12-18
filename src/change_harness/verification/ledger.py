@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ..evidence.canonical import canonical_bytes, digest
+from .lease import Lease, LeaseError, LeaseStore, landing_object_id_from_permit
 
 _TREE_RE = re.compile(r"^[0-9a-f]{40}$")
 CHECKPOINT_SCHEMA = "change-harness/ledger-checkpoint/v0.1"
@@ -157,6 +158,7 @@ class LocalLedger:
         self.trusted_keys = dict(trusted_keys) if trusted_keys else None
         self.permits.mkdir(parents=True, exist_ok=True)
         self.tmp.mkdir(parents=True, exist_ok=True)
+        self.lease_store = LeaseStore(root)
 
     def _path_for(self, permit_id: str) -> Path:
         key = hashlib.sha256(permit_id.encode("utf-8")).hexdigest()
@@ -240,6 +242,206 @@ class LocalLedger:
         finally:
             temp_path.unlink(missing_ok=True)
         return LedgerResult(True, "CONSUMED", "permit consumed", record)
+
+    def _lease_permit_fields(
+        self, permit: Mapping[str, Any], current: datetime
+    ) -> tuple[str, datetime, str]:
+        permit_id = permit.get("permit_id")
+        expires_at = permit.get("expires_at")
+        if not isinstance(permit_id, str) or not permit_id:
+            raise LeaseError("INVALID_PERMIT", "permit_id is required")
+        if not isinstance(expires_at, str) or not expires_at:
+            raise LeaseError("INVALID_PERMIT", "permit expires_at is required")
+        schema = permit.get("schema")
+        if schema not in (
+            "change-harness/merge-permit/v0.1",
+            "change-harness/merge-permit/v0.2",
+        ):
+            raise LeaseError("INVALID_PERMIT", "permit schema is not supported")
+        if schema == "change-harness/merge-permit/v0.2":
+            candidate = permit.get("candidate_tree_sha")
+            if not isinstance(candidate, str) or _TREE_RE.fullmatch(candidate) is None:
+                raise LeaseError("INVALID_PERMIT", "v0.2 permit requires candidate_tree_sha")
+            if candidate != permit.get("result_tree_sha"):
+                raise LeaseError("INVALID_PERMIT", "permit result_tree_sha does not match candidate_tree_sha")
+        try:
+            expiry = _parse_time(expires_at)
+        except ValueError as exc:
+            raise LeaseError("INVALID_PERMIT", "permit expiry is invalid") from exc
+        if expiry <= current:
+            raise LeaseError("PERMIT_EXPIRED", "permit is expired")
+        return permit_id, expiry, landing_object_id_from_permit(permit)
+
+    def acquire_lease(
+        self,
+        permit: Mapping[str, Any],
+        *,
+        owner: str,
+        now: datetime | None = None,
+        lease_seconds: int = 300,
+    ) -> Lease:
+        current = now or datetime.now(UTC)
+        permit_id, expiry, object_id = self._lease_permit_fields(permit, current)
+        return self.lease_store.acquire(
+            landing_object_id=object_id,
+            permit_id=permit_id,
+            permit_digest=digest(permit),
+            permit_expires_at=expiry,
+            owner=owner,
+            now=current,
+            lease_seconds=lease_seconds,
+        )
+
+    def takeover_lease(
+        self,
+        permit: Mapping[str, Any],
+        *,
+        owner: str,
+        now: datetime | None = None,
+        lease_seconds: int = 300,
+    ) -> Lease:
+        current = now or datetime.now(UTC)
+        permit_id, expiry, object_id = self._lease_permit_fields(permit, current)
+        return self.lease_store.takeover(
+            landing_object_id=object_id,
+            permit_id=permit_id,
+            permit_expires_at=expiry,
+            owner=owner,
+            now=current,
+            lease_seconds=lease_seconds,
+        )
+
+    def _already_consumed(
+        self,
+        permit: Mapping[str, Any],
+        request_id: str,
+        *,
+        owner: str | None = None,
+        fence: int | None = None,
+    ) -> LedgerResult | None:
+        existing = self.lookup(dict(permit), request_id)
+        if existing.state == "NOT_FOUND":
+            return None
+        if existing.state == "REQUEST_MISMATCH":
+            return LedgerResult(
+                False, "REPLAY", "permit was already consumed for another request"
+            )
+        if existing.ok and existing.state == "CONSUMED":
+            if owner is not None or fence is not None:
+                try:
+                    object_id = landing_object_id_from_permit(permit)
+                except LeaseError as exc:
+                    return LedgerResult(False, exc.code, exc.detail or str(exc))
+                lease = self.lease_store.read(object_id)
+                if lease is None:
+                    return LedgerResult(False, "NO_LEASE", "consumed lease record is missing")
+                if lease.owner != owner or lease.fence != fence:
+                    return LedgerResult(
+                        False, "STALE_FENCE", "lease owner/fence does not match"
+                    )
+            return LedgerResult(
+                True, "ALREADY_CONSUMED", "permit already consumed", existing.record
+            )
+        return existing
+
+    def consume_with_lease(
+        self,
+        permit: dict[str, Any],
+        request_id: str,
+        *,
+        owner: str,
+        fence: int,
+        landed_tree: str,
+        now: datetime | None = None,
+    ) -> LedgerResult:
+        current = now or datetime.now(UTC)
+        existing = self._already_consumed(
+            permit, request_id, owner=owner, fence=fence
+        )
+        if existing is not None:
+            return existing
+        try:
+            permit_id, _expiry, object_id = self._lease_permit_fields(permit, current)
+            lease = self.lease_store.check(
+                landing_object_id=object_id, owner=owner, fence=fence, now=current
+            )
+        except LeaseError as exc:
+            return LedgerResult(False, exc.code, exc.detail or str(exc))
+        if lease.permit_id != permit_id or lease.permit_digest != digest(permit):
+            return LedgerResult(
+                False, "LEASE_PERMIT_MISMATCH", "lease belongs to a different permit revision"
+            )
+        authorized_tree = permit.get("candidate_tree_sha") or permit.get("result_tree_sha")
+        if not isinstance(landed_tree, str) or landed_tree != authorized_tree:
+            return LedgerResult(
+                False,
+                "INCIDENT",
+                "landed tree does not match authorized permit tree",
+            )
+        result = self.consume(permit, request_id, current)
+        if result.ok:
+            try:
+                self.lease_store.release(object_id, status="consumed")
+            except LeaseError as exc:
+                return LedgerResult(
+                    False, "LEASE_CORRUPT", exc.detail or str(exc), result.record
+                )
+        return result
+
+    def reconcile_lease(
+        self,
+        permit: dict[str, Any],
+        request_id: str,
+        *,
+        owner: str,
+        fence: int,
+        landed_tree: str | None,
+        forge_confirmed: bool,
+        now: datetime | None = None,
+    ) -> LedgerResult:
+        current = now or datetime.now(UTC)
+        existing = self._already_consumed(
+            permit, request_id, owner=owner, fence=fence
+        )
+        if existing is not None:
+            return existing
+        try:
+            permit_id, _expiry, object_id = self._lease_permit_fields(permit, current)
+        except LeaseError as exc:
+            return LedgerResult(False, exc.code, exc.detail or str(exc))
+        lease = self.lease_store.read(object_id)
+        if lease is None:
+            return LedgerResult(False, "NO_LEASE", "no lease was acquired")
+        if lease.status != "active":
+            return LedgerResult(False, "NO_LEASE", f"lease is {lease.status}")
+        if lease.permit_id != permit_id or lease.permit_digest != digest(permit):
+            return LedgerResult(
+                False, "LEASE_PERMIT_MISMATCH", "lease belongs to a different permit revision"
+            )
+        if lease.owner != owner or lease.fence != fence:
+            return LedgerResult(
+                False, "STALE_FENCE", "lease owner/fence does not match"
+            )
+        if not forge_confirmed:
+            if current > _parse_time(lease.deadline):
+                return LedgerResult(False, "LEASE_EXPIRED", "lease deadline has passed")
+            return LedgerResult(False, "NOT_LANDED", "forge has not confirmed a landing")
+        authorized_tree = permit.get("candidate_tree_sha") or permit.get("result_tree_sha")
+        if not isinstance(landed_tree, str) or landed_tree != authorized_tree:
+            return LedgerResult(
+                False,
+                "INCIDENT",
+                "landed tree does not match authorized permit tree",
+            )
+        result = self.consume(permit, request_id, current)
+        if result.ok:
+            try:
+                self.lease_store.release(object_id, status="consumed")
+            except LeaseError as exc:
+                return LedgerResult(
+                    False, "LEASE_CORRUPT", exc.detail or str(exc), result.record
+                )
+        return result
 
     def max_epoch(self) -> int:
         """Highest epoch recorded by any consumed permit.
