@@ -405,6 +405,405 @@ class LedgerBindingTests(unittest.TestCase):
         self.assertTrue(any("ledger_records_digest" in error for error in errors))
 
 
+class ReceiptExactShapeMatrixTests(unittest.TestCase):
+    def test_every_required_field_has_exact_missing_error(self) -> None:
+        for field in receipt_module.REQUIRED_FIELDS:
+            with self.subTest(field=field):
+                receipt = valid_receipt()
+                receipt.pop(field)
+                self.assertIn(
+                    f"missing required field {field!r}",
+                    receipt_module.shape_errors(receipt),
+                )
+
+    def test_single_field_shape_errors_are_exact(self) -> None:
+        cases = (
+            ("unexpected", {"unexpected_field": 1}, "unexpected field 'unexpected_field'"),
+            ("schema", {"schema": "wrong"}, "schema must be 'change-harness/receipt/v0.1', got 'wrong'"),
+            ("receipt_id", {"receipt_id": ""}, "receipt_id must be a non-empty string"),
+            ("permit_id", {"permit_id": 1}, "permit_id must be a non-empty string"),
+            ("change_id", {"change_id": ""}, "change_id must be a non-empty string"),
+            ("repo", {"repo": "bad"}, "repo must look like owner/name, got 'bad'"),
+            ("base_sha", {"base_sha": "short"}, "base_sha must be 40 lowercase hex characters, got 'short'"),
+            ("head_sha", {"head_sha": "A" * 40}, "head_sha must be 40 lowercase hex characters, got 'AAA"),
+            ("landed_tree_sha", {"landed_tree_sha": "z" * 40}, "landed_tree_sha must be 40 lowercase hex characters, got '"),
+            ("head_tree_sha", {"head_tree_sha": "A" * 40}, "head_tree_sha must be 40 lowercase hex characters, got 'AAA"),
+            ("result_tree_sha", {"result_tree_sha": "short"}, "result_tree_sha must be 40 lowercase hex characters, got 'short'"),
+            ("consumed_seq", {"consumed_seq": True}, "consumed_seq must be a positive integer, got True"),
+            ("consumed_seq_zero", {"consumed_seq": 0}, "consumed_seq must be a positive integer, got 0"),
+            ("pr", {"pr": False}, "pr must be a positive integer, got False"),
+            ("pr_zero", {"pr": 0}, "pr must be a positive integer, got 0"),
+            ("consumption_slot", {"consumption_slot": " "}, "consumption_slot must be a non-empty string"),
+            ("merge_style", {"merge_style": "ff"}, "merge_style must be one of ('merge', 'squash', 'rebase'), got 'ff'"),
+            ("state", {"state": "BAD"}, "state must be one of ('ISSUED', 'CONSUMED', 'MERGED', 'REVOKED', 'EXPIRED', 'FAILED'), got 'BAD'"),
+            ("recorded_at", {"recorded_at": ""}, "recorded_at must be a non-empty string"),
+            ("previous_receipt", {"previous_receipt": ""}, "previous_receipt must be null or a non-empty string"),
+            ("signatures", {"signatures": "bad"}, "signatures must be a list"),
+            ("embedded_signature", {"signatures": ["sig"]}, "signatures must be empty; a detached bundle is the only trust input (got 1 embedded signature(s))"),
+            ("permit_bundle_digest", {"permit_bundle_digest": "bad"}, "permit_bundle_digest must be sha256:<64 hex>, got 'bad'"),
+            ("signed_payload_digest", {"signed_payload_digest": "bad"}, "signed_payload_digest must be sha256:<64 hex>, got 'bad'"),
+            ("permit_digest", {"permit_digest": "bad"}, "permit_digest must be sha256:<64 hex>, got 'bad'"),
+            ("ledger_records_digest", {"ledger_records_digest": "bad"}, "ledger_records_digest must be sha256:<64 hex>, got 'bad'"),
+        )
+        for name, override, expected in cases:
+            with self.subTest(name=name):
+                errors = receipt_module.shape_errors(valid_receipt(**override))
+                self.assertTrue(
+                    any(error == expected or error.startswith(expected) for error in errors),
+                    (errors, expected),
+                )
+
+    def test_non_object_and_chain_errors_are_exact(self) -> None:
+        self.assertEqual(receipt_module.shape_errors([]), ["receipt must be a JSON object"])
+        self.assertEqual(
+            receipt_module.chain_errors([
+                {"receipt_id": "a", "previous_receipt": "x"},
+            ]),
+            ["first receipt must have previous_receipt null, got 'x'"],
+        )
+        self.assertEqual(
+            receipt_module.chain_errors([
+                {"receipt_id": "a", "previous_receipt": None},
+                {"receipt_id": "a", "previous_receipt": "a"},
+                {"receipt_id": "a", "previous_receipt": "a"},
+            ]),
+            ["receipt_id 'a' appears more than once", "receipt_id 'a' appears more than once"],
+        )
+        self.assertEqual(
+            receipt_module.chain_errors([
+                {"receipt_id": "a", "previous_receipt": None},
+                {"receipt_id": "b", "previous_receipt": "wrong"},
+            ]),
+            ["receipts[1] previous_receipt is 'wrong', but the preceding receipt is 'a'"],
+        )
+        self.assertEqual(
+            receipt_module.chain_errors([{"receipt_id": "", "previous_receipt": None}]),
+            ["receipts[0] has no usable receipt_id"],
+        )
+
+
+    def test_boundary_and_name_variants(self) -> None:
+        self.assertEqual(receipt_module.shape_errors(valid_receipt(pr=1)), [])
+        self.assertEqual(
+            receipt_module.shape_errors(valid_receipt(pr=True)),
+            ["pr must be a positive integer, got True"],
+        )
+        self.assertEqual(
+            receipt_module.shape_errors(valid_receipt(previous_receipt=1)),
+            ["previous_receipt must be null or a non-empty string"],
+        )
+
+    def test_build_receipt_error_messages_are_exact(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"^permit must be a mapping$"):
+            receipt_module.build_receipt("bad", merge_commit_sha=C, landed_tree_sha=C)  # type: ignore[arg-type]
+        with self.assertRaisesRegex(ValueError, r"^permit is missing "):
+            receipt_module.build_receipt({}, merge_commit_sha=C, landed_tree_sha=C)
+        with self.assertRaisesRegex(ValueError, r"^merge_commit_sha must be 40 lowercase hex characters$"):
+            receipt_module.build_receipt(valid_permit(), merge_commit_sha="bad", landed_tree_sha=C)
+        with self.assertRaisesRegex(ValueError, r"^landed_tree_sha must be reported by the forge"):
+            receipt_module.build_receipt(valid_permit(), merge_commit_sha=C)
+        with self.assertRaisesRegex(ValueError, r"^landed_tree_sha must be 40 lowercase hex characters$"):
+            receipt_module.build_receipt(valid_permit(), merge_commit_sha=C, landed_tree_sha="bad")
+        for name in ("head_tree_sha", "result_tree_sha"):
+            permit = valid_permit(**{name: "bad"})
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, rf"^permit {name} must be 40 lowercase hex characters, got 'bad'$"):
+                    receipt_module.build_receipt(permit, merge_commit_sha=C, landed_tree_sha=C)
+        permit = valid_permit(head_tree_sha="e" * 40, result_tree_sha=C)
+        built = receipt_module.build_receipt(
+            permit,
+            merge_commit_sha=C,
+            landed_tree_sha=C,
+            permit_bundle_digest="sha256:" + "d" * 64,
+            signed_payload_digest="sha256:" + "5" * 64,
+        )
+        self.assertEqual(built["head_tree_sha"], "e" * 40)
+        self.assertEqual(built["result_tree_sha"], C)
+        self.assertEqual(built["signed_payload_digest"], "sha256:" + "5" * 64)
+        strict = receipt_module.build_receipt(
+            valid_permit(),
+            merge_commit_sha=C,
+            landed_tree_sha=C,
+            permit_bundle_digest="sha256:" + "d" * 64,
+            strict=False,
+        )
+        self.assertEqual(receipt_module.shape_errors(strict), [])
+        with self.assertRaisesRegex(ValueError, r"^built receipt does not match the schema: "):
+            receipt_module.build_receipt(
+                valid_permit(), merge_commit_sha=C, landed_tree_sha=C
+            )
+
+class ReceiptExactBindingMatrixTests(LedgerBindingTests):
+    def _event_error(self, message: str, **overrides: object) -> None:
+        with self.assertRaises(ValueError) as caught:
+            self.build(ledger_event=self.event(**overrides))
+        self.assertEqual(str(caught.exception), message)
+
+    def _checkpoint_error(self, message: str, checkpoint: object) -> None:
+        with self.assertRaises(ValueError) as caught:
+            self.build(ledger_checkpoint=checkpoint)  # type: ignore[arg-type]
+        self.assertEqual(str(caught.exception), message)
+
+    def test_ledger_event_validation_messages_are_exact(self) -> None:
+        with self.assertRaises(ValueError) as caught:
+            self.build(ledger_event="bad")  # type: ignore[arg-type]
+        self.assertEqual(str(caught.exception), "ledger_event must be a mapping")
+        self._event_error("ledger_event must be a MERGED event", type="MERGED2")
+        self._event_error("ledger_event state is not MERGED", state="OPEN")
+        self._event_error("ledger_event permit_id does not match the permit", permit_id="other")
+        self._event_error("ledger_event repo does not match the permit", repo="other/repo")
+        self._event_error("ledger_event head_sha does not match the permit", head_sha="d" * 40)
+        self._event_error("ledger_event merge commit does not match", merge_commit_sha="d" * 40)
+        self._event_error("ledger_event result tree does not match the landed tree", result_tree_sha="d" * 40)
+        self._event_error("ledger_event pr must be a positive integer", pr=0)
+        self._event_error("ledger_event consumed_seq must be a positive integer", consumed_seq=0)
+        self._event_error("ledger_event permit_digest does not match the permit", permit_digest="sha256:" + "9" * 64)
+        self._event_error("ledger_event consumption_slot is malformed", consumption_slot=" ")
+        self._event_error("ledger_event consumption_slot does not match the permit", consumption_slot="slot-2")
+        self._event_error("ledger_event merge_style is not supported", merge_style="ff")
+        permit = self.permit()
+        permit["change_id"] = "7"
+        with self.assertRaises(ValueError) as caught:
+            receipt_module.build_receipt(
+                permit,
+                merge_commit_sha=C,
+                landed_tree_sha=C,
+                permit_bundle_digest="sha256:" + "d" * 64,
+                ledger_event=self.event(pr=8),
+            )
+        self.assertEqual(str(caught.exception), "ledger_event pr does not match the permit change id")
+
+    def test_checkpoint_validation_messages_are_exact(self) -> None:
+        self._checkpoint_error("ledger_checkpoint must be a mapping", "bad")
+        self._checkpoint_error(
+            "ledger_checkpoint schema is not supported",
+            {"schema": "bad", "seq": 1, "records_digest": "sha256:" + "3" * 64},
+        )
+        self._checkpoint_error(
+            "ledger_checkpoint records_digest must be sha256:<64 hex>",
+            {"seq": 1, "records_digest": "bad"},
+        )
+        self._checkpoint_error(
+            "ledger_checkpoint seq must be a non-negative integer",
+            {"seq": True, "records_digest": "sha256:" + "3" * 64},
+        )
+        self._checkpoint_error(
+            "ledger_checkpoint does not cover the receipt consumed_seq",
+            {"seq": 0, "records_digest": "sha256:" + "3" * 64},
+        )
+
+    def test_binding_errors_messages_are_exact(self) -> None:
+        built = self.build(
+            ledger_checkpoint={
+                "schema": "change-harness/ledger-checkpoint/v0.1",
+                "seq": 2,
+                "records_digest": "sha256:" + "3" * 64,
+            }
+        )
+        self.assertIn(
+            "receipt permit_digest does not match the permit",
+            receipt_module.binding_errors(built, permit={**self.permit(), "repo": "other/repo"}),
+        )
+        for field in ("repo", "change_id", "base_sha", "head_sha"):
+            changed = self.permit()
+            changed[field] = "changed" if field in {"repo", "change_id"} else "d" * 40
+            self.assertIn(
+                f"receipt {field} does not match the permit",
+                receipt_module.binding_errors(built, permit=changed),
+            )
+        changed = self.permit()
+        changed["consumption_slot"] = "slot-2"
+        self.assertIn(
+            "receipt consumption_slot does not match the permit",
+            receipt_module.binding_errors(built, permit=changed),
+        )
+        self.assertEqual(
+            receipt_module.binding_errors(None), ["receipt must be a JSON object"]  # type: ignore[arg-type]
+        )
+        self.assertEqual(
+            receipt_module.binding_errors(built, permit="bad"), ["permit must be a mapping"]  # type: ignore[arg-type]
+        )
+        self.assertEqual(
+            receipt_module.binding_errors(built, ledger_event="bad"), ["ledger_event must be a mapping"]  # type: ignore[arg-type]
+        )
+        self.assertEqual(
+            receipt_module.binding_errors(built, checkpoint="bad"), ["checkpoint must be a mapping"]  # type: ignore[arg-type]
+        )
+        for message, event_override in (
+            ("ledger_event is not a MERGED event", {"type": "OTHER"}),
+            ("receipt permit_id does not match the ledger event", {"permit_id": "other"}),
+            ("receipt repo does not match the ledger event", {"repo": "other/repo"}),
+            ("receipt head_sha does not match the ledger event", {"head_sha": "d" * 40}),
+            ("receipt merge commit does not match the ledger event", {"merge_commit_sha": "d" * 40}),
+            ("receipt landed tree does not match the ledger event", {"result_tree_sha": "d" * 40}),
+            ("ledger_event consumed_seq is malformed", {"consumed_seq": 0}),
+            ("receipt consumed_seq does not match the ledger event", {"consumed_seq": 2}),
+            ("receipt pr does not match the ledger event", {"pr": 8}),
+            ("ledger_event pr is malformed", {"pr": "x"}),
+            ("receipt permit_digest does not match the ledger event", {"permit_digest": "sha256:" + "9" * 64}),
+            ("receipt consumption_slot does not match the ledger event", {"consumption_slot": "slot-2"}),
+            ("receipt merge_style does not match the ledger event", {"merge_style": "merge"}),
+        ):
+            with self.subTest(message=message):
+                event = self.event(**event_override)
+                errors = receipt_module.binding_errors(built, ledger_event=event)
+                self.assertIn(message, errors)
+        errors = receipt_module.binding_errors(
+            built,
+            checkpoint={
+                "schema": "bad",
+                "records_digest": "sha256:" + "4" * 64,
+                "seq": 0,
+            },
+        )
+        for message in (
+            "checkpoint schema is not supported",
+            "receipt ledger_records_digest does not match the checkpoint",
+            "checkpoint does not cover the receipt consumed_seq",
+        ):
+            self.assertIn(message, errors)
+        errors = receipt_module.binding_errors(
+            built,
+            checkpoint={"records_digest": "bad", "seq": "bad"},
+        )
+        for message in (
+            "checkpoint records_digest is malformed",
+            "receipt ledger_records_digest does not match the checkpoint",
+            "checkpoint seq is malformed",
+        ):
+            self.assertIn(message, errors)
+
+    def test_binding_name_variants_and_pr_change_id(self) -> None:
+        built = self.build()
+        for field, value in (("head_tree_sha", "f" * 40), ("result_tree_sha", "f" * 40)):
+            permit = self.permit()
+            permit[field] = value
+            self.assertIn(
+                f"receipt {field} does not match the permit",
+                receipt_module.binding_errors(built, permit=permit),
+            )
+        built = self.build()
+        built["change_id"] = "9"
+        errors = receipt_module.binding_errors(built, ledger_event=self.event(pr=7))
+        self.assertIn("receipt change_id does not match the ledger event pr", errors)
+        built = self.build()
+        self.assertIn(
+            "ledger_event consumed_seq is malformed",
+            receipt_module.binding_errors(built, ledger_event=self.event(consumed_seq=True)),
+        )
+        self.assertIn(
+            "ledger_event pr is malformed",
+            receipt_module.binding_errors(built, ledger_event=self.event(pr=True)),
+        )
+        errors = receipt_module.binding_errors(
+            built,
+            checkpoint={"records_digest": "sha256:" + "3" * 64, "seq": -1},
+        )
+        self.assertIn("checkpoint seq is malformed", errors)
+        with self.assertRaisesRegex(ValueError, r"^ledger_event pr must be a positive integer$"):
+            self.build(ledger_event=self.event(pr=True))
+        with self.assertRaisesRegex(ValueError, r"^ledger_event consumed_seq must be a positive integer$"):
+            self.build(ledger_event=self.event(consumed_seq=True))
+        with self.assertRaisesRegex(ValueError, r"^ledger_checkpoint seq must be a non-negative integer$"):
+            self.build(ledger_checkpoint={"records_digest": "sha256:" + "3" * 64, "seq": -1})
+
+
+    def test_load_receipt_bom_and_exact_object_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bom = root / "bom.json"
+            bom.write_bytes(b"\xef\xbb\xbf" + json.dumps(valid_receipt()).encode("utf-8"))
+            loaded, errors = receipt_module.load_receipt(bom)
+            self.assertEqual(errors, [])
+            self.assertIsNotNone(loaded)
+            array = root / "array.json"
+            array.write_text("[1, 2]", encoding="utf-8")
+            loaded, errors = receipt_module.load_receipt(array)
+            self.assertEqual(loaded, None)
+            self.assertEqual(errors, ["receipt must be a JSON object"])
+
+    def test_chain_continues_after_missing_id(self) -> None:
+        errors = receipt_module.chain_errors([
+            {"receipt_id": "", "previous_receipt": None},
+            {"receipt_id": "b", "previous_receipt": "wrong"},
+        ])
+        self.assertIn("receipts[0] has no usable receipt_id", errors)
+        self.assertIn("receipts[1] previous_receipt is 'wrong', but the preceding receipt is ''", errors)
+
+    def test_build_exact_messages_and_optional_types(self) -> None:
+        with self.assertRaises(ValueError) as caught:
+            receipt_module.build_receipt({}, merge_commit_sha=C, landed_tree_sha=C)
+        self.assertEqual(
+            str(caught.exception),
+            "permit is missing permit_id, change_id, repo, base_sha, head_sha",
+        )
+        with self.assertRaises(ValueError) as caught:
+            receipt_module.build_receipt(valid_permit(), merge_commit_sha=C)
+        self.assertEqual(
+            str(caught.exception),
+            "landed_tree_sha must be reported by the forge; the landed tree must not "
+            "be assumed to equal the permit's result_tree_sha",
+        )
+        permit = valid_permit(
+            policy_digest=123,
+            evidence_bundle_digest=456,
+            consumption_slot=789,
+            head_tree_sha=1,
+            result_tree_sha=2,
+        )
+        # Non-string optional permit metadata must not be copied into a receipt.
+        with self.assertRaises(ValueError):
+            receipt_module.build_receipt(
+                permit,
+                merge_commit_sha=C,
+                landed_tree_sha=C,
+                permit_bundle_digest="sha256:" + "d" * 64,
+                strict=False,
+            )
+        clean = valid_permit(policy_digest=123, evidence_bundle_digest=456, consumption_slot=789)
+        built = receipt_module.build_receipt(
+            clean,
+            merge_commit_sha=C,
+            landed_tree_sha=C,
+            permit_bundle_digest="sha256:" + "d" * 64,
+        )
+        self.assertNotIn("policy_digest", built)
+        self.assertNotIn("evidence_bundle_digest", built)
+        self.assertNotIn("consumption_slot", built)
+        with self.assertRaises(ValueError) as caught:
+            receipt_module.build_receipt(
+                valid_permit(),
+                merge_commit_sha=C,
+                landed_tree_sha=C,
+                permit_bundle_digest="bad",
+                signed_payload_digest="also-bad",
+            )
+        self.assertEqual(
+            str(caught.exception),
+            "built receipt does not match the schema: permit_bundle_digest must be sha256:<64 hex>, got 'bad'; signed_payload_digest must be sha256:<64 hex>, got 'also-bad'",
+        )
+
+    def test_default_timestamp_and_event_pr_one(self) -> None:
+        built = receipt_module.build_receipt(
+            valid_permit(),
+            merge_commit_sha=C,
+            landed_tree_sha=C,
+            permit_bundle_digest="sha256:" + "d" * 64,
+        )
+        self.assertRegex(built["recorded_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        permit = self.permit()
+        permit["change_id"] = "1"
+        # event pr=1 and matching numeric change_id must be accepted.
+        built_one = receipt_module.build_receipt(
+            permit,
+            merge_commit_sha=C,
+            landed_tree_sha=C,
+            permit_bundle_digest="sha256:" + "d" * 64,
+            ledger_event=self.event(pr=1, permit_digest=receipt_module.digest(permit)),
+        )
+        self.assertEqual(built_one["pr"], 1)
+
+
 class FixtureTests(unittest.TestCase):
     def test_checked_in_receipt_binding_fixture_verifies(self) -> None:
         fixture = json.loads(

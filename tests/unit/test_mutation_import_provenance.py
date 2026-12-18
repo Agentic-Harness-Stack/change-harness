@@ -19,12 +19,14 @@ from pathlib import Path
 from change_harness.local_ui import workspace
 from change_harness.root import c0_approval
 from change_harness.verification import permit as permit_module
+from change_harness.verification import receipt as receipt_module
 from change_harness.policy import roles as roles_module
 
 MUTATION_ROOT_ENV = "CHANGE_HARNESS_MUTATION_ROOT"
 WORKSPACE_MODULE = Path("src/change_harness/local_ui/workspace.py")
 C0_APPROVAL_MODULE = Path("src/change_harness/root/c0_approval.py")
 PERMIT_MODULE = Path("src/change_harness/verification/permit.py")
+RECEIPT_MODULE = Path("src/change_harness/verification/receipt.py")
 ROLES_MODULE = Path("src/change_harness/policy/roles.py")
 
 
@@ -35,6 +37,7 @@ class MutationImportProvenanceTests(unittest.TestCase):
             (workspace, WORKSPACE_MODULE),
             (c0_approval, C0_APPROVAL_MODULE),
             (permit_module, PERMIT_MODULE),
+            (receipt_module, RECEIPT_MODULE),
             (roles_module, ROLES_MODULE),
         ):
             expected = Path(__file__).resolve().parents[2] / relative

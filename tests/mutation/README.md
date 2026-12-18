@@ -1,4 +1,4 @@
-# Bounded mutation audit: workspace, C0 approval, permit and roles
+# Bounded mutation audit: workspace, C0 approval, permit, roles and receipt
 
 Status: reproducible bounded audit. This is **not** a whole-project mutation
 score and it does not gate CI.
@@ -10,12 +10,14 @@ score and it does not gate CI.
   - `src/change_harness/root/c0_approval.py`
   - `src/change_harness/verification/permit.py`
   - `src/change_harness/policy/roles.py`
+  - `src/change_harness/verification/receipt.py`
 - Selected tests: `tests/unit/test_mutation_import_provenance.py`,
   `tests/unit/test_local_ui_workspace.py`,
   `tests/unit/test_local_ui_workspace_behavior.py`,
   `tests/unit/root/test_c0_approval.py`,
   `tests/unit/admission/test_permit.py`,
-  `tests/unit/policy/test_roles.py`
+  `tests/unit/policy/test_roles.py`,
+  `tests/unit/test_receipt.py`
 - Production source, workflows and pins are unchanged. The C0 approval test
   file was extended for the rejection paths described below.
 
@@ -30,7 +32,7 @@ This proof closes that gap before any survivor is read:
 
 1. mutmut copies the package and `tests/` into `mutants/` and runs pytest with
    its working directory there.
-2. `tests/unit/test_mutation_import_provenance.py` asserts that all four selected
+2. `tests/unit/test_mutation_import_provenance.py` asserts that all five selected
    modules are imported from the source beside the copied test file, and that
    they are inside `CHANGE_HARNESS_MUTATION_ROOT` when that variable is set. A
    checkout or installed-package import fails the guard.
@@ -68,6 +70,7 @@ only_mutate = [
   "src/change_harness/root/c0_approval.py",
   "src/change_harness/verification/permit.py",
   "src/change_harness/policy/roles.py",
+  "src/change_harness/verification/receipt.py",
 ]
 pytest_add_cli_args_test_selection = [
   "tests/unit/test_mutation_import_provenance.py",
@@ -76,6 +79,7 @@ pytest_add_cli_args_test_selection = [
   "tests/unit/root/test_c0_approval.py",
   "tests/unit/admission/test_permit.py",
   "tests/unit/policy/test_roles.py",
+  "tests/unit/test_receipt.py",
 ]
 ```
 
@@ -98,9 +102,9 @@ Combined bounded run:
 
 | Status | Count |
 |---|---:|
-| Generated mutants | 1718 |
-| Killed | **1654** |
-| Survived | **64** |
+| Generated mutants | 2691 |
+| Killed | **2615** |
+| Survived | **76** |
 | No tests | 0 |
 | Timeouts | 0 |
 | Suspicious | 0 |
@@ -110,10 +114,11 @@ Per-module results:
 | Module | Generated | Killed | Survived | Kill ratio |
 |---|---:|---:|---:|---:|
 | `local_ui/workspace.py` | 712 | 659 | 53 | 92.6% |
-| `root/c0_approval.py` | 216 | 208 | 8 | 96.3% |
+| `root/c0_approval.py` | 227 | 219 | 8 | 96.5% |
 | `verification/permit.py` | 553 | 550 | 3 | 99.5% |
 | `policy/roles.py` | 237 | 237 | 0 | 100% |
-| **Combined** | **1718** | **1654** | **64** | **96.3%** |
+| `verification/receipt.py` | 962 | 950 | 12 | 98.8% |
+| **Combined** | **2691** | **2615** | **76** | **97.2%** |
 
 The workspace first run killed 252 / 594 with 311 survivors and 31 no-test
 mutants; the behavior tests moved it to 546 / 594 with no no-test mutants. The
@@ -122,9 +127,10 @@ the new URL/display tests moved that extension from 151 survivors to 53. The C0
 extension moved from 108 / 173 killed with 65 survivors to 169 / 173 killed.
 Permit started at 447 / 553 killed with 106 survivors and finished at 550 / 553
 with 3 survivors. Roles started at 173 / 237 killed with 64 survivors and
-finished at 237 / 237 with no survivors. All improvements are measured after
-the provenance guard passed, so they are test-strength changes, not import-path
-artifacts.
+finished at 237 / 237 with no survivors. Receipt started at 610 / 962 killed
+with 352 survivors and finished at 950 / 962 with 12 survivors after the exact
+error/boundary matrix. All improvements are measured after the provenance guard
+passed, so they are test-strength changes, not import-path artifacts.
 
 ## Survivor triage
 
@@ -183,6 +189,20 @@ field normalization, direct `RolePlan` invariants and `Reviewer` seat
 coercion. This module is provider-neutral routing only; no live admission claim
 is implied.
 
+
+### `verification/receipt.py` (12)
+
+The twelve survivors are equivalent on the accepted contract or unreachable
+through public calls: UTF-8 codec aliases (`utf-8-sig`/`UTF-8-SIG`, `utf-8`/
+`UTF-8`), `required=None` for digest helpers that are always called with
+`required=False`, a private `_digest_errors` branch never reached by public
+shape checks, `event_pr` type branch after event validation, non-string optional
+permit fields rejected earlier, change-id default variants when the key is
+missing, and the UTC-naive `datetime.now(None)` variant on UTC test workers.
+The exact shape/chain/build/binding/event/checkpoint matrix now asserts messages
+and boundary values (`pr=1/True`, negative checkpoint seq, bad optional field
+types, bundle/signature schema errors, BOM loading and chain continuation).
+
 ### `verification/permit.py` (3)
 
 The three survivors are default-argument mutants in `_bundle_context`:
@@ -222,7 +242,7 @@ xǁWorkspaceǁsummary: 8, 9, 11, 12, 13, 14, 15, 24, 26
 C0 approval ids use the prefix `change_harness.root.c0_approval.`:
 
 ```text
-x_verify_c0_approval: 43, 44, 55, 56
+x_verify_c0_approval: 45, 46, 57, 58
 xǁFileNonceStoreǁconsume: 7, 23, 26, 30
 ```
 
@@ -281,8 +301,11 @@ needed:
 `tests/unit/policy/test_roles.py` adds the roles validation coverage described
 above.
 
+`tests/unit/test_receipt.py` adds the exact receipt shape/chain/build/binding/
+ledger-event/checkpoint matrix and the BOM/optional-field/UTC timestamp cases.
+
 `tests/unit/test_mutation_import_provenance.py` is the trust guard described
-above and also stays in the normal suite, where it pins that all four checkout
+above and also stays in the normal suite, where it pins that all five checkout
 modules are imported.
 
 ## Tool blocker
