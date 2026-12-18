@@ -187,10 +187,12 @@ This section is deliberately explicit; it is not the normative target.
   it does not require the verdict/root-approval check and still has an
   `always` bypass. C0 is therefore a **declared** control, not live
   enforcement, until #672-style authority is applied.
-- The trusted install/test closure is incomplete: evidence package
-  initializers/imports, review/hosts closure, `setup.py`/`conftest`/`.pth`/
-  `sitecustomize`, executable hooks and lockfiles are not fully pinned or
-  classified C0-C.
+- The trusted install/test closure is incomplete: test/import startup hooks
+  and configuration (root `setup.py`, `setup.cfg`, `conftest.py`, `.pth`,
+  `sitecustomize`/`usercustomize`, `pytest.ini`, `tox.ini`, `pyproject.toml`)
+  are now classified C0 in the self-policy, but evidence package
+  initializers/imports, review/hosts closure, executable ceremony hooks and
+  dependency lockfiles remain not fully pinned.
 
 ## Critical review findings (2026-12-12)
 

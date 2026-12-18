@@ -176,6 +176,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/policy/roles.py",
     "src/change_harness/verification/lease.py",
     "src/change_harness/verification/receipts.py",
+    "src/change_harness/verification/r1_pilot.py",
     "src/change_harness/verification/runtime.py",
     "src/change_harness/verification/signature.py",
     "src/change_harness/custody/registry.py",
