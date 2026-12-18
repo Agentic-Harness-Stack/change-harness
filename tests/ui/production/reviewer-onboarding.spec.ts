@@ -480,7 +480,11 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     const status0 = page.locator("#reviewer-register-0-keygen-status");
     await expect(status0).toBeVisible();
     await expect(status0).toHaveText("公钥已生成（私钥由本机 SecretStore 保管，不显示）");
-    await expect(page.locator("#reviewer-register-0-keygen-replace-wrap")).toBeVisible();
+    await expect(page.locator("#reviewer-register-0-keygen-replace-wrap")).toBeHidden();
+    await expect(keygen0).toBeHidden();
+    await expect(page.locator("#reviewer-register-0-keygen-actions")).toContainText(
+      "该席位已有 reviewer 密钥"
+    );
     await expect(page.locator("#reviewer-register-0-key-status")).toContainText(
       "公钥已生成"
     );
@@ -490,25 +494,6 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       await details.nth(0).evaluate((node) => (node as HTMLDetailsElement).open)
     ).toBe(false);
 
-    await keygen0.click();
-    await expect(page.locator("#reviewer-register-0-keygen-error")).toContainText(
-      "确认替换/轮换"
-    );
-    expect(keygenRequests).toHaveLength(1);
-
-    await page.locator("#reviewer-register-0-keygen-replace").check();
-    const replaceResponsePromise = keygenResponse();
-    await keygen0.click();
-    const replaceResponse = await replaceResponsePromise;
-    expect(replaceResponse.status()).toBe(200);
-    const replaceBody = (await replaceResponse.json()) as Record<string, unknown>;
-    expect(Object.keys(replaceBody).sort()).toEqual(["key_id", "public_key", "status"]);
-    expect(replaceBody.status).toBe("replaced");
-    expect(JSON.stringify(replaceBody)).not.toContain("PRIVATE KEY");
-    await expect.poll(() => keygenRequests.length).toBe(2);
-    expect(keygenRequests[1]).toEqual({ seat: "primary_reviewer", replace: true });
-    await expect(status0).toHaveText("公钥已生成（私钥由本机 SecretStore 保管，不显示）");
-
     const secondResponsePromise = keygenResponse();
     await page.locator("#reviewer-register-1-keygen").click();
     const secondResponse = await secondResponsePromise;
@@ -516,8 +501,8 @@ test.describe("dual-seat reviewer onboarding UI", () => {
     const secondBody = (await secondResponse.json()) as Record<string, unknown>;
     expect(Object.keys(secondBody).sort()).toEqual(["key_id", "public_key", "status"]);
     expect(secondBody.status).toBe("generated");
-    await expect.poll(() => keygenRequests.length).toBe(3);
-    expect(keygenRequests[2]).toEqual({ seat: "adversarial_reviewer", replace: false });
+    await expect.poll(() => keygenRequests.length).toBe(2);
+    expect(keygenRequests[1]).toEqual({ seat: "adversarial_reviewer", replace: false });
     await expect(page.locator("#reviewer-register-1-keygen-status")).toHaveText(
       "公钥已生成（私钥由本机 SecretStore 保管，不显示）"
     );
@@ -532,15 +517,13 @@ test.describe("dual-seat reviewer onboarding UI", () => {
       .evaluate((node) => (node as HTMLInputElement).value);
     expect(pub0).toMatch(/^-----BEGIN PUBLIC KEY-----\n/);
     expect(pub1).toMatch(/^-----BEGIN PUBLIC KEY-----\n/);
-    expect(pub0).toBe(String(replaceBody.public_key));
+    expect(pub0).toBe(String(firstBody.public_key));
     expect(pub1).toBe(String(secondBody.public_key));
     expect(pub0).not.toBe(pub1);
-    expect(keyId(pub0)).toBe(String(replaceBody.key_id));
+    expect(keyId(pub0)).toBe(String(firstBody.key_id));
     expect(keyId(pub1)).toBe(String(secondBody.key_id));
     expect(JSON.stringify(keygenRequests)).not.toContain("PRIVATE KEY");
-    expect(JSON.stringify([firstBody, replaceBody, secondBody])).not.toContain(
-      "PRIVATE KEY"
-    );
+    expect(JSON.stringify([firstBody, secondBody])).not.toContain("PRIVATE KEY");
     for (let index = 0; index < 2; index += 1) {
       expect(
         await details.nth(index).evaluate((node) => (node as HTMLDetailsElement).open)

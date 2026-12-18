@@ -8970,13 +8970,14 @@
           reviewer.public_key_keygen_replace = event.target.checked;
         },
       });
+      const existingKeyForLocal = keyPresent || draftKeyPresent;
       const keygenReplaceWrap = el(
         "label",
         {
           id: `reviewer-register-${seatIndex}-keygen-replace-wrap`,
           class: "setup-check reviewer-keygen-replace",
           attrs: { for: keygenReplaceId },
-          hidden: keyPresent || draftKeyPresent ? null : "hidden",
+          hidden: "hidden",
         },
         keygenReplaceBox,
         el("span", {
@@ -8989,6 +8990,7 @@
         class: "btn btn-secondary btn-small reviewer-keygen-button",
         type: "button",
         text: "生成本机 reviewer 密钥",
+        hidden: existingKeyForLocal ? "hidden" : null,
         attrs: {
           "data-reviewer-keygen": "true",
           "aria-describedby": `reviewer-register-${seatIndex}-keygen-hint`,
@@ -8996,6 +8998,12 @@
         onclick: () =>
           generateReviewerKey(repoId, seatIndex, document, keygenButton),
       });
+      const existingKeyNote = existingKeyForLocal
+        ? el("p", {
+            class: "muted small setup-hint",
+            text: "该席位已有 reviewer 密钥，无需重复生成；直接预览并写入评审计划即可。",
+          })
+        : null;
       const keygenActions = el(
         "div",
         {
@@ -9003,6 +9011,7 @@
           class: "reviewer-keygen-actions",
           hidden: runnerLocation === "remote" ? "hidden" : null,
         },
+        existingKeyNote,
         keygenButton,
         el("small", {
           id: `reviewer-register-${seatIndex}-keygen-hint`,
