@@ -141,6 +141,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/evidence/dsse.py",
     "src/change_harness/verification/keyless.py",
     "src/change_harness/verification/ledger.py",
+    "src/change_harness/verification/ledger_trust.py",
     "src/change_harness/review/merge_queue.py",
     "src/change_harness/verification/permit.py",
     "src/change_harness/policy/__init__.py",

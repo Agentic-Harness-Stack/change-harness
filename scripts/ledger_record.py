@@ -33,8 +33,10 @@ from change_harness.verification.ledger import (  # noqa: E402
     check_ledger_text,
     load_signing_key,
     parse_events,
-    parse_trusted_keys,
     sign_ledger_record,
+)
+from change_harness.verification.ledger_trust import (  # noqa: E402
+    resolve_ledger_trusted_keys,
 )
 
 SCHEMA = "change-harness/ledger-event/v0.1"
@@ -174,6 +176,17 @@ def main(argv: list[str] | None = None) -> int:
         metavar="KEY_ID=BASE64",
         help="verify existing events and the signing key against this anchor",
     )
+    parser.add_argument(
+        "--trust-policy",
+        type=Path,
+        help="trust-policy.json carrying a root-pinned ledger public key",
+    )
+    parser.add_argument(
+        "--root-dir",
+        type=Path,
+        default=Path("."),
+        help="deployment root used to resolve the policy's public_key paths",
+    )
     args = parser.parse_args(argv)
     try:
         text = args.events.read_bytes().decode("utf-8")
@@ -183,8 +196,13 @@ def main(argv: list[str] | None = None) -> int:
     signing_key = None
     trusted_keys = None
     try:
-        if args.ledger_trusted_key:
-            trusted_keys = parse_trusted_keys(args.ledger_trusted_key)
+        if args.ledger_trusted_key or args.trust_policy is not None:
+            trusted_keys = resolve_ledger_trusted_keys(
+                args.ledger_trusted_key,
+                policy_path=args.trust_policy,
+                root_dir=args.root_dir,
+                require_policy_anchor=args.trust_policy is not None,
+            )
         if args.ledger_key_file is not None:
             passphrase = os.environ.get(args.ledger_passphrase_env, "")
             if not passphrase:
