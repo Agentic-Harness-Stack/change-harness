@@ -72,22 +72,29 @@ def _verify(payload: bytes, signature: str, public_key: Path) -> bool:
 
 
 class C0ApprovalTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name)
+        cls.private = {
+            name: cls.dir / f"{name}.key"
+            for name in ("root1", "root2", "seat1", "seat2")
+        }
+        cls.public = {name: _keypair(cls.dir, name) for name in cls.private}
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tmp.cleanup()
+
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
         self.payload = self._payload()
         self.payload_bytes = canonical_payload(self.payload)
-        self.private = {name: self.dir / f"{name}.key" for name in ("root1", "root2", "seat1", "seat2")}
-        self.public = {name: _keypair(self.dir, name) for name in self.private}
         self.proofs = [
             C0Proof("root", "root1", self.public["root1"], _sign(self.private["root1"], self.payload_bytes)),
             C0Proof("root", "root2", self.public["root2"], _sign(self.private["root2"], self.payload_bytes)),
             C0Proof("c0-seat", "seat1-key", self.public["seat1"], _sign(self.private["seat1"], self.payload_bytes), "seat1", "principal1"),
             C0Proof("c0-seat", "seat2-key", self.public["seat2"], _sign(self.private["seat2"], self.payload_bytes), "seat2", "principal2", "verified"),
         ]
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def _payload(self) -> dict:
         now = datetime.now(timezone.utc)
