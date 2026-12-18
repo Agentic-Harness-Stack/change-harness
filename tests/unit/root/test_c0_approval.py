@@ -96,13 +96,13 @@ class C0ApprovalTests(unittest.TestCase):
             "base_sha": "a" * 40,
             "head_sha": "b" * 40,
             "candidate_tree": "c" * 40,
-            "policy_digest": "sha256:policy",
+            "policy_digest": "sha256:" + "1" * 64,
             "epoch": 1,
-            "c0_paths_digest": "sha256:c0",
-            "evidence_collection_digest": "sha256:evidence",
-            "evidence_summary_digest": "sha256:summary",
-            "verifier_provenance_digest": "sha256:provenance",
-            "seat_registry_digest": "sha256:registry",
+            "c0_paths_digest": "sha256:" + "2" * 64,
+            "evidence_collection_digest": "sha256:" + "3" * 64,
+            "evidence_summary_digest": "sha256:" + "4" * 64,
+            "verifier_provenance_digest": "sha256:" + "5" * 64,
+            "seat_registry_digest": "sha256:" + "6" * 64,
             "seat_registry_version": 1,
             "seat_registry_epoch": 2,
             "nonce": "nonce-1",
@@ -475,6 +475,27 @@ class C0ApprovalTests(unittest.TestCase):
             any("root and C0 seat public keys must be distinct" in error for error in errors),
             errors,
         )
+
+    def test_payload_field_formats_are_validated(self) -> None:
+        cases = [
+            ("base_sha", "xyz"),
+            ("head_sha", "A" * 40),
+            ("candidate_tree", "short"),
+            ("policy_digest", "sha256:short"),
+            ("c0_paths_digest", "md5:" + "1" * 64),
+            ("evidence_collection_digest", "sha256:" + "G" * 64),
+            ("evidence_summary_digest", "sha256:summary"),
+            ("verifier_provenance_digest", "sha256:provenance"),
+            ("seat_registry_digest", "sha256:registry"),
+            ("epoch", -1),
+            ("epoch", "1"),
+        ]
+        for field, value in cases:
+            payload = dict(self.payload)
+            payload[field] = value
+            with self.subTest(field=field, value=value):
+                errors = verify_c0_approval(payload, [], _verify)
+                self.assertTrue(errors, errors)
 
 
 if __name__ == "__main__":
