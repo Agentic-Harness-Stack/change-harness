@@ -277,7 +277,7 @@ checks；CI 验证只读取 `GET /api/v1/repos/{id}/ci-guidance`，不写仓库�
 - **离开**：完成/折叠阶段后在页内推进；`重新检查状态`（secondary）刷新当前页；`打开文档`
   新标签页；主行动仍停留在 Setup 直到当前阶段完成。Step 2 回调成功后回到
   `#/r/{repo_id}/setup?step=identity`。
-- 切换 repo 时重置 `expandedPhase`，默认展开 `current_phase`。
+- Setup 使用四步 stepper 展示当前阶段；切换 repo 时重置选中步骤，并默认落到 `current_phase`。
 
 ### 3.3 布局分区
 
@@ -417,7 +417,7 @@ GitHub 路径限制与事实：
 | scaffold | 预览成功 / 预览失败 / 确认成功 / token 过期 / 无 token / 写失败 | 预览列表 + 二次确认；错误内联 |
 | identity app | `missing` / `template` / `registered` / `consent_pending` / `created` / `installed` / `verified` / `error` | 带 host 来源的卡片；`template` 必须显示 `模板占位，未安装/未验证`；placeholder 不计入 registered；只有 `verified` 可标已验证 |
 | identity host | `github` / `gitlab` / `gerrit` / `unknown` | GitHub 两主行动；GitLab 指南；Gerrit unsupported；unknown 只给 blocker |
-| reviewer | `identity_pending` / `test_pending` / `test_failed` / `registry_pending` / `canary_pending` / `canary_failed` / `blocked` / `ready` | 三席卡片 + 交接命令；固定 3 席、无 dual 支持 |
+| reviewer | `identity_pending` / `test_pending` / `test_failed` / `registry_pending` / `canary_pending` / `canary_failed` / `blocked` / `ready` | 2/3 席卡片 + 交接命令；支持 triple/dual、provider 选择与本地 keygen，不接收私钥 |
 | R3 | ready / blocked / error | 阻塞列表；不声称上线 |
 | adoption | plan ready / conflict / error | 只读计划，不应用 |
 | 页面错误 | setup API 失败 | 保留外壳，`无法读取仓库` 或内联 notice |
@@ -581,7 +581,7 @@ Task 形状：`{id,title,why,status,action:{kind,label,command?,docs?,action?},d
 - 同一时刻只有一个 primary 动作；所有敏感动作没有“执行”按钮，只有文档/复制命令。
 - 预览不写盘；确认后才写；token 缺失/过期/跨 repo 必须 400 并给出可读错误。
 - `would_write` 只含相对路径；响应无绝对路径、无 secret。
-- classification、phase/task 状态、reviewer 三席、R3、采纳计划都有空态/错误兜底。
+- classification、phase/task 状态、reviewer 2/3 席、R3、采纳计划都有空态/错误兜底。
 - `[object Object]` 与孤立 `null` 不得出现在页面（当前实现缺陷，见 §0）。
 
 ---
