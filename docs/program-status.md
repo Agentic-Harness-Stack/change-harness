@@ -12,16 +12,18 @@
   workflows remain disabled; coverage ratchet runs only in manual
   `v02-acceptance`, not in PR/main CI.
 - **Phase 0 code:** docs-only verdict workflow coverage is prepared
-  (`evidence.yml` has no docs path filter; `verdict.yml` accepts R0), though
-  `evidence`/`verdict` remain disabled and the required check/bypass ruleset
-  change is pending. C0 target routing/binding, C0-Critical manifest validator,
-  R3-only standing grants (C0/C0-scoped grants rejected), and removal of the
-  old `c0_delegation` branch are merged. Remaining gates: production activation
-  of `c0_approval` (shipped policy now enables 2/2 but no root/seat registry/live binding), durable nonce store wired
-  into the live binding, persistent lease/fencing + takeover/reconcile,
-  D-15 isolated test/config inputs, root-pinned ledger key/default signing,
-  Decision/LandingReceipt DSSE, R1 routing + candidate-tree permit, root-signed
-  seat registry, and independent security review.
+  (`evidence.yml` has no docs path filter; `verdict.yml` accepts R0, #1141),
+  though `evidence`/`verdict` remain disabled and the required check/bypass
+  ruleset change is pending. C0 target routing/binding, C0 approval policy
+  activation (#1119), C0-Critical manifest validator, registry binding and
+  membership checks (#1138/#1152), R3-only standing grants (C0/C0-scoped
+  grants rejected), old `c0_delegation` removal, persistent lease/fencing with
+  ledger takeover/reconcile (#1108/#1126/#1127), Decision/LandingReceipt and
+  C0 digest record bindings (#1129/#1148), and root-pinned ledger anchors
+  (#1128/#1142) are merged. Remaining gates: live root-signed seat registry
+  and binding/nonce inputs, D-15 isolated test/config inputs, default ledger
+  signing rollout, R1 routing + candidate-tree permit, root-signed C0-C/R2
+  locks, independent security review, and live ruleset enforcement.
 - **R1 path B:** still external-owner blocked on repo/protected branch,
   implementation owner, root trustees/ceremony, C0 seats, R1 reviewer, and
   ruleset verdict/root-approval requirements with the `always` bypass removed.
