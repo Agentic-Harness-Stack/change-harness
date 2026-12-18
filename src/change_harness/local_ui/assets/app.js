@@ -387,6 +387,7 @@
     reviewerDraftRepoId: null,
     reviewerPreview: null,
     reviewerWriteResults: {},
+    identityHandoffOpenByRepo: {},
     evidenceFilters: { type: "all", status: "all", time: "all" },
     overviewEvidence: null,
     previewToken: null,
@@ -9591,6 +9592,12 @@
       );
     }
     const cards = array(identity.apps);
+    const appsReady =
+      cards.length >= 2 &&
+      cards.every((card) => ["installed", "verified"].includes(String(card.status || "")));
+    const repoId = document?.repo?.repo_id || "";
+    const savedHandoff = state.identityHandoffOpenByRepo[repoId];
+    const handoffOpen = savedHandoff === undefined ? appsReady : Boolean(savedHandoff);
     const host = String(identity.host || "unknown");
     const hostNote =
       host === "github"
@@ -9641,21 +9648,66 @@
       ),
       el(
         "section",
-        { class: "identity-step-group", attrs: { "aria-labelledby": "identity-handoff-heading" } },
+        {
+          class: "identity-step-group identity-handoff-group",
+          attrs: { "aria-labelledby": "identity-handoff-heading" },
+        },
         el(
           "div",
-          { class: "identity-group-head" },
-          el("h3", { id: "identity-handoff-heading", text: "再完成环境与评审交接" }),
-          el("p", {
-            class: "muted small",
-            text: "这些步骤不属于身份创建，也不会用重新检查保护状态代替安装或登记。",
+          { class: "identity-group-head identity-handoff-head" },
+          el(
+            "div",
+            {},
+            el("h3", { id: "identity-handoff-heading", text: "再完成环境与评审交接" }),
+            el("p", {
+              class: "muted small",
+              id: "identity-handoff-note",
+              text: handoffOpen
+                ? "两个 App 已安装；继续配置 admission 环境与 reviewer 公钥。"
+                : "两个 App 安装完成后再配置 admission 环境与 reviewer 公钥；此区域当前折叠。",
+            })
+          ),
+          el("button", {
+            id: "identity-handoff-toggle",
+            class: "btn btn-ghost btn-small",
+            type: "button",
+            text: handoffOpen ? "收起环境与评审交接" : "展开环境与评审交接",
+            attrs: {
+              "aria-expanded": handoffOpen ? "true" : "false",
+              "aria-controls": "identity-handoff-group",
+            },
+            onclick: () => {
+              const body = window.document.getElementById("identity-handoff-group");
+              const toggle = window.document.getElementById("identity-handoff-toggle");
+              const note = window.document.getElementById("identity-handoff-note");
+              if (!body || !toggle) return;
+              const nextOpen = body.hidden;
+              state.identityHandoffOpenByRepo[repoId] = nextOpen;
+              body.hidden = !nextOpen;
+              toggle.setAttribute("aria-expanded", String(nextOpen));
+              toggle.textContent = nextOpen
+                ? "收起环境与评审交接"
+                : "展开环境与评审交接";
+              if (note) {
+                note.textContent = nextOpen
+                  ? "两个 App 已安装；继续配置 admission 环境与 reviewer 公钥。"
+                  : "两个 App 安装完成后再配置 admission 环境与 reviewer 公钥；此区域当前折叠。";
+              }
+            },
           })
         ),
         el(
-          "ol",
-          { class: "identity-sequence", attrs: { start: String(cards.length + 1) } },
-          identityEnvironmentCard(identity.environment, cards.length + 1, document.repo?.repo_id),
-          identityReviewersCard(identity.reviewers, cards.length + 2, document)
+          "div",
+          {
+            id: "identity-handoff-group",
+            hidden: handoffOpen ? null : "hidden",
+          },
+          el(
+            "ol",
+            { class: "identity-sequence", attrs: { start: String(cards.length + 1) } },
+            identityEnvironmentCard(identity.environment, cards.length + 1, document.repo?.repo_id),
+            identityReviewersCard(identity.reviewers, cards.length + 2, document)
+          )
         )
       )
     );

@@ -149,6 +149,25 @@ test.describe("GitHub identity wizard", () => {
     await expectIdentityAxe(page, "identity wizard");
   });
 
+  test("folds handoff until apps are installed and exposes an accessible toggle", async ({
+    page
+  }) => {
+    await openIdentityStep(page, fixture.ready.url);
+    const handoff = page.locator("#identity-handoff-group");
+    const toggle = page.locator("#identity-handoff-toggle");
+    await expect(handoff).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await toggle.click();
+    await expect(handoff).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#reviewer-assurance")).toBeVisible();
+
+    await toggle.click();
+    await expect(handoff).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
   test("runs GitHub create, callback, install states without leaking secrets or claiming verification", async ({
     page,
     context
