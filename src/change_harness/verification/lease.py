@@ -181,6 +181,8 @@ class LeaseStore:
         if existing is not None and existing.status != "active":
             raise LeaseError("LEASE_NOT_ACTIVE", f"lease is {existing.status}")
         if existing is not None and current < _parse(existing.deadline):
+            if existing.permit_digest != permit_digest and existing.permit_id == permit_id:
+                raise LeaseError("LEASE_PERMIT_MISMATCH", "lease permit digest mismatch")
             if existing.owner != owner or existing.permit_id != permit_id:
                 raise LeaseError("LEASE_EXISTS", "another owner holds the lease")
             return existing
@@ -222,6 +224,8 @@ class LeaseStore:
             raise LeaseError("PERMIT_EXPIRED", "permit expiry has elapsed")
         if not owner:
             raise LeaseError("INVALID_OWNER", "lease owner is required")
+        if lease_seconds <= 0:
+            raise LeaseError("INVALID_TTL", "lease_seconds must be positive")
         deadline = min(current + timedelta(seconds=lease_seconds), permit_expires_at.astimezone(UTC))
         lease = Lease(
             landing_object_id=landing_object_id,

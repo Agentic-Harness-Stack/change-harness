@@ -108,5 +108,24 @@ class LeaseStoreTests(unittest.TestCase):
         self.assertNotIn("escape", next(self.store.directory.iterdir()).name)
 
 
+    def test_same_permit_id_different_digest_is_rejected(self) -> None:
+        self.acquire()
+        with self.assertRaises(LeaseError) as ctx:
+            self.acquire(permit_digest="sha256:" + "b" * 64, now=NOW + timedelta(seconds=10))
+        self.assertEqual(ctx.exception.code, "LEASE_PERMIT_MISMATCH")
+
+    def test_takeover_validates_ttl(self) -> None:
+        self.acquire()
+        with self.assertRaises(LeaseError) as ctx:
+            self.store.takeover(
+                landing_object_id="obj-1",
+                permit_id="permit-1",
+                permit_expires_at=NOW + timedelta(hours=1),
+                owner="owner-b",
+                now=NOW + timedelta(seconds=60),
+                lease_seconds=0,
+            )
+        self.assertEqual(ctx.exception.code, "INVALID_TTL")
+
 if __name__ == "__main__":
     unittest.main()
