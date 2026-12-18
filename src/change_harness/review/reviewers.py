@@ -3018,7 +3018,8 @@ class KiloCloudReviewerProvider:
         self.org_id = org_id
         self.branch = branch
         if self.mode == "cli":
-            assert cloud_command is not None
+            if cloud_command is None:
+                raise RunnerConfigError("Kilo Cloud CLI command is required")
             self.cloud_command = _runner_executable(cloud_command, "Kilo Cloud CLI")
         else:
             self.url = _runner_validate_url(
@@ -3044,7 +3045,8 @@ class KiloCloudReviewerProvider:
         request: ReviewerRunRequest,
         timeout: float,
     ) -> dict[str, Any]:
-        assert self.url is not None
+        if self.url is None:
+            raise RunnerConfigError("Kilo Cloud API URL is required")
         body: dict[str, Any] = {
             "model": self.model,
             "messages": [
@@ -3090,7 +3092,8 @@ class KiloCloudReviewerProvider:
         request: ReviewerRunRequest,
         timeout: float,
     ) -> dict[str, Any]:
-        assert self.cloud_command is not None
+        if self.cloud_command is None:
+            raise RunnerConfigError("Kilo Cloud CLI command is required")
         deadline = time.monotonic() + timeout
         prompt = _RUNNER_SYSTEM_PROMPT + "\n" + _runner_review_user_message(request)
         with tempfile.TemporaryDirectory(prefix="ch-kilo-cloud-") as raw_tmp:
