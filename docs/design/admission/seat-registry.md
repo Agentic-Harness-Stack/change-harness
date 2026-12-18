@@ -126,8 +126,7 @@ Independence:
   from the registry.
 - **C0**: C0-C and C0-S are per-change root + two distinct C0-scoped seats (at least one verified independent/security); they
   are not standing-grant scopes. R3 may use a root-signed standing grant; a C0
-  grant route is rejected. `roles.py` now routes C0 with two reviewers + root,
-  but no shipped `c0_approval` policy/root exists, so C0 remains target-only.
+  grant route is rejected. `roles.py` routes C0 with two reviewers + root and the shipped policy\n  enables `c0_approval` 2/2, but no live root/seat registry exists, so C0\n  remains target-only.
 - **EvidencePolicy**: functionaries reference registry seat ids/keys; an
   unlisted signer is `claimed`/`raw`, never a required type.
 - **Verifier provenance**: builder id/key may be a verifier seat in the registry.
