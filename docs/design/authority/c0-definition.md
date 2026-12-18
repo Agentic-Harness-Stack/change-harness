@@ -178,9 +178,11 @@ This section is deliberately explicit; it is not the normative target.
   manifest.
 - `policy/roles.py` now routes `C0` with 2 reviewers + per-change root and
   verifier/adjudicator/merger roles; there is no separate C0-Scoped profile.
-  No shipped policy declares `c0_approval`; the legacy `c0_delegation` branch is
-  guarded off and does not independently verify signatures/quorum. The live C0
-  path still lacks an active root and required verdict, so C0 is not live.
+  The shipped self-policy now declares `c0_approval` with root_threshold=2 and
+  seat_threshold=2; without a verified live binding and nonce store it fails
+  closed. The legacy `c0_delegation` branch is guarded off and does not
+  independently verify signatures/quorum. The live C0 path still lacks an
+  active root and required verdict, so C0 is not live.
 - The live ruleset requires only `test`, `test-311`, and `ledger-integrity`;
   it does not require the verdict/root-approval check and still has an
   `always` bypass. C0 is therefore a **declared** control, not live
@@ -220,8 +222,8 @@ the per-change root threshold plus two distinct C0-scoped seats fails closed.
 (two root proofs, two distinct C0-scoped seats with at least one verified
 independent/security seat, verifier provenance digest binding, expiry, nonce
 replay, wrong payload). `verify.py` has a `c0_approval` policy branch that requires a verified
-live binding; **no shipped policy declares it**, so the default path is
-unchanged. It is not live C0.
+live binding; the shipped self-policy declares it with 2/2 thresholds, but no
+root-signed manifest/seat registry/live verdict exists. It is not live C0.
 
 ## Migration order
 

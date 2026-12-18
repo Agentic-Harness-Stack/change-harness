@@ -185,6 +185,38 @@ class C0PerChangeTests(unittest.TestCase):
                 )
                 self.assertIn("C0 approval has no nonce store", " ".join(errors))
 
+    def test_shipped_policy_fails_closed_without_binding_or_nonce_store(self) -> None:
+        policy = load_policy(REPO / "policies/change-harness.policy.json")
+        payload = _payload(policy)
+        permit = _permit(payload)
+        bundle = _bundle(payload)
+        errors = _c0_per_change_errors(
+            policy,
+            {},
+            now=datetime.now(timezone.utc),
+            permit=permit,
+            bundle=bundle,
+            changed_paths=CHANGED,
+            classify=None,
+        )
+        self.assertTrue(any("live binding" in error for error in errors), errors)
+        errors = _c0_per_change_errors(
+            policy,
+            {
+                "c0_approval": {
+                    "payload": payload,
+                    "proofs": _proofs(),
+                    "verify_signature": lambda payload, sig, key: True,
+                }
+            },
+            now=datetime.now(timezone.utc),
+            permit=permit,
+            bundle=bundle,
+            changed_paths=CHANGED,
+            classify=None,
+        )
+        self.assertTrue(any("no nonce store" in error for error in errors), errors)
+
     def test_payload_binding_rejects_every_other_change_field(self) -> None:
         policy = _policy()
         for field, value in (
