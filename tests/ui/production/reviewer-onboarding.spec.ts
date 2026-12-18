@@ -16,6 +16,14 @@ async function openIdentityStep(page: Page, url: string): Promise<void> {
   await openLocalArea(page, "setup");
   await page.locator(".stepper .step").nth(1).click();
   await expect(page.locator(".identity-wizard")).toBeVisible();
+  await openIdentityHandoff(page);
+}
+
+async function openIdentityHandoff(page: Page): Promise<void> {
+  if (await page.locator("#identity-handoff-group").isHidden()) {
+    await page.locator("#identity-handoff-toggle").click();
+  }
+  await expect(page.locator("#identity-handoff-group")).toBeVisible();
 }
 
 test.describe("reviewer deployment onboarding UI", () => {

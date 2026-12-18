@@ -3593,9 +3593,17 @@ td code {
   overflow-wrap: anywhere;
 }
 
-.identity-handoff summary {
+.identity-handoff summary,
+.identity-handoff-head .btn {
   cursor: pointer;
-  font-weight: 600;
+}
+.identity-handoff-head {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.identity-handoff-head .btn {
+  flex: 0 0 auto;
+  min-height: 36px;
 }
 
 .prepare-advanced {

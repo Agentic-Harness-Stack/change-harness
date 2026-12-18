@@ -65,6 +65,10 @@ async function openIdentityStep(page: Page, fixture: StartedFixture): Promise<vo
   await openLocalArea(page, "setup");
   await page.locator(".stepper .step").nth(1).click();
   await expect(page.locator(".identity-wizard")).toBeVisible();
+  if (await page.locator("#identity-handoff-group").isHidden()) {
+    await page.locator("#identity-handoff-toggle").click();
+  }
+  await expect(page.locator("#identity-handoff-group")).toBeVisible();
   await expect(page.locator("#identity-environment")).toBeVisible();
 }
 
