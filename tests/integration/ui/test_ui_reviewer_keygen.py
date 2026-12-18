@@ -749,13 +749,13 @@ class ReviewerKeygenUiAssetContractTests(unittest.TestCase):
             "ui.reviewer.key_exists",
             "REVIEWER_PROVIDER_PRESETS",
             'id: "local-agent"',
-            'id: "workbuddy-personal"',
+            'id: "workbuddy-code-cli"',
             'id: "vendor-managed-agent"',
             'id: "raw-model-api"',
             'id: "local-agent-openclaw"',
             'id: "local-agent-hermes"',
-            'id: "vendor-managed-kilo-cloud"',
-            'id: "vendor-managed-workbuddy"',
+            'id: "kilo-cloud"',
+            'id: "workbuddy-managed-agent"',
             "function reviewerProviderField",
             "function reviewerRunnerLocationField",
             "GitHub Actions（推荐，cloud API）",
@@ -764,6 +764,9 @@ class ReviewerKeygenUiAssetContractTests(unittest.TestCase):
             'type: "password"',
             "function deploymentSummaryCard",
             "function reviewerCloudAdvancedFields",
+            "function ensureProviderCredentials",
+            "/actions/providers/credentials",
+            "已保存",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.script)

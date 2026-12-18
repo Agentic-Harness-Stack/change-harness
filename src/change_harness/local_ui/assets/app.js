@@ -57,9 +57,18 @@
     remote: "远端",
   };
   const REVIEWER_KEY_SYNC_STATUS = "自动生成并同步 reviewer 密钥";
+  const REVIEWER_PROVIDER_ALIASES = {
+    "vendor-managed-kilo-cloud": "kilo-cloud",
+    "workbuddy-personal": "workbuddy-code-cli",
+    "vendor-managed-workbuddy": "workbuddy-managed-agent",
+    "workbuddy-managed": "workbuddy-managed-agent",
+    workbuddy: "workbuddy-managed-agent",
+    "codebuddy-code-cli": "workbuddy-code-cli",
+    "codebuddy-cli": "workbuddy-code-cli",
+  };
   const REVIEWER_PROVIDER_PRESETS = [
     {
-      id: "vendor-managed-kilo-cloud",
+      id: "kilo-cloud",
       adapterKind: "vendor-managed",
       label: "Kilo Cloud",
       summaryLabel: "Kilo Cloud",
@@ -82,7 +91,7 @@
       context: "{seat}",
     },
     {
-      id: "workbuddy-personal",
+      id: "workbuddy-code-cli",
       adapterKind: "vendor-managed",
       label: "WorkBuddy Personal (Code CLI)",
       summaryLabel: "WorkBuddy Personal (Code CLI)",
@@ -104,8 +113,9 @@
       context: "{seat}",
     },
     {
-      id: "vendor-managed-workbuddy",
+      id: "workbuddy-managed-agent",
       adapterKind: "vendor-managed",
+      planProvider: false,
       label: "WorkBuddy Managed Agent",
       summaryLabel: "WorkBuddy Managed Agent",
       description: "WorkBuddy Managed Agent API：填写 WorkBuddy API key。",
@@ -113,11 +123,6 @@
       signing: "runtime",
       defaultRunner: "github-actions",
       allowedRunners: ["github-actions", "local", "remote"],
-      credential: {
-        key: "workbuddy",
-        label: "WorkBuddy API key",
-        envName: "CHANGE_HARNESS_WORKBUDDY_API_KEY",
-      },
       agent: "workbuddy-managed-{role}",
       principal: "agent:workbuddy-managed-{role}",
       vendor: "workbuddy-managed",
@@ -203,11 +208,6 @@
       signing: "runtime",
       defaultRunner: "github-actions",
       allowedRunners: ["github-actions", "local", "remote"],
-      credential: {
-        key: "managed",
-        label: "API key",
-        envName: "CHANGE_HARNESS_REVIEWER_TOKEN",
-      },
       agent: "vendor-agent-{role}",
       principal: "agent:vendor-agent-{role}",
       vendor: "vendor-managed",
@@ -225,11 +225,6 @@
       signing: "runtime",
       defaultRunner: "github-actions",
       allowedRunners: ["github-actions", "local", "remote"],
-      credential: {
-        key: "raw",
-        label: "API key",
-        envName: "CHANGE_HARNESS_REVIEWER_HTTP_TOKEN",
-      },
       agent: "raw-model-{role}",
       principal: "agent:raw-model-{role}",
       vendor: "raw-model",
@@ -5105,9 +5100,15 @@
     return merged;
   }
 
+  function reviewerProviderCanonicalId(providerId) {
+    const key = String(providerId || "").trim();
+    return REVIEWER_PROVIDER_ALIASES[key] || key;
+  }
+
   function reviewerProviderPreset(providerId) {
+    const canonical = reviewerProviderCanonicalId(providerId);
     return (
-      REVIEWER_PROVIDER_PRESETS.find((preset) => preset.id === providerId) || null
+      REVIEWER_PROVIDER_PRESETS.find((preset) => preset.id === canonical) || null
     );
   }
 
@@ -5125,8 +5126,8 @@
   }
 
   function defaultReviewerProviderFor(seatName) {
-    if (seatName === "primary_reviewer") return "vendor-managed-kilo-cloud";
-    if (seatName === "adversarial_reviewer") return "workbuddy-personal";
+    if (seatName === "primary_reviewer") return "kilo-cloud";
+    if (seatName === "adversarial_reviewer") return "workbuddy-code-cli";
     return "local-agent";
   }
 
@@ -5215,7 +5216,10 @@
 
   function detectReviewerProvider(found, seatName) {
     const explicit = String(found.provider || "");
-    if (explicit && reviewerProviderPreset(explicit)) return explicit;
+    if (explicit) {
+      const explicitPreset = reviewerProviderPreset(explicit);
+      if (explicitPreset) return explicitPreset.id;
+    }
     for (const preset of REVIEWER_PROVIDER_PRESETS) {
       if (preset.id === "custom") continue;
       if (
@@ -5262,6 +5266,8 @@
         reviewer.kilo_org = "";
         reviewer.kilo_model = "";
         reviewer.credential_status = "";
+        reviewer.credential_stored = false;
+        reviewer.credential_stored_provider = "";
       }
       return;
     }
@@ -5288,6 +5294,8 @@
       reviewer.kilo_org = "";
       reviewer.kilo_model = "";
       reviewer.credential_status = "";
+      reviewer.credential_stored = false;
+      reviewer.credential_stored_provider = "";
     }
     if (!reviewer.api_key) reviewer.api_key = "";
   }
@@ -5364,12 +5372,14 @@
       "execution",
       "signing",
     ].some((key) => String(found[key] || "").trim() !== "");
-    const providerId =
-      found.provider && reviewerProviderPreset(String(found.provider))
-        ? String(found.provider)
-        : hasExplicitFields
-          ? detectReviewerProvider(found, seatDef.seat)
-          : defaultReviewerProviderFor(seatDef.seat);
+    const explicitProvider = found.provider
+      ? reviewerProviderPreset(String(found.provider))
+      : null;
+    const providerId = explicitProvider
+      ? explicitProvider.id
+      : hasExplicitFields
+        ? detectReviewerProvider(found, seatDef.seat)
+        : defaultReviewerProviderFor(seatDef.seat);
     const preset = reviewerProviderPreset(providerId);
     const presetValue = (key) =>
       preset && preset[key] ? reviewerPresetMetadataValue(preset, key, seatDef.seat) : "";
@@ -5423,14 +5433,19 @@
       kilo_org: String(found.kilo_org || ""),
       kilo_model: String(found.kilo_model || ""),
       credential_status: String(found.credential_status || ""),
+      credential_stored: false,
+      credential_stored_provider: "",
     };
   }
 
   function reviewerCredentialStatusText(reviewer) {
     const credential = reviewerCredentialPreset(reviewer?.provider);
     if (!credential) return "";
+    if (reviewer?.credential_stored) {
+      return `${credential.label} 已保存（已存储到本机凭据存储，不写入计划或预览）`;
+    }
     return String(reviewer?.api_key || "").trim()
-      ? `${credential.label} 已填写（仅保存在本页内存，不写入计划）`
+      ? `${credential.label} 已填写（仅保存在本页内存，保存前不会用于预览）`
       : `需要填写 ${credential.label}`;
   }
 
@@ -5455,6 +5470,8 @@
       (value) => {
         reviewer.api_key = value;
         reviewer.credential_status = value.trim() ? "filled" : "";
+        reviewer.credential_stored = false;
+        reviewer.credential_stored_provider = "";
         state.reviewerPreview = null;
         syncReviewerCredentialStatus(prefix, index, reviewer);
       },
@@ -5463,7 +5480,7 @@
         secret: true,
         statusId,
         statusText: reviewerCredentialStatusText(reviewer),
-        hint: "仅作为本机凭据输入使用，不会写入计划或预览请求；已有值仅保存在本页内存。",
+        hint: "预览前会安全保存到本机凭据存储；不会写入评审计划、页面或日志。",
         attrs: { "data-credential-for": credential.key },
       }
     );
@@ -5626,7 +5643,7 @@
       ),
       el("p", {
         class: "muted small deployment-summary-note",
-        text: "API key 只保存在本页内存，不会写入评审计划或预览请求；reviewer 密钥在预览时自动生成或复用。",
+        text: "API key 只提交到本机凭据存储，不写入评审计划、页面或日志；reviewer 密钥在预览时自动生成或复用。",
       })
     );
   }
@@ -5828,6 +5845,21 @@
     if (message) node.focus({ preventScroll: false });
   }
 
+  function reviewerPlanProviderFields(reviewer) {
+    const provider = String(reviewer?.provider || "");
+    const preset = reviewerProviderPreset(provider);
+    if (!preset || preset.planProvider === false) return {};
+    const runner = normalizeReviewerRunnerForProvider(
+      preset.id,
+      reviewer?.runner_location
+    );
+    if (!["github-actions", "local"].includes(runner)) return {};
+    return {
+      provider: preset.id,
+      runner_location: runner,
+    };
+  }
+
   function reviewerPlanValue(reviewer, key) {
     const explicit = String(reviewer?.[key] ?? "").trim();
     if (explicit) return explicit;
@@ -5850,6 +5882,7 @@
       reviewer_count: draft.reviewers.length,
       reviewers: draft.reviewers.map((reviewer) => ({
         seat: reviewer.seat,
+        ...reviewerPlanProviderFields(reviewer),
         owner: String(reviewer.owner || "").trim(),
         agent: reviewerPlanValue(reviewer, "agent"),
         principal: reviewerPlanValue(reviewer, "principal"),
@@ -6200,6 +6233,7 @@
       reviewer_count: draft.seats.length,
       seats: draft.seats.map((reviewer) => ({
         seat: reviewer.seat,
+        ...reviewerPlanProviderFields(reviewer),
         owner: String(reviewer.owner || "").trim(),
         agent: reviewerPlanValue(reviewer, "agent"),
         principal: reviewerPlanValue(reviewer, "principal"),
@@ -8875,6 +8909,73 @@
     updateReviewerKeyStatusDom(seatIndex, "reviewer 密钥已生成（待预览写入）");
   }
 
+  function providerCredentialErrorText(error) {
+    const code = error && error.code ? String(error.code) : "";
+    if (code === "ui.provider_credentials.store_unavailable") {
+      return "无法保存 provider API key：本机凭据存储不可用，已停止预览，未写入任何内容。";
+    }
+    if (code === "ui.provider_credentials.invalid") {
+      return "无法保存 provider API key：凭据格式无效，已停止预览，未写入任何内容。";
+    }
+    if (code === "ui.provider_credentials.unsupported") {
+      return "无法保存 provider API key：当前 provider 不支持本机凭据存储，已停止预览，未写入任何内容。";
+    }
+    return "无法保存 provider API key：本机凭据保存失败，已停止预览，未写入任何内容。";
+  }
+
+  async function ensureProviderCredentials(repoId, draft) {
+    const seats = array(draft?.seats);
+    for (let seatIndex = 0; seatIndex < seats.length; seatIndex += 1) {
+      const reviewer = seats[seatIndex];
+      const credential = reviewerCredentialPreset(reviewer?.provider);
+      if (!credential) continue;
+      const preset = reviewerProviderPreset(reviewer.provider);
+      const provider = preset ? preset.id : String(reviewer.provider || "");
+      const apiKey = String(reviewer.api_key || "").trim();
+      if (!apiKey) {
+        const failure = new Error(`需要填写 ${credential.label}。`);
+        failure.code = "ui.provider_credentials.invalid";
+        failure.isProviderCredential = true;
+        throw failure;
+      }
+      if (
+        reviewer.credential_stored &&
+        reviewer.credential_stored_provider === provider
+      ) {
+        syncReviewerCredentialStatus("reviewer-register", seatIndex, reviewer);
+        continue;
+      }
+      try {
+        const result = await apiRequest(
+          `/api/v1/repos/${repoId}/actions/providers/credentials`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ provider, api_key: apiKey }),
+          }
+        );
+        if (!result || result.stored !== true) {
+          const failure = new Error("provider credential store did not confirm storage");
+          failure.code = "ui.provider_credentials.failed";
+          throw failure;
+        }
+        reviewer.credential_stored = true;
+        reviewer.credential_stored_provider = provider;
+        reviewer.credential_status = "stored";
+        syncReviewerCredentialStatus("reviewer-register", seatIndex, reviewer);
+      } catch (error) {
+        if (isAuthError(error)) throw error;
+        const failure = new Error(providerCredentialErrorText(error));
+        failure.code =
+          error && error.code
+            ? String(error.code)
+            : "ui.provider_credentials.failed";
+        failure.isProviderCredential = true;
+        throw failure;
+      }
+    }
+  }
+
   async function previewReviewerRegistration(repoId, button, setupDocument = null) {
     const draft = state.reviewerDraft;
     if (!draft) return;
@@ -8889,9 +8990,11 @@
     }
     if (button) {
       button.disabled = true;
-      button.textContent = "正在生成并同步 reviewer 密钥…";
+      button.textContent = "正在保存 provider 凭据…";
     }
     try {
+      await ensureProviderCredentials(repoId, draft);
+      if (button) button.textContent = "正在生成并同步 reviewer 密钥…";
       for (let seatIndex = 0; seatIndex < draft.seats.length; seatIndex += 1) {
         const reviewer = draft.seats[seatIndex];
         try {
@@ -8956,6 +9059,10 @@
         setFatalFromError(error, "无法预览 Reviewer 注册");
         return;
       }
+      if (error && error.isProviderCredential) {
+        showReviewerFormError(String(error.message || providerCredentialErrorText(error)));
+        return;
+      }
       const code = error && error.code ? String(error.code) : "";
       const message = /^ui\.reviewer\.(keygen|key_|secret_material|invalid_replace)/.test(
         code
@@ -8991,6 +9098,13 @@
       button.textContent = "正在写入…";
     }
     try {
+      if (state.reviewerDraft) {
+        await ensureProviderCredentials(repoId, state.reviewerDraft);
+      }
+      if (button) {
+        button.disabled = true;
+        button.textContent = "正在写入…";
+      }
       const written = await apiRequest(`/api/v1/repos/${repoId}/actions/reviewers`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -9033,7 +9147,10 @@
         setFatalFromError(error, "无法写入 Reviewer 计划/公钥");
         return;
       }
-      const message = reviewerErrorText(error, "write");
+      const message =
+        error && error.isProviderCredential
+          ? String(error.message || providerCredentialErrorText(error))
+          : reviewerErrorText(error, "write");
       state.reviewerPreview = null;
       closeDrawer();
       showReviewerFormError(message);
@@ -9346,7 +9463,7 @@
         id: "reviewer-form-security",
         class: "muted small setup-form-security",
         text:
-          "云 API 只需填写对应 API key（密码输入框），取值只保存在本页内存且不会写入评审计划或预览请求；" +
+          "云 API 只需填写对应 API key（密码输入框）；预览前会通过本机凭据 API 安全保存到本机凭据存储，不写入评审计划、页面或日志；" +
           "reviewer 密钥在预览时自动生成或复用，私钥只保存在本机 SecretStore，不进入页面、计划或仓库。",
       }),
       el(
@@ -9498,7 +9615,7 @@
       el(
         "div",
         { class: "callout", attrs: { role: "note" } },
-        el("strong", { text: "本页不接收私钥；云 API key 仅保存在本页内存且不会写入计划或仓库。" }),
+        el("strong", { text: "本页不接收私钥；云 API key 通过密码字段提交到本机凭据存储，不写入计划或仓库。" }),
         " 也不会声称保护或 R2 已完成。",
         " App 权限由角色配置固定：adjudicator（准入 App）只写 verdict 检查，merger（合并 App）可写内容并合并但没有 checks:write（检查写入）权限；两者使用独立的 secret 引用（只保存名称，不保存密钥值）。"
       ),

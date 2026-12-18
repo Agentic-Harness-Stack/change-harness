@@ -53,10 +53,10 @@ test.describe("reviewer deployment onboarding UI", () => {
       "契约评审 · contracts_reviewer"
     ]);
     await expect(page.locator("#reviewer-register-0-provider")).toHaveValue(
-      "vendor-managed-kilo-cloud"
+      "kilo-cloud"
     );
     await expect(page.locator("#reviewer-register-1-provider")).toHaveValue(
-      "workbuddy-personal"
+      "workbuddy-code-cli"
     );
     await expect(page.locator("#reviewer-register-2-provider")).toHaveValue("local-agent");
     await expect(page.locator(".identity-wizard")).not.toContainText("ch reviewer setup");
@@ -75,10 +75,10 @@ test.describe("reviewer deployment onboarding UI", () => {
       "对抗评审 · adversarial_reviewer"
     );
     await expect(page.locator("#reviewer-register-0-provider")).toHaveValue(
-      "vendor-managed-kilo-cloud"
+      "kilo-cloud"
     );
     await expect(page.locator("#reviewer-register-1-provider")).toHaveValue(
-      "workbuddy-personal"
+      "workbuddy-code-cli"
     );
     await expect(page.locator("#reviewer-register-0-runner_location")).toHaveValue(
       "github-actions"
@@ -122,9 +122,13 @@ test.describe("reviewer deployment onboarding UI", () => {
     const keygenResponses: Array<Record<string, unknown>> = [];
     const reviewerRequests: Array<Record<string, unknown>> = [];
     const reviewerBodies: string[] = [];
+    const credentialRequests: Array<Record<string, unknown>> = [];
     page.on("request", (request) => {
       if (request.method() !== "POST" || !request.url().includes("/actions/")) return;
       const raw = request.postData() ?? "";
+      if (request.url().includes("/actions/providers/credentials")) {
+        credentialRequests.push(JSON.parse(raw) as Record<string, unknown>);
+      }
       if (request.url().includes("/actions/reviewer-keygen")) {
         keygenRequests.push(JSON.parse(raw) as Record<string, unknown>);
       }
@@ -145,6 +149,10 @@ test.describe("reviewer deployment onboarding UI", () => {
     await page.getByRole("button", { name: "预览并继续", exact: true }).click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expect.poll(() => reviewerRequests.length).toBe(1);
+    expect(credentialRequests).toEqual([
+      { provider: "kilo-cloud", api_key: kiloKey },
+      { provider: "workbuddy-code-cli", api_key: workbuddyKey }
+    ]);
     expect(keygenRequests).toEqual([
       { seat: "primary_reviewer", replace: false },
       { seat: "adversarial_reviewer", replace: false }
@@ -166,7 +174,13 @@ test.describe("reviewer deployment onboarding UI", () => {
     const previewPlan = reviewerRequests[0].plan as {
       assurance: string;
       reviewer_count: number;
-      seats: Array<{ seat: string; agent: string; execution: string }>;
+      seats: Array<{
+        seat: string;
+        agent: string;
+        execution: string;
+        provider: string;
+        runner_location: string;
+      }>;
     };
     expect(previewPlan.assurance).toBe("dual");
     expect(previewPlan.reviewer_count).toBe(2);
@@ -181,6 +195,14 @@ test.describe("reviewer deployment onboarding UI", () => {
     expect(previewPlan.seats.map((item) => item.execution)).toEqual([
       "http-json",
       "command"
+    ]);
+    expect(previewPlan.seats.map((item) => item.provider)).toEqual([
+      "kilo-cloud",
+      "workbuddy-code-cli"
+    ]);
+    expect(previewPlan.seats.map((item) => item.runner_location)).toEqual([
+      "github-actions",
+      "github-actions"
     ]);
     const publicKeys = reviewerRequests[0].public_keys as Array<{
       seat: string;
@@ -228,6 +250,7 @@ test.describe("reviewer deployment onboarding UI", () => {
     expect(reviewerBodies[1]).not.toContain(kiloKey);
     expect(reviewerBodies[1]).not.toContain(workbuddyKey);
 
+    expect(credentialRequests).toHaveLength(2);
     await expect(page.locator(".reviewer-write-feedback")).toContainText(
       "评审计划与 Reviewer 密钥已写入，保护尚未生效"
     );
@@ -242,7 +265,12 @@ test.describe("reviewer deployment onboarding UI", () => {
     ) as {
       assurance: string;
       reviewer_count: number;
-      seats: Array<{ seat: string; agent: string }>;
+      seats: Array<{
+        seat: string;
+        agent: string;
+        provider: string;
+        runner_location: string;
+      }>;
     };
     expect(plan.assurance).toBe("dual");
     expect(plan.reviewer_count).toBe(2);
@@ -253,6 +281,14 @@ test.describe("reviewer deployment onboarding UI", () => {
     expect(plan.seats.map((item) => item.agent)).toEqual([
       "kilo-cloud-primary",
       "workbuddy-personal-adversarial"
+    ]);
+    expect(plan.seats.map((item) => item.provider)).toEqual([
+      "kilo-cloud",
+      "workbuddy-code-cli"
+    ]);
+    expect(plan.seats.map((item) => item.runner_location)).toEqual([
+      "github-actions",
+      "github-actions"
     ]);
     for (const seat of plan.seats) {
       const expected = String(keyBySeat.get(seat.seat)?.public_key ?? "");

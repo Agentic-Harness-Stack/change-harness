@@ -35,10 +35,10 @@ test.describe("minimal GitHub Actions deployment UI", () => {
     await expect(seats).toHaveCount(3);
 
     await expect(page.locator("#reviewer-register-0-provider")).toHaveValue(
-      "vendor-managed-kilo-cloud"
+      "kilo-cloud"
     );
     await expect(page.locator("#reviewer-register-1-provider")).toHaveValue(
-      "workbuddy-personal"
+      "workbuddy-code-cli"
     );
     await expect(page.locator("#reviewer-register-2-provider")).toHaveValue("local-agent");
 
@@ -82,7 +82,7 @@ test.describe("minimal GitHub Actions deployment UI", () => {
 
     // Returning to a cloud provider restores the recommended GitHub Actions default.
     await page.locator("#reviewer-register-0-provider").selectOption(
-      "vendor-managed-kilo-cloud"
+      "kilo-cloud"
     );
     await expect(page.locator("#reviewer-register-0-runner_location")).toHaveValue(
       "github-actions"
@@ -91,7 +91,7 @@ test.describe("minimal GitHub Actions deployment UI", () => {
       page.locator("#reviewer-register-0-runner_location option")
     ).toHaveCount(3);
 
-    await page.locator("#reviewer-register-2-provider").selectOption("workbuddy-personal");
+    await page.locator("#reviewer-register-2-provider").selectOption("workbuddy-code-cli");
     await expect(page.locator("#reviewer-register-2-runner_location")).toHaveValue(
       "github-actions"
     );
@@ -102,10 +102,10 @@ test.describe("minimal GitHub Actions deployment UI", () => {
   }) => {
     await openIdentityStep(page, fixture.ready.url);
     const seats = page.locator(".reviewer-registration-seat");
-    await seats.nth(2).locator('select[id$="-provider"]').selectOption("workbuddy-personal");
+    await seats.nth(2).locator('select[id$="-provider"]').selectOption("workbuddy-code-cli");
 
     const card = page.locator(".reviewer-registration-seat").nth(2);
-    await expect(card.locator('select[id$="-provider"]')).toHaveValue("workbuddy-personal");
+    await expect(card.locator('select[id$="-provider"]')).toHaveValue("workbuddy-code-cli");
     await expect(card.locator('select[id$="-runner_location"]')).toHaveValue(
       "github-actions"
     );
@@ -242,7 +242,7 @@ test.describe("minimal GitHub Actions deployment UI", () => {
     expect(requests).toEqual([]);
   });
 
-  test("preview auto-generates keys and never includes API keys in plan or requests", async ({
+  test("preview stores credentials, auto-generates keys, and keeps keys out of reviewer requests", async ({
     page
   }) => {
     await openIdentityStep(page, fixture.ready.url);
@@ -254,10 +254,19 @@ test.describe("minimal GitHub Actions deployment UI", () => {
     const keygenRequests: Array<Record<string, unknown>> = [];
     const reviewerRequests: Array<Record<string, unknown>> = [];
     const reviewerBodies: string[] = [];
+    const credentialRequests: Array<{
+      url: string;
+      body: Record<string, unknown>;
+    }> = [];
+    const requestUrls: string[] = [];
     page.on("request", (request) => {
+      requestUrls.push(request.url());
       if (request.method() !== "POST" || !request.url().includes("/actions/")) return;
       const body = request.postData() ?? "";
       const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
+      if (request.url().includes("/actions/providers/credentials")) {
+        credentialRequests.push({ url: request.url(), body: parsed });
+      }
       if (request.url().includes("/actions/reviewer-keygen")) keygenRequests.push(parsed);
       if (request.url().includes("/actions/reviewers")) {
         reviewerRequests.push(parsed);
@@ -268,7 +277,20 @@ test.describe("minimal GitHub Actions deployment UI", () => {
     await page.getByRole("button", { name: "预览并继续", exact: true }).click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expect.poll(() => reviewerRequests.length).toBe(1);
+    expect(credentialRequests).toHaveLength(2);
+    expect(credentialRequests.map((item) => item.body)).toEqual([
+      { provider: "kilo-cloud", api_key: kiloSecret },
+      { provider: "workbuddy-code-cli", api_key: workbuddySecret }
+    ]);
+    for (const item of credentialRequests) {
+      expect(Object.keys(item.body).sort()).toEqual(["api_key", "provider"]);
+      expect(item.url).toContain(
+        `/api/v1/repos/${fixture.ready.repo_id}/actions/providers/credentials`
+      );
+    }
     expect(keygenRequests).toHaveLength(3);
+    expect(JSON.stringify(keygenRequests)).not.toContain(kiloSecret);
+    expect(JSON.stringify(keygenRequests)).not.toContain(workbuddySecret);
     expect(keygenRequests).toEqual([
       { seat: "primary_reviewer", replace: false },
       { seat: "adversarial_reviewer", replace: false },
@@ -288,6 +310,23 @@ test.describe("minimal GitHub Actions deployment UI", () => {
     }
     expect(await page.locator("#drawer").innerText()).not.toContain(kiloSecret);
     expect(await page.locator("#drawer").innerText()).not.toContain(workbuddySecret);
+    expect(await page.locator("body").innerText()).not.toContain(kiloSecret);
+    expect(await page.locator("body").innerText()).not.toContain(workbuddySecret);
+    expect(await page.content()).not.toContain(kiloSecret);
+    expect(await page.content()).not.toContain(workbuddySecret);
+    expect(requestUrls.every((url) => !url.includes(kiloSecret) && !url.includes(workbuddySecret))).toBe(true);
+    await expect(page.locator("#reviewer-register-0-api_key-status")).toContainText(
+      "已保存"
+    );
+    await expect(page.locator("#reviewer-register-1-api_key-status")).toContainText(
+      "已保存"
+    );
+    await expect(page.locator("#reviewer-register-0-api_key-status")).not.toContainText(
+      kiloSecret
+    );
+    await expect(page.locator("#reviewer-register-1-api_key-status")).not.toContainText(
+      workbuddySecret
+    );
     await expect(page.locator("#drawer")).toContainText("Provider");
     await expect(page.locator("#drawer")).toContainText("Runner");
     await expect(page.locator("#drawer")).toContainText("Reviewer 密钥");
@@ -302,10 +341,68 @@ test.describe("minimal GitHub Actions deployment UI", () => {
     await expect(page.locator("#drawer")).toBeVisible();
     await expect.poll(() => reviewerRequests.length).toBe(2);
     expect(keygenRequests).toHaveLength(3);
+    expect(credentialRequests).toHaveLength(2);
     await expect(page.locator("#reviewer-register-0-key-status")).toContainText(
       "reviewer 密钥已生成"
     );
     await page.keyboard.press("Escape");
+  });
+
+  test("failed provider credential store blocks preview without leaking the key", async ({
+    page,
+    consoleErrors
+  }) => {
+    await openIdentityStep(page, fixture.ready.url);
+    const kiloSecret = "kilo-api-secret-blocked";
+    const workbuddySecret = "workbuddy-api-secret-blocked";
+    await page.locator("#reviewer-register-0-api_key").fill(kiloSecret);
+    await page.locator("#reviewer-register-1-api_key").fill(workbuddySecret);
+
+    const blockedBodies: string[] = [];
+    const reviewerRequests: string[] = [];
+    const keygenRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "POST" || !request.url().includes("/actions/")) return;
+      const body = request.postData() ?? "";
+      if (request.url().includes("/actions/providers/credentials")) {
+        blockedBodies.push(body);
+      }
+      if (request.url().includes("/actions/reviewers")) reviewerRequests.push(body);
+      if (request.url().includes("/actions/reviewer-keygen")) keygenRequests.push(body);
+    });
+    await page.route("**/api/v1/repos/*/actions/providers/credentials", (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: {
+            code: "ui.provider_credentials.store_failed",
+            message: "provider API key could not be stored locally"
+          }
+        })
+      })
+    );
+
+    await page.getByRole("button", { name: "预览并继续", exact: true }).click();
+    await expect(page.locator("#reviewer-form-error")).toBeVisible();
+    await expect(page.locator("#reviewer-form-error")).toContainText("保存失败");
+    await expect(page.locator("#reviewer-form-error")).toContainText("已停止预览");
+    await expect(page.locator("#reviewer-form-error")).not.toContainText(kiloSecret);
+    await expect(page.locator("#reviewer-form-error")).not.toContainText(workbuddySecret);
+    await expect(page.locator("#drawer")).toBeHidden();
+    expect(blockedBodies).toHaveLength(1);
+    expect(JSON.parse(blockedBodies[0])).toEqual({
+      provider: "kilo-cloud",
+      api_key: kiloSecret
+    });
+    expect(reviewerRequests).toEqual([]);
+    expect(keygenRequests).toEqual([]);
+    await expect(page.getByRole("button", { name: "预览并继续", exact: true })).toBeEnabled();
+    expect(await page.locator("body").innerText()).not.toContain(kiloSecret);
+    expect(await page.locator("body").innerText()).not.toContain(workbuddySecret);
+    expect(await page.content()).not.toContain(kiloSecret);
+    expect(await page.content()).not.toContain(workbuddySecret);
+    consoleErrors.splice(0, consoleErrors.length);
   });
 
   test("Prepare keeps hash and internal reviewer fields out of the normal flow", async ({
