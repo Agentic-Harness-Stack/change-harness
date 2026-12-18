@@ -158,7 +158,112 @@ class LocalLedger:
         self.trusted_keys = dict(trusted_keys) if trusted_keys else None
         self.permits.mkdir(parents=True, exist_ok=True)
         self.tmp.mkdir(parents=True, exist_ok=True)
+        self.receipts = root / "receipts"
         self.lease_store = LeaseStore(root)
+
+    def _receipt_path_for(self, permit_id: str) -> Path:
+        key = hashlib.sha256(permit_id.encode("utf-8")).hexdigest()
+        return self.receipts / f"{key}.json"
+
+    def _permit_record_state(self, permit_id: str) -> str:
+        path = self._path_for(permit_id)
+        if not path.exists():
+            return "NOT_CONSUMED"
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return "RECORD_CORRUPT"
+        if not isinstance(record, dict) or record.get("state") != "CONSUMED":
+            return "RECORD_CORRUPT"
+        return "CONSUMED"
+
+    def receipt_state(self, permit: Mapping[str, Any]) -> str:
+        permit_id = permit.get("permit_id")
+        if not isinstance(permit_id, str) or not permit_id:
+            raise ValueError("permit_id is required")
+        state = self._permit_record_state(permit_id)
+        if state != "CONSUMED":
+            return state
+        path = self._receipt_path_for(permit_id)
+        if not path.exists():
+            return "RECEIPT_PENDING"
+        try:
+            envelope = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return "RECEIPT_CORRUPT"
+        if not isinstance(envelope, dict) or set(envelope) != {
+            "payloadType",
+            "payload",
+            "signatures",
+        }:
+            return "RECEIPT_CORRUPT"
+        if envelope.get("payloadType") != "application/vnd.change-harness.landing-receipt.v1+json":
+            return "RECEIPT_CORRUPT"
+        if not isinstance(envelope.get("payload"), str) or not isinstance(
+            envelope.get("signatures"), list
+        ) or not envelope["signatures"]:
+            return "RECEIPT_CORRUPT"
+        return "RECEIPTED"
+
+    def record_landing_receipt(
+        self, permit_id: str, envelope: Mapping[str, Any]
+    ) -> Path:
+        import base64
+
+        from .receipts import LANDING_PAYLOAD_TYPE, ReceiptError, validate_landing_payload
+
+        if not isinstance(permit_id, str) or not permit_id:
+            raise ValueError("permit_id is required")
+        if self._permit_record_state(permit_id) != "CONSUMED":
+            raise ValueError("permit has not been consumed")
+        if not isinstance(envelope, Mapping) or set(envelope) != {
+            "payloadType",
+            "payload",
+            "signatures",
+        }:
+            raise ValueError("landing receipt envelope is malformed")
+        if envelope.get("payloadType") != LANDING_PAYLOAD_TYPE:
+            raise ValueError("landing receipt payloadType mismatch")
+        payload = envelope.get("payload")
+        signatures = envelope.get("signatures")
+        if not isinstance(payload, str) or not isinstance(signatures, list) or not signatures:
+            raise ValueError("landing receipt envelope is malformed")
+        try:
+            decoded = json.loads(base64.b64decode(payload, validate=True).decode("utf-8"))
+            validate_landing_payload(decoded)
+        except (ValueError, UnicodeDecodeError, ReceiptError) as exc:
+            raise ValueError(f"landing receipt payload is invalid: {exc}") from None
+        for item in signatures:
+            if (
+                not isinstance(item, Mapping)
+                or not isinstance(item.get("keyid"), str)
+                or not item["keyid"]
+                or not isinstance(item.get("sig"), str)
+                or not item["sig"]
+            ):
+                raise ValueError("landing receipt signature entry is malformed")
+        path = self._receipt_path_for(permit_id)
+        self.receipts.mkdir(parents=True, exist_ok=True)
+        temp_path = self.tmp / f"{uuid.uuid4().hex}.json"
+        data = canonical_bytes(dict(envelope))
+        fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.write(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        try:
+            os.link(temp_path, path)
+        except FileExistsError:
+            try:
+                existing = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raise ValueError("existing landing receipt is unreadable") from None
+            if existing != dict(envelope):
+                raise ValueError("a different landing receipt is already recorded") from None
+        finally:
+            temp_path.unlink(missing_ok=True)
+        return path
 
     def _path_for(self, permit_id: str) -> Path:
         key = hashlib.sha256(permit_id.encode("utf-8")).hexdigest()

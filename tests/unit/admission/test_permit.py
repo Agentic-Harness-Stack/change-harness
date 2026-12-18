@@ -619,6 +619,25 @@ class PermitTests(unittest.TestCase):
         self.assertEqual(permit["issued_at"].count("+00:00"), 0)
         datetime.fromisoformat(permit["issued_at"])
         datetime.fromisoformat(permit["expires_at"])
+    def test_decision_receipt_digest_is_bound_when_supplied(self) -> None:
+        digest_value = "sha256:" + "9" * 64
+        permit = build_permit(make_bundle(), now=NOW, decision_receipt_digest=digest_value)
+        self.assertEqual(permit["decision_receipt_digest"], digest_value)
+        with self.assertRaises(ValueError):
+            build_permit(make_bundle(), now=NOW, decision_receipt_digest="sha256:bad")
+
+    def test_decision_receipt_is_required_when_requested(self) -> None:
+        with self.assertRaises(ValueError) as ctx:
+            build_permit(make_bundle(), now=NOW, require_decision_receipt=True)
+        self.assertIn("decision_receipt_digest is required", str(ctx.exception))
+        permit = build_permit(
+            make_bundle(),
+            now=NOW,
+            decision_receipt_digest="sha256:" + "9" * 64,
+            require_decision_receipt=True,
+        )
+        self.assertIn("decision_receipt_digest", permit)
+
 
 if __name__ == "__main__":
     unittest.main()

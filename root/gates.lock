@@ -19,7 +19,7 @@ gate:
 schemas:
   change-contract: sha256:0e95400459327d4d1a34526a8c36ae803952f6270dfd57a84e2b9e245b415062
   evidence-bundle: sha256:1c6b8cf178a2c69547fa2b8f27cad91cd58474e9f5239d813eeb6880f560e2a8
-  merge-permit: sha256:aac3d3e7d0e9840fee37d40d04f354dc52d1e268db45937bf3cdb148832b696b
+  merge-permit: sha256:d3fb85f8e7911e099c4bd7bd000e7d53aeff2214e5f7d93c00365f7aa5ec1de4
   policy-decision: sha256:a5e3e4df127a84e4e059585e3ab6757d5366eedf0f78e15cb0d61b40325803da
   receipt: sha256:b3008dc01439d07b60bec661db7e4839643ce67994121db15d784809dfb88496
   root-approval: sha256:ea8ccd578069430242dfb5fa3c92b1f456b9b612eabb21ca87494b7ce49d7693
@@ -32,5 +32,5 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
-  gate_scripts_digest: sha256:f873cae7e042394fcf06056704f7b4367ba53b04ec880b6693ecb62b3bdd5dd6
+  gate_scripts_digest: sha256:200b323925ea17e1369231e07f609e0fb7f026f57f0d9e8ebc81893371c7ea14
   gate_workflows_digest: sha256:0767da37cfc85ebb8bcf73df315fd94e7852beaea31e275a469a94cc259c9b17
