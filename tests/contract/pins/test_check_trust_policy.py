@@ -5,6 +5,8 @@ try:
 except ImportError:
     from paths import repo_root
 
+import base64
+import hashlib
 import importlib.util
 import json
 import re
@@ -324,6 +326,36 @@ class TrustPolicyGatePinningTests(unittest.TestCase):
         self.declare_gate_scripts(before_digest)
         self.assert_failed_with(run_check(self.root), "gate-scripts")
         self.assert_failed_with(run_check(self.root), "verifier-pin")
+
+    def test_ledger_trust_policy_anchor_is_checked_when_present(self) -> None:
+        key_file = self.root / "root/trusted-ledger.pub"
+        key_bytes = bytes(range(32))
+        key_file.write_text(base64.b64encode(key_bytes).decode("ascii") + "\n", encoding="utf-8")
+        policy_path = self.root / "root/trust-policy.json"
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        policy["ledger"] = {
+            "public_key": "root/trusted-ledger.pub",
+            "digest": "sha256:" + hashlib.sha256(key_file.read_bytes()).hexdigest(),
+            "role": "ledger",
+            "key_id": hashlib.sha256(key_bytes).hexdigest(),
+        }
+        policy_path.write_text(json.dumps(policy, indent=2), encoding="utf-8")
+        valid = run_check(self.root)
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+
+        policy["ledger"]["digest"] = "sha256:" + "f" * 64
+        policy_path.write_text(json.dumps(policy, indent=2), encoding="utf-8")
+        bad = run_check(self.root)
+        self.assertNotEqual(bad.returncode, 0, bad.stdout)
+        self.assertIn("ledger-policy", bad.stdout + bad.stderr)
+        self.assertIn("digest does not match", bad.stdout + bad.stderr)
+
+        policy["ledger"].pop("digest")
+        policy_path.write_text(json.dumps(policy, indent=2), encoding="utf-8")
+        partial = run_check(self.root)
+        self.assertNotEqual(partial.returncode, 0, partial.stdout)
+        self.assertIn("ledger-policy", partial.stdout + partial.stderr)
+
 
 
 class DirectoryDigestTests(unittest.TestCase):
