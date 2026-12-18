@@ -70,6 +70,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/root/grants.py",
     "src/change_harness/root/c0_approval.py",
     "src/change_harness/root/c0_manifest.py",
+    "src/change_harness/root/c0_lock.py",
     "scripts/agent_attest.py",
     # ADR 0013 §5: builds the C0 root-approval document. It reads git and the
     # trust anchors, so it is gate-adjacent and belongs in the pinned set.
