@@ -4,326 +4,92 @@
   "title": "Merge Permit v0.1/v0.2",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "schema",
-    "permit_id",
-    "phase",
-    "nonce",
-    "repo",
-    "change_id",
-    "contract_digest",
-    "base_sha",
-    "head_sha",
-    "head_tree_sha",
-    "result_tree_sha",
-    "merge_group_ref",
-    "policy_digest",
-    "gate_digest",
-    "evidence_bundle_digest",
-    "authority_set_hash",
-    "risk_class",
-    "epoch",
-    "revocation_digest",
-    "ledger_seq",
-    "issued_at",
-    "expires_at",
-    "consumption_slot",
-    "app_id",
-    "installation_id",
-    "check_run_id",
-    "ci_oidc",
-    "signatures"
-  ],
+  "required": ["schema", "permit_id", "phase", "nonce", "repo", "change_id", "contract_digest", "base_sha", "head_sha", "head_tree_sha", "result_tree_sha", "merge_group_ref", "policy_digest", "gate_digest", "evidence_bundle_digest", "authority_set_hash", "risk_class", "epoch", "revocation_digest", "ledger_seq", "issued_at", "expires_at", "consumption_slot", "app_id", "installation_id", "check_run_id", "ci_oidc", "signatures"],
   "properties": {
-    "schema": {
-      "enum": [
-        "change-harness/merge-permit/v0.1",
-        "change-harness/merge-permit/v0.2"
-      ]
-    },
-    "permit_id": {
-      "type": "string",
-      "minLength": 1
-    },
-    "phase": {
-      "enum": [
-        "admission",
-        "consumption"
-      ]
-    },
-    "nonce": {
-      "type": "string",
-      "minLength": 16
-    },
-    "repo": {
-      "type": "string",
-      "pattern": "^[^/]+/[^/]+$"
-    },
-    "change_id": {
-      "type": "string",
-      "minLength": 1
-    },
-    "contract_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "base_sha": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{40}$"
-    },
-    "head_sha": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{40}$"
-    },
-    "head_tree_sha": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{40}$"
-    },
-    "result_tree_sha": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{40}$"
-    },
-    "candidate_tree_sha": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{40}$",
-      "description": "The candidate/landing tree authorized by a v0.2 permit. It must equal result_tree_sha; v0.1 permits omit it and bind the PR head tree for legacy compatibility."
-    },
-    "merge_group_ref": {
-      "type": "string",
-      "minLength": 1
-    },
-    "policy_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "gate_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "evidence_bundle_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "decision_receipt_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$",
-      "description": "Digest of the DSSE DecisionReceipt envelope issued after adjudication and before this permit. Required by target R1+ issuance; legacy v0.1 permits omit it."
-    },
-    "authority_set_hash": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "root_key_id": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "The root key that authorized this change, copied from the verified root-approval document. null means no root was involved: an R0/R1 change, or a permit issued before this field existed. null is a statement, not an absence - a permit that needs a root and carries null must be refused."
-    },
-    "risk_class": {
-      "enum": [
-        "R0",
-        "R1",
-        "R2",
-        "R3",
-        "C0"
-      ]
-    },
-    "epoch": {
-      "type": "integer",
-      "minimum": 0
-    },
-    "revocation_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "ledger_seq": {
-      "type": "integer",
-      "minimum": 0
-    },
-    "issued_at": {
-      "type": "string",
-      "format": "date-time"
-    },
-    "expires_at": {
-      "type": "string",
-      "format": "date-time"
-    },
-    "consumption_slot": {
-      "type": "string",
-      "minLength": 1
-    },
-    "app_id": {
-      "type": "integer"
-    },
-    "installation_id": {
-      "type": "integer"
-    },
-    "check_run_id": {
-      "type": "integer"
-    },
+    "schema": {"enum": ["change-harness/merge-permit/v0.1", "change-harness/merge-permit/v0.2"]},
+    "permit_id": {"type": "string", "minLength": 1},
+    "phase": {"enum": ["admission", "consumption"]},
+    "nonce": {"type": "string", "minLength": 16},
+    "repo": {"type": "string", "pattern": "^[^/]+/[^/]+$"},
+    "change_id": {"type": "string", "minLength": 1},
+    "contract_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "base_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "head_tree_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "result_tree_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "candidate_tree_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$", "description": "The candidate/landing tree authorized by a v0.2 permit. It must equal result_tree_sha; v0.1 permits omit it and bind the PR head tree for legacy compatibility."},
+    "merge_group_ref": {"type": "string", "minLength": 1},
+    "policy_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "gate_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "evidence_bundle_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "decision_receipt_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Digest of the DSSE DecisionReceipt envelope issued after adjudication and before this permit. Required by target R1+ issuance; legacy v0.1 permits omit it."},
+    "authority_set_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "root_key_id": {"type": ["string", "null"], "description": "The root key that authorized this change, copied from the verified root-approval document. null means no root was involved: an R0/R1 change, or a permit issued before this field existed. null is a statement, not an absence - a permit that needs a root and carries null must be refused."},
+    "risk_class": {"enum": ["R0", "R1", "R2", "R3", "C0"]},
+    "epoch": {"type": "integer", "minimum": 0},
+    "revocation_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "ledger_seq": {"type": "integer", "minimum": 0},
+    "issued_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "consumption_slot": {"type": "string", "minLength": 1},
+    "app_id": {"type": "integer"},
+    "installation_id": {"type": "integer"},
+    "check_run_id": {"type": "integer"},
     "ci_oidc": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "issuer",
-        "subject",
-        "repo_id",
-        "run_id",
-        "attempt",
-        "workflow_ref",
-        "ref",
-        "sha"
-      ],
+      "required": ["issuer", "subject", "repo_id", "run_id", "attempt", "workflow_ref", "ref", "sha"],
       "properties": {
-        "issuer": {
-          "type": "string"
-        },
-        "subject": {
-          "type": "string"
-        },
-        "repo_id": {
-          "type": "string"
-        },
-        "run_id": {
-          "type": "string"
-        },
-        "attempt": {
-          "type": "integer"
-        },
-        "workflow_ref": {
-          "type": "string"
-        },
-        "ref": {
-          "type": "string"
-        },
-        "sha": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{40}$"
-        },
-        "repository": {
-          "type": "string"
-        },
-        "event_name": {
-          "type": "string"
-        },
-        "verified": {
-          "type": "boolean"
-        }
+        "issuer": {"type": "string"},
+        "subject": {"type": "string"},
+        "repo_id": {"type": "string"},
+        "run_id": {"type": "string"},
+        "attempt": {"type": "integer"},
+        "workflow_ref": {"type": "string"},
+        "ref": {"type": "string"},
+        "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "repository": {"type": "string"},
+        "event_name": {"type": "string"},
+        "verified": {"type": "boolean"}
       }
     },
-    "test_set_digest": {
-      "type": "string"
-    },
-    "verification_digest": {
-      "type": "string"
-    },
-    "artifact_digest": {
-      "type": "string"
-    },
-    "admission_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "admission_ok": {
-      "type": "boolean"
-    },
-    "admission_quorum_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "integrator": {
-      "type": "string"
-    },
-    "upstreams": {
+    "test_set_digest": {"type": "string"},
+    "verification_digest": {"type": "string"},
+    "artifact_digest": {"type": "string"},
+    "admission_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "admission_ok": {"type": "boolean"},
+    "admission_quorum_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "integrator": {"type": "string"},
+    "upstreams": {"type": "object", "additionalProperties": {"type": "string"}},
+    "c0_approval": {
       "type": "object",
-      "additionalProperties": {
-        "type": "string"
+      "additionalProperties": false,
+      "required": ["path", "root_threshold", "seat_threshold", "payload_digest", "seat_registry_digest", "seat_registry_version", "seat_registry_epoch", "verifier_provenance_digest"],
+      "properties": {
+        "path": {"const": "per-change-root-plus-seats"},
+        "root_threshold": {"type": "integer", "minimum": 2},
+        "seat_threshold": {"type": "integer", "minimum": 2},
+        "payload_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "seat_registry_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "seat_registry_version": {"type": "integer", "minimum": 1},
+        "seat_registry_epoch": {"type": "integer", "minimum": 0},
+        "verifier_provenance_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
       }
     },
     "signatures": {
       "type": "array",
       "const": [],
       "description": "Embedded signatures are NOT a trust input. Trust comes only from the external cosign bundle verified by cli.py / merge_pr.mjs; verify.py never reads this array. It MUST be empty so an in-band signature (for example alg=none) can never be mistaken for verification."
-    },
-    "c0_approval": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "path",
-        "root_threshold",
-        "seat_threshold",
-        "payload_digest",
-        "seat_registry_digest",
-        "seat_registry_version",
-        "seat_registry_epoch",
-        "verifier_provenance_digest"
-      ],
-      "properties": {
-        "path": {
-          "const": "per-change-root-plus-seats"
-        },
-        "root_threshold": {
-          "type": "integer",
-          "minimum": 2
-        },
-        "seat_threshold": {
-          "type": "integer",
-          "minimum": 2
-        },
-        "payload_digest": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$"
-        },
-        "seat_registry_digest": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$"
-        },
-        "seat_registry_version": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "seat_registry_epoch": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "verifier_provenance_digest": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$"
-        }
-      }
     }
   },
   "allOf": [
     {
-      "if": {
-        "properties": {
-          "schema": {
-            "const": "change-harness/merge-permit/v0.2"
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "candidate_tree_sha"
-        ]
-      }
+      "if": {"properties": {"schema": {"const": "change-harness/merge-permit/v0.2"}}},
+      "then": {"required": ["candidate_tree_sha"]}
     },
     {
-      "if": {
-        "properties": {
-          "phase": {
-            "const": "consumption"
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "result_tree_sha",
-          "merge_group_ref",
-          "ledger_seq"
-        ]
-      }
+      "if": {"properties": {"phase": {"const": "consumption"}}},
+      "then": {"required": ["result_tree_sha", "merge_group_ref", "ledger_seq"]}
     }
   ]
 }
