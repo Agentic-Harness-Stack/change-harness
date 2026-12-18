@@ -853,9 +853,11 @@ jobs:
           "$RUNNER_TEMP/zizmor" --min-severity high --format plain . || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
+        continue-on-error: true
         with:
           name: zizmor-sarif
           path: ${{ runner.temp }}/zizmor.sarif
+          retention-days: 1
       - name: gitleaks
         run: |
           set -euo pipefail
@@ -922,6 +924,8 @@ jobs:
           cat "$RUNNER_TEMP/supply-chain/audit.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
+        continue-on-error: true
         with:
           name: supply-chain
           path: ${{ runner.temp }}/supply-chain
+          retention-days: 1
