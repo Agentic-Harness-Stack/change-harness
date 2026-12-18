@@ -83,7 +83,7 @@ class C0ApprovalTests(unittest.TestCase):
             C0Proof("root", "root1", self.public["root1"], _sign(self.private["root1"], self.payload_bytes)),
             C0Proof("root", "root2", self.public["root2"], _sign(self.private["root2"], self.payload_bytes)),
             C0Proof("c0-seat", "seat1-key", self.public["seat1"], _sign(self.private["seat1"], self.payload_bytes), "seat1", "principal1"),
-            C0Proof("c0-seat", "seat2-key", self.public["seat2"], _sign(self.private["seat2"], self.payload_bytes), "seat2", "principal2"),
+            C0Proof("c0-seat", "seat2-key", self.public["seat2"], _sign(self.private["seat2"], self.payload_bytes), "seat2", "principal2", "verified"),
         ]
 
     def tearDown(self) -> None:
@@ -126,6 +126,25 @@ class C0ApprovalTests(unittest.TestCase):
         errors = verify_c0_approval(wrong, self.proofs, _verify)
         self.assertTrue(any("invalid signature" in error for error in errors))
 
+    def test_requires_one_verified_independent_seat(self) -> None:
+        unverified = [
+            C0Proof(
+                proof.role,
+                proof.key_id,
+                proof.public_key,
+                proof.signature,
+                proof.seat,
+                proof.principal,
+                "claimed",
+            )
+            for proof in self.proofs
+        ]
+        errors = verify_c0_approval(self.payload, unverified, _verify)
+        self.assertIn(
+            "C0 approval requires at least one verified independent/security seat",
+            errors,
+        )
+
     def test_expiry_and_nonce_replay_fail(self) -> None:
         old = dict(self.payload)
         old["expires_at"] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
@@ -156,6 +175,7 @@ class C0ApprovalTests(unittest.TestCase):
                 _sign(self.private["seat2"], data),
                 "seat2",
                 "principal2",
+                "verified",
             ),
         ]
 
