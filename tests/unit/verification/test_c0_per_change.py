@@ -66,7 +66,7 @@ def _proofs() -> list[C0Proof]:
         C0Proof("root", "root-a", Path("a.pub"), "sig-a"),
         C0Proof("root", "root-b", Path("b.pub"), "sig-b"),
         C0Proof("c0-seat", "seat-a", Path("sa.pub"), "sig-sa", "seat-a", "principal-a"),
-        C0Proof("c0-seat", "seat-b", Path("sb.pub"), "sig-sb", "seat-b", "principal-b"),
+        C0Proof("c0-seat", "seat-b", Path("sb.pub"), "sig-sb", "seat-b", "principal-b", "verified"),
     ]
 
 

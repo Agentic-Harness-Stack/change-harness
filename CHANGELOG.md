@@ -23,6 +23,8 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Added
 
+- Require at least one verified independent/security C0-scoped seat in the
+  per-change approval verifier; an unverified two-seat quorum now fails.
 - Add read-only dual-lock validation (`c0_lock.py`): missing root/c0.lock keeps
   legacy mode; split mode validates the C0-C manifest and rejects R2 overlap.
   No live lock files are created.
