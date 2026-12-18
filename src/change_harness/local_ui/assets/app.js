@@ -9712,10 +9712,13 @@
         ? verificationConfigCard(setupVerificationDocument(document))
         : null,
       selected.id === "prepare" && !setupReadOnly
-        ? ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document))
-        : null,
-      selected.id === "prepare" && !setupReadOnly
-        ? ciBindingCard(state.ciBindingByRepo[repo.repo_id] || null, document)
+        ? el(
+            "details",
+            { id: "prepare-ci-advanced", class: "prepare-advanced" },
+            el("summary", { text: "高级：CI 验证与绑定（可选）" }),
+            ciGuidanceCard(state.setupCiGuidance, setupVerificationDocument(document)),
+            ciBindingCard(state.ciBindingByRepo[repo.repo_id] || null, document)
+          )
         : null,
       selected.id === "identity"
         ? setupReadOnly

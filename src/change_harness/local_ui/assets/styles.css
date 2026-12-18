@@ -3598,6 +3598,23 @@ td code {
   font-weight: 600;
 }
 
+.prepare-advanced {
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px 14px;
+}
+.prepare-advanced > summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--text);
+}
+.prepare-advanced > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .reviewer-seat-advanced {
   margin: 8px 0 12px;
 }
