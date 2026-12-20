@@ -1,6 +1,6 @@
 # R1 current status and TODO
 
-Status: **working snapshot**, 2026-12-18 (synced after #1119/#1148/#1152). This is a coordination checklist, not
+Status: **working snapshot**, 2026-12-20 (synced after #1166). This is a coordination checklist, not
 an authorization, root ceremony, or live-enforcement claim.
 
 Related: [R1 plan](../root/r1-design-partner-plan.md),
@@ -63,7 +63,7 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 | persistent lease/fencing + takeover/reconcile | **done**: #1108 LeaseStore + #1113 validation + #1126/#1127 ledger/merger wiring and takeover/reconcile tests |
 | isolated test result channel + base-controlled test/config inputs | partial; D-15 remains |
 | root-pinned ledger key + default event signing | **partial**: #1128 root-pinned ledger anchors + #1142 trust-policy anchor validation; default event signing rollout pending |
-| Decision/LandingReceipt DSSE wiring | **merged code**: #1096 DSSE helpers, #1125 error matrix, #1129 decision/landing receipts, #1148 decision and C0 approval digests in records; live signing rollout pending |
+| Decision/LandingReceipt DSSE wiring | **merged code**: #1096 DSSE helpers, #1125 error matrix, #1129 decision/landing receipts, #1148 decision and C0 approval digests in records, #1159 permit_issue digest binding, #1161 merge-event digest linkage, #1166 permit structure validation; live signing rollout pending |
 | R1 routing + candidate-tree permit | **partial**: #1135 R1 pilot scope/seat guard; full R1 admission routing pending |
 | root-signed seat registry (R1 + C0 seats) | **binding code merged**: #1138 registry identity binding + #1152 membership enforcement; actual root-signed registry pending owner inputs |
 | independent security/distributed review gate | pending or explicit root defer |
