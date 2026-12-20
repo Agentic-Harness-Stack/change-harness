@@ -640,6 +640,38 @@ class LedgerIntegrityTests(unittest.TestCase):
         errors, _ = check_ledger_text(builder.text)
         self.assertTrue(any("signature.alg" in error for error in errors), errors)
 
+    def test_decision_and_c0_approval_digests_are_linked(self) -> None:
+        receipt = "sha256:" + "a" * 64
+        approval = "sha256:" + "b" * 64
+        builder = LedgerBuilder()
+        builder.add(
+            "CONSUMED",
+            decision_receipt_digest=receipt,
+            c0_approval_digest=approval,
+        )
+        builder.add(
+            "MERGED",
+            consumed_seq=1,
+            decision_receipt_digest=receipt,
+            c0_approval_digest=approval,
+        )
+        errors, _legacy = ledger.check_ledger_text(builder.text)
+        self.assertEqual(errors, [])
+        # Replace only the MERGED occurrence (second occurrence).
+        first, second = builder.text.split("\n", 1)
+        tampered = first + "\n" + second.replace(receipt, "sha256:" + "c" * 64)
+        errors, _legacy = ledger.check_ledger_text(tampered)
+        self.assertTrue(
+            any("disagrees with its CONSUMED event on decision_receipt_digest" in error for error in errors),
+            errors,
+        )
+        malformed = builder.text.replace(approval, "not-a-digest", 1)
+        errors, _legacy = ledger.check_ledger_text(malformed)
+        self.assertTrue(
+            any("malformed c0_approval_digest" in error for error in errors), errors
+        )
+
+
 
 class PreMergeStyleExemptionTests(unittest.TestCase):
     """Lines written before the merge_style rule are exempt by content, not by shape.

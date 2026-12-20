@@ -335,7 +335,9 @@ class RootApprovalFailClosedTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.policy = load_policy(REPO / "policies/change-harness.policy.json")
+        policy = load_policy(REPO / "policies/change-harness.policy.json")
+        policy.pop("c0_approval", None)
+        cls.policy = policy
         cls.schema = json.loads(
             (REPO / "spec/admission/schemas/root-approval.schema.json").read_text(
                 encoding="utf-8-sig"
@@ -343,7 +345,7 @@ class RootApprovalFailClosedTests(unittest.TestCase):
         )
 
     def setUp(self) -> None:
-        self.bundle, self.permit, self.document, self.envelope = make_c0_case()
+        self.bundle, self.permit, self.document, self.envelope = make_c0_case(policy=self.policy)
         self.paths = list(self.bundle.pop("_c0_paths"))
         self.permit["evidence_bundle_digest"] = digest(self.bundle)
 

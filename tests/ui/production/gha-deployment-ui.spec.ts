@@ -14,6 +14,11 @@ async function openIdentityStep(page: Page, url: string): Promise<void> {
   await openLocalArea(page, "setup");
   await page.locator(".stepper .step").nth(1).click();
   await expect(page.locator(".identity-wizard")).toBeVisible();
+  const expand = page.getByRole("button", { name: /展开环境与评审交接/ });
+  if (await expand.isVisible()) {
+    await expand.click();
+  }
+  await expect(page.locator("#reviewer-register-0-provider")).toBeVisible();
 }
 
 test.describe("minimal GitHub Actions deployment UI", () => {

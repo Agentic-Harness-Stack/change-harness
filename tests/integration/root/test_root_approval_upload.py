@@ -85,7 +85,11 @@ def _schema() -> dict:
 
 
 def _policy() -> dict:
-    return load_policy(POLICY_PATH)
+    policy = load_policy(POLICY_PATH)
+    # These tests exercise the root-approval/upload path; the shipped policy
+    # enables per-change C0Approval, so remove it for the legacy-root fixture.
+    policy.pop("c0_approval", None)
+    return policy
 
 
 def _write_pair(directory: Path, document: dict, envelope: dict) -> tuple[Path, Path]:
@@ -154,7 +158,7 @@ class UploadPathTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.directory = Path(self.tmp.name)
-        self.bundle, permit, self.document, self.envelope = make_c0_case()
+        self.bundle, permit, self.document, self.envelope = make_c0_case(policy=_policy())
         self.changed_paths = list(self.bundle.pop("_c0_paths"))
         # The fixture digests the bundle WITH its `_c0_paths` convenience key, and
         # the permit binds that digest. Popping the key is how a real bundle is
@@ -356,7 +360,7 @@ class UploadRefusalTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.directory = Path(self.tmp.name)
-        _, _, document, envelope = make_c0_case()
+        _, _, document, envelope = make_c0_case(policy=_policy())
         self.document_path, self.bundle_path = _write_pair(
             self.directory, document, envelope
         )
@@ -577,7 +581,7 @@ class FailClosedInvariantTests(unittest.TestCase):
         from change_harness.custody import root_approval_upload
 
         directory.mkdir(parents=True, exist_ok=True)
-        bundle, permit, document, envelope = make_c0_case()
+        bundle, permit, document, envelope = make_c0_case(policy=_policy())
         paths = bundle.pop("_c0_paths")
         permit["evidence_bundle_digest"] = digest(bundle)
         document_path, bundle_path = _write_pair(directory, document, envelope)
