@@ -894,6 +894,20 @@ class MainSuccessPathTests(_MainHarness):
         _, payload = self.invoke(bundle=_bundle("R0"))
         self.assertEqual(set(payload), {"ok", "permit_id", "out"})
 
+    def test_decision_receipt_digest_is_bound_and_required_when_requested(self) -> None:
+        rc, payload = self.invoke(
+            "--decision-receipt-digest", _HASH_A,
+            "--require-decision-receipt",
+            bundle=_bundle("R0"),
+        )
+        self.assertEqual(rc, 0, payload)
+        self.assertEqual(self.read_permit()["decision_receipt_digest"], _HASH_A)
+        rc, payload = self.invoke(
+            "--require-decision-receipt", bundle=_bundle("R0")
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("decision_receipt_digest is required", json.dumps(payload))
+
 
 if __name__ == "__main__":
     unittest.main()

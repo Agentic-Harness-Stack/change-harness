@@ -205,6 +205,12 @@ def main() -> int:
         action="store_true",
         help="refuse a legacy v0.1 permit and require a v0.2 candidate/landing tree",
     )
+    parser.add_argument("--decision-receipt-digest")
+    parser.add_argument(
+        "--require-decision-receipt",
+        action="store_true",
+        help="require a DSSE DecisionReceipt digest bound into the permit",
+    )
     parser.add_argument("--app-id", type=int)
     parser.add_argument("--installation-id", type=int)
     parser.add_argument("--check-run-id", type=int, default=0)
@@ -306,6 +312,8 @@ def main() -> int:
             audit_required=risk != "R0",
             candidate_tree_sha=args.candidate_tree_sha,
             require_candidate_tree=args.require_candidate_tree,
+            decision_receipt_digest=args.decision_receipt_digest,
+            require_decision_receipt=args.require_decision_receipt,
             **kwargs,
         )
     except ValueError as exc:
