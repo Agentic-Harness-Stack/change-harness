@@ -1,6 +1,6 @@
 # R1 current status and TODO
 
-Status: **working snapshot**, 2026-12-18 (synced after #1108/#1110). This is a coordination checklist, not
+Status: **working snapshot**, 2026-12-18 (synced after #1119/#1148/#1152). This is a coordination checklist, not
 an authorization, root ceremony, or live-enforcement claim.
 
 Related: [R1 plan](../root/r1-design-partner-plan.md),
@@ -54,18 +54,18 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 
 | Gate | Status |
 |---|---|
-| C0Approval v2 target branch + two-seat/root route + binding | **partial**: #1001/#1039/#1037/#1045 merged; verified independent C0 seat added #1110; shipped policy enables 2/2, no live root/seat registry |
+| C0Approval v2 target branch + two-seat/root route + binding | **policy enabled, live inputs pending**: #1001/#1039/#1037/#1045/#1110/#1121/#1138/#1145/#1152 merged; #1119 enables shipped `c0_approval` 2/2; no live root-signed seat registry/binding yet |
 | C0-Critical manifest validator | **done**: #1061/#1078 merged; read-only dual-lock #1103; manifest is not root-signed/live |
 | standing C0 grant authority | **done**: C0/C0-scoped grants rejected by load/authority/admission; grants are R3-only |
 | remove `c0_delegation` / old root-only approval path | **done**: policy load rejects `c0_delegation`; verifier legacy branch removed |
-| nonce replay store for C0 approval | durable file-backed `FileNonceStore` merged in #1045; policy enables 2/2 but live binding/root pending |
+| nonce replay store for C0 approval | **done in code**: durable file-backed `FileNonceStore` #1045; policy enables 2/2 (#1119); live binding/root pending |
 | docs-only verdict coverage | **workflow prepared**: `evidence.yml` runs on every PR and `verdict.yml` accepts R0; workflows remain disabled and `change-harness/verdict` is not yet required |
-| persistent lease/fencing + takeover/reconcile | **primitive landed**: #1108 LeaseStore; merger/ledger wiring pending |
+| persistent lease/fencing + takeover/reconcile | **done**: #1108 LeaseStore + #1113 validation + #1126/#1127 ledger/merger wiring and takeover/reconcile tests |
 | isolated test result channel + base-controlled test/config inputs | partial; D-15 remains |
-| root-pinned ledger key + default event signing | pending |
-| Decision/LandingReceipt DSSE wiring | **primitive landed**: #1096 module; permit/ledger/gate wiring pending |
-| R1 routing + candidate-tree permit | pending |
-| root-signed seat registry (R1 + C0 seats) | pending |
+| root-pinned ledger key + default event signing | **partial**: #1128 root-pinned ledger anchors + #1142 trust-policy anchor validation; default event signing rollout pending |
+| Decision/LandingReceipt DSSE wiring | **merged code**: #1096 DSSE helpers, #1125 error matrix, #1129 decision/landing receipts, #1148 decision and C0 approval digests in records; live signing rollout pending |
+| R1 routing + candidate-tree permit | **partial**: #1135 R1 pilot scope/seat guard; full R1 admission routing pending |
+| root-signed seat registry (R1 + C0 seats) | **binding code merged**: #1138 registry identity binding + #1152 membership enforcement; actual root-signed registry pending owner inputs |
 | independent security/distributed review gate | pending or explicit root defer |
 
 ### R1 path B inputs (owner)
@@ -83,10 +83,11 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 
 1. Keep ECS CI green (currently operational); monitor checkout network after
    bulk main pushes.
-2. Assign implementation owner and complete Phase 0 gates in
+2. Assign implementation owner and complete remaining Phase 0 gates in
    [Phase 0 spec](../../design/verification/phase0-implementation-spec.md):
-   enable only the target C0Approval policy, lease/fencing, test isolation,
-   root-pinned ledger, receipts, R1 routing (R3-only grant rejection is done).
+   C0 live binding/root inputs, test isolation (D-15), root-pinned ledger
+   rollout, receipts/live signing, and R1 routing; C0 approval policy #1119,
+   lease/fencing, and R3-only grant rejection are done.
 3. Provide R1 repo/trustees/C0 seats/reviewer inputs.
 4. Run 2-of-3 root ceremony (ADR 0037 bootstrap), then C0 drill.
 5. Enable R1 observe → shadow → enforce only after code gates + review gate.
@@ -111,6 +112,6 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 | Design contract/assurance | high; internal P0/P1 largely closed |
 | Public v1 profile/schemas/fixtures | v1 draft published; no external adopter |
 | ECS CI | operational on 3 ECS runners; required checks passed |
-| Phase 0 code | C0 target branch/routing/binding merged; key gates pending |
+| Phase 0 code | C0 approval policy #1119, lease/fencing, receipts, ledger anchors merged; live root/registry/test-isolation gates pending |
 | R1 path B execution | plan/checklist/spec only; no ceremony/live |
 | Live enforcement | 0% |
