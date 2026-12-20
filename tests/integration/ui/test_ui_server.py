@@ -817,6 +817,52 @@ class UiServerTests(unittest.TestCase):
         self.assertTrue((self.root / "root" / "lightweight-policy.json").exists())
         self.assertNotIn("PRIVATE KEY", body.decode("utf-8"))
 
+    def test_protection_refresh_action_runs_observation_and_fails_safely(self) -> None:
+        _status, _headers, body = self.request("/api/v1/workspace")
+        repo_id = json.loads(body)["repos"][0]["repo"]["repo_id"]
+        snapshot = {
+            "schema": "change-harness/protection/v0.1",
+            "repo": REPO_SLUG,
+            "checked_at": "2026-12-18T00:00:00Z",
+            "expires_at": "2026-12-19T00:00:00Z",
+            "checks": [],
+            "digest": "sha256:" + "0" * 64,
+        }
+        with mock.patch(
+            "change_harness.local_ui.api.protection_cli.refresh",
+            return_value={"snapshot": snapshot, "repo_id": repo_id},
+        ) as refresh:
+            status, _headers, body = self.request(
+                f"/api/v1/repos/{repo_id}/actions/protection/refresh",
+                method="POST",
+                body=b"{}",
+                content_type="application/json",
+                origin=f"http://127.0.0.1:{self.port}",
+            )
+        self.assertEqual(status, 200)
+        document = json.loads(body)
+        self.assertEqual(document["schema"], "change-harness/ui-protection-refresh/v0.1")
+        self.assertTrue(document["ok"])
+        self.assertIn("protection", document)
+        refresh.assert_called_once_with(str(self.root), REPO_SLUG)
+        self.assertNotIn("PRIVATE KEY", body.decode("utf-8"))
+
+        with mock.patch(
+            "change_harness.local_ui.api.protection_cli.refresh",
+            side_effect=ValueError("observation rejected"),
+        ):
+            status, _headers, body = self.request(
+                f"/api/v1/repos/{repo_id}/actions/protection/refresh",
+                method="POST",
+                body=b"{}",
+                content_type="application/json",
+                origin=f"http://127.0.0.1:{self.port}",
+            )
+        self.assertEqual(status, 400)
+        error = json.loads(body)["error"]
+        self.assertEqual(error["code"], "ui.protection.refresh_failed")
+        self.assertIn("保护检查未能完成", error["message"])
+
     def test_overview_and_setup_do_not_leak_absolute_paths(self) -> None:
         _status, _headers, body = self.request("/api/v1/workspace")
         repo_id = json.loads(body)["repos"][0]["repo"]["repo_id"]

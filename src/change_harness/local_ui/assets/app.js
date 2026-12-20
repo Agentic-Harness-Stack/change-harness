@@ -632,14 +632,35 @@
   }
 
   function phaseBadge(value) {
-    const labels = { done: "已完成", blocked: "受阻", doing: "进行中", todo: "待开始", pending_verification: "待验证" };
+    const labels = { done: "已完成", blocked: "受阻", doing: "进行中", todo: "待开始", pending_verification: "待确认" };
     const tones = { done: "ok", blocked: "fail", doing: "warn", todo: "skip", pending_verification: "warn" };
     return badge(labels[value] || "待开始", tones[value] || "skip");
   }
 
   function phaseStatusText(value) {
-    const labels = { done: "已完成", blocked: "受阻", doing: "进行中", todo: "待开始", pending_verification: "待验证" };
+    const labels = {
+      done: "已完成",
+      blocked: "受阻",
+      doing: "进行中",
+      todo: "待开始",
+      pending_verification: "已配置，待保护检查确认",
+    };
     return labels[value] || "待开始";
+  }
+
+  function phaseProgressText(phase) {
+    const progress = phase?.task_progress || {};
+    const total = Number(progress.total || 0);
+    const done = Number(progress.done || 0);
+    if (!total) return phaseStatusText(phase?.status);
+    if (phase.status === "done") return `${done}/${total} 已完成`;
+    const pending = Number(progress.pending_verification || 0);
+    const todo = Number(progress.todo || 0);
+    const blocked = Number(progress.blocked || 0);
+    if (phase.status === "pending_verification") return `${done}/${total} 已完成 · ${pending} 项待确认`;
+    if (phase.status === "blocked") return `${done}/${total} 已完成 · ${blocked} 项受阻`;
+    if (todo === total && done === 0) return `0/${total} 待开始`;
+    return `${done}/${total} 已完成`;
   }
 
   function taskBadge(value) {
@@ -648,9 +669,17 @@
       blocked: "受阻",
       doing: "进行中",
       needs_operator: "需操作",
+      pending_verification: "已配置，待确认",
       todo: "待完成",
     };
-    const tones = { done: "ok", blocked: "fail", doing: "warn", needs_operator: "warn", todo: "skip" };
+    const tones = {
+      done: "ok",
+      blocked: "fail",
+      doing: "warn",
+      needs_operator: "warn",
+      pending_verification: "warn",
+      todo: "skip",
+    };
     return badge(labels[value] || "待完成", tones[value] || "skip");
   }
 
@@ -1494,18 +1523,18 @@
         ]
       : [
           railCard(
-            "下一步",
+            primary.kind === "inspect" ? "当前阻塞" : "下一步",
             [
               el("h3", { text: primary.label || "继续接入" }),
-              el("p", { text: "完成当前步骤后重新检查保护状态。" }),
+              el("p", { text: primary.detail || "完成当前步骤后重新检查保护状态。" }),
               el("button", {
-                class: "btn btn-primary full",
+                class: primary.kind === "inspect" ? "btn btn-ghost full" : "btn btn-primary full",
                 type: "button",
-                text: primary.label || "继续接入",
+                text: primary.button_label || primary.label || "继续接入",
                 onclick: () => navigatePrimary(repo.repo_id, primary),
               }),
             ],
-            { accent: true }
+            { accent: primary.kind !== "inspect" }
           ),
           railCard(
             "证据新鲜度",
@@ -4771,6 +4800,25 @@
         text: "预览并生成",
         onclick: () => previewScaffold(repoId),
       });
+    }
+    if (action.kind === "refresh" || action.action === "refresh") {
+      return el("button", {
+        class: "btn btn-ghost btn-small",
+        type: "button",
+        text: "重新检查",
+        onclick: (event) => refreshProtection(repoId, event.currentTarget),
+      });
+    }
+    if (action.kind === "reviewer_verify" && action.seat) {
+      return el("button", {
+        class: "btn btn-ghost btn-small",
+        type: "button",
+        text: "验证",
+        onclick: (event) => verifyReviewer(repoId, action.seat, event.currentTarget),
+      });
+    }
+    if (action.kind === "automation_pending") {
+      return badge("等待自动验证", "warn");
     }
     if (action.kind === "terminal" && action.command) {
       return el(
@@ -9661,21 +9709,203 @@
     );
   }
 
-  function setupPendingVerificationNotice(document, protection) {
-    if ((protection.display_state || "") !== "pending_verification") return null;
-    const identity = document.identity || {};
-    const registered = Number(identity.apps_status?.registered || 0);
-    if (registered < 2) {
-      return notice(
-        "本地配置已存在，但身份尚未完成",
-        "请先在步骤 2 用“创建准入身份 / 创建合并身份”完成两个独立身份，并处理阻塞项；重新检查保护状态只重新读取快照，不会安装或登记身份。",
-        "warn"
-      );
+  function setupProgressFallback(document) {
+    const phases = array(document?.phases);
+    const counts = { total: 0, done: 0, pending_verification: 0, needs_operator: 0, automation_pending: 0, blocked: 0, todo: 0, doing: 0 };
+    const priority = { blocked: 0, doing: 1, needs_operator: 2, pending_verification: 3, todo: 4 };
+    let nextStep = null;
+    for (const phase of phases) {
+      const incomplete = [];
+      for (const task of array(phase.tasks)) {
+        const status = task.status || "todo";
+        counts.total += 1;
+        if (status in counts) counts[status] += 1;
+        else counts.todo += 1;
+        if (status !== "done") incomplete.push(task);
+      }
+      if (incomplete.length && !nextStep) {
+        const task = incomplete.slice().sort((a, b) => (priority[a.status] ?? 9) - (priority[b.status] ?? 9))[0];
+        nextStep = {
+          phase_id: phase.id,
+          task_id: task.id,
+          title: task.title,
+          why: task.why,
+          detail: task.detail,
+          status: task.status,
+          action: task.action
+        };
+      }
     }
+    const current = phases.find((phase) => phase.status !== "done") || phases[0] || null;
+    const label = counts.done === counts.total && counts.total
+      ? "接入步骤已全部完成"
+      : "接入尚未完成";
+    const summary = `已完成 ${counts.done} / ${counts.total} 项；其中 ${counts.pending_verification} 项已配置、等待保护检查确认。`;
+    return { counts, remaining: counts.total - counts.done, label, summary, current_phase: current?.id || null, next_step: nextStep };
+  }
+
+  function setupPendingVerificationNotice(document, protection, progress = null) {
+    if ((protection.display_state || "") !== "pending_verification") return null;
+    const counts = progress?.counts || setupProgressFallback(document).counts;
+    const pending = Number(counts.pending_verification || 0);
     return notice(
-      "本地配置与身份元数据已存在",
-      "身份元数据已自动登记但仍可能未验证；请完成 admission 环境与 reviewer 公钥交接，然后重新检查保护状态。页面不会声称保护已生效。",
+      "本地配置已存在，保护状态尚未确认",
+      pending > 0
+        ? `已完成 ${counts.done} / ${counts.total} 项，${pending} 项已配置在本地；本地文件不等于已验证，运行保护检查后页面才会更新确认结果。`
+        : `已完成 ${counts.done} / ${counts.total} 项；运行保护检查后页面才会更新为已验证或已受保护。`,
       "warn"
+    );
+  }
+
+  function setupProgressPanel(document, progress, repoId, { hideNextAction = false } = {}) {
+    const counts = progress?.counts || setupProgressFallback(document).counts;
+    const total = Number(counts.total || 0);
+    const done = Number(counts.done || 0);
+    const stats = [];
+    const stat = (label, value, tone) => {
+      if (!value) return;
+      stats.push(
+        el(
+          "li",
+          { class: `setup-stat ${tone ? `setup-stat-${tone}` : ""}`.trim() },
+          el("strong", { text: String(value) }),
+          el("span", { text: label })
+        )
+      );
+    };
+    stat("已完成", done, "ok");
+    stat("已配置，待保护检查", counts.pending_verification, "warn");
+    stat("还需要你操作", counts.needs_operator, "warn");
+    stat("等待工具自动验证", counts.automation_pending, "warn");
+    stat("受阻", counts.blocked, "blocked");
+    stat("待开始", counts.todo, "skip");
+    if (Number(counts.doing || 0)) stat("进行中", counts.doing, "warn");
+
+    const nextStep = progress?.next_step || setupProgressFallback(document).next_step;
+    let nextAction = null;
+    if (nextStep && !hideNextAction) {
+      const action = nextStep.action || {};
+      const nextChildren = [
+        el("div", { class: "setup-next-copy" },
+          el("span", { class: "eyebrow", text: nextStep.status === "blocked" ? "下一步 · 受阻" : "下一步" }),
+          el("strong", { text: nextStep.title || "继续下一步" }),
+          el("p", { text: nextStep.detail || nextStep.why || "" })
+        )
+      ];
+      if ((action.kind === "refresh" || action.action === "refresh") && !document.classification?.includes?.("self-hosted")) {
+        nextChildren.push(
+          (() => {
+            const button = el("button", { class: "btn btn-primary", type: "button", text: "运行保护检查" });
+            button.addEventListener("click", () => refreshProtection(repoId, button));
+            return button;
+          })()
+        );
+      } else if (action.kind === "local" && action.action === "scaffold") {
+        nextChildren.push(
+          (() => {
+            const button = el("button", { class: "btn btn-primary", type: "button", text: "预览并生成接入配置" });
+            button.addEventListener("click", () => previewScaffold(repoId));
+            return button;
+          })()
+        );
+      } else if (action.kind === "docs" && action.docs) {
+        nextChildren.push(
+          el("a", {
+            class: "btn btn-ghost btn-small",
+            href: action.docs,
+            target: "_blank",
+            rel: "noreferrer",
+            text: action.label || "打开说明"
+          })
+        );
+      } else if (action.kind === "terminal" && action.command) {
+        nextChildren.push(
+          el("div", { class: "setup-next-terminal" },
+            commandBlock(action.command),
+            (() => {
+              const button = el("button", { class: "btn btn-primary", type: "button", text: "我已执行，重新检查" });
+              button.addEventListener("click", () => refreshCurrent());
+              return button;
+            })()
+          )
+        );
+      } else if (action.kind === "reviewer_verify" && action.seat) {
+        nextChildren.push(
+          (() => {
+            const button = el("button", { class: "btn btn-primary", type: "button", text: action.label || "运行 reviewer 验证" });
+            button.addEventListener("click", () => verifyReviewer(repoId, action.seat, button));
+            return button;
+          })()
+        );
+      } else if (action.kind === "automation_pending") {
+        nextChildren.push(
+          el("p", { class: "muted small setup-next-note", text: action.note || "此步骤等待工具侧自动执行，无需你手工操作。" })
+        );
+      }
+      if (
+        nextStep &&
+        state.reviewerVerifyError &&
+        state.reviewerVerifyError.seat === (action.seat || nextStep.seat)
+      ) {
+        nextChildren.push(
+          el("p", { class: "setup-next-error", text: `上次验证失败：${state.reviewerVerifyError.message}` })
+        );
+      }
+      nextAction = el("div", { class: "setup-next" }, ...nextChildren);
+    }
+
+    const admission = document.code_pr_admission;
+    const admissionNotice = admission
+      ? notice(
+          admission.label || (admission.status === "ready" ? "R1 / R2 全自动合库已实测可用" : "R1 / R2 自动合库待验证"),
+          admission.detail || "",
+          admission.status === "ready" ? "info" : "warn"
+        )
+      : null;
+    return el(
+      "section",
+      {
+        class: "section panel setup-progress",
+        attrs: {
+          "aria-labelledby": "setup-progress-title",
+          "data-testid": "setup-progress"
+        }
+      },
+      el(
+        "div",
+        { class: "setup-progress-head" },
+        el(
+          "div",
+          {},
+          el("span", { class: "eyebrow", text: "当前进度" }),
+          el("h2", { id: "setup-progress-title", text: progress?.label || "接入尚未完成" }),
+          el("p", { text: progress?.summary || "" })
+        ),
+        el(
+          "div",
+          { class: "setup-progress-number", attrs: { "aria-hidden": "true" } },
+          el("strong", { text: `${done} / ${total}` }),
+          el("span", { text: "已完成" })
+        )
+      ),
+      el("progress", {
+        class: "setup-progress-track",
+        attrs: {
+          role: "progressbar",
+          "aria-label": "接入进度",
+          "aria-valuemin": "0",
+          "aria-valuemax": String(total),
+          "aria-valuenow": String(done),
+          "aria-valuetext": `已完成 ${done} / ${total} 项`,
+          max: String(total || 1),
+          value: String(done)
+        }
+      }),
+      el("ul", { class: "setup-progress-stats" }, ...stats),
+      admissionNotice
+        ? el("div", { class: "setup-code-admission", attrs: { "data-testid": "code-pr-admission" } }, admissionNotice)
+        : null,
+      nextAction
     );
   }
 
@@ -9687,17 +9917,21 @@
     const phases = array(document.phases);
     if (!phases.length) {
       append(view, [
-        pageHead("接入", "仓库接入", "按四个步骤完成保护配置；敏感动作保留在终端或浏览器完成。"),
+        pageHead("接入", "仓库接入", "按步骤查看已完成、已配置待确认和下一步；当前进度以本页统计为准。"),
         setRepoHead(repo, [stateBadge(protection.display_state || protection.state || "in_progress")]),
         notice("接入计划暂不可用", "没有读取到接入阶段；请重新检查。", "danger"),
       ]);
       renderAreaNav("setup");
       return;
     }
+    const progress = document.progress || setupProgressFallback(document);
     const currentPhase =
-      phases.find((phase) => phase.status !== "done")?.id || document.current_phase;
+      document.current_phase ||
+      phases.find((phase) => phase.status !== "done")?.id ||
+      phases[0]?.id ||
+      null;
     if (!state.setupStep || !phases.some((phase) => phase.id === state.setupStep)) {
-      state.setupStep = currentPhase || phases[0]?.id || null;
+      state.setupStep = currentPhase;
     }
     const selected = phases.find((phase) => phase.id === state.setupStep) || phases[0];
     const selectedIndex = Math.max(0, phases.indexOf(selected));
@@ -9767,7 +10001,7 @@
             "div",
             {},
             el("strong", { text: setupStepTitle(phase, index) }),
-            el("small", { text: phaseStatusText(phase.status) })
+            el("small", { text: phaseProgressText(phase) })
           )
         );
         head.addEventListener("click", () => {
@@ -9829,8 +10063,8 @@
       el(
         "div",
         { class: "callout" },
-        el("strong", { text: "控制台不会在页面内接收密钥。" }),
-        " App 安装、environment、root 与 canary 通过终端或浏览器交接完成；本页只展示状态、命令与验证结果。"
+        el("strong", { text: "页面只接收云 API key，并只提交到本机凭据存储。" }),
+        " App 私钥、reviewer 私钥、Root 密钥和密码不会进入页面；需要外部授权的步骤会在“下一步”中明确标出。"
       ),
       setupReadOnly ? null : nextActionPanel,
       selected.id === "prepare" &&
@@ -9862,9 +10096,20 @@
           : identityWizard(document)
         : el(
             "div",
-            { class: "task-list" },
-            ...array(selected.tasks).map((task) =>
-              renderTask(task, repo.repo_id, Boolean(nextScaffoldTask))
+            {},
+            selected.id === "verify" && selected.status === "blocked"
+              ? notice(
+                  "验证阶段当前由工具侧阻塞",
+                  "下面的 required check、正/反 canary 不需要你打开文档、复制命令或手工执行；工具侧完成授权和真实运行后，点击“重新检查”即可更新页面。",
+                  "warn"
+                )
+              : null,
+            el(
+              "div",
+              { class: "task-list" },
+              ...array(selected.tasks).map((task) =>
+                renderTask(task, repo.repo_id, Boolean(nextScaffoldTask))
+              )
             )
           ),
       setupReadOnly
@@ -9878,16 +10123,19 @@
           el("h3", { text: "重新检查保护状态" }),
           el("p", {
             class: "muted small",
-            text: "完成本步操作后重新读取状态；ch protection refresh 只重新检查快照，不会安装 App，也不会登记身份。",
+            text: "重新读取本机状态或运行保护检查；不会安装 App，也不会登记身份。高级：也可在终端运行 ch protection refresh。",
           })
         ),
         el("button", {
           class: "btn btn-ghost btn-small",
           type: "button",
           text: "重新检查状态",
-          onclick: refreshCurrent,
+          onclick: (event) => refreshProtection(repo.repo_id, event.currentTarget),
         }),
-        commandBlock(document.refresh_command || "ch protection refresh")
+        el("details", { class: "advanced" },
+          el("summary", { text: "高级：终端命令" }),
+          commandBlock(document.refresh_command || "ch protection refresh")
+        )
       ),
       selected.id === "prepare" &&
       !setupReadOnly &&
@@ -9898,7 +10146,7 @@
     );
 
     append(view, [
-      pageHead("接入", "仓库接入", "按四个步骤完成保护配置；敏感动作保留在终端或浏览器完成。"),
+      pageHead("接入", "仓库接入", "按步骤查看已完成、已配置待确认和下一步；当前进度以本页统计为准。"),
       setRepoHead(
         repo,
         (() => {
@@ -9910,7 +10158,10 @@
           return badges;
         })()
       ),
-      setupPendingVerificationNotice(document, protection),
+      setupProgressPanel(document, progress, repo.repo_id, {
+        hideNextAction: Boolean(nextScaffoldTask),
+      }),
+      setupPendingVerificationNotice(document, protection, progress),
       setupWriteResultPanel(repo.repo_id, document),
       el(
         "div",
@@ -11466,6 +11717,67 @@
       await loadWorkspace();
     } catch (error) {
       setFatalFromError(error, "无法读取仓库");
+    }
+  }
+
+  async function refreshProtection(repoId, button = null) {
+    const original = button ? button.textContent : null;
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在运行保护检查…";
+    }
+    try {
+      await apiRequest(`/api/v1/repos/${repoId}/actions/protection/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({})
+      });
+      closeDrawer();
+      state.setupStep = null;
+      toast("保护检查已更新");
+      await refreshCurrent();
+    } catch (error) {
+      toast(`保护检查失败：${error instanceof Error ? error.message : String(error)}`);
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
+  async function verifyReviewer(repoId, seat, button = null) {
+    const original = button ? button.textContent : null;
+    state.reviewerVerifyError = null;
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在调用真实 reviewer…";
+    }
+    try {
+      const result = await apiRequest(`/api/v1/repos/${repoId}/actions/reviewers/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seat })
+      });
+      if (!result || result.ok !== true) {
+        const details = array(result?.errors).concat(array(result?.warnings)).join("；");
+        throw new Error(details || "reviewer 验证未通过");
+      }
+      toast("reviewer 验证已通过");
+      closeDrawer();
+      state.setupStep = null;
+      await refreshCurrent();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      state.reviewerVerifyError = { seat, message };
+      toast(`reviewer 验证失败：${message}`);
+      try {
+        await refreshCurrent();
+      } catch {
+        if (button && button.isConnected) {
+          button.disabled = false;
+          button.textContent = original;
+        }
+      }
     }
   }
 

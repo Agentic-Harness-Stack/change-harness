@@ -146,8 +146,8 @@ jobs:
             *) echo "mode must be shadow or enforce" >&2; exit 1 ;;
           esac
           case "$AUTONOMY" in
-            R0|R1) ;;
-            *) echo "autonomy must be R0 or R1" >&2; exit 1 ;;
+            R0|R1|R2|R3) ;;
+            *) echo "autonomy must be R0, R1, R2 or R3" >&2; exit 1 ;;
           esac
           if [ ! -f "$PROFILE" ]; then
             echo "profile not found: $PROFILE" >&2

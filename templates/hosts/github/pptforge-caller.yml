@@ -8,7 +8,7 @@
 #
 # The required `change-harness/verdict` check is published separately by the
 # per-deployment adjudicator App. This caller only runs the base-ref job and its
-# result stays advisory evidence. pull_request_target loads this definition from
+# result stays advisory evidence. pull_request loads this definition from
 # PPTForge's base branch, so a pull request cannot edit the caller or choose
 # another reusable workflow. The job requests contents: read only, passes no
 # secret values, and creates no GitHub App check or verdict. The test command is
@@ -27,7 +27,7 @@
 name: pptforge-base-ref
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
