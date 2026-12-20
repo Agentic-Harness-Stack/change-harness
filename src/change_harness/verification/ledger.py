@@ -803,6 +803,8 @@ LINK_FIELDS = (
     "consumption_slot",
     "check_run_id",
     "root_key_id",
+    "decision_receipt_digest",
+    "c0_approval_digest",
 )
 SIGNATURE_ALGORITHMS = ("ed25519", "ecdsa-sha256", "rsa-sha256")
 SIGNATURE_FIELDS = ("key_id", "alg", "sig")
@@ -1005,6 +1007,13 @@ def check_ledger_text(
             type(check_run_id) is not int or check_run_id < 0
         ):
             errors.append(f"line {index} has a malformed check_run_id")
+        for field in ("decision_receipt_digest", "c0_approval_digest"):
+            value = event.get(field)
+            if value is not None and (
+                not isinstance(value, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", value) is None
+            ):
+                errors.append(f"line {index} has a malformed {field}")
         if event_type == "CONSUMED":
             seen_consumed = True
             if isinstance(permit_id, str):
