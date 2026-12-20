@@ -1014,6 +1014,7 @@ def _permit_structure_errors(permit: dict[str, Any]) -> list[str]:
         "evidence_bundle_digest",
         "authority_set_hash",
         "revocation_digest",
+        "decision_receipt_digest",
     ):
         if name in permit and not _is_digest(permit.get(name)):
             errors.append(f"permit {name} is malformed")
@@ -1055,6 +1056,42 @@ def _permit_structure_errors(permit: dict[str, Any]) -> list[str]:
             errors.append(f"permit {name} is malformed")
     if "admission_ok" in permit and not isinstance(permit.get("admission_ok"), bool):
         errors.append("permit admission_ok is malformed")
+    if "c0_approval" in permit:
+        approval = permit.get("c0_approval")
+        if not isinstance(approval, dict):
+            errors.append("permit c0_approval is malformed")
+        else:
+            if approval.get("path") != "per-change-root-plus-seats":
+                errors.append("permit c0_approval path is malformed")
+            for name in ("root_threshold", "seat_threshold"):
+                value = approval.get(name)
+                if (
+                    not isinstance(value, int)
+                    or isinstance(value, bool)
+                    or value < 2
+                ):
+                    errors.append(f"permit c0_approval {name} is malformed")
+            for name in (
+                "payload_digest",
+                "seat_registry_digest",
+                "verifier_provenance_digest",
+            ):
+                if not _is_digest(approval.get(name)):
+                    errors.append(f"permit c0_approval {name} is malformed")
+            version = approval.get("seat_registry_version")
+            if (
+                not isinstance(version, int)
+                or isinstance(version, bool)
+                or version < 1
+            ):
+                errors.append("permit c0_approval seat_registry_version is malformed")
+            epoch = approval.get("seat_registry_epoch")
+            if (
+                not isinstance(epoch, int)
+                or isinstance(epoch, bool)
+                or epoch < 0
+            ):
+                errors.append("permit c0_approval seat_registry_epoch is malformed")
     signatures = permit.get("signatures")
     if "signatures" in permit:
         if not isinstance(signatures, list):

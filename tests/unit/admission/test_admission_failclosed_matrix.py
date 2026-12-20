@@ -32,6 +32,7 @@ from change_harness.verification.ledger import (  # noqa: E402
     verify_ledger_record,
 )
 from change_harness.verification.permit import build_permit  # noqa: E402
+from change_harness.verification.publisher import _permit_structure_errors  # noqa: E402
 from change_harness.verification.verify import (  # noqa: E402
     epoch_floor_errors,
     live_binding_errors,
@@ -116,6 +117,32 @@ class MalformedPermitRefusalShapeTests(unittest.TestCase):
             "non-R0 permits require explicit "
             "app_id, installation_id, gate_digest, epoch",
         )
+
+    def test_decision_receipt_digest_and_c0_approval_region_are_validated(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        permit["decision_receipt_digest"] = "not-a-digest"
+        errors = _permit_structure_errors(permit)
+        self.assertIn("permit decision_receipt_digest is malformed", errors)
+        permit = make_permit(bundle)
+        permit["c0_approval"] = "not-an-object"
+        self.assertIn("permit c0_approval is malformed", _permit_structure_errors(permit))
+        permit = make_permit(bundle)
+        permit["c0_approval"] = {
+            "path": "per-change-root-plus-seats",
+            "root_threshold": 1,
+            "seat_threshold": 2,
+            "payload_digest": "sha256:" + "a" * 64,
+            "seat_registry_digest": "bad",
+            "seat_registry_version": 0,
+            "seat_registry_epoch": -1,
+            "verifier_provenance_digest": "sha256:" + "b" * 64,
+        }
+        errors = _permit_structure_errors(permit)
+        self.assertIn("permit c0_approval root_threshold is malformed", errors)
+        self.assertIn("permit c0_approval seat_registry_digest is malformed", errors)
+        self.assertIn("permit c0_approval seat_registry_version is malformed", errors)
+        self.assertIn("permit c0_approval seat_registry_epoch is malformed", errors)
 
 
 class AdmissionEvidenceRefusalShapeTests(unittest.TestCase):
