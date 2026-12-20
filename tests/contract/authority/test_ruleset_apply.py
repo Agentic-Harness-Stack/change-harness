@@ -527,6 +527,47 @@ class RulesetApplyTests(unittest.TestCase):
                     {finding["code"] for finding in report["errors"]},
                 )
 
+    def test_minimal_profile_plan_passes_without_root_approval(self) -> None:
+        current = risky_current()
+        desired = self.plan.build_ruleset_plan(
+            required_checks=["test"],
+            required_apps={VERDICT: ADJUDICATOR},
+            remove_bypass_actors=True,
+            profile="minimal",
+        )
+        report = self.apply.check_ruleset_change(current, desired)
+        self.assertTrue(report["ok"], report)
+        entries = {entry["context"]: entry for entry in self.status_entries(desired)}
+        self.assertIn(VERDICT, entries)
+        self.assertNotIn(ROOT_APPROVAL, entries)
+        self.assertEqual(entries[VERDICT]["integration_id"], ADJUDICATOR)
+        pull = next(rule for rule in desired["rules"] if rule["type"] == "pull_request")
+        self.assertGreaterEqual(
+            pull["parameters"]["required_approving_review_count"], 1
+        )
+        request = self.apply.build_apply_request(current, desired, confirm=True)
+        self.assertEqual(
+            json.dumps(request, sort_keys=True), json.dumps(desired, sort_keys=True)
+        )
+
+    def test_minimal_profile_without_human_review_is_refused(self) -> None:
+        current = risky_current()
+        desired = self.plan.build_ruleset_plan(
+            required_checks=["test"],
+            required_apps={VERDICT: ADJUDICATOR},
+            remove_bypass_actors=True,
+            profile="minimal",
+        )
+        for rule in desired["rules"]:
+            if rule["type"] == "pull_request":
+                rule["parameters"]["required_approving_review_count"] = 0
+        report = self.apply.check_ruleset_change(current, desired)
+        self.assertFalse(report["ok"])
+        self.assertTrue(
+            any(error["code"] == "MISSING_HUMAN_REVIEW" for error in report["errors"]),
+            report["errors"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
