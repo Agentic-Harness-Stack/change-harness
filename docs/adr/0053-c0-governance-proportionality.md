@@ -1,6 +1,6 @@
 # C0 controls must be proportional to a named threat model and real independence
 
-Status: Proposed, 2026-12-20.
+Status: Accepted, 2026-12-20.
 
 ## Context
 
@@ -27,7 +27,7 @@ C0.
 
 ## Decision
 
-Proposed:
+Accepted by the owner on 2026-12-20:
 
 1. **Name the threat model before choosing controls.** A deployment that claims
    C0 must state which adversary it addresses: an over-eager AI agent,
@@ -56,10 +56,11 @@ Proposed:
    live C0 only after the required check is enforced without bypass and a
    negative drill demonstrates that a C0 change without the required approval
    is blocked.
-6. **Keep the existing threshold implementation as an optional profile.** Until
-   the owner selects a profile, the shipped C0 verification code and tests
-   remain available as an experimental/reference profile. They do not make the
-   reference repository live C0 and do not override ADR 0040's no-root preview.
+6. **Keep the existing threshold implementation as an optional profile.** The
+   shipped C0 verification code and tests remain available as an
+   experimental/reference profile for deployments that meet the independence
+   conditions. They do not make the reference repository live C0 and do not
+   override ADR 0040's no-root preview.
 
 ## Alternatives
 
@@ -76,8 +77,9 @@ Proposed:
   protected branch, human approval, required verdict, and no bypass.
 - Multi-party threshold governance remains available for deployments with real
   independent custody; it is not the default claim for this reference repo.
-- Owner decision required: choose minimal C0 versus threshold C0 for the
-  reference deployment, and record any accepted change to
-  `docs/design/authority/c0-definition.md` and the root operations docs.
+- Owner decision: the minimal single-owner profile is the current default for
+  this reference deployment; the threshold profile remains optional and
+  non-live until its independence prerequisites exist. The canonical C0 and
+  root docs record this separation.
 - Existing C0 code and tests stay; new live root/seat/lock implementation
   should pause until the profile and custody are chosen.

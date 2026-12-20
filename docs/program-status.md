@@ -1,11 +1,19 @@
 # Program Status
 
-## 2026-12-18 sync (current state)
+## 2026-12-20 sync (current state)
 
 - **Goal:** true release remains gated on #962 (live PPTForge deployment with
   root, reviewer keys/runners, both Apps, applied ruleset, and protection
   evidence). `v0.3.2` is a consumer setup preview (`true_release: false`); the
   release freeze and branch rules (`main` + runtime `ledger`) remain in force.
+- **C0 profile (ADR 0053 accepted 2026-12-20):** the minimal single-owner
+  profile is the current default: protected `main`, required trusted
+  `change-harness/verdict`, human approval by a principal outside the agent's
+  write/approval scope, and no bypass. The 2-of-3 root + two C0 seats +
+  root-signed registry/ceremony profile is optional and valid only with real
+  independent custodians, an independent security seat, out-of-band
+  fingerprints, and an unbypassable path. The reference repo remains the
+  ADR 0040 no-root preview; live enforcement is still 0%.
 - **ECS CI:** three self-hosted runners are registered/online. Required checks
   are `test`, `test-311`, and `ledger-integrity`; the Playwright UI browser job
   passed on main in #1090. `evidence`/`verdict` and the other release/platform
@@ -20,13 +28,16 @@
   grants rejected), old `c0_delegation` removal, persistent lease/fencing with
   ledger takeover/reconcile (#1108/#1126/#1127), Decision/LandingReceipt and
   C0 digest record bindings (#1129/#1148/#1159/#1161/#1166), and root-pinned
-  ledger anchors (#1128/#1142) are merged. Remaining gates: live root-signed seat registry
-  and binding/nonce inputs, D-15 isolated test/config inputs, default ledger
-  signing rollout, R1 routing + candidate-tree permit, root-signed C0-C/R2
-  locks, independent security review, and live ruleset enforcement.
-- **R1 path B:** still external-owner blocked on repo/protected branch,
-  implementation owner, root trustees/ceremony, C0 seats, R1 reviewer, and
-  ruleset verdict/root-approval requirements with the `always` bypass removed.
+  ledger anchors (#1128/#1142) are merged. The minimal profile does not require
+  root-signed locks or a root ceremony; threshold profile remains optional and
+  non-live until independent custody exists. Remaining critical-path gates: enable
+  `evidence`/`verdict`, make it required, remove bypass, prove C0 negative
+  drill, D-15 isolated test/config inputs, ledger signing rollout, and R1
+  observe/shadow/enforce.
+- **R1 / threshold path:** the minimal path is blocked on ruleset/verification
+  activation and human-approval setup; the optional threshold path additionally
+  requires independent root custodians, an independent security seat, ceremony,
+  and root-signed artifacts. Neither is live.
 - **Authoritative running list:** [R1 current TODO](operations/r1/current-todo.md).
   The 2026-12-10 snapshot and percentages below are historical self-estimates,
   not live-enforcement claims; see [R1 readiness](operations/r1/r1-readiness.md)

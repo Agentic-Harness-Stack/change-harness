@@ -1,10 +1,18 @@
 # C0 definition (canonical)
 
-Status: **normative target**, owner consensus 2026-12-11. The current
-implementation is conservative and is mapped in
+Status: **normative model for the optional threshold profile**, owner consensus
+2026-12-11. **ADR 0053 (Accepted 2026-12-20)** makes the minimal single-owner C0
+profile the current default for this reference deployment: protected `main`,
+required trusted `change-harness/verdict`, human approval by a principal outside
+the agent's write/approval scope, and no bypass. The root-threshold + two
+C0-scoped-seat model below applies only when a deployment has at least three
+independent root custodians, a genuinely independent security seat, out-of-band
+fingerprints, and an unbypassable merge path; otherwise it is optional and
+non-live. The reference repository remains the ADR 0040 no-root preview, and
+the current implementation is mapped in
 [Current implementation status](#current-implementation-status-2026-12-11);
-until that migration lands, the policy/pin configuration remains authoritative
-and this page explains where it must converge.
+until migration/enforcement lands, the policy/pin configuration remains
+authoritative.
 
 ## First principle
 

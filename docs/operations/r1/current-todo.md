@@ -1,6 +1,6 @@
 # R1 current status and TODO
 
-Status: **working snapshot**, 2026-12-20 (synced after #1166). This is a coordination checklist, not
+Status: **working snapshot**, 2026-12-20 (synced after ADR 0053 acceptance). This is a coordination checklist, not
 an authorization, root ceremony, or live-enforcement claim.
 
 Related: [R1 plan](../root/r1-design-partner-plan.md),
@@ -18,8 +18,9 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 - R2 positive/negative fixtures and dependency-free schema validation;
 - bounded formal landing/permit/ledger/root model;
 - external review packet + benchmark/conformance protocol;
-- path B chosen: single R1 design partner, Standard 2-of-3 root, C0 drill,
-  observe → shadow → enforce.
+- path B previously chosen for the optional threshold profile: single R1 design
+  partner, Standard 2-of-3 root, C0 drill, observe → shadow → enforce; ADR 0053
+  makes the minimal single-owner profile current and keeps threshold optional.
 
 ## 2. Implementation and CI (merged)
 
@@ -52,6 +53,15 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 
 ### Phase 0 code gates
 
+**Profile decision (ADR 0053, Accepted 2026-12-20):** the **minimal single-owner
+C0 profile** is the current default: protected `main`, required trusted
+`change-harness/verdict`, human approval by a principal outside the agent's
+write/approval scope, and no bypass. The 2-of-3 root + two C0-scoped seats +
+root-signed registry/ceremony profile is **optional** and valid only with at
+least three independent custodians, an independent security seat, out-of-band
+fingerprints, and an unbypassable merge path. Do not run a production ceremony
+with shared/local/dev custody; live enforcement is still 0%.
+
 | Gate | Status |
 |---|---|
 | C0Approval v2 target branch + two-seat/root route + binding | **policy enabled, live inputs pending**: #1001/#1039/#1037/#1045/#1110/#1121/#1138/#1145/#1152 merged; #1119 enables shipped `c0_approval` 2/2; no live root-signed seat registry/binding yet |
@@ -68,14 +78,23 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 | root-signed seat registry (R1 + C0 seats) | **binding code merged**: #1138 registry identity binding + #1152 membership enforcement; actual root-signed registry pending owner inputs |
 | independent security/distributed review gate | pending or explicit root defer |
 
-### R1 path B inputs (owner)
+### Current minimal-profile inputs (owner/operator)
 
-- R1 repo + protected branch;
-- implementation owner for Phase 0;
-- three root trustees (Standard 2-of-3);
-- two C0-scoped seats (one verified independent/security);
-- one R1 reviewer seat;
-- independent reviewer (or explicit root defer).
+- protected `main` branch and ruleset with required checks;
+- enable `evidence`/`verdict` and configure required secrets/App;
+- make `change-harness/verdict` a required check;
+- remove the ruleset `always` bypass;
+- designate a human approver/maintainer outside the agent's write/approval
+  scope;
+- run docs-only and C0 negative drills proving C0-without-approval is blocked.
+
+### Optional threshold-profile inputs (only if owner chooses it)
+
+- three independent root custodians with real custody (not one shared account);
+- two C0-scoped seats, one verified independent/security seat;
+- out-of-band root fingerprint publication;
+- root-signed seat registry and split C0-C/R2 locks;
+- root ceremony and C0 drill with external anchors.
 
 ## 4. Ordered TODO
 
@@ -83,16 +102,20 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 
 1. Keep ECS CI green (currently operational); monitor checkout network after
    bulk main pushes.
-2. Assign implementation owner and complete remaining Phase 0 gates in
-   [Phase 0 spec](../../design/verification/phase0-implementation-spec.md):
-   C0 live binding/root inputs, test isolation (D-15), root-pinned ledger
-   rollout, receipts/live signing, and R1 routing; C0 approval policy #1119,
-   lease/fencing, and R3-only grant rejection are done.
-3. Provide R1 repo/trustees/C0 seats/reviewer inputs.
-4. Run 2-of-3 root ceremony (ADR 0037 bootstrap), then C0 drill.
-5. Enable R1 observe → shadow → enforce only after code gates + review gate.
-6. Ruleset: require verdict/root-approval, remove `always` bypass, prove
+2. Complete **minimal-profile live enforcement**: enable `evidence`/`verdict`
+   (ECS-only) with required secrets, verify docs-only and C0 canaries, make
+   `change-harness/verdict` required, remove the `always` bypass, and prove
    C0-without-approval is blocked.
+3. Complete remaining Phase 0 code gates needed for the minimal profile and
+   R1 observe/shadow/enforce: D-15 test isolation, root-pinned ledger/default
+   signing rollout, receipts live signing, and R1 routing; threshold-only code
+   remains optional.
+4. If the owner later selects the **optional threshold profile**: provision
+   three independent root custodians and two C0 seats (one independent/security),
+   publish fingerprints out-of-band, run the 2-of-3 ceremony, then the C0 drill;
+   no production ceremony with shared/local/dev custody.
+5. Enable R1 observe → shadow → enforce only after code gates + review gate,
+   with protection evidence recorded.
 
 ### P1
 
@@ -112,6 +135,6 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 | Design contract/assurance | high; internal P0/P1 largely closed |
 | Public v1 profile/schemas/fixtures | v1 draft published; no external adopter |
 | ECS CI | operational on 3 ECS runners; required checks passed |
-| Phase 0 code | C0 approval policy #1119, lease/fencing, receipts, ledger anchors merged; live root/registry/test-isolation gates pending |
+| Phase 0 code | minimal-profile default accepted by ADR 0053; threshold code merged/optional; live enforcement and test-isolation gates pending |
 | R1 path B execution | plan/checklist/spec only; no ceremony/live |
 | Live enforcement | 0% |
