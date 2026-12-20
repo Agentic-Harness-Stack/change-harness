@@ -608,6 +608,15 @@
       "implementation": "partial",
       "note": "GitHub read-only check-run observer implemented offline with injected transport/token provider; exact repo/head/name/App identity required; GitLab contract-only; Gerrit unsupported; no protection or passing claim; no secrets serialized.",
       "scope": "current"
+    },
+    {
+      "file": "0053-c0-governance-proportionality.md",
+      "id": "0053",
+      "title": "C0 controls must be proportional to a named threat model and real independence",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Proposes threat-model-driven C0 scope: single-owner deployments use protected branch, required trusted verdict, human approval and no bypass; 2-of-3 root/ceremony/seat registry require real independent custodians and are non-live otherwise; no production ceremony with shared custody.",
+      "scope": "target"
     }
   ],
   "scope_values": [

@@ -99,3 +99,4 @@ license-gated overlay in the same build system.
 - Implementation values: `none`, `partial`, `shipped`.
 - A new ADR file must be added to `status.json` and this table in the same PR.
 - Do not use status to mean delivery; use Implementation for code/tests/PRs.
+| [0053](0053-c0-governance-proportionality.md) | C0 controls must be proportional to a named threat model and real independence | Proposed | none | Threat-model gate: minimal single-owner C0 uses protected branch, required trusted verdict, human approval and no bypass; 2-of-3 root/ceremony/seat registry require real independent custody and stay experimental/non-live otherwise. |
