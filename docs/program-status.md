@@ -19,8 +19,8 @@
   membership checks (#1138/#1152), R3-only standing grants (C0/C0-scoped
   grants rejected), old `c0_delegation` removal, persistent lease/fencing with
   ledger takeover/reconcile (#1108/#1126/#1127), Decision/LandingReceipt and
-  C0 digest record bindings (#1129/#1148), and root-pinned ledger anchors
-  (#1128/#1142) are merged. Remaining gates: live root-signed seat registry
+  C0 digest record bindings (#1129/#1148/#1159/#1161/#1166), and root-pinned
+  ledger anchors (#1128/#1142) are merged. Remaining gates: live root-signed seat registry
   and binding/nonce inputs, D-15 isolated test/config inputs, default ledger
   signing rollout, R1 routing + candidate-tree permit, root-signed C0-C/R2
   locks, independent security review, and live ruleset enforcement.
