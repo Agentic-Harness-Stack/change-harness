@@ -314,6 +314,32 @@ class SignedEventCliTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 1)
         self.assertIn("signature is invalid", completed.stdout)
 
+    def test_a_revoked_signing_key_is_refused_by_cli(self) -> None:
+        self.write_event(signed=True)
+        revocations = self.root / "revocations.json"
+        revocations.write_text(
+            json.dumps(
+                {"revoked": [{"key_id": self.key.key_id, "reason": "rotation"}]}
+            ),
+            encoding="utf-8",
+        )
+        completed = self.run_check(
+            "--ledger-trusted-key",
+            self.trusted,
+            "--revocations",
+            str(revocations),
+        )
+        self.assertEqual(completed.returncode, 1, completed.stdout)
+        self.assertIn("signed by a revoked key", completed.stdout)
+
+    def test_a_malformed_revocations_file_is_refused(self) -> None:
+        self.write_event(signed=True)
+        revocations = self.root / "revocations.json"
+        revocations.write_text("{", encoding="utf-8")
+        completed = self.run_check("--revocations", str(revocations))
+        self.assertEqual(completed.returncode, 2, completed.stdout + completed.stderr)
+        self.assertIn("cannot read revocations", completed.stderr)
+
 
 def _sha(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -671,6 +697,20 @@ class LedgerIntegrityTests(unittest.TestCase):
             any("malformed c0_approval_digest" in error for error in errors), errors
         )
 
+
+    def test_a_signed_event_from_a_revoked_key_is_refused(self) -> None:
+        key_id = "a" * 64
+        builder = LedgerBuilder()
+        builder.add(
+            "CONSUMED",
+            signature={"key_id": key_id, "alg": "ed25519", "sig": "opaque"},
+        )
+        errors, _legacy = check_ledger_text(
+            builder.text, revoked_key_ids=(key_id,)
+        )
+        self.assertTrue(
+            any("signed by a revoked key" in error for error in errors), errors
+        )
 
 
 class PreMergeStyleExemptionTests(unittest.TestCase):
