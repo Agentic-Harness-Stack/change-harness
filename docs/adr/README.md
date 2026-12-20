@@ -6,7 +6,7 @@ the same PR. `tests/test_adr_index.py` checks coverage, IDs, links, enums, and
 relations. If the table and an ADR body disagree, the body and implementation
 evidence win, and both files must be corrected.
 
-**Canonical C0 model:** [C0 definition](../design/authority/c0-definition.md) is normative (C0-Critical/C0-Scoped both per-change root + two C0-scoped seats; no C0 grant; R2/R3). The policy/pin state below is the current conservative implementation.
+**Canonical C0 model:** [C0 definition](../design/authority/c0-definition.md) is normative for the optional threshold profile (C0-Critical/C0-Scoped both per-change root + two C0-scoped seats; no C0 grant; R2/R3). **ADR 0053 (Accepted 2026-12-20)** makes the minimal single-owner C0 profile the current default: protected branch, required trusted verdict, human approval outside agent scope, and no bypass; the 2-of-3 root/seat/ceremony profile requires real independent custodians and stays non-live otherwise. The policy/pin state below is the current conservative implementation.
 
 **ADR 0040 is the effective v0.1 authority decision**: minimal C0 with the
 default-C0 backstop, no-root preview, current experimental domain layout,
@@ -99,4 +99,4 @@ license-gated overlay in the same build system.
 - Implementation values: `none`, `partial`, `shipped`.
 - A new ADR file must be added to `status.json` and this table in the same PR.
 - Do not use status to mean delivery; use Implementation for code/tests/PRs.
-| [0053](0053-c0-governance-proportionality.md) | C0 controls must be proportional to a named threat model and real independence | Proposed | none | Threat-model gate: minimal single-owner C0 uses protected branch, required trusted verdict, human approval and no bypass; 2-of-3 root/ceremony/seat registry require real independent custody and stay experimental/non-live otherwise. |
+| [0053](0053-c0-governance-proportionality.md) | C0 controls must be proportional to a named threat model and real independence | Accepted | none | Accepted 2026-12-20: minimal single-owner C0 profile is the current default (protected branch, required trusted verdict, human approval outside agent scope, no bypass); 2-of-3 root/ceremony/seat registry require real independent custody and stay optional/non-live otherwise. |

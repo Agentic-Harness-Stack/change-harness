@@ -613,10 +613,10 @@
       "file": "0053-c0-governance-proportionality.md",
       "id": "0053",
       "title": "C0 controls must be proportional to a named threat model and real independence",
-      "status": "Proposed",
+      "status": "Accepted",
       "implementation": "none",
-      "note": "Proposes threat-model-driven C0 scope: single-owner deployments use protected branch, required trusted verdict, human approval and no bypass; 2-of-3 root/ceremony/seat registry require real independent custodians and are non-live otherwise; no production ceremony with shared custody.",
-      "scope": "target"
+      "note": "Accepted 2026-12-20: minimal single-owner C0 profile is the current default (protected branch, required trusted verdict, human approval outside agent scope, no bypass); 2-of-3 root/ceremony/seat registry require real independent custody and remain optional/non-live otherwise.",
+      "scope": "current"
     }
   ],
   "scope_values": [
