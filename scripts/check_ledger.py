@@ -288,6 +288,11 @@ def main(argv: list[str] | None = None) -> int:
         help="deployment root used to resolve the policy's public_key paths "
         "(defaults to --repo)",
     )
+    parser.add_argument(
+        "--revocations",
+        type=Path,
+        help="revocation list JSON; signed events using a revoked key_id are refused",
+    )
     args = parser.parse_args(argv)
     try:
         text = args.events.read_bytes().decode("utf-8")
@@ -310,7 +315,30 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    errors, legacy = check_ledger_text(text, trusted_keys=trusted_keys)
+    revoked_key_ids: list[str] = []
+    if args.revocations is not None:
+        try:
+            revocation_doc = json.loads(args.revocations.read_text(encoding="utf-8"))
+            revoked = revocation_doc.get("revoked") if isinstance(revocation_doc, dict) else None
+            if not isinstance(revoked, list):
+                raise ValueError("revocation list must carry a revoked array")
+            for index, entry in enumerate(revoked):
+                key_id = entry.get("key_id") if isinstance(entry, dict) else None
+                if not isinstance(key_id, str) or not key_id.strip():
+                    raise ValueError(f"revocation {index} is missing key_id")
+                revoked_key_ids.append(key_id)
+        except (OSError, ValueError) as exc:
+            print(
+                json.dumps(
+                    {"ok": False, "error": f"cannot read revocations: {exc}"},
+                    indent=2,
+                ),
+                file=sys.stderr,
+            )
+            return 2
+    errors, legacy = check_ledger_text(
+        text, trusted_keys=trusted_keys, revoked_key_ids=revoked_key_ids
+    )
     # Anchors are unconditional now that --repo is required. Previously the
     # output could say {"ok": true, "anchors": "skipped"}, which let a caller
     # treat an unverified chain as valid; that state no longer exists.

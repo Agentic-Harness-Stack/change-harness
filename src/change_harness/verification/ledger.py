@@ -931,7 +931,9 @@ def verify_ledger_event_signature(
 
 
 def check_ledger_text(
-    text: str, trusted_keys: Mapping[str, str] | None = None
+    text: str,
+    trusted_keys: Mapping[str, str] | None = None,
+    revoked_key_ids: Iterable[str] = (),
 ) -> tuple[list[str], int]:
     """Verify the append-only ledger's chain and event linkage.
 
@@ -942,6 +944,7 @@ def check_ledger_text(
     """
 
     errors: list[str] = []
+    revoked = set(str(key_id) for key_id in revoked_key_ids)
     lines = _split_exact_lines(text)
     consumed: dict[int, dict[str, Any]] = {}
     terminal: dict[str, str] = {}
@@ -981,6 +984,11 @@ def check_ledger_text(
                 )
         elif trusted_keys is not None:
             errors.append(f"line {index} is unsigned")
+        signature_block = event.get("signature")
+        if revoked and isinstance(signature_block, Mapping):
+            signer = signature_block.get("key_id")
+            if isinstance(signer, str) and signer in revoked:
+                errors.append(f"line {index} is signed by a revoked key")
         if type(event.get("seq")) is not int or event.get("seq") != index:
             errors.append(f"line {index} has seq {event.get('seq')!r}, expected {index}")
         if event.get("prev") != _sha256_text(running):
