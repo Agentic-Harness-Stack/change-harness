@@ -337,6 +337,7 @@ class RootApprovalFailClosedTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         policy = load_policy(REPO / "policies/change-harness.policy.json")
         policy.pop("c0_approval", None)
+        policy["c0_profile"] = "threshold"
         cls.policy = policy
         cls.schema = json.loads(
             (REPO / "spec/admission/schemas/root-approval.schema.json").read_text(
