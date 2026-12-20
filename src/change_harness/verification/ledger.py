@@ -789,7 +789,7 @@ class LocalLedger:
         return []
 
 
-EVENT_TYPES = ("CONSUMED", "MERGED", "FAILED")
+EVENT_TYPES = ("LEASE_ACQUIRED", "CONSUMED", "MERGED", "FAILED")
 # Fields that describe the permit/landing identity. A MERGED or FAILED event
 # that disagrees with the CONSUMED event it references is either a splice or a
 # second permit for the same landing, so every field present on both must agree.
@@ -805,6 +805,7 @@ LINK_FIELDS = (
     "root_key_id",
     "decision_receipt_digest",
     "c0_approval_digest",
+    "lease_seq",
 )
 SIGNATURE_ALGORITHMS = ("ed25519", "ecdsa-sha256", "rsa-sha256")
 SIGNATURE_FIELDS = ("key_id", "alg", "sig")
@@ -946,6 +947,7 @@ def check_ledger_text(
     errors: list[str] = []
     revoked = set(str(key_id) for key_id in revoked_key_ids)
     lines = _split_exact_lines(text)
+    leases: dict[int, dict[str, Any]] = {}
     consumed: dict[int, dict[str, Any]] = {}
     terminal: dict[str, str] = {}
     seen_permits: set[str] = set()
@@ -1022,6 +1024,44 @@ def check_ledger_text(
                 or re.fullmatch(r"sha256:[0-9a-f]{64}", value) is None
             ):
                 errors.append(f"line {index} has a malformed {field}")
+        if event_type == "LEASE_ACQUIRED":
+            owner = event.get("lease_owner")
+            if not isinstance(owner, str) or not owner.strip():
+                errors.append(f"line {index} has no lease_owner")
+            for field in ("lease_attempt", "lease_fence"):
+                value = event.get(field)
+                if type(value) is not int or value < 1:
+                    errors.append(f"line {index} has a malformed {field}")
+            deadline = event.get("lease_deadline")
+            if not isinstance(deadline, str):
+                errors.append(f"line {index} has no lease_deadline")
+            else:
+                try:
+                    _parse_time(deadline)
+                except ValueError:
+                    errors.append(f"line {index} has a malformed lease_deadline")
+            leases[index] = event
+        lease_ref = event.get("lease_seq")
+        if lease_ref is not None:
+            if type(lease_ref) is not int:
+                errors.append(f"line {index} has a non-integer lease_seq")
+            else:
+                lease_event = leases.get(lease_ref)
+                if lease_event is None:
+                    errors.append(f"line {index} references a missing LEASE_ACQUIRED seq {lease_ref}")
+                else:
+                    if lease_event.get("permit_id") != permit_id:
+                        errors.append(
+                            f"line {index} references a LEASE_ACQUIRED event for another permit"
+                        )
+                    if (
+                        lease_event.get("permit_digest") is not None
+                        and permit_digest is not None
+                        and lease_event.get("permit_digest") != permit_digest
+                    ):
+                        errors.append(
+                            f"line {index} disagrees with its LEASE_ACQUIRED event on permit_digest"
+                        )
         if event_type == "CONSUMED":
             seen_consumed = True
             if isinstance(permit_id, str):
@@ -1046,7 +1086,10 @@ def check_ledger_text(
         elif event_type in {"MERGED", "FAILED"}:
             reference = event.get("consumed_seq")
             if type(reference) is not int:
-                errors.append(f"line {index} has a non-integer consumed_seq")
+                if not (
+                    event_type == "FAILED" and type(event.get("lease_seq")) is int
+                ):
+                    errors.append(f"line {index} has a non-integer consumed_seq")
             else:
                 reference_event = consumed.get(reference)
                 if reference_event is None:
