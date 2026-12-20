@@ -5,10 +5,13 @@
 Desktop-only heuristic review and task walkthrough on the clickable prototype,
 followed by implementation verification:
 
-- Local UI integration: 149 tests.
+- Local UI integration: 332 tests.
 - Remote web/sanitization: 91 tests.
-- Production browser/axe: Chromium 36, Firefox/WebKit 86 over a local TLS
-  fixture.
+- Production browser/axe: Chromium current production suite (last confirmed
+  full run: 70 tests), Firefox/WebKit 86 over a local TLS fixture (skipped on
+  ECS runners until a non-ECS runner is available).
+- Focused UI regressions: identity-wizard 6, reviewer-onboarding 3,
+  environment-sync, self-hosted 1, root/verify Overview 2.
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
 
 No claim of user research unless real users participate. If three internal
@@ -63,15 +66,18 @@ The design is ready for UI implementation when:
 
 1. The three high-fidelity pages pass the task walkthrough.
 2. The seven-page IA and capability matrix are approved.
-3. Design tokens, eight native components with variants, nine primary frames,
+3. Design tokens, eight native components with variants, thirty primary frames,
    and the remaining target frames are documented in [penpot.md](penpot.md).
 4. Remote read-only behavior and error states are specified.
 5. Penpot and the clickable reference were signed off by the owner after the
    Product, Accessibility, Engineering, and Security reviews (2026-12-13).
 6. The setup-form delta has real production browser/axe coverage and a
    multi-role PASS.
-7. The UI v2 implementation is merged and the browser gates are green;
-   Penpot and the owner signoff are complete (2026-12-13).
+7. The UI v2 implementation is merged; Chromium production, identity/reviewer/
+   environment/self-hosted/root-verify checks pass locally, and the latest main
+   full browser baseline still needs a stable CI confirmation. Penpot and the
+   original owner signoff are complete (2026-12-13); post-signoff UI deltas are
+   reviewed through #1120/#1122/#1123/#1139/#1144/#1146 and related fixes.
 
 ## Known limitations
 
@@ -84,3 +90,7 @@ The design is ready for UI implementation when:
   only; performance/slow-network behavior is not measured.
 - The prototype is static; it does not validate real API latency or production
   data volume.
+- Cross-browser Firefox/WebKit is skipped on ECS runners; it requires a
+  non-ECS runner or preinstalled browser dependencies.
+- Latest main CI has intermittently queued/cancelled runs; a single stable green
+  baseline should be recorded before final signoff of the current delta.
