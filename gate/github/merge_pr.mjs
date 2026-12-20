@@ -1057,6 +1057,11 @@ async function main() {
         result_tree_sha: permit.result_tree_sha,
         report_digest: report.report_digest,
         evidence_bundle_digest: permit.evidence_bundle_digest,
+        decision_receipt_digest: permit.decision_receipt_digest ?? null,
+        c0_approval_digest:
+          permit.c0_approval !== null && typeof permit.c0_approval === "object"
+            ? (permit.c0_approval.payload_digest ?? null)
+            : null,
         // The published check-run id, not the permit's optional copy. Old
         // permits carry 0, but the merge still records which verdict ran.
         check_run_id: verdictCheckRunId,
