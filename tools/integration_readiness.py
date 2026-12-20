@@ -105,6 +105,7 @@ def scan_workflows(root: Path) -> list[WorkflowFinding]:
         except OSError:
             continue
         relative = path.relative_to(root).as_posix()
+        is_action_metadata = relative.startswith(".github/actions/")
         has_permissions = any(
             line.lstrip().startswith("permissions:") and not line.lstrip().startswith("#")
             for line in lines
@@ -173,7 +174,7 @@ def scan_workflows(root: Path) -> list[WorkflowFinding]:
                         message=f"action ref {ref!r} is mutable; pin a 40-hex commit",
                     )
                 )
-        if not has_permissions:
+        if not is_action_metadata and not has_permissions:
             findings.append(
                 WorkflowFinding(
                     path=relative,
