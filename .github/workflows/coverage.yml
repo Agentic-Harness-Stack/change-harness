@@ -1,0 +1,46 @@
+name: Coverage
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "services/**"
+      - "scripts/**"
+      - "gate/**"
+      - "policies/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - "root/gates.lock"
+      - ".github/workflows/coverage.yml"
+      - ".github/actions/select-ecs-python/**"
+  workflow_dispatch:
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/select-ecs-python
+      - name: Install coverage dependencies
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet \
+            -e ".[test]" -e "services/control-plane[server]" PyYAML cryptography
+          rm -rf change_harness.egg-info src/change_harness.egg-info \
+            services/control-plane/src/*.egg-info
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run coverage ratchet
+        run: |
+          set -euo pipefail
+          python3 -m tests.coverage_ratchet

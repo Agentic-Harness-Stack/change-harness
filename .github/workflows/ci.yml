@@ -225,34 +225,6 @@ jobs:
           PYTHONPATH=src:services/publisher/src python3 -m publisher --check
           PYTHONPATH=src:services/merger/src python3 -m merger --check
 
-  coverage:
-    if: github.event_name != 'pull_request'
-    # Full root+service coverage ratchet on main/merge_group. PRs keep the fast
-    # path; this job is the first stage before promotion to a required check.
-    timeout-minutes: 45
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Select Python 3.12+ on ECS
-        if: vars.CI_RUNNER_LABELS != ''
-        uses: ./.github/actions/select-ecs-python
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == ''
-        with:
-          python-version: "3.12"
-      - name: Install coverage dependencies
-        run: |
-          set -euo pipefail
-          python3 -m venv .venv
-          .venv/bin/python -m pip install --quiet --upgrade pip
-          .venv/bin/python -m pip install --quiet             -e ".[test]" -e "services/control-plane[server]" PyYAML cryptography
-          rm -rf change_harness.egg-info src/change_harness.egg-info             services/control-plane/src/*.egg-info
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-      - name: Run coverage ratchet
-        run: |
-          set -euo pipefail
-          python3 -m tests.coverage_ratchet
-
   node-gate:
     timeout-minutes: 10
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}

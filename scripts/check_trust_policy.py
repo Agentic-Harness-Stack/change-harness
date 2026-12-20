@@ -404,6 +404,7 @@ GATE_WORKFLOW_FILES = (
     ".github/workflows/change-harness-enforce.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/container-smoke.yml",
+    ".github/workflows/coverage.yml",
     ".github/workflows/evidence.yml",
     ".github/workflows/native-build.yml",
     ".github/workflows/platform-smoke.yml",

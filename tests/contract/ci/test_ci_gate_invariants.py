@@ -40,19 +40,12 @@ class CiGateInvariantTests(unittest.TestCase):
             "test",
             "test-311",
             "ledger-integrity",
-            "coverage",
             "ui-browser",
         ):
             with self.subTest(job=name):
                 self.assertIn(name, self.jobs)
                 self.assertNotIn("continue-on-error", self.jobs[name])
                 self.assertIn("runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}", self.jobs[name])
-
-    def test_coverage_job_is_main_only_and_has_no_artifact_upload(self) -> None:
-        coverage = self.jobs["coverage"]
-        self.assertIn("if: github.event_name != 'pull_request'", coverage)
-        self.assertIn("python3 -m tests.coverage_ratchet", coverage)
-        self.assertNotIn("upload-artifact", coverage)
 
 
 if __name__ == "__main__":
