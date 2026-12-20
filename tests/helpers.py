@@ -421,7 +421,7 @@ def subject_evidence(**overrides: object) -> dict:
     return data
 
 
-def make_c0_case() -> tuple[dict, dict, dict, dict]:
+def make_c0_case(policy: dict | None = None) -> tuple[dict, dict, dict, dict]:
     """A C0 permit plus the approval pair that authorizes it (ADR 0013).
 
     This is the fixture ``tests/test_root_approval.py`` builds inline. It lives
@@ -437,7 +437,8 @@ def make_c0_case() -> tuple[dict, dict, dict, dict]:
     from change_harness.policy import load_policy
 
     repo_root = _Path(__file__).resolve().parents[1]
-    policy = load_policy(repo_root / "policies/change-harness.policy.json")
+    if policy is None:
+        policy = load_policy(repo_root / "policies/change-harness.policy.json")
     classify = root_approval.default_classifier(policy)
 
     bundle = make_bundle()
