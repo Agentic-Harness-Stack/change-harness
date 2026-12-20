@@ -35,6 +35,7 @@
     },
     "type": {
       "enum": [
+        "LEASE_ACQUIRED",
         "CONSUMED",
         "MERGED",
         "FAILED"
@@ -42,6 +43,7 @@
     },
     "state": {
       "enum": [
+        "LEASE_ACQUIRED",
         "CONSUMED",
         "MERGED",
         "FAILED"
@@ -93,6 +95,34 @@
     "evidence_bundle_digest": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "decision_receipt_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "c0_approval_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "lease_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "lease_owner": {
+      "type": "string",
+      "minLength": 1
+    },
+    "lease_attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "lease_fence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "lease_deadline": {
+      "type": "string",
+      "format": "date-time"
     },
     "at": {
       "type": "string",
@@ -155,6 +185,26 @@
       "if": {
         "properties": {
           "type": {
+            "const": "LEASE_ACQUIRED"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "lease_owner",
+          "lease_attempt",
+          "lease_fence",
+          "lease_deadline"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
             "const": "MERGED"
           }
         },
@@ -182,8 +232,19 @@
       },
       "then": {
         "required": [
-          "consumed_seq",
           "reason"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "consumed_seq"
+            ]
+          },
+          {
+            "required": [
+              "lease_seq"
+            ]
+          }
         ]
       }
     }

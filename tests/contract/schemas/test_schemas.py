@@ -652,6 +652,43 @@ class LedgerEventSchemaTests(unittest.TestCase):
         )
         assert_invalid("ledger-event.schema.json", document)
 
+    def test_lease_acquired_and_lease_linked_events_validate(self) -> None:
+        assert_valid(
+            "ledger-event.schema.json",
+            self.event(
+                "LEASE_ACQUIRED",
+                seq=1,
+                lease_owner="merger-a",
+                lease_attempt=1,
+                lease_fence=1,
+                lease_deadline="2026-11-24T00:05:00Z",
+            ),
+        )
+        assert_valid(
+            "ledger-event.schema.json",
+            self.event(
+                "CONSUMED",
+                seq=2,
+                lease_seq=1,
+                decision_receipt_digest="sha256:" + "1" * 64,
+                c0_approval_digest="sha256:" + "2" * 64,
+            ),
+        )
+        assert_invalid(
+            "ledger-event.schema.json",
+            self.event("LEASE_ACQUIRED", lease_attempt=1, lease_fence=1),
+        )
+
+    def test_failed_event_may_link_a_lease_without_consumed_seq(self) -> None:
+        assert_valid(
+            "ledger-event.schema.json",
+            self.event("FAILED", seq=2, lease_seq=1, reason="merge failed"),
+        )
+        assert_invalid(
+            "ledger-event.schema.json",
+            self.event("FAILED", reason="merge failed"),
+        )
+
 
 class ReceiptSchemaTests(unittest.TestCase):
     @staticmethod

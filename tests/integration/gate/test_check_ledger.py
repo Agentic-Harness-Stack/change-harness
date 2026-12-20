@@ -712,6 +712,69 @@ class LedgerIntegrityTests(unittest.TestCase):
             any("signed by a revoked key" in error for error in errors), errors
         )
 
+    def test_lease_acquired_consumed_merged_sequence_is_valid(self) -> None:
+        builder = LedgerBuilder()
+        builder.add(
+            "LEASE_ACQUIRED",
+            lease_owner="merger-a",
+            lease_attempt=1,
+            lease_fence=1,
+            lease_deadline="2026-11-25T00:05:00Z",
+        )
+        builder.add("CONSUMED", lease_seq=1)
+        builder.add(
+            "MERGED",
+            consumed_seq=2,
+            lease_seq=1,
+            merge_commit_sha="f" * 40,
+            merge_style="squash",
+        )
+        errors, _legacy = check_ledger_text(builder.text)
+        self.assertEqual(errors, [])
+
+    def test_failed_event_can_reference_lease_without_consumed_event(self) -> None:
+        builder = LedgerBuilder()
+        builder.add(
+            "LEASE_ACQUIRED",
+            lease_owner="merger-a",
+            lease_attempt=1,
+            lease_fence=1,
+            lease_deadline="2026-11-25T00:05:00Z",
+        )
+        builder.add("FAILED", lease_seq=1, reason="merge failed")
+        errors, _legacy = check_ledger_text(builder.text)
+        self.assertEqual(errors, [])
+
+    def test_lease_reference_must_exist_and_belong_to_the_permit(self) -> None:
+        builder = LedgerBuilder()
+        builder.add(
+            "LEASE_ACQUIRED",
+            lease_owner="merger-a",
+            lease_attempt=1,
+            lease_fence=1,
+            lease_deadline="2026-11-25T00:05:00Z",
+        )
+        builder.add("CONSUMED", lease_seq=9)
+        errors, _legacy = check_ledger_text(builder.text)
+        self.assertTrue(
+            any("missing LEASE_ACQUIRED seq 9" in error for error in errors), errors
+        )
+
+    def test_malformed_lease_fields_are_rejected(self) -> None:
+        builder = LedgerBuilder()
+        builder.add(
+            "LEASE_ACQUIRED",
+            lease_owner="",
+            lease_attempt=0,
+            lease_fence=0,
+            lease_deadline="not-a-date",
+        )
+        errors, _legacy = check_ledger_text(builder.text)
+        self.assertTrue(any("lease_owner" in error for error in errors), errors)
+        self.assertTrue(any("lease_attempt" in error for error in errors), errors)
+        self.assertTrue(any("lease_fence" in error for error in errors), errors)
+        self.assertTrue(any("lease_deadline" in error for error in errors), errors)
+
 
 class PreMergeStyleExemptionTests(unittest.TestCase):
     """Lines written before the merge_style rule are exempt by content, not by shape.

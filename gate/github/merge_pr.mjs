@@ -1038,10 +1038,17 @@ async function main() {
     await ensureLedgerBranch();
     for (let attempt = 0; attempt < 5; attempt++) {
       const ledger = await readLedger();
-      if (type === "CONSUMED" && ledger.events.some((event) => event.permit_id === permit.permit_id && ["CONSUMED", "MERGED", "FAILED"].includes(event.type))) {
+      if (["CONSUMED", "LEASE_ACQUIRED"].includes(type) && ledger.events.some((event) => event.permit_id === permit.permit_id && ["CONSUMED", "MERGED", "FAILED"].includes(event.type))) {
         refuse("permit was already consumed");
       }
       const seq = ledger.events.length ? Math.max(...ledger.events.map((event) => event.seq || 0)) + 1 : 1;
+      const leaseExtra = type === "LEASE_ACQUIRED"
+        ? (() => {
+          const prior = ledger.events.filter((event) => event.type === "LEASE_ACQUIRED" && event.permit_id === permit.permit_id).length;
+          const attempt = prior + 1;
+          return { lease_attempt: attempt, lease_fence: attempt };
+        })()
+        : {};
       const event = {
         schema: "change-harness/ledger-event/v0.1",
         seq,
@@ -1072,6 +1079,7 @@ async function main() {
         // field, so the answer is unknowable).
         root_key_id: permit.root_key_id ?? null,
         at: new Date().toISOString(),
+        ...leaseExtra,
         ...extra,
       };
       const signedEvent = ledgerPrivateKey
@@ -1145,7 +1153,11 @@ async function main() {
   });
   verdictCheckRunId = verdict.id;
 
-  const consumed = await appendLedgerEvent("CONSUMED", { state: "CONSUMED" });
+  const lease = await appendLedgerEvent("LEASE_ACQUIRED", {
+    state: "LEASE_ACQUIRED",
+    lease_owner: process.env.GH_LEDGER_LEASE_OWNER || `gh-run-${process.env.GITHUB_RUN_ID || process.pid}`,
+    lease_deadline: new Date(Date.now() + 300_000).toISOString(),
+  });
   const mergeResponse = await fetch(`${apiBase}/repos/${repo}/pulls/${pr}/merge`, {
     method: "PUT",
     headers: { ...headers, "Content-Type": "application/json" },
@@ -1153,12 +1165,12 @@ async function main() {
   });
   const merged = await mergeResponse.json().catch(() => ({}));
   if (!mergeResponse.ok || merged.merged !== true) {
-    await appendLedgerEvent("FAILED", { state: "FAILED", consumed_seq: consumed.seq, reason: merged.message || `http ${mergeResponse.status}` });
+    await appendLedgerEvent("FAILED", { state: "FAILED", lease_seq: lease.seq, reason: merged.message || `http ${mergeResponse.status}` });
     refuse(`merge failed: ${mergeResponse.status} ${merged.message || ""}`);
   }
   const mergeCommitResponse = await fetch(`${apiBase}/repos/${repo}/git/commits/${merged.sha}`, { headers });
   if (!mergeCommitResponse.ok) {
-    await appendLedgerEvent("FAILED", { state: "FAILED", consumed_seq: consumed.seq, reason: "merge commit fetch failed" });
+    await appendLedgerEvent("FAILED", { state: "FAILED", lease_seq: lease.seq, reason: "merge commit fetch failed" });
     refuse(`merge commit fetch failed: ${mergeCommitResponse.status}`);
   }
   const mergeCommit = await mergeCommitResponse.json();
@@ -1166,10 +1178,11 @@ async function main() {
     validateLandedTree(permit, mergeCommit.tree.sha);
   } catch (error) {
     if (!(error instanceof MergeRefusal)) throw error;
-    await appendLedgerEvent("FAILED", { state: "FAILED", consumed_seq: consumed.seq, reason: error.message, merge_commit_sha: merged.sha });
+    await appendLedgerEvent("FAILED", { state: "FAILED", lease_seq: lease.seq, reason: error.message, merge_commit_sha: merged.sha });
     throw error;
   }
-  const receipt = await appendLedgerEvent("MERGED", { state: "MERGED", consumed_seq: consumed.seq, merge_commit_sha: merged.sha, result_tree_sha: mergeCommit.tree.sha, merge_style: "squash" });
+  const consumed = await appendLedgerEvent("CONSUMED", { state: "CONSUMED", lease_seq: lease.seq });
+  const receipt = await appendLedgerEvent("MERGED", { state: "MERGED", consumed_seq: consumed.seq, lease_seq: lease.seq, merge_commit_sha: merged.sha, result_tree_sha: mergeCommit.tree.sha, merge_style: "squash" });
   console.log(JSON.stringify({ ok: true, sha: merged.sha, permit_id: permit.permit_id, ledger_seq: receipt.seq, strategy, risk_class: riskClass, candidate_tree_sha: candidate.predictedTreeSha }, null, 2));
 }
 
