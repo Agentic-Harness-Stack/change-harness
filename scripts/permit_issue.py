@@ -6,12 +6,15 @@ import json
 import re
 from pathlib import Path
 
+from change_harness.custody import registry as _registry
+from change_harness.root.root_sign import cosign_verifier
 from change_harness.verification.ledger import (
     check_ledger_text,
     parse_events,
     parse_trusted_keys,
 )
 from change_harness.verification.permit import build_permit
+from change_harness.verification.r1_pilot import build_r1_pilot_permit
 from change_harness.verification.verify import admission_quorum_errors, digest
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -88,6 +91,34 @@ def validate_gate_bundle(bundle: dict) -> list[str]:
                 f"{risk} change admission accepted principals do not meet "
                 "required seats"
             )
+    return errors
+
+
+def load_r1_pilot_registry(
+    registry_path: Path, public_key: Path, cosign: str
+) -> object:
+    """Load a root-signed seat registry for an R1 pilot permit."""
+    return _registry.load_seat_registry(
+        registry_path,
+        cosign_verifier(cosign, public_key),
+        require_signature=True,
+    )
+
+
+def _r1_pilot_argument_errors(args: argparse.Namespace) -> list[str]:
+    errors: list[str] = []
+    if not args.changed_path:
+        errors.append("--r1-pilot requires at least one --changed-path")
+    if args.seat_registry is None:
+        errors.append("--r1-pilot requires --seat-registry")
+    if args.seat_registry_public_key is None:
+        errors.append("--r1-pilot requires --seat-registry-public-key")
+    if not args.reviewer_seat:
+        errors.append("--r1-pilot requires --reviewer-seat")
+    if not args.candidate_tree_sha:
+        errors.append("--r1-pilot requires --candidate-tree-sha")
+    if not args.decision_receipt_digest:
+        errors.append("--r1-pilot requires --decision-receipt-digest")
     return errors
 
 
@@ -211,6 +242,22 @@ def main() -> int:
         action="store_true",
         help="require a DSSE DecisionReceipt digest bound into the permit",
     )
+    parser.add_argument(
+        "--r1-pilot",
+        action="store_true",
+        help="issue an R1 pilot permit bound to a verified seat registry and candidate tree",
+    )
+    parser.add_argument(
+        "--changed-path",
+        action="append",
+        default=[],
+        help="changed path for R1 pilot scope validation (repeatable)",
+    )
+    parser.add_argument("--seat-registry", type=Path)
+    parser.add_argument("--seat-registry-public-key", type=Path)
+    parser.add_argument("--reviewer-seat")
+    parser.add_argument("--reviewer-key-id")
+    parser.add_argument("--cosign", default="cosign")
     parser.add_argument("--app-id", type=int)
     parser.add_argument("--installation-id", type=int)
     parser.add_argument("--check-run-id", type=int, default=0)
@@ -241,6 +288,24 @@ def main() -> int:
         return 1
 
     risk = _risk_class(bundle)
+    r1_registry = None
+    if args.r1_pilot:
+        r1_errors = _r1_pilot_argument_errors(args)
+        if r1_errors:
+            print(json.dumps({"ok": False, "errors": r1_errors}, indent=2))
+            return 1
+        try:
+            r1_registry = load_r1_pilot_registry(
+                args.seat_registry, args.seat_registry_public_key, args.cosign
+            )
+        except (OSError, ValueError) as exc:
+            print(
+                json.dumps(
+                    {"ok": False, "errors": [f"seat registry invalid: {exc}"]},
+                    indent=2,
+                )
+            )
+            return 1
     gate_digest = args.gate_digest or _gates_digest(args.gates)
     epoch = args.epoch if args.epoch is not None else _gates_epoch(args.gates)
     revocation_errors, revocation_digest = load_revocations(
@@ -304,18 +369,35 @@ def main() -> int:
         kwargs["verification_digest"] = verification["report_digest"]
         kwargs["artifact_digest"] = verification["artifact_digest"]
     try:
-        permit = build_permit(
-            bundle,
-            ttl_seconds=args.ttl_seconds,
-            max_ttl_seconds=max_permit_ttl(args.trust_policy),
-            merge_group_ref=args.merge_group_ref,
-            audit_required=risk != "R0",
-            candidate_tree_sha=args.candidate_tree_sha,
-            require_candidate_tree=args.require_candidate_tree,
-            decision_receipt_digest=args.decision_receipt_digest,
-            require_decision_receipt=args.require_decision_receipt,
-            **kwargs,
-        )
+        max_ttl = max_permit_ttl(args.trust_policy)
+        if args.r1_pilot:
+            permit = build_r1_pilot_permit(
+                bundle,
+                changed_paths=args.changed_path,
+                reviewer_seat=args.reviewer_seat,
+                seat_registry=r1_registry,
+                reviewer_key_id=args.reviewer_key_id,
+                candidate_tree_sha=args.candidate_tree_sha,
+                decision_receipt_digest=args.decision_receipt_digest,
+                ttl_seconds=args.ttl_seconds,
+                max_ttl_seconds=max_ttl,
+                merge_group_ref=args.merge_group_ref,
+                audit_required=risk != "R0",
+                **kwargs,
+            )
+        else:
+            permit = build_permit(
+                bundle,
+                ttl_seconds=args.ttl_seconds,
+                max_ttl_seconds=max_ttl,
+                merge_group_ref=args.merge_group_ref,
+                audit_required=risk != "R0",
+                candidate_tree_sha=args.candidate_tree_sha,
+                require_candidate_tree=args.require_candidate_tree,
+                decision_receipt_digest=args.decision_receipt_digest,
+                require_decision_receipt=args.require_decision_receipt,
+                **kwargs,
+            )
     except ValueError as exc:
         print(json.dumps({"ok": False, "errors": [str(exc)]}, indent=2))
         return 1

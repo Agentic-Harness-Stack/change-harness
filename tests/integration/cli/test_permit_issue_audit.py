@@ -5,6 +5,7 @@ try:
 except ImportError:
     from paths import repo_root, TESTS_ROOT
 
+import base64
 import hashlib
 import json
 import subprocess
@@ -217,6 +218,121 @@ class PermitIssueAuditTests(unittest.TestCase):
         result = self.issue("--ledger-events", str(path))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.read_permit()["ledger_seq"], 1)
+
+    def write_r1_pilot_registry(self) -> tuple[Path, Path, Path]:
+        from change_harness.custody import registry as seat_registry
+
+        document = {
+            "schema": "change-harness/seat-registry/v0.1",
+            "version": 1,
+            "epoch": 0,
+            "bindings": [
+                {
+                    "seat": "r1-reviewer",
+                    "principal": "agent:r1-reviewer",
+                    "vendor": "vendor-a",
+                    "model_family": "model-a",
+                    "framework": "framework-a",
+                    "context": "context-a",
+                    "key_id": "reviewer-key-1",
+                }
+            ],
+        }
+        signed = seat_registry.sign_registry(
+            document,
+            key_id="root-key-1",
+            signer=lambda _payload: base64.b64encode(b"s" * 64).decode("ascii"),
+        )
+        registry_path = self.root / "seat-registry.json"
+        registry_path.write_text(json.dumps(signed), encoding="utf-8")
+        public_key = self.root / "registry.pub"
+        public_key.write_text("fake-public-key", encoding="utf-8")
+        cosign = self.root / "cosign"
+        cosign.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        cosign.chmod(0o755)
+        return registry_path, public_key, cosign
+
+    def r1_pilot_args(self, *extra: str) -> tuple[str, ...]:
+        registry_path, public_key, cosign = self.write_r1_pilot_registry()
+        return (
+            "--r1-pilot",
+            "--changed-path",
+            "tests/test_feature.py",
+            "--changed-path",
+            "docs/guide/feature.md",
+            "--seat-registry",
+            str(registry_path),
+            "--seat-registry-public-key",
+            str(public_key),
+            "--reviewer-seat",
+            "r1-reviewer",
+            "--reviewer-key-id",
+            "reviewer-key-1",
+            "--candidate-tree-sha",
+            "d" * 40,
+            "--decision-receipt-digest",
+            "sha256:" + "9" * 64,
+            "--app-id",
+            "321",
+            "--installation-id",
+            "654",
+            "--cosign",
+            str(cosign),
+            *extra,
+        )
+
+    def test_r1_pilot_issues_candidate_tree_permit_with_registry_seat(self) -> None:
+        self.write_bundle(self.r1_bundle())
+        result = self.issue(*self.r1_pilot_args())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        permit = self.read_permit()
+        self.assertEqual(permit["schema"], "change-harness/merge-permit/v0.2")
+        self.assertEqual(permit["risk_class"], "R1")
+        self.assertEqual(permit["candidate_tree_sha"], "d" * 40)
+        self.assertEqual(permit["result_tree_sha"], "d" * 40)
+        self.assertEqual(permit["decision_receipt_digest"], "sha256:" + "9" * 64)
+
+    def test_r1_pilot_requires_verified_registry_signature(self) -> None:
+        self.write_bundle(self.r1_bundle())
+        registry_path, public_key, cosign = self.write_r1_pilot_registry()
+        cosign.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        result = self.issue(
+            "--r1-pilot",
+            "--changed-path",
+            "tests/test_feature.py",
+            "--seat-registry",
+            str(registry_path),
+            "--seat-registry-public-key",
+            str(public_key),
+            "--reviewer-seat",
+            "r1-reviewer",
+            "--reviewer-key-id",
+            "reviewer-key-1",
+            "--candidate-tree-sha",
+            "d" * 40,
+            "--decision-receipt-digest",
+            "sha256:" + "9" * 64,
+            "--app-id",
+            "321",
+            "--installation-id",
+            "654",
+            "--cosign",
+            str(cosign),
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("seat registry invalid", result.stdout)
+
+    def test_r1_pilot_refuses_out_of_scope_paths(self) -> None:
+        self.write_bundle(self.r1_bundle())
+        result = self.issue(*self.r1_pilot_args("--changed-path", "src/change_harness/cli.py"))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("out of scope", result.stdout)
+
+    def test_r1_pilot_requires_explicit_inputs(self) -> None:
+        self.write_bundle(self.r1_bundle())
+        result = self.issue("--r1-pilot")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--r1-pilot requires", result.stdout)
 
     def test_explicit_revocation_digest_does_not_require_the_file(self) -> None:
         self.write_bundle(self.r1_bundle())
