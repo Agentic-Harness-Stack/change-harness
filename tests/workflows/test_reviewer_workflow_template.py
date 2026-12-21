@@ -126,6 +126,12 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
         for seat in SEATS:
             self.assertIn(f"name: reviewer-evidence-{seat}", self.text)
 
+    def test_surfaces_reviewer_verdict_and_findings(self) -> None:
+        self.assertEqual(self.text.count("name: Surface reviewer verdict and findings"), len(SEATS))
+        self.assertEqual(self.text.count("::warning title=Reviewer"), len(SEATS) * 2)
+        self.assertIn("::warning title=Reviewer produced no findings", self.text)
+        self.assertIn("Signed reviewer verdict is REJECT", self.text)
+
     def test_runner_uses_bounded_retries_and_per_attempt_timeout(self) -> None:
         self.assertEqual(self.text.count("--timeout 540"), len(SEATS))
         self.assertEqual(self.text.count("--attempt-timeout 180"), len(SEATS))
