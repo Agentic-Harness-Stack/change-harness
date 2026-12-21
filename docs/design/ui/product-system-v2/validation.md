@@ -5,11 +5,11 @@
 Desktop-only heuristic review and task walkthrough on the clickable prototype,
 followed by implementation verification:
 
-- Local UI integration: 332 tests.
+- Local UI integration: 339 tests.
 - Remote web/sanitization: 91 tests.
-- Production browser/axe: Chromium current production suite (last confirmed
-  full run: 70 tests), Firefox/WebKit 86 over a local TLS fixture (skipped on
-  ECS runners until a non-ECS runner is available).
+- Production browser/axe: Chromium **99 passed** on the #1191 onboarding
+  baseline; Firefox/WebKit 86 over a local TLS fixture (skipped on ECS runners
+  until a non-ECS runner is available).
 - Focused UI regressions: identity-wizard 6, reviewer-onboarding 3,
   environment-sync, self-hosted 1, root/verify Overview 2.
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
@@ -66,7 +66,7 @@ The design is ready for UI implementation when:
 
 1. The three high-fidelity pages pass the task walkthrough.
 2. The seven-page IA and capability matrix are approved.
-3. Design tokens, eight native components with variants, thirty primary frames,
+3. Design tokens, eight native components with variants, thirty-one primary frames,
    and the remaining target frames are documented in [penpot.md](penpot.md).
 4. Remote read-only behavior and error states are specified.
 5. Penpot and the clickable reference were signed off by the owner after the
