@@ -22,6 +22,7 @@ import argparse
 import copy
 import json
 import os
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -167,6 +168,45 @@ class SettingsConfig:
     require_linear_history: bool = True
 
 
+def _root_app_identity(path: Path | str) -> tuple[int, str | None, int | None] | None:
+    """Read the adjudicator App identity from root/apps.yaml when config has no app.app_id."""
+
+    apps_path = Path(path).resolve().parent / "root" / "apps.yaml"
+    try:
+        text = apps_path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    entries: list[dict[str, str]] = []
+    current: dict[str, str] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("- "):
+            current = {}
+            entries.append(current)
+            line = line[2:].strip()
+        if current is None or ":" not in line:
+            continue
+        key, _, value = line.partition(":")
+        value = value.strip().strip('"').strip("'")
+        current[key.strip()] = value
+    for entry in entries:
+        if entry.get("role") != "adjudicator":
+            continue
+        app_id_text = entry.get("app_id", "")
+        if not app_id_text.isdigit() or int(app_id_text) <= 0:
+            continue
+        installation_text = entry.get("installation_id", "")
+        installation_id = (
+            int(installation_text)
+            if installation_text.isdigit() and int(installation_text) > 0
+            else None
+        )
+        return int(app_id_text), entry.get("slug") or None, installation_id
+    return None
+
+
 def load_config(path: Path | str) -> SettingsConfig:
     """Load settings through the shared consumer configuration model."""
 
@@ -176,9 +216,20 @@ def load_config(path: Path | str) -> SettingsConfig:
         raise ConfigError(str(exc)) from None
     if config.repository is None:
         raise ConfigError("repository is required")
-    if config.app.app_id is None:
+    app_slug = config.app.slug
+    app_id = config.app.app_id
+    installation_id = config.app.installation_id
+    if app_id is None:
+        fallback = _root_app_identity(path)
+        if fallback is not None:
+            app_id, fallback_slug, fallback_installation = fallback
+            app_slug = app_slug or fallback_slug
+            installation_id = (
+                installation_id if installation_id is not None else fallback_installation
+            )
+    if app_id is None:
         raise ConfigError(MISSING_APP_ID_BLOCKER)
-    if config.app.app_id <= 0:
+    if app_id <= 0:
         raise ConfigError(
             "app.app_id must be a positive integer to bind required checks "
             "to the adjudicator App"
@@ -190,9 +241,9 @@ def load_config(path: Path | str) -> SettingsConfig:
         environment=config.environment,
         deployment_branch=config.deployment_branch,
         can_admins_bypass=config.can_admins_bypass,
-        app_slug=config.app.slug,
-        app_id=config.app.app_id,
-        installation_id=config.app.installation_id,
+        app_slug=app_slug,
+        app_id=app_id,
+        installation_id=installation_id,
         merge_queue_enabled=config.merge_queue_enabled,
         merge_queue_method=config.merge_queue_method,
         block_force_push=config.block_force_push,
@@ -1301,6 +1352,31 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _github_cli_token() -> str | None:
+    try:
+        from .github_admin_api import resolve_local_github_token
+    except ImportError:
+        resolve_local_github_token = None
+    if resolve_local_github_token is not None:
+        candidate = resolve_local_github_token()
+        if candidate:
+            return candidate
+    try:
+        completed = subprocess.run(
+            ["gh", "auth", "token"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode == 0:
+        candidate = completed.stdout.strip()
+        return candidate or None
+    return None
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -1322,9 +1398,16 @@ def main(
             else load_config(args.config)
         )
         token = environment.get(args.token_env)
+        if (
+            not token
+            and environ is None
+            and args.token_env == DEFAULT_TOKEN_ENV
+        ):
+            token = _github_cli_token()
         if not token:
             raise GitHubSettingsError(
-                f"missing GitHub token: set environment variable {args.token_env}"
+                f"missing GitHub token: set environment variable {args.token_env} "
+                "or run gh auth login"
             )
         client = GitHubSettingsClient(
             transport if transport is not None else UrllibHttpTransport(),

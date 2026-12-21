@@ -120,6 +120,29 @@ def _validate_key_pair(public_key: Any, private_key: Any) -> tuple[bytes, str]:
     return public_bytes, reviewer_onboarding.key_id(public_bytes)
 
 
+def _generate_ecdsa_p256_keypair_with_cryptography() -> ReviewerKeyPair | None:
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+    except ImportError:
+        return None
+    try:
+        key = ec.generate_private_key(ec.SECP256R1())
+        private_key = key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("ascii")
+        public_key = key.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        ).decode("ascii")
+        _validate_key_pair(public_key, private_key)
+    except Exception:  # noqa: BLE001 - fall back to the existing OpenSSL error
+        return None
+    return ReviewerKeyPair(public_key=public_key, private_key=private_key)
+
+
 def generate_ecdsa_p256_keypair(
     openssl: str = "openssl",
     *,
@@ -133,6 +156,9 @@ def generate_ecdsa_p256_keypair(
         executable = openssl
     if executable is None:
         if runner is None:
+            fallback = _generate_ecdsa_p256_keypair_with_cryptography()
+            if fallback is not None:
+                return fallback
             raise ReviewerKeyError(
                 "ui.reviewer.keygen_unavailable",
                 "无法生成本机 reviewer 密钥：未找到 OpenSSL 可执行文件（需要 OpenSSL 生成 ECDSA P-256 密钥）。",

@@ -39,6 +39,23 @@ def _b64url(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
 
 
+def _rsa_sign_sha256(private_key_pem: str, payload: bytes) -> bytes | None:
+    try:
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding, rsa
+    except ImportError:
+        return None
+    try:
+        key = serialization.load_pem_private_key(
+            private_key_pem.encode("utf-8"), password=None
+        )
+        if not isinstance(key, rsa.RSAPrivateKey):
+            return None
+        return key.sign(payload, padding.PKCS1v15(), hashes.SHA256())
+    except Exception:  # noqa: BLE001 - caller raises the safe failure
+        return None
+
+
 def _app_jwt(app_id: str, private_key_pem: str, *, now: float | None = None) -> str:
     issued = int(now if now is not None else time.time())
     header = _b64url(
@@ -59,6 +76,7 @@ def _app_jwt(app_id: str, private_key_pem: str, *, now: float | None = None) -> 
             handle.write(private_key_pem)
             key_path = handle.name
         os.chmod(key_path, 0o600)
+        signature: bytes | None = None
         try:
             completed = subprocess.run(
                 ["openssl", "dgst", "-sha256", "-sign", key_path],
@@ -67,17 +85,18 @@ def _app_jwt(app_id: str, private_key_pem: str, *, now: float | None = None) -> 
                 timeout=15,
                 check=False,
             )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise InstallationLookupError(
-                "ui.identity.lookup_signing_failed",
-                "could not sign GitHub App request",
-            ) from exc
-        if completed.returncode != 0 or not completed.stdout:
+            if completed.returncode == 0 and completed.stdout:
+                signature = completed.stdout
+        except (OSError, subprocess.SubprocessError):
+            signature = None
+        if signature is None:
+            signature = _rsa_sign_sha256(private_key_pem, signing_input)
+        if not signature:
             raise InstallationLookupError(
                 "ui.identity.lookup_signing_failed",
                 "could not sign GitHub App request",
             )
-        return f"{header}.{payload}.{_b64url(completed.stdout)}"
+        return f"{header}.{payload}.{_b64url(signature)}"
     finally:
         if key_path:
             try:

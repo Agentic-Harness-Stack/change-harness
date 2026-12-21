@@ -260,6 +260,33 @@ class ConfigTests(SettingsTestBase):
         self.assertEqual(config.app_id, 123)
         self.assertEqual(config.installation_id, 9001)
         self.assertFalse(config.merge_queue_enabled)
+
+    def test_legacy_app_existing_reads_adjudicator_identity_from_root_apps(self) -> None:
+        apps = self.root / "root" / "apps.yaml"
+        apps.parent.mkdir(parents=True, exist_ok=True)
+        apps.write_text(
+            "schema: change-harness/apps/v0.1\n"
+            "apps:\n"
+            "  - slug: doc-harness-ch-adjudicator\n"
+            "    app_id: 5871655\n"
+            "    installation_id: 184585264\n"
+            "    role: adjudicator\n"
+            "  - slug: doc-harness-merger\n"
+            "    app_id: 5875157\n"
+            "    installation_id: 184683283\n"
+            "    role: merger\n",
+            encoding="utf-8",
+        )
+        path = self.write_config(
+            "schema: change-harness/consumer/v0.1\n"
+            f"repo: {REPO}\n"
+            "app: existing\n"
+        )
+        config = load_config(path)
+        self.assertEqual(config.app_slug, "doc-harness-ch-adjudicator")
+        self.assertEqual(config.app_id, 5871655)
+        self.assertEqual(config.installation_id, 184585264)
+        self.assertIn(REQUIRED_CHECK, config.required_checks)
         self.assertTrue(config.block_force_push)
 
     def test_yaml_subset_supports_inline_lists_comments_and_quotes(self) -> None:

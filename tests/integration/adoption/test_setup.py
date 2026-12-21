@@ -195,6 +195,63 @@ class SetupTests(unittest.TestCase):
                 build_setup(bad, root=tmp)
 
 
+class TargetRiskSetupTests(unittest.TestCase):
+    def test_r3_setup_plan_writes_r3_profile_policy_and_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_setup(plan(target_risk="R3", profile="acme-r3"), root=tmp, write=True)
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["target_risk"], "R3")
+            policy = json.loads(
+                (Path(tmp) / "policies" / "consumer.policy.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(policy["risk_ceiling"], "R3")
+            profile = json.loads(
+                (Path(tmp) / "profiles" / "r3.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(profile["autonomy_ceiling"], "R3")
+            self.assertIn("R3", profile["risks"])
+            self.assertFalse((Path(tmp) / "profiles" / "r2.json").exists())
+            config = (Path(tmp) / "change-harness.candidate.yaml").read_text(encoding="utf-8")
+            self.assertIn("mode: enforce", config)
+            self.assertIn("autonomy: R3", config)
+            self.assertIn("profile: profiles/r3.json", config)
+            reviewer_plan = json.loads(
+                (Path(tmp) / ".change-harness" / "reviewer-plan.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(reviewer_plan["target_risk"], "R3")
+            self.assertEqual(reviewer_plan["assurance"], "triple")
+            self.assertEqual(reviewer_plan["reviewer_count"], 3)
+            setup = (Path(tmp) / "SETUP.md").read_text(encoding="utf-8")
+            self.assertIn("Target risk: `R3`", setup)
+            self.assertIn("risk ceiling R3", setup)
+            self.assertIn("profiles/r3.json", setup)
+
+    def test_r3_requires_three_seat_triple(self) -> None:
+        dual = plan(target_risk="R3", assurance="dual")
+        dual["reviewers"] = dual["reviewers"][:2]
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(SetupError):
+                build_setup(dual, root=tmp)
+
+    def test_shadow_mode_is_honored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_setup(plan(mode="shadow"), root=tmp, write=True)
+            self.assertEqual(result["mode"], "shadow")
+            config = (Path(tmp) / "change-harness.candidate.yaml").read_text(encoding="utf-8")
+            self.assertIn("mode: shadow", config)
+            setup = (Path(tmp) / "SETUP.md").read_text(encoding="utf-8")
+            self.assertIn("Mode: `shadow`", setup)
+
+    def test_invalid_target_risk_or_mode_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for value in ("R0", "R1", "C0", "L5", ""):
+                with self.subTest(target_risk=value), self.assertRaises(SetupError):
+                    build_setup(plan(target_risk=value), root=tmp)
+            for value in ("observe", "strict", ""):
+                with self.subTest(mode=value), self.assertRaises(SetupError):
+                    build_setup(plan(mode=value), root=tmp)
+
+
 class DualSeatSetupTests(unittest.TestCase):
     def test_dual_setup_plan_writes_two_seat_plan_and_config(self) -> None:
         dual = plan(assurance="dual")

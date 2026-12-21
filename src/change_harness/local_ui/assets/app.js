@@ -2342,31 +2342,31 @@
     );
   }
 
-  function configurationSuggestionKinds(suggestions) {
+  function configurationSuggestionKinds(suggestions, profilePath = "profiles/change-harness.json") {
     return [
       {
         key: "static",
         label: "静态检查",
-        where: "profiles/change-harness.json → phases.static.command",
+        where: `${profilePath} → phases.static.command`,
         commands: array(suggestions.static),
       },
       {
         key: "test",
         label: "测试",
-        where: "profiles/change-harness.json → phases.tests.command",
+        where: `${profilePath} → phases.tests.command`,
         commands: array(suggestions.test),
       },
       {
         key: "build",
         label: "构建（可选）",
-        where: "profiles/change-harness.json → phases.build.command",
+        where: `${profilePath} → phases.build.command`,
         commands: array(suggestions.build),
       },
     ];
   }
 
-  function configurationSuggestionNodes(suggestions) {
-    const kinds = configurationSuggestionKinds(suggestions).filter((kind) => kind.commands.length);
+  function configurationSuggestionNodes(suggestions, profilePath) {
+    const kinds = configurationSuggestionKinds(suggestions, profilePath).filter((kind) => kind.commands.length);
     if (!kinds.length) return null;
     return el(
       "div",
@@ -2427,15 +2427,19 @@
         ? (event) => previewRepairConfig(repoId, event.currentTarget)
         : null,
     });
-    const suggestionsNode = configurationSuggestionNodes(configuration.suggestions);
+    const profilePath =
+      (document && document.plan_defaults && typeof document.plan_defaults.profile === "string"
+        ? document.plan_defaults.profile
+        : "") || "profiles/change-harness.json";
+    const suggestionsNode = configurationSuggestionNodes(configuration.suggestions, profilePath);
     const ciButton = el("button", {
       class: "btn btn-secondary btn-small",
       type: "button",
-      text: "使用检测到的 CI 命令",
+      text: "查看/复制检测到的 CI 命令",
       disabled: configuration.hasSuggestions ? null : "disabled",
       attrs: { "aria-disabled": configuration.hasSuggestions ? "false" : "true" },
       onclick: configuration.hasSuggestions
-        ? () => openCiSuggestionsDrawer(configuration)
+        ? () => openCiSuggestionsDrawer(configuration, profilePath)
         : null,
     });
     return el(
@@ -3072,8 +3076,8 @@
     }
   }
 
-  function openCiSuggestionsDrawer(configuration) {
-    const kinds = configurationSuggestionKinds(configuration.suggestions).filter(
+  function openCiSuggestionsDrawer(configuration, profilePath = "profiles/change-harness.json") {
+    const kinds = configurationSuggestionKinds(configuration.suggestions, profilePath).filter(
       (kind) => kind.commands.length
     );
     const commands = kinds.flatMap((kind) => kind.commands);
@@ -3090,7 +3094,7 @@
           el("strong", { text: "模板占位未解决" }),
           el("div", {
             text:
-              "生成接入配置不会替换 profiles/change-harness.json 或 root/ 中的占位符；" +
+              `生成接入配置不会替换 ${profilePath} 或 root/ 中的占位符；` +
               "必须先应用真实命令并解决模板占位并完成 CI 绑定，之后才会进入 R2/真实保护。",
           })
         )
@@ -3098,10 +3102,10 @@
           class: "muted small",
           text: "应用建议命令后，请回到本页点击“重新检查”确认状态；本页不会在本机运行测试或命令。",
         });
-    openDrawer("使用检测到的 CI 命令", [
+    openDrawer("查看/复制检测到的 CI 命令", [
       el("p", {
         class: "small",
-        text: "以下命令来自检测结果中的 CI 建议；本页不会直接写入仓库或修改业务代码。",
+        text: "以下命令来自检测结果中的 CI 建议；本页只复制，不会直接写入仓库或修改业务代码。",
       }),
       array(configuration.suggestions.source).length
         ? el("p", {
@@ -3511,6 +3515,11 @@
   function focusCiBindingCard() {
     const card = $("ci-binding-card");
     if (!card) return;
+    const details = card.closest("details");
+    if (details && !details.open) {
+      const summary = details.querySelector("summary");
+      if (summary) summary.click();
+    }
     if (typeof card.scrollIntoView === "function") {
       card.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
@@ -5735,6 +5744,8 @@
       branch: String(defaults.branch || "main"),
       branch_default: String(defaults.branch || "main"),
       profile: String(defaults.profile || "consumer-r2"),
+      target_risk: String(defaults.target_risk || "R2"),
+      mode: String(defaults.mode || "enforce"),
       base_ref_check: String(defaults.base_ref_check || "base-ref"),
       test_command: String(defaults.test_command || "python -m pytest"),
       required_checks: checks.length
@@ -5930,6 +5941,8 @@
       harness_sha: draft.harness_sha.trim(),
       branch: normalizedDraftBranch(draft),
       profile: draft.profile.trim(),
+      target_risk: draft.target_risk || "R2",
+      mode: draft.mode || "enforce",
       base_ref_check: draft.base_ref_check.trim(),
       required_checks: draft.required_checks.map((item) => item.trim()).filter(Boolean),
       test_command: draft.test_command.trim(),
@@ -6203,6 +6216,24 @@
     }
     if (!draft.profile.trim()) {
       errors.push(setupValidationError("setup-profile", "填写验证 profile。"));
+    }
+    if (!["R2", "R3"].includes(draft.target_risk)) {
+      errors.push(
+        setupValidationError("setup-target-risk", "选择目标风险 R2 或 R3。")
+      );
+    }
+    if (!["enforce", "shadow"].includes(draft.mode)) {
+      errors.push(
+        setupValidationError("setup-mode", "选择运行模式 enforce 或 shadow。")
+      );
+    }
+    if (draft.target_risk === "R3" && normalizeReviewerAssurance(draft.assurance) === "dual") {
+      errors.push(
+        setupValidationError(
+          "setup-target-risk",
+          "R3 需要 triple（3 席）；dual 仅支持 R2。"
+        )
+      );
     }
     if (!draft.base_ref_check.trim()) {
       errors.push(setupValidationError("setup-base-ref", "填写 base-ref 检查名。"));
@@ -6914,6 +6945,38 @@
       setupTextField("setup-profile", "验证 profile", draft.profile, (value) => {
         draft.profile = value;
       }),
+      setupSelectField(
+        "setup-target-risk",
+        "目标风险（target_risk）",
+        draft.target_risk,
+        [
+          ["R2", "R2（默认）"],
+          ["R3", "R3（需要 triple / 3 席）"],
+        ],
+        (value) => {
+          draft.target_risk = value;
+          draft.confirmed = false;
+        },
+        {
+          hint: "决定候选配置的 autonomy、profile 和 policy risk ceiling；R3 需要 triple（3 席）。",
+        }
+      ),
+      setupSelectField(
+        "setup-mode",
+        "运行模式（mode）",
+        draft.mode,
+        [
+          ["enforce", "enforce（正式门禁）"],
+          ["shadow", "shadow（只记录）"],
+        ],
+        (value) => {
+          draft.mode = value;
+          draft.confirmed = false;
+        },
+        {
+          hint: "这是候选配置中的 mode；正式启用仍需应用 required check、ruleset 和验证。",
+        }
+      ),
       setupTextField("setup-base-ref", "base-ref 检查名", draft.base_ref_check, (value) => {
         draft.base_ref_check = value;
       }, {
@@ -7691,6 +7754,16 @@
         onclick: (event) => beginIdentity(repoId, action.role || role, event.currentTarget, action.label),
       });
     }
+    if (action.kind === "recover") {
+      return el("button", {
+        class: className,
+        type: "button",
+        id: `identity-${role}-recover`,
+        text: action.label || "一键修复：恢复已提交的组织 App 登记（推荐）",
+        onclick: (event) =>
+          recoverIdentity(repoId, event.currentTarget, action.label),
+      });
+    }
     if (action.kind === "external") {
       return el("a", {
         class: className,
@@ -7732,7 +7805,348 @@
     }
   }
 
-  async function beginIdentity(repoId, role, button, label) {
+  function beginIdentity(repoId, role, button, label) {
+    const repo = repoById(repoId);
+    const fullName = String(repo?.repo?.full_name || repo?.full_name || "");
+    const owner = fullName.includes("/") ? fullName.split("/")[0] : "";
+    const start = (payload) => {
+      startIdentityBegin(repoId, role, button, label, payload);
+    };
+    const orgButton = el("button", {
+      class: "btn btn-primary",
+      type: "button",
+      text: owner ? `在组织 ${owner} 下创建（组织仓库必须选这个）` : "在组织下创建",
+    });
+    orgButton.addEventListener("click", () => {
+      closeDrawer();
+      start({ owner, owner_kind: "organization" });
+    });
+    const personalButton = el("button", {
+      class: "btn btn-secondary",
+      type: "button",
+      text: "在个人账号下创建",
+    });
+    personalButton.addEventListener("click", () => {
+      closeDrawer();
+      start({});
+    });
+    openDrawer("选择 GitHub App 创建位置", [
+      notice(
+        "组织仓库必须使用组织所有的 App",
+        `当前仓库是 ${fullName || "未知仓库"}。在个人账号下创建的 App 无法安装到组织仓库（Only select repositories 里不会出现该组织仓库）；如果仓库属于组织，请选择“在组织 ${owner || "（仓库 owner）"} 下创建”。`,
+        "warn"
+      ),
+      drawerSection(
+        "创建位置",
+        el("p", {
+          class: "small",
+          text: "在组织下创建需要你是该组织管理员并允许创建 GitHub Apps；GitHub 会再次显示权限确认。",
+        }),
+        el("div", { class: "inline-actions" }, orgButton, personalButton)
+      ),
+      el("p", {
+        class: "small muted",
+        text: "如果同名 App 已经创建在个人账号下，请先在 GitHub 删除该个人 App（或确认名称不冲突），否则 GitHub 可能拒绝在组织下创建同名 App。",
+      }),
+    ]);
+  }
+
+  async function resignRootPolicyAction(repoId, button) {
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在准备 root policy 签名…";
+    }
+    try {
+      const preview = await apiRequest(`/api/v1/repos/${repoId}/actions/root-policy/resign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preview: true }),
+      });
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = "使用本机 root key 更新并签名 policy（推荐）";
+      }
+      if (!preview.ok || array(preview.blockers).length) {
+        toast("无法签名 root policy：" + array(preview.blockers).join("；"));
+        return;
+      }
+      const confirm = el("button", {
+        class: "btn btn-primary",
+        type: "button",
+        text: "确认更新并签名",
+      });
+      confirm.addEventListener("click", async (event) => {
+        const target = event.currentTarget;
+        target.disabled = true;
+        target.textContent = "正在签名并校验…";
+        try {
+          const result = await apiRequest(
+            `/api/v1/repos/${repoId}/actions/root-policy/resign`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                preview: false,
+                preview_token: preview.preview_token,
+              }),
+            }
+          );
+          closeDrawer();
+          toast(
+            `root policy 已更新并重新签名（reuse.ref=${result.target_ref}）；旧 key 仍有效。`
+          );
+          await refreshCurrent();
+        } catch (error) {
+          if (isAuthError(error)) {
+            setFatalFromError(error, "无法完成 root policy 签名");
+            return;
+          }
+          toast(identityErrorText(error));
+          if (target.isConnected) {
+            target.disabled = false;
+            target.textContent = "确认更新并签名";
+          }
+        }
+      });
+      openDrawer("确认更新并重新签名 root policy", [
+        el("p", {
+          class: "small",
+          text: "将使用本机 root key 更新 root/lightweight-policy.json 并用 cosign 重新签名 bundle；私钥和口令只在后台本地进程中读取，不会显示或进入仓库。",
+        }),
+        el(
+          "dl",
+          { class: "kv small" },
+          [
+            ["当前 reuse.ref", preview.current_ref || "（未声明）"],
+            ["目标 reuse.ref", preview.target_ref || "（未声明）"],
+            ["reuse.repository", preview.reuse_repository || "（未声明）"],
+            ["root key_id", preview.root_key_id || "（未声明）"],
+            ["root fingerprint", preview.root_fingerprint || "（未声明）"],
+            ["新 policy sha256", preview.policy_sha256 || "（未声明）"],
+          ].flatMap(([label, value]) => [
+            el("dt", { text: label }),
+            el("dd", { text: value }),
+          ])
+        ),
+        el("p", { class: "small muted", text: preview.note || "" }),
+        el("div", { class: "inline-actions" }, confirm),
+      ]);
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法准备 root policy 签名");
+        return;
+      }
+      toast(identityErrorText(error));
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = "使用本机 root key 更新并签名 policy（推荐）";
+      }
+    }
+  }
+
+  function openRootPolicyDrawer(document, repoId) {
+    const info = (document && document.root_policy) || {};
+    const rows = [
+      ["当前 policy reuse", `${info.current_repository || "（未声明）"}@${info.current_ref || "（未声明）"}`],
+      ["目标公开发行版", `${info.required_distribution_repository || "（未声明）"}@${info.required_distribution_ref || "（未声明）"}`],
+      ["建议 policy reuse.ref", info.recommended_reuse_ref || "（未声明）"],
+      ["可审计 reuse refs", array(info.audited_reuse_refs).join(", ") || "（未声明）"],
+      ["root key_id", info.root_key_id || "（未声明）"],
+      ["root fingerprint", info.root_fingerprint || "（未声明）"],
+    ];
+    const children = [
+      el("p", { class: "small", text: info.title || "Root policy 需要 root key holder 更新并重新签名" }),
+      el("p", { class: "small", text: info.why || "" }),
+      el(
+        "dl",
+        { class: "kv small" },
+        rows.flatMap(([label, value]) => [
+          el("dt", { text: label }),
+          el("dd", { text: value }),
+        ])
+      ),
+      el("p", { class: "small muted", text: info.ui_boundary || "" }),
+      el(
+        "ul",
+        { class: "small" },
+        array(info.operator_steps).map((step) => el("li", { text: String(step) }))
+      ),
+    ];
+    if (info.local_signer_available) {
+      const resignButton = el("button", {
+        class: "btn btn-primary",
+        type: "button",
+        text: "使用本机 root key 更新并签名 policy（推荐）",
+      });
+      resignButton.addEventListener("click", (event) => {
+        closeDrawer();
+        resignRootPolicyAction(repoId, event.currentTarget);
+      });
+      children.push(
+        el(
+          "div",
+          { class: "inline-actions" },
+          resignButton
+        )
+      );
+    } else if (info.local_signer_reason) {
+      children.push(
+        el("p", {
+          class: "small muted",
+          text: `未发现可用本机 root 签名器：${info.local_signer_reason}`,
+        })
+      );
+    }
+    openDrawer("Root 签名交接（需要 root key holder）", children);
+  }
+
+  async function applySettingsAction(repoId, button, label) {
+    const original = label || "一键应用 GitHub 规则集（推荐）";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在读取 GitHub 设置计划…";
+    }
+    try {
+      const preview = await apiRequest(`/api/v1/repos/${repoId}/actions/settings/apply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preview: true }),
+      });
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+      if (!preview.ok || array(preview.blockers).length) {
+        toast("规则集计划存在阻塞：" + array(preview.blockers).join("；"));
+        return;
+      }
+      const actions = array(preview.actions);
+      if (!actions.length) {
+        toast("GitHub 规则集已收敛，无需应用。");
+        await refreshCurrent();
+        return;
+      }
+      const confirm = el("button", {
+        class: "btn btn-primary",
+        type: "button",
+        text: "确认应用",
+      });
+      confirm.addEventListener("click", async (event) => {
+        const target = event.currentTarget;
+        target.disabled = true;
+        target.textContent = "正在应用 GitHub 设置…";
+        try {
+          const result = await apiRequest(
+            `/api/v1/repos/${repoId}/actions/settings/apply`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                preview: false,
+                preview_token: preview.preview_token,
+              }),
+            }
+          );
+          closeDrawer();
+          toast(`已应用 ${array(result.applied).length} 项 GitHub 设置。`);
+          await refreshCurrent();
+        } catch (error) {
+          if (isAuthError(error)) {
+            setFatalFromError(error, "无法应用 GitHub 设置");
+            return;
+          }
+          toast(identityErrorText(error));
+          if (target.isConnected) {
+            target.disabled = false;
+            target.textContent = "确认应用";
+          }
+        }
+      });
+      const workflowChanges = array(preview.workflow_changes);
+      openDrawer("确认应用 GitHub 规则集", [
+        el("p", {
+          class: "small",
+          text: workflowChanges.length
+            ? `将先更新本地接入文件（${workflowChanges.join("、")}），再应用以下 GitHub 设置；不会修改业务代码，也不会绕过现有保护。`
+            : "将应用以下 GitHub 设置；不会修改本地文件或业务代码，也不会绕过现有保护。",
+        }),
+        el(
+          "ul",
+          { class: "small" },
+          actions.map((item) => el("li", { text: String(item.summary || item.kind || "") }))
+        ),
+        el("div", { class: "inline-actions" }, confirm),
+      ]);
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法读取 GitHub 设置计划");
+        return;
+      }
+      toast(identityErrorText(error));
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
+  async function autoConfigureReviewers(repoId, button, label) {
+    const original = label || "一键生成 reviewer 三席配置";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在生成 reviewer 配置与密钥…";
+    }
+    try {
+      const result = await apiRequest(`/api/v1/repos/${repoId}/actions/reviewers/auto`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      toast(
+        `已生成三席 reviewer 配置（${array(result.keys).length} 席）；私钥仅在本机 SecretStore，未写入仓库。`
+      );
+      await refreshCurrent();
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法自动生成 reviewer 配置");
+        return;
+      }
+      toast(identityErrorText(error));
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
+  async function recoverIdentity(repoId, button, label) {
+    const original = label || "一键修复：恢复已提交的组织 App 登记（推荐）";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在恢复组织 App 登记…";
+    }
+    try {
+      await apiRequest(`/api/v1/repos/${repoId}/actions/identity/recover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      toast("已恢复并采用仓库中已提交的组织级 App 登记。");
+      await refreshCurrent();
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法恢复 App 登记");
+        return;
+      }
+      toast(identityErrorText(error));
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
+  async function startIdentityBegin(repoId, role, button, label, ownerPayload = {}) {
     const original = label || (role === "adjudicator" ? "创建准入身份" : "创建合并身份");
     if (button) {
       button.disabled = true;
@@ -7743,7 +8157,7 @@
       const beginDocument = await apiRequest(`/api/v1/repos/${repoId}/identity/begin`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role }),
+        body: JSON.stringify({ role, ...ownerPayload }),
       });
       const url =
         beginDocument && typeof beginDocument.consent_url === "string"
@@ -8088,6 +8502,20 @@
         )
       );
     }
+    if (
+      card.replace_action &&
+      card.replace_action.kind === "begin" &&
+      card.next_action &&
+      card.next_action.kind !== "begin"
+    ) {
+      children.push(
+        el(
+          "div",
+          { class: "identity-card-actions" },
+          identityPrimaryButton(card.replace_action, repoId, role, "ghost")
+        )
+      );
+    }
     const done = card.status === "verified";
     const actionVariant =
       card.next_action && ["begin", "external"].includes(card.next_action.kind)
@@ -8120,7 +8548,7 @@
       "environment.preview_invalid": "预览已过期或计划已变化；请重新预览后再确认。",
       "environment.preview_stale": "预览已过期或计划已变化；请重新预览后再确认。",
       "environment.not_authenticated": "未检测到已登录的本机 GitHub CLI；请先在终端运行 gh auth login。本页不会要求粘贴令牌。",
-      "environment.transport_failed": "本机 GitHub CLI 命令失败；未确认写入任何内容。",
+      "environment.transport_failed": "本机 GitHub CLI（gh）命令失败；请确认已安装 gh 并运行 gh auth login。未确认写入任何内容。",
       "environment.repository_invalid": "当前仓库路径或仓库标识无效，无法同步 admission 环境。",
       "environment.repository_not_found": "本机 GitHub CLI 无法读取当前仓库；请确认已登录且有访问权限。",
       "environment.repository_mismatch": "当前仓库、git remote 与本机 GitHub CLI 可读仓库不一致。",
@@ -9652,7 +10080,22 @@
       cards.every((card) => ["installed", "verified"].includes(String(card.status || "")));
     const repoId = document?.repo?.repo_id || "";
     const savedHandoff = state.identityHandoffOpenByRepo[repoId];
-    const handoffOpen = savedHandoff === undefined ? appsReady : Boolean(savedHandoff);
+    const nextTaskId = String(
+      (document && document.progress && document.progress.next_step && document.progress.next_step.task_id) ||
+        (document && document.current_task) ||
+        ""
+    );
+    const handoffRelevant =
+      nextTaskId === "environment" || nextTaskId.startsWith("reviewer_");
+    const handoffOpen =
+      savedHandoff === undefined
+        ? appsReady || handoffRelevant
+        : Boolean(savedHandoff);
+    const handoffOpenNote = appsReady
+      ? "两个 App 已安装/验证；继续配置 admission 环境与 reviewer 公钥。"
+      : "两个 App 尚未全部安装/验证；以下区域可预览，但保护不会成立。请先完成上方 App 创建/安装/验证。";
+    const handoffClosedNote =
+      "两个 App 安装完成后再配置 admission 环境与 reviewer 公钥；此区域当前折叠。";
     const host = String(identity.host || "unknown");
     const hostNote =
       host === "github"
@@ -9717,9 +10160,7 @@
             el("p", {
               class: "muted small",
               id: "identity-handoff-note",
-              text: handoffOpen
-                ? "两个 App 已安装；继续配置 admission 环境与 reviewer 公钥。"
-                : "两个 App 安装完成后再配置 admission 环境与 reviewer 公钥；此区域当前折叠。",
+              text: handoffOpen ? handoffOpenNote : handoffClosedNote,
             })
           ),
           el("button", {
@@ -9744,9 +10185,7 @@
                 ? "收起环境与评审交接"
                 : "展开环境与评审交接";
               if (note) {
-                note.textContent = nextOpen
-                  ? "两个 App 已安装；继续配置 admission 环境与 reviewer 公钥。"
-                  : "两个 App 安装完成后再配置 admission 环境与 reviewer 公钥；此区域当前折叠。";
+                note.textContent = nextOpen ? handoffOpenNote : handoffClosedNote;
               }
             },
           })
@@ -9816,6 +10255,44 @@
     );
   }
 
+  function setupTaskFocusTargetId(nextStep) {
+    const taskId = String(nextStep?.task_id || "");
+    if (taskId === "apps") return "identity-app-adjudicator";
+    if (taskId === "environment") return "identity-environment";
+    if (taskId.startsWith("reviewer_")) return "identity-reviewers";
+    return "";
+  }
+
+  function setupTaskFocusLabel(taskId) {
+    if (taskId === "apps") return "去处理 App 身份";
+    if (taskId === "environment") return "去同步 admission 环境";
+    if (String(taskId).startsWith("reviewer_")) return "去配置 reviewer";
+    return "去处理此项";
+  }
+
+  function focusSetupTarget(targetId) {
+    const target = window.document.getElementById(targetId);
+    if (!target) return;
+    const handoff = window.document.getElementById("identity-handoff-group");
+    if (handoff && handoff.hidden && handoff.contains(target)) {
+      const toggle = window.document.getElementById("identity-handoff-toggle");
+      if (toggle) toggle.click();
+      else handoff.hidden = false;
+    }
+    if (typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    const focusable =
+      target.querySelector("button:not([disabled]), input, select, textarea, [tabindex]") ||
+      target;
+    if (focusable && typeof focusable.focus === "function") {
+      if (focusable === target && !target.hasAttribute("tabindex")) {
+        target.setAttribute("tabindex", "-1");
+      }
+      focusable.focus({ preventScroll: true });
+    }
+  }
+
   function setupProgressPanel(document, progress, repoId, { hideNextAction = false } = {}) {
     const counts = progress?.counts || setupProgressFallback(document).counts;
     const total = Number(counts.total || 0);
@@ -9844,6 +10321,8 @@
     let nextAction = null;
     if (nextStep && !hideNextAction) {
       const action = nextStep.action || {};
+      const focusTarget = setupTaskFocusTargetId(nextStep);
+      const isReviewerTask = String(nextStep.task_id || "").startsWith("reviewer_");
       const nextChildren = [
         el("div", { class: "setup-next-copy" },
           el("span", { class: "eyebrow", text: nextStep.status === "blocked" ? "下一步 · 受阻" : "下一步" }),
@@ -9851,6 +10330,15 @@
           el("p", { text: nextStep.detail || nextStep.why || "" })
         )
       ];
+      const focusButton = () => {
+        const button = el("button", {
+          class: "btn btn-primary",
+          type: "button",
+          text: setupTaskFocusLabel(nextStep.task_id),
+        });
+        button.addEventListener("click", () => focusSetupTarget(focusTarget));
+        return button;
+      };
       if ((action.kind === "refresh" || action.action === "refresh") && !document.classification?.includes?.("self-hosted")) {
         nextChildren.push(
           (() => {
@@ -9868,6 +10356,28 @@
           })()
         );
       } else if (action.kind === "docs" && action.docs) {
+        if (focusTarget) {
+          if (isReviewerTask) {
+            const autoButton = el("button", {
+              class: "btn btn-primary",
+              type: "button",
+              text: "一键生成 reviewer 三席配置（推荐）",
+            });
+            autoButton.addEventListener("click", (event) =>
+              autoConfigureReviewers(repoId, event.currentTarget)
+            );
+            nextChildren.push(autoButton);
+            const focusLink = el("button", {
+              class: "btn btn-ghost btn-small",
+              type: "button",
+              text: "去填写 reviewer 表单",
+            });
+            focusLink.addEventListener("click", () => focusSetupTarget(focusTarget));
+            nextChildren.push(focusLink);
+          } else {
+            nextChildren.push(focusButton());
+          }
+        }
         nextChildren.push(
           el("a", {
             class: "btn btn-ghost btn-small",
@@ -9896,10 +10406,30 @@
             return button;
           })()
         );
+      } else if (action.kind === "root_policy") {
+        const rootButton = el("button", {
+          class: "btn btn-primary",
+          type: "button",
+          text: action.label || "查看 root 签名交接",
+        });
+        rootButton.addEventListener("click", () => openRootPolicyDrawer(document, repoId));
+        nextChildren.push(rootButton);
+      } else if (action.kind === "apply_settings") {
+        const applyButton = el("button", {
+          class: "btn btn-primary",
+          type: "button",
+          text: action.label || "一键应用 GitHub 规则集（推荐）",
+        });
+        applyButton.addEventListener("click", (event) =>
+          applySettingsAction(repoId, event.currentTarget, action.label)
+        );
+        nextChildren.push(applyButton);
       } else if (action.kind === "automation_pending") {
         nextChildren.push(
           el("p", { class: "muted small setup-next-note", text: action.note || "此步骤等待工具侧自动执行，无需你手工操作。" })
         );
+      } else if (focusTarget) {
+        nextChildren.push(focusButton());
       }
       if (
         nextStep &&

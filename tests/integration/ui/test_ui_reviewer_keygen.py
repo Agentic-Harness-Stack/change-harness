@@ -715,14 +715,29 @@ class ReviewerKeygenUnitTests(unittest.TestCase):
         self.assertEqual(derived.stdout, first.public_key)
 
     def test_missing_openssl_fails_closed_with_chinese_error(self) -> None:
-        with self.assertRaises(reviewer_keys_module.ReviewerKeyError) as caught:
-            reviewer_keys_module.generate_ecdsa_p256_keypair(
-                openssl="ch-no-such-openssl-executable"
-            )
+        with mock.patch.object(
+            reviewer_keys_module,
+            "_generate_ecdsa_p256_keypair_with_cryptography",
+            return_value=None,
+        ):
+            with self.assertRaises(reviewer_keys_module.ReviewerKeyError) as caught:
+                reviewer_keys_module.generate_ecdsa_p256_keypair(
+                    openssl="ch-no-such-openssl-executable"
+                )
         error = caught.exception
         self.assertEqual(error.code, "ui.reviewer.keygen_unavailable")
         self.assertIn("无法生成本机 reviewer 密钥", error.message)
         self.assertIn("OpenSSL", error.message)
+
+    def test_missing_openssl_uses_cryptography_fallback(self) -> None:
+        if reviewer_keys_module._generate_ecdsa_p256_keypair_with_cryptography() is None:
+            self.skipTest("cryptography is not installed")
+        pair = reviewer_keys_module.generate_ecdsa_p256_keypair(
+            openssl="ch-no-such-openssl-executable"
+        )
+        self.assertIn("BEGIN PUBLIC KEY", pair.public_key)
+        self.assertIn("PRIVATE KEY", pair.private_key)
+        self.assertNotEqual(pair.public_key, pair.private_key)
 
 
 class ReviewerKeygenUiAssetContractTests(unittest.TestCase):

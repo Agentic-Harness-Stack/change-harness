@@ -15,6 +15,7 @@ import hmac
 import json
 import os
 import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -48,7 +49,7 @@ from ..hosts.environment_sync import (
     preview_environment_sync,
 )
 from ..hosts.gerrit_identity import GerritIdentityProvisioner
-from ..hosts.github_admin import GhCliGitHubAdminTransport
+from ..hosts.github_admin_api import GitHubApiAdminTransport
 from ..hosts.github_identity import (
     GitHubIdentityProvisioner,
     InstallationInspector,
@@ -605,7 +606,7 @@ class LocalIdentityService:
         self._environment_admin: EnvironmentAdminTransport = (
             environment_admin_transport
             if environment_admin_transport is not None
-            else GhCliGitHubAdminTransport()
+            else GitHubApiAdminTransport()
         )
         self._environment_signing_references: (
             dict[str, SecretReference | None] | None
@@ -760,6 +761,151 @@ class LocalIdentityService:
                     if isinstance(resolved, str) and resolved:
                         return resolved
         return ""
+
+    def recover_committed_apps(self, entry: Any, *, commit: str = "HEAD") -> dict[str, Any]:
+        """Restore committed organization-owned App registrations and adopt them.
+
+        This is the recovery path for a console user who accidentally created
+        Apps under a personal account.  It restores ``root/apps.yaml`` from the
+        committed repository state, clears the personal-App records, and marks
+        the committed, already-installed organization Apps as adopted for this
+        repository.  It never receives or reads App private keys; deployment
+        secret values remain in the existing admission environment.
+        """
+
+        if host_for_entry(entry) != "github":
+            raise IdentityProvisioningError(
+                "ui.identity.recover_unsupported",
+                "recovering committed App registrations is only available for GitHub",
+            )
+        repo_id = str(getattr(entry, "repo_id", "") or "")
+        full_name = str(getattr(entry, "full_name", "") or "")
+        root = Path(getattr(entry, "path", "") or "")
+        if not repo_id or not full_name or "/" not in full_name or not root:
+            raise IdentityProvisioningError(
+                "ui.identity.recover_invalid_repo",
+                "repository identity is incomplete",
+            )
+        if not isinstance(commit, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", commit):
+            raise IdentityProvisioningError(
+                "ui.identity.recover_invalid_commit", "invalid commit reference"
+            )
+        try:
+            completed = subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "core.fsmonitor=false",
+                    "-C",
+                    str(root),
+                    "show",
+                    f"{commit}:root/apps.yaml",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            raise IdentityProvisioningError(
+                "ui.identity.recover_failed",
+                "could not read committed root/apps.yaml",
+            ) from None
+        if completed.returncode != 0 or not (completed.stdout or "").strip():
+            raise IdentityProvisioningError(
+                "ui.identity.recover_failed",
+                "committed root/apps.yaml is unavailable",
+            )
+        content = completed.stdout
+        entries: list[dict[str, Any]] = []
+        current = None
+        for raw in content.splitlines():
+            line = raw.strip()
+            if line.startswith("- slug:"):
+                if current is not None:
+                    entries.append(current)
+                current = {"slug": line.split(":", 1)[1].strip().strip("\"'")}
+                continue
+            if current is None or ":" not in line:
+                continue
+            key, _, value = line.partition(":")
+            key = key.strip()
+            value = value.strip().strip("\"'")
+            if key in {"app_id", "installation_id"} and value.isdigit():
+                current[key] = int(value)
+            elif key in {"role", "client_id", "key_rotated_at"}:
+                current[key] = value
+        if current is not None:
+            entries.append(current)
+        by_role = {str(item.get("role")): item for item in entries if item.get("role")}
+        for role in ROLES:
+            item = by_role.get(role)
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("app_id"), int)
+                or item["app_id"] <= 0
+                or not isinstance(item.get("installation_id"), int)
+                or item["installation_id"] <= 0
+                or not str(item.get("slug") or "").strip()
+            ):
+                raise IdentityProvisioningError(
+                    "ui.identity.recover_invalid",
+                    f"committed root/apps.yaml has no valid installed {role} App registration",
+                )
+        apps_path = root / "root" / "apps.yaml"
+        try:
+            if apps_path.is_symlink():
+                raise OSError("symlink")
+            apps_path.parent.mkdir(parents=True, exist_ok=True)
+            apps_path.write_bytes(content.encode("utf-8"))
+        except OSError:
+            raise IdentityProvisioningError(
+                "ui.identity.recover_failed",
+                "could not restore root/apps.yaml",
+            ) from None
+        repo_owner = full_name.split("/", 1)[0]
+        records: dict[str, Any] = {}
+        with self._lock:
+            for role in ROLES:
+                item = by_role[role]
+                result = IdentityResult(
+                    role=role,
+                    host="github",
+                    status="installed",
+                    metadata={
+                        "identity_kind": "github_app_manifest",
+                        "app_id": str(item["app_id"]),
+                        "app_slug": str(item["slug"]),
+                        "app_owner": repo_owner,
+                        "owner_kind": "organization",
+                        "repository": full_name,
+                        "role": role,
+                        "adopted_from": f"git:{commit}:root/apps.yaml",
+                        "install_requires_human": False,
+                    },
+                    secret_refs={},
+                    permissions=role_profile(role).required,
+                    installation_id=str(item["installation_id"]),
+                    callback_url=self.callback_uri,
+                    blockers=(),
+                )
+                records[role] = {
+                    "result": result.to_dict(),
+                    "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "apps_recorded": True,
+                    "apps_error": None,
+                }
+            self._save_state(repo_id, records)
+        return {
+            "ok": True,
+            "repo_id": repo_id,
+            "restored": True,
+            "source": f"git:{commit}:root/apps.yaml",
+            "roles": list(ROLES),
+            "apps_path": "root/apps.yaml",
+        }
 
     def records_for(self, entry: Any) -> dict[str, Any]:
         """Return persisted non-secret records plus live callback availability."""
@@ -1548,12 +1694,31 @@ class LocalIdentityService:
             document["error_code"] = exc.code
             document["blockers"] = [exc.message]
             return document
+        remote_secret_names: frozenset[str] = frozenset()
+        try:
+            auth = self._environment_admin.auth_status(target.repository)
+            if auth.authenticated and auth.repository:
+                remote_secret_names = frozenset(
+                    self._environment_admin.list_secret_names(
+                        target.repository, target.environment
+                    )
+                )
+        except Exception:  # noqa: BLE001 - local status remains usable offline
+            remote_secret_names = frozenset()
         available = [entry_item.name for entry_item in entries if entry_item.available]
         missing = [
-            entry_item.name for entry_item in entries if not entry_item.available
+            entry_item.name
+            for entry_item in entries
+            if not entry_item.available and entry_item.name not in remote_secret_names
         ]
-        required_missing = list(missing_required_secret_names(entries))
-        blockers = environment_sync_blockers(entries)
+        required_missing = [
+            name
+            for name in missing_required_secret_names(entries)
+            if name not in remote_secret_names
+        ]
+        blockers = environment_sync_blockers(
+            entries, remote_secret_names=remote_secret_names
+        )
         variable_names = [item.name for item in variables]
         state = "missing_secrets" if required_missing else "ready"
         if not required_missing and isinstance(record, Mapping):

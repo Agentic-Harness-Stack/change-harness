@@ -168,6 +168,32 @@ class UiSetupActionTests(unittest.TestCase):
         self.assertTrue((self.root / "SETUP.md").is_file())
         self.assertNotIn(preview["preview_token"], json.dumps(document))
 
+    def test_r3_shadow_setup_plan_writes_r3_profile_and_config(self) -> None:
+        overrides = {
+            "target_risk": "R3",
+            "mode": "shadow",
+            "profile": "acme-r3",
+        }
+        status, preview = self.preview(**overrides)
+        self.assertEqual(status, 200, preview)
+        self.assertIn("profiles/r3.json", preview["would_write"])
+        self.assertIn("SETUP.md", preview["would_write"])
+        status, document = self.request(
+            {
+                "preview": False,
+                "plan": plan(**overrides),
+                "preview_token": preview["preview_token"],
+            }
+        )
+        self.assertEqual(status, 200, document)
+        self.assertTrue(document["writes_repository"])
+        self.assertTrue((self.root / "profiles" / "r3.json").is_file())
+        self.assertFalse((self.root / "profiles" / "r2.json").exists())
+        config = (self.root / "change-harness.candidate.yaml").read_text(encoding="utf-8")
+        self.assertIn("mode: shadow", config)
+        self.assertIn("autonomy: R3", config)
+        self.assertIn("profile: profiles/r3.json", config)
+
     def test_secret_material_is_rejected(self) -> None:
         status, error = self.request(
             {"preview": True, "plan": plan(private_key="do-not-store-me")}

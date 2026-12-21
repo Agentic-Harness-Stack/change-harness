@@ -176,6 +176,47 @@ def _normalise_fingerprint(value: Any) -> str | None:
     return ":".join(hexdigits[index:index + 2] for index in range(0, 64, 2))
 
 
+def _verify_lightweight_bundle_internal(
+    policy_path: Path, bundle: Path, public_key: Path, payload: bytes
+) -> tuple[str, str] | None:
+    """Verify a Sigstore v0.3 messageSignature bundle without the cosign binary."""
+
+    try:
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
+    except ImportError:
+        return None
+    try:
+        envelope = json.loads(bundle.read_text(encoding="utf-8"))
+        media = envelope.get("mediaType")
+        if not isinstance(media, str) or not media.startswith("application/vnd.dev.sigstore.bundle"):
+            return None
+        message = envelope.get("messageSignature")
+        if not isinstance(message, dict):
+            return None
+        signature_text = message.get("signature") or message.get("base64Signature")
+        if not isinstance(signature_text, str) or not signature_text.strip():
+            return ("fail", "root signature bundle carries no usable signature")
+        signature = base64.b64decode(signature_text.strip(), validate=True)
+        digest_entry = message.get("messageDigest")
+        if isinstance(digest_entry, dict) and isinstance(digest_entry.get("digest"), str):
+            declared = base64.b64decode(digest_entry["digest"], validate=True)
+            if declared != hashlib.sha256(payload).digest():
+                return ("fail", "root policy digest does not match the signature bundle")
+        key = serialization.load_pem_public_key(public_key.read_bytes())
+        if isinstance(key, ec.EllipticCurvePublicKey):
+            key.verify(signature, payload, ec.ECDSA(hashes.SHA256()))
+        elif isinstance(key, ed25519.Ed25519PublicKey):
+            key.verify(signature, payload)
+        elif isinstance(key, rsa.RSAPublicKey):
+            key.verify(signature, payload, padding.PKCS1v15(), hashes.SHA256())
+        else:
+            return ("fail", "root public key type is not supported")
+    except Exception:  # noqa: BLE001 - map every verification failure to one refusal
+        return ("fail", "root signature verification failed")
+    return ("pass", "lightweight root signature verified and fingerprint matches")
+
+
 def _lightweight_root_check(
     root: Path, policy_path: Path, policy: Mapping[str, Any], public_key: Path
 ) -> dict[str, Any]:
@@ -216,6 +257,18 @@ def _lightweight_root_check(
             check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
+        fallback = _verify_lightweight_bundle_internal(policy_path, bundle, public_key, policy_path.read_bytes())
+        if fallback is not None:
+            status, detail = fallback
+            if status == "pass":
+                return _check(
+                    "root",
+                    "pass",
+                    "local",
+                    detail,
+                    fingerprint=actual,
+                )
+            return _check("root", "fail", "local", detail)
         return _check("root", "skip", "local", f"root signature check unavailable: {exc.__class__.__name__}")
     if completed.returncode != 0:
         return _check("root", "fail", "local", "root signature verification failed")
@@ -360,18 +413,13 @@ def _token(token: str | None, token_env: str) -> str | None:
     if value:
         return value
     try:
-        completed = subprocess.run(
-            ["gh", "auth", "token"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if completed.returncode == 0:
-        candidate = completed.stdout.strip()
-        return candidate or None
+        from ..hosts.github_admin_api import resolve_local_github_token
+    except ImportError:
+        resolve_local_github_token = None
+    if resolve_local_github_token is not None:
+        candidate = resolve_local_github_token()
+        if candidate:
+            return candidate
     return None
 
 

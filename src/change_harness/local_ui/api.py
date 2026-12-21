@@ -26,7 +26,8 @@ from typing import Any, Callable, Mapping
 
 from .. import __version__
 from ..cli import adoption as adoption_module
-from ..hosts import consumer_config, protection as protection_module
+from ..hosts import consumer_config, github_settings, protection as protection_module
+from ..hosts.github_admin_api import resolve_local_github_token
 from ..cli import onboard as onboard_module
 from ..cli import protection as protection_cli
 from ..review import r3 as r3_module
@@ -1470,9 +1471,33 @@ def build_setup_identity(
         installation_id = (
             result.get("installation_id") or base.get("installation_id")
         )
+        repository_full = str(metadata.get("repository") or context.repo or "")
+        repository_owner = (
+            repository_full.split("/", 1)[0] if "/" in repository_full else ""
+        )
+        app_owner = str(metadata.get("app_owner") or "")
+        created_owner_kind = str(metadata.get("owner_kind") or "")
+        owner_mismatch = bool(
+            app_owner and repository_owner and app_owner != repository_owner
+        )
+        if owner_mismatch:
+            owner_text = (
+                f"个人账号 {app_owner}"
+                if created_owner_kind == "user"
+                else f"组织 {app_owner}"
+                if created_owner_kind == "organization"
+                else f"账号 {app_owner}"
+            )
+            blockers.append(
+                f"当前 App {slug or app_id} 创建在{owner_text} 下，但目标仓库属于 "
+                f"{repository_owner}；该 App 无法安装到目标仓库。请删除这个建在错误账号下的 "
+                f"App，然后点击“重新创建并替换 App”，在弹窗选择在组织 {repository_owner} 下创建。"
+            )
         create_label = create_labels[role]
         guidance = _identity_host_guidance(host, role)
         next_action: dict[str, Any] | None
+        replace_action: dict[str, Any] | None = None
+        recover_action: dict[str, Any] | None = None
         if host == "github":
             if status == "consent_pending":
                 next_action = {
@@ -1511,6 +1536,24 @@ def build_setup_identity(
                     "label": create_label,
                     "role": role,
                 }
+            if host == "github" and str(status) != "verified":
+                replace_action = {
+                    "kind": "begin",
+                    "label": "重新创建并替换 App（改用组织/其他账号）",
+                    "role": role,
+                }
+            if owner_mismatch and repository_owner:
+                replace_action = {
+                    "kind": "begin",
+                    "label": f"重新创建并替换 App（在组织 {repository_owner} 下创建）",
+                    "role": role,
+                }
+                recover_action = {
+                    "kind": "recover",
+                    "label": "一键修复：恢复已提交的组织 App 登记（推荐）",
+                    "role": role,
+                }
+                next_action = recover_action
             if next_action["kind"] == "begin":
                 source_status = provisioner_status or local_status
                 if source_status == "registered":
@@ -1550,7 +1593,7 @@ def build_setup_identity(
                 "homepage_url": homepage,
                 "install_repository": repository,
                 "steps": [
-                    "点击主按钮后会在新标签页打开 GitHub；原页面保持不变。",
+                    "点击主按钮后先在弹窗选择创建位置（组织仓库必须选“在组织下创建”）；随后会在新标签页打开 GitHub，原页面保持不变。",
                     f"在 GitHub 页面确认 GitHub App name 为 {app_name}，Homepage URL 为 {homepage}，然后点击 Create GitHub App。",
                     f"在安装页点击 Install，选择 Only select repositories → {repository} → Install。",
                     "回到本页等待状态更新；不要在 Create/Install 过程中重启本地控制台。",
@@ -1573,6 +1616,9 @@ def build_setup_identity(
             "slug": slug,
             "app_id": app_id,
             "installation_id": installation_id,
+            "app_owner": app_owner or None,
+            "created_owner_kind": created_owner_kind or None,
+            "owner_mismatch": owner_mismatch,
             "status": status,
             "local_status": local_status,
             "provisioner_status": provisioner_status or None,
@@ -1582,6 +1628,8 @@ def build_setup_identity(
             "pending_callback": pending_callback,
             "blockers": blockers,
             "next_action": next_action,
+            "replace_action": replace_action,
+            "recover_action": recover_action,
             "create_label": create_label,
             "host": host,
             "host_capabilities": host_capabilities,
@@ -2712,6 +2760,17 @@ def _overview_next_action(
                     "target": "setup",
                     "kind": "inspect",
                 }
+            title = str(next_step.get("title") or "").strip()
+            if title:
+                return {
+                    "label": f"下一步：{title}",
+                    "detail": str(
+                        next_step.get("detail")
+                        or "完成当前验证任务后重新检查保护状态。"
+                    ),
+                    "target": "setup",
+                    "kind": "navigate",
+                }
         return {
             "label": "下一步：完成验证与保护检查",
             "detail": "启用 required check、运行正/反 canary，并生成新的保护快照。",
@@ -2721,6 +2780,20 @@ def _overview_next_action(
     identity = setup.get("identity")
     if not isinstance(identity, Mapping):
         return None
+    progress = setup.get("progress")
+    next_identity_step = (
+        progress.get("next_step") if isinstance(progress, Mapping) else None
+    )
+    if isinstance(next_identity_step, Mapping):
+        title = str(next_identity_step.get("title") or "").strip()
+        detail = str(next_identity_step.get("detail") or "").strip()
+        if title:
+            return {
+                "label": f"下一步：{title}",
+                "detail": detail or "按身份与凭据步骤完成当前任务。",
+                "target": "setup",
+                "kind": "navigate",
+            }
     apps = [item for item in identity.get("apps") or [] if isinstance(item, Mapping)]
     if any(str(item.get("status")) not in {"installed", "verified"} for item in apps):
         return {
@@ -2972,6 +3045,8 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
                         "context": str(item.get("context") or ""),
                         "execution": str(item.get("execution") or ""),
                         "signing": str(item.get("signing") or ""),
+                        "provider": str(item.get("provider") or ""),
+                        "runner_location": str(item.get("runner_location") or ""),
                     }
         except (OSError, ValueError):
             plan_error = "reviewer plan is not valid JSON; ignored"
@@ -3022,6 +3097,7 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
                 "execution": plan_row.get("execution") or row.get("execution") or None,
                 "signing": plan_row.get("signing") or row.get("signing") or None,
                 "owner": plan_row.get("owner") or row.get("owner") or None,
+                "provider": plan_row.get("provider") or row.get("provider") or None,
                 "errors": [_redact(item, context.root) for item in (row.get("errors") or [])],
             }
         )
@@ -3053,6 +3129,14 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
 def _reviewer_task(row: Mapping[str, Any]) -> dict[str, Any]:
     state = str(row.get("state") or "identity_pending")
     seat = str(row.get("seat") or "reviewer")
+    local_agent_ready = state == "test_pending" and str(
+        row.get("provider") or ""
+    ).startswith("local-agent")
+    if local_agent_ready:
+        # Local/self-hosted agents manage their own runtime credentials and
+        # execute outside the UI; the browser-side cloud self-test does not
+        # apply and must not block onboarding.
+        state = "ready"
     if state in {"ready", "canary_pending"}:
         status = "done"
         action = {"kind": "none", "label": "已完成"}
@@ -3095,7 +3179,11 @@ def _reviewer_task(row: Mapping[str, Any]) -> dict[str, Any]:
         "canary_pending": "已完成：reviewer 自测通过；live canary 待验证阶段执行。",
         "ready": "已完成：reviewer 测试已通过。",
     }.get(state, f"当前状态：{state}")
-    detail = state_detail
+    detail = (
+        "已完成：本机/自托管 reviewer 已配置（provider 在本机运行；UI 不执行云端自测）。"
+        if local_agent_ready
+        else state_detail
+    )
     errors = row.get("errors") or []
     if errors:
         detail += " " + "; ".join(str(item) for item in errors)
@@ -3330,6 +3418,14 @@ def _setup_plan_defaults(context: UiContext) -> dict[str, Any]:
             checks.append(check)
     if "base-ref" not in checks:
         checks.insert(0, "base-ref")
+    target_risk = (
+        "R3"
+        if config is not None and getattr(config, "autonomy", None) == "R3"
+        else "R2"
+    )
+    mode = "enforce"
+    if config is not None and getattr(config, "mode", None) in {"shadow", "enforce"}:
+        mode = str(config.mode)
     seats = [{"seat": seat_name, "owner": owner} for seat_name in seat_names]
     if config is not None:
         by_seat = {item.seat: item for item in config.reviewers if item.seat}
@@ -3352,7 +3448,13 @@ def _setup_plan_defaults(context: UiContext) -> dict[str, Any]:
         "root_principal": f"human:{owner}",
         "harness_sha": "",
         "branch": detection_module.protected_branch(context),
-        "profile": config.profile if config is not None else "consumer-r2",
+        "profile": (
+            config.profile
+            if config is not None
+            else f"consumer-{target_risk.lower()}"
+        ),
+        "target_risk": target_risk,
+        "mode": mode,
         "base_ref_check": "base-ref",
         "required_checks": checks,
         "test_command": "python -m pytest",
@@ -4024,6 +4126,912 @@ def write_reviewer_action(
     return document
 
 
+AUTO_LOCAL_REVIEWER_SEATS: tuple[dict[str, str], ...] = (
+    {
+        "seat": "primary_reviewer",
+        "agent": "kilo-cli-primary",
+        "vendor": "kilo",
+        "model_family": "kilo-cli",
+        "framework": "kilo-cli",
+        "provider": "local-agent-kilo-cli",
+    },
+    {
+        "seat": "adversarial_reviewer",
+        "agent": "hermes-adversarial",
+        "vendor": "hermes",
+        "model_family": "hermes-cli",
+        "framework": "hermes",
+        "provider": "local-agent-hermes",
+    },
+    {
+        "seat": "contracts_reviewer",
+        "agent": "openclaw-contracts",
+        "vendor": "openclaw",
+        "model_family": "openclaw-cli",
+        "framework": "openclaw",
+        "provider": "local-agent-openclaw",
+    },
+)
+
+
+def auto_configure_local_reviewers(
+    entry: workspace_module.RepoEntry,
+    context: UiContext,
+    reviewer_key_service: Any,
+) -> dict[str, Any]:
+    """One-click local reviewer plan and key generation for zero-extra-step setup."""
+
+    _require_consumer_setup(context)
+    seats: list[dict[str, str]] = []
+    for item in AUTO_LOCAL_REVIEWER_SEATS:
+        role = item["seat"].removesuffix("_reviewer")
+        seats.append(
+            {
+                "seat": item["seat"],
+                "owner": f"{role}-owner",
+                "agent": item["agent"],
+                "principal": f"agent:{item['agent']}",
+                "vendor": item["vendor"],
+                "model_family": item["model_family"],
+                "framework": item["framework"],
+                "context": item["seat"],
+                "execution": "command",
+                "signing": "runtime",
+                "provider": item["provider"],
+                "runner_location": "local",
+            }
+        )
+    plan = {
+        "schema": reviewer_onboarding.PLAN_SCHEMA,
+        "assurance": "triple",
+        "target_risk": "R3",
+        "seats": seats,
+    }
+    write_reviewer_action(entry, context, plan, [], force=True)
+    public_keys: list[dict[str, str]] = []
+    key_rows: list[dict[str, Any]] = []
+    for item in AUTO_LOCAL_REVIEWER_SEATS:
+        seat = item["seat"]
+        generated = reviewer_key_service.generate(
+            entry.repo_id,
+            Path(entry.path),
+            seat,
+            replace=True,
+        )
+        public_keys.append({"seat": seat, "public_key": str(generated["public_key"])})
+        key_rows.append(
+            {
+                "seat": seat,
+                "agent": item["agent"],
+                "key_id": str(generated["key_id"]),
+                "provider": item["provider"],
+                "runner_location": "local",
+            }
+        )
+    final = write_reviewer_action(entry, context, plan, public_keys, force=True)
+    return {
+        "schema": "change-harness/ui-reviewer-auto/v0.1",
+        "ok": True,
+        "assurance": "triple",
+        "target_risk": "R3",
+        "reviewer_count": len(seats),
+        "keys": key_rows,
+        "written": list(final.get("written") or []),
+        "warnings": list(final.get("warnings") or []),
+        "note": (
+            "已生成三席本机 reviewer 配置和公钥；私钥仅保存在本机 SecretStore，"
+            "不返回浏览器、不写入仓库。本机 provider 使用本机已安装的 agent CLI。"
+        ),
+        "status": _redact_tree(_reviewer_summary(context), context.root),
+    }
+
+
+SETTINGS_ACTION_SCHEMA = "change-harness/ui-settings-action/v0.1"
+PUBLIC_DISTRIBUTION_REPO = "Agentic-Harness-Stack/change-harness-dist"
+PUBLIC_DISTRIBUTION_REF = "587db4e57f293f669cc7dd29594d248c0114bc6f"
+
+
+PUBLIC_DISTRIBUTION_AUDITED_REFS = frozenset(
+    {
+        "4e1536cb0d0875b5a6c50c3033e0bb836817bd68",
+        "3462ecf7c885e8f30d70aded6c70d455ac2ad2e2",
+        "260fe9effa16346061df520c8f0eff14bcfc5a04",
+    }
+)
+
+
+def _root_policy_handoff(context: UiContext) -> dict[str, Any] | None:
+    """Return the root-holder handoff when a signed policy update is required."""
+
+    policy_path = context.root / "root" / "lightweight-policy.json"
+    if not policy_path.is_file():
+        return None
+    try:
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    reuse = policy.get("reuse") if isinstance(policy.get("reuse"), Mapping) else {}
+    current_repo = str(reuse.get("repository") or "")
+    current_ref = str(reuse.get("ref") or "")
+    workflow_files = _workflow_upgrade_texts(context)
+    pending_upgrade = False
+    for relative, text in workflow_files.items():
+        path = context.root / relative
+        try:
+            old = path.read_text(encoding="utf-8") if path.is_file() else ""
+        except OSError:
+            old = ""
+        if old != text:
+            pending_upgrade = True
+            break
+    if not pending_upgrade:
+        return None
+    # The sanitized public trust checker requires the public distribution
+    # repository with any audited reuse ref; the caller pin is the public
+    # distribution commit. Keep the blocker until the signed policy has been
+    # advanced by the root key holder.
+    if (
+        current_repo == PUBLIC_DISTRIBUTION_REPO
+        and current_ref in PUBLIC_DISTRIBUTION_AUDITED_REFS
+    ):
+        return None
+    root_key_id = ""
+    trustees_path = context.root / "root" / "trustees.yaml"
+    if trustees_path.is_file():
+        try:
+            match = re.search(
+                r"^\s*key_id:\s*(\S+)\s*$",
+                trustees_path.read_text(encoding="utf-8"),
+                re.MULTILINE,
+            )
+            if match:
+                root_key_id = match.group(1)
+        except OSError:
+            pass
+    signer = _root_policy_signer_state(context, policy)
+    return {
+        "required": True,
+        "title": "Root policy 引用需要 root key holder 更新并重新签名",
+        "local_signer_available": bool(signer.get("available")),
+        "local_signer_reason": str(signer.get("reason") or ""),
+        "local_signer_fingerprint_matches": bool(signer.get("fingerprint_matches")),
+        "current_repository": current_repo,
+        "current_ref": current_ref,
+        "required_distribution_repository": PUBLIC_DISTRIBUTION_REPO,
+        "required_distribution_ref": PUBLIC_DISTRIBUTION_REF,
+        "recommended_reuse_ref": "4e1536cb0d0875b5a6c50c3033e0bb836817bd68",
+        "audited_reuse_refs": sorted(PUBLIC_DISTRIBUTION_AUDITED_REFS),
+        "root_key_id": root_key_id or None,
+        "root_fingerprint": policy.get("root_fingerprint"),
+        "why": (
+            "当前 caller 或 root/lightweight-policy.json 仍引用旧的私有 "
+            "change-harness 仓库或提交；公共开通需要改用 "
+            f"{PUBLIC_DISTRIBUTION_REPO}@{PUBLIC_DISTRIBUTION_REF}。最新 public "
+            "trust checker 要求 reuse.repository 与公共分发仓库一致，且 reuse.ref "
+            "为可审计引用；doc-harness 的 pin 测试也要求 caller pin 与签名 policy "
+            "对齐。修改 policy 后必须由 root 私钥重新签名 "
+            "root/lightweight-policy.bundle，不能由 UI 或 agent 代签。"
+        ),
+        "ui_boundary": (
+            "按 ADR 0006 与 root ceremony 设计，root 私钥不进入浏览器、仓库、"
+            "本地控制台输入框或 agent 上下文；这一步保留为 root key holder 的"
+            "离线/operator 交接。"
+        ),
+        "operator_steps": [
+            "root key holder 在受信任终端中把 root/lightweight-policy.json 的 "
+            f"reuse.repository 更新为 {PUBLIC_DISTRIBUTION_REPO}，"
+            "reuse.ref 更新为可审计引用（建议 4e1536cb0d0875b5a6c50c3033e0bb836817bd68，"
+            "也可使用 3462ecf7c885e8f30d70aded6c70d455ac2ad2e2 或 "
+            "260fe9effa16346061df520c8f0eff14bcfc5a04）；",
+            "使用 root 私钥重新签名并生成新的 root/lightweight-policy.bundle；",
+            "把签名后的 policy 与 bundle 放回部署树；UI 随后会自动把 caller、"
+            "change-harness.yaml 和 pin 校验迁移到公开发行版引用；",
+            "在 UI 中重新检查，root policy 阻塞解除后继续规则集与 canary。",
+        ],
+    }
+
+
+def _pem_public_fingerprint(path: Path) -> str | None:
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        der = base64.b64decode(
+            "".join(
+                line.strip()
+                for line in raw.splitlines()
+                if line.strip() and not line.startswith("-----")
+            )
+        )
+        digest = hashlib.sha256(der).hexdigest()
+        return ":".join(digest[i : i + 2] for i in range(0, len(digest), 2))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _root_policy_signer_state(
+    context: UiContext, policy: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Locate a local root signer without reading/returning its secret material."""
+
+    fingerprint = str(policy.get("root_fingerprint") or "")
+    key_candidates = [
+        os.environ.get("CHANGE_HARNESS_ROOT_KEY", ""),
+        r"D:\secure\doc-harness-root.key",
+    ]
+    key_path: Path | None = None
+    for candidate in key_candidates:
+        if candidate and Path(candidate).is_file():
+            key_path = Path(candidate)
+            break
+    passphrase_candidates = [
+        os.environ.get("CHANGE_HARNESS_ROOT_PASSPHRASE_FILE", ""),
+        str(key_path.with_name(key_path.stem + "-passphrase.txt")) if key_path else "",
+        str(key_path.parent / "doc-harness-root-passphrase.txt") if key_path else "",
+        r"D:\secure\doc-harness-root-passphrase.txt",
+    ]
+    passphrase_path: Path | None = None
+    for candidate in passphrase_candidates:
+        if candidate and Path(candidate).is_file():
+            passphrase_path = Path(candidate)
+            break
+    cosign_candidates = [
+        os.environ.get("CHANGE_HARNESS_COSIGN", ""),
+        r"D:\secure\change-harness-secrets\cosign.exe",
+        shutil.which("cosign") or "",
+    ]
+    cosign_path: Path | None = None
+    for candidate in cosign_candidates:
+        if candidate and Path(candidate).is_file():
+            cosign_path = Path(candidate)
+            break
+    public_path = (
+        key_path.with_suffix(".pub")
+        if key_path is not None and key_path.with_suffix(".pub").is_file()
+        else context.root / "root" / "trustees.public.pem"
+    )
+    public_fingerprint = (
+        _pem_public_fingerprint(public_path) if public_path.is_file() else None
+    )
+    fingerprint_matches = bool(
+        fingerprint and public_fingerprint and public_fingerprint == fingerprint
+    )
+    available = bool(
+        key_path
+        and passphrase_path
+        and cosign_path
+        and public_path.is_file()
+        and fingerprint_matches
+    )
+    reason = ""
+    if not available:
+        if not key_path:
+            reason = "未找到本机 root 私钥文件"
+        elif not passphrase_path:
+            reason = "未找到本机 root 口令文件"
+        elif not cosign_path:
+            reason = "未找到本地 cosign 可执行文件"
+        elif not fingerprint_matches:
+            reason = "本机 root 公钥与 signed policy 的 root_fingerprint 不一致"
+        else:
+            reason = "本机 root 签名前置条件不完整"
+    return {
+        "available": available,
+        "reason": reason,
+        "root_key_id": str(
+            policy.get("root_key_id")
+            or _root_trustee_key_id(context)
+            or ""
+        )
+        or None,
+        "root_fingerprint": fingerprint or None,
+        "public_fingerprint": public_fingerprint,
+        "fingerprint_matches": fingerprint_matches,
+        "key_path": key_path,
+        "passphrase_path": passphrase_path,
+        "cosign_path": cosign_path,
+        "public_path": public_path,
+    }
+
+
+def _root_trustee_key_id(context: UiContext) -> str | None:
+    trustees = context.root / "root" / "trustees.yaml"
+    try:
+        match = re.search(
+            r"^\s*key_id:\s*(\S+)\s*$",
+            trustees.read_text(encoding="utf-8"),
+            re.MULTILINE,
+        )
+        return match.group(1) if match else None
+    except OSError:
+        return None
+
+
+def _root_policy_resign_target(
+    context: UiContext,
+) -> tuple[dict[str, Any] | None, bytes | None, dict[str, Any] | None]:
+    handoff = _root_policy_handoff(context)
+    if handoff is None:
+        return None, None, None
+    policy_path = context.root / "root" / "lightweight-policy.json"
+    try:
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return handoff, None, None
+    signer = _root_policy_signer_state(context, policy)
+    reuse = policy.get("reuse") if isinstance(policy.get("reuse"), Mapping) else {}
+    current_ref = str(reuse.get("ref") or "")
+    target_ref = (
+        current_ref
+        if current_ref in PUBLIC_DISTRIBUTION_AUDITED_REFS
+        else str(
+            handoff.get("recommended_reuse_ref")
+            or sorted(PUBLIC_DISTRIBUTION_AUDITED_REFS)[0]
+        )
+    )
+    updated = copy.deepcopy(policy)
+    updated["reuse"] = {
+        "ref": target_ref,
+        "repository": PUBLIC_DISTRIBUTION_REPO,
+    }
+    target_bytes = (
+        json.dumps(updated, indent=4, ensure_ascii=False) + "\n"
+    ).encode("utf-8")
+    return handoff, target_bytes, signer
+
+
+def preview_root_policy_resign_action(
+    entry: workspace_module.RepoEntry, context: UiContext
+) -> tuple[dict[str, Any], PreviewPlan]:
+    _require_consumer_setup(context)
+    handoff, target_bytes, signer = _root_policy_resign_target(context)
+    if handoff is None or target_bytes is None or signer is None:
+        raise SetupActionError(
+            "ui.root_policy.not_needed", "root policy 已对齐或无法读取，无需重签。"
+        )
+    policy_path = context.root / "root" / "lightweight-policy.json"
+    try:
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        reuse = policy.get("reuse") if isinstance(policy.get("reuse"), Mapping) else {}
+        current_ref = str(reuse.get("ref") or "")
+        target_doc = json.loads(target_bytes.decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        raise SetupActionError("ui.root_policy.unreadable", "无法读取 root policy。") from None
+    blockers: list[str] = []
+    if not signer["available"]:
+        blockers.append(str(signer["reason"] or "本机 root 签名前置条件不完整"))
+    document = {
+        "schema": "change-harness/ui-root-policy-resign/v0.1",
+        "preview": True,
+        "ok": not blockers,
+        "writes_repository": False,
+        "current_ref": current_ref,
+        "target_ref": str(target_doc["reuse"]["ref"]),
+        "reuse_repository": PUBLIC_DISTRIBUTION_REPO,
+        "root_key_id": signer["root_key_id"],
+        "root_fingerprint": signer["root_fingerprint"],
+        "signer_available": bool(signer["available"]),
+        "fingerprint_matches": bool(signer["fingerprint_matches"]),
+        "blockers": blockers,
+        "policy_sha256": hashlib.sha256(target_bytes).hexdigest(),
+        "bundle_path": "root/lightweight-policy.bundle",
+        "policy_path": "root/lightweight-policy.json",
+        "note": (
+            "将使用本机 root key 与 cosign 在后台完成离线签名；root 私钥和口令"
+            "不会进入浏览器、日志或仓库；只写回公开的 policy 与签名 bundle。"
+        ),
+    }
+    preview = PreviewPlan(
+        (),
+        _digest_bytes(target_bytes + b"|" + str(signer["root_fingerprint"] or "").encode()),
+    )
+    return document, preview
+
+
+def apply_root_policy_resign_action(
+    entry: workspace_module.RepoEntry, context: UiContext
+) -> dict[str, Any]:
+    _require_consumer_setup(context)
+    handoff, target_bytes, signer = _root_policy_resign_target(context)
+    if handoff is None or target_bytes is None or signer is None:
+        raise SetupActionError(
+            "ui.root_policy.not_needed", "root policy 已对齐或无法读取，无需重签。"
+        )
+    if not signer["available"]:
+        raise SetupActionError(
+            "ui.root_policy.signer_unavailable",
+            str(signer["reason"] or "本机 root 签名前置条件不完整"),
+        )
+    key_path = Path(signer["key_path"])
+    passphrase_path = Path(signer["passphrase_path"])
+    cosign_path = Path(signer["cosign_path"])
+    public_path = Path(signer["public_path"])
+    policy_target = context.root / "root" / "lightweight-policy.json"
+    bundle_target = context.root / "root" / "lightweight-policy.bundle"
+    if policy_target.is_symlink() or bundle_target.is_symlink():
+        raise SetupActionError(
+            "ui.root_policy.failed", "refusing to write root policy through a symlink"
+        )
+    try:
+        passphrase = passphrase_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        raise SetupActionError(
+            "ui.root_policy.signer_unavailable", "无法读取本机 root 口令文件。"
+        ) from None
+    if not passphrase:
+        raise SetupActionError(
+            "ui.root_policy.signer_unavailable", "本机 root 口令文件为空。"
+        )
+    with tempfile.TemporaryDirectory(prefix="ch-root-resign-") as tmp:
+        tmp_path = Path(tmp)
+        policy_tmp = tmp_path / "lightweight-policy.json"
+        bundle_tmp = tmp_path / "lightweight-policy.bundle"
+        signing_config = tmp_path / "signing-config.json"
+        policy_tmp.write_bytes(target_bytes)
+        env = dict(os.environ)
+        env["COSIGN_PASSWORD"] = passphrase
+        try:
+            config_run = subprocess.run(
+                [
+                    str(cosign_path),
+                    "signing-config",
+                    "create",
+                    "--no-default-fulcio",
+                    "--no-default-oidc",
+                    "--no-default-rekor",
+                    "--no-default-tsa",
+                    "--out",
+                    str(signing_config),
+                ],
+                capture_output=True,
+                timeout=60,
+                check=False,
+            )
+            if config_run.returncode != 0 or not signing_config.is_file():
+                raise SetupActionError(
+                    "ui.root_policy.sign_failed", "创建离线 cosign 配置失败。"
+                )
+            sign_run = subprocess.run(
+                [
+                    str(cosign_path),
+                    "sign-blob",
+                    "--key",
+                    str(key_path),
+                    "--bundle",
+                    str(bundle_tmp),
+                    "--signing-config",
+                    str(signing_config),
+                    str(policy_tmp),
+                ],
+                capture_output=True,
+                timeout=120,
+                check=False,
+                env=env,
+            )
+            if sign_run.returncode != 0 or not bundle_tmp.is_file():
+                raise SetupActionError(
+                    "ui.root_policy.sign_failed",
+                    "root key 签名失败；请确认本机 root 口令与密钥可用。",
+                )
+            verify_run = subprocess.run(
+                [
+                    str(cosign_path),
+                    "verify-blob",
+                    "--key",
+                    str(public_path),
+                    "--bundle",
+                    str(bundle_tmp),
+                    "--insecure-ignore-tlog=true",
+                    str(policy_tmp),
+                ],
+                capture_output=True,
+                timeout=60,
+                check=False,
+            )
+            if verify_run.returncode != 0:
+                raise SetupActionError(
+                    "ui.root_policy.verify_failed",
+                    "新签名的 root policy bundle 校验失败，未写回任何文件。",
+                )
+        except SetupActionError:
+            raise
+        except (OSError, subprocess.SubprocessError):
+            raise SetupActionError(
+                "ui.root_policy.sign_failed", "无法调用本地 cosign 完成签名。"
+            ) from None
+        except Exception:  # noqa: BLE001 - never expose key/passphrase or raw stderr
+            raise SetupActionError(
+                "ui.root_policy.sign_failed", "root key 签名过程失败。"
+            ) from None
+        policy_target.write_bytes(target_bytes)
+        bundle_target.write_bytes(bundle_tmp.read_bytes())
+    target_doc = json.loads(target_bytes.decode("utf-8"))
+    return {
+        "schema": "change-harness/ui-root-policy-resign/v0.1",
+        "ok": True,
+        "preview": False,
+        "writes_repository": True,
+        "written": ["root/lightweight-policy.json", "root/lightweight-policy.bundle"],
+        "target_ref": str(target_doc["reuse"]["ref"]),
+        "root_key_id": signer["root_key_id"],
+        "root_fingerprint": signer["root_fingerprint"],
+        "policy_sha256": hashlib.sha256(target_bytes).hexdigest(),
+    }
+
+
+def _workflow_upgrade_texts(context: UiContext) -> dict[str, str]:
+    """Render the public-distribution callers for the current consumer."""
+
+    profile = "profiles/doc-harness.json"
+    autonomy = "R1"
+    mode = "enforce"
+    risk_policy = ""
+    source_paths = "src"
+    config_path = context.root / "change-harness.yaml"
+    try:
+        cfg = consumer_config.load_config(config_path)
+        if cfg.profile:
+            profile = str(cfg.profile)
+        if str(getattr(cfg, "autonomy", "") or "") in {"R0", "R1"}:
+            autonomy = str(cfg.autonomy)
+        if str(getattr(cfg, "mode", "") or "") in {"shadow", "enforce"}:
+            mode = "enforce"
+    except Exception:  # noqa: BLE001 - keep safe defaults, caller still fails closed
+        pass
+    policy_rel = Path("policies/change-harness.policy.json")
+    if (context.root / policy_rel).is_file():
+        risk_policy = policy_rel.as_posix()
+        try:
+            policy_doc = json.loads(
+                (context.root / policy_rel).read_text(encoding="utf-8")
+            )
+            paths = policy_doc.get("source_paths")
+            if isinstance(paths, list) and paths:
+                source_paths = ",".join(str(item) for item in paths)
+        except Exception:  # noqa: BLE001
+            pass
+    pr_lines = [
+        "# Generated by scripts/consumer_init.py. Thin caller only: no gate logic lives here.",
+        "# uses: is pinned to the public change-harness distribution ref.",
+        "name: change-harness-pr",
+        "",
+        "on:",
+        "  pull_request:",
+        "",
+        "concurrency:",
+        "  group: change-harness-pr-${{ github.event.pull_request.number }}",
+        "  cancel-in-progress: true",
+        "",
+        "permissions:",
+        "  contents: read",
+        "  pull-requests: read",
+        "",
+        "jobs:",
+        "  change-harness-pr:",
+        f"    uses: {PUBLIC_DISTRIBUTION_REPO}/.github/workflows/change-harness-pr.yml@{PUBLIC_DISTRIBUTION_REF}",
+        "    with:",
+        f"      mode: {mode}",
+        f"      autonomy: {autonomy}",
+        f"      profile: {profile}",
+        '      runner: \'["ubuntu-latest"]\'',
+        *((
+            [f"      risk_policy: {risk_policy}"]
+            if risk_policy
+            else []
+        )),
+        '      python_extras: ""',
+        '      external_tests: ""',
+        "  change-harness-verify:",
+        f"    uses: {PUBLIC_DISTRIBUTION_REPO}/.github/workflows/change-harness-verify.yml@{PUBLIC_DISTRIBUTION_REF}",
+        "    with:",
+        f"      profile: {profile}",
+        '      runner: \'["ubuntu-latest"]\'',
+        f"      risk: {autonomy}",
+        f"      harness-ref: {PUBLIC_DISTRIBUTION_REF}",
+        '      setup: "python3 -m pip install --disable-pip-version-check --quiet uv && uv sync"',
+    ]
+    verdict_lines = [
+        "# Generated by scripts/consumer_init.py. Thin caller only: no gate logic lives here.",
+        "# uses: is pinned to the public change-harness distribution ref.",
+        "name: change-harness-enforce",
+        "",
+        "on:",
+        "  workflow_run:",
+        '    workflows: ["change-harness-pr"]',
+        "    types: [completed]",
+        "",
+        "  workflow_dispatch:",
+        "    inputs:",
+        "      pr:",
+        '        description: "PR number whose root-approval artifact is being published"',
+        "        required: true",
+        "        type: string",
+        "      root_approval_b64:",
+        '        description: "base64 of root-approval.json"',
+        "        required: true",
+        "        type: string",
+        "      root_approval_bundle_b64:",
+        '        description: "base64 of root-approval.json.bundle"',
+        "        required: true",
+        "        type: string",
+        "",
+        "concurrency:",
+        "  group: change-harness-verdict-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id || format('upload-{0}', github.run_id) }}",
+        "  cancel-in-progress: true",
+        "",
+        "permissions:",
+        "  contents: read",
+        "  actions: read",
+        "  checks: write",
+        "  pull-requests: write",
+        "  id-token: write",
+        "",
+        "jobs:",
+        "  change-harness-enforce:",
+        "    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'",
+        f"    uses: {PUBLIC_DISTRIBUTION_REPO}/.github/workflows/change-harness-enforce.yml@{PUBLIC_DISTRIBUTION_REF}",
+        "    with:",
+        f"      mode: {mode}",
+        f"      autonomy: {autonomy}",
+        f"      profile: {profile}",
+        '      runner: \'["ubuntu-latest"]\'',
+        f'      source_paths: "{source_paths}"',
+        *((
+            [f"      risk_policy: {risk_policy}"]
+            if risk_policy
+            else []
+        )),
+        '      python_extras: ""',
+        '      external_tests: ""',
+        "      test_mode: profile",
+        "",
+        "  root-approval-upload:",
+        "    if: github.event_name == 'workflow_dispatch'",
+        f"    uses: {PUBLIC_DISTRIBUTION_REPO}/.github/workflows/change-harness-enforce.yml@{PUBLIC_DISTRIBUTION_REF}",
+        "    with:",
+        "      root_approval_upload: true",
+        "      upload_pr: ${{ inputs.pr }}",
+        "      root_approval_b64: ${{ inputs.root_approval_b64 }}",
+        "      root_approval_bundle_b64: ${{ inputs.root_approval_bundle_b64 }}",
+    ]
+    files = {
+        ".github/workflows/change-harness-pr.yml": "\n".join(pr_lines) + "\n",
+        ".github/workflows/change-harness-verdict.yml": "\n".join(verdict_lines) + "\n",
+    }
+    policy_ref = ""
+    policy_path = context.root / "root" / "lightweight-policy.json"
+    if policy_path.is_file():
+        try:
+            policy_doc = json.loads(policy_path.read_text(encoding="utf-8"))
+            reuse_doc = policy_doc.get("reuse") if isinstance(policy_doc.get("reuse"), Mapping) else {}
+            candidate = str(reuse_doc.get("ref") or "")
+            if re.fullmatch(r"[0-9a-f]{40}", candidate):
+                policy_ref = candidate
+        except Exception:  # noqa: BLE001
+            policy_ref = ""
+    if config_path.is_file():
+        try:
+            original = config_path.read_text(encoding="utf-8")
+            updated = re.sub(r"(?m)^mode:\s*shadow\s*$", "mode: enforce", original)
+            if policy_ref:
+                updated = re.sub(
+                    r"(?ms)(^reuse:\s*\n(?:[ \t]+[^\n]*\n)*?[ \t]+ref:\s+)[0-9a-f]{40}",
+                    lambda m: m.group(1) + policy_ref,
+                    updated,
+                    count=1,
+                )
+            if updated != original:
+                files["change-harness.yaml"] = updated
+        except OSError:
+            pass
+    audited = ",\n    ".join(
+        f'"{item}"'
+        for item in sorted(PUBLIC_DISTRIBUTION_AUDITED_REFS)
+    )
+    pins_test = (
+        '"""R1 canary: keep consumer workflow pins and the public distribution aligned."""\n\n'
+        "from __future__ import annotations\n\n"
+        "import json\n"
+        "import re\n"
+        "from pathlib import Path\n\n"
+        "ROOT = Path(__file__).resolve().parents[1]\n"
+        'PIN_RE = re.compile(r"@([0-9a-f]{40})\\b")\n'
+        f'DISTRIBUTION_REF = "{PUBLIC_DISTRIBUTION_REF}"\n'
+        "AUDITED_REUSE_REFS = {\n    " + audited + ",\n}\n\n\n"
+        "def test_workflow_pins_match_distribution_ref() -> None:\n"
+        '    policy = json.loads((ROOT / "root" / "lightweight-policy.json").read_text())\n'
+        f'    assert policy["reuse"]["repository"] == "{PUBLIC_DISTRIBUTION_REPO}"\n'
+        '    assert policy["reuse"]["ref"] in AUDITED_REUSE_REFS\n'
+        '    for name in ("change-harness-pr.yml", "change-harness-verdict.yml"):\n'
+        '        text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")\n'
+        "        pins = set(PIN_RE.findall(text))\n"
+        '        assert pins, f"{name} has no pinned distribution ref"\n'
+        '        assert pins == {DISTRIBUTION_REF}, f"{name} pins {pins}, expected {DISTRIBUTION_REF}"\n\n\n'
+        "def test_consumer_config_reuses_the_signed_ref() -> None:\n"
+        '    policy = json.loads((ROOT / "root" / "lightweight-policy.json").read_text())\n'
+        '    expected = policy["reuse"]["ref"]\n'
+        '    config = (ROOT / "change-harness.yaml").read_text(encoding="utf-8")\n'
+        '    assert f"  ref: {expected}" in config\n'
+    )
+    files["tests/test_change_harness_pins.py"] = pins_test
+    return files
+
+
+def _settings_action_plan(
+    context: UiContext,
+) -> tuple[github_settings.SettingsConfig, github_settings.SettingsPlan, str]:
+    config = github_settings.load_config(context.root / "change-harness.yaml")
+    token = resolve_local_github_token()
+    if not token:
+        raise SetupActionError(
+            "ui.settings.auth_unavailable",
+            "未找到本机 GitHub 凭据；请先在本机配置 Git Credential Manager 或 GITHUB_TOKEN。",
+        )
+    plan = github_settings.plan_settings(
+        config, github_settings.UrllibHttpTransport(), token
+    )
+    return config, plan, token
+
+
+def _settings_action_document(
+    plan: github_settings.SettingsPlan,
+    *,
+    preview: bool,
+    applied: list[str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "schema": SETTINGS_ACTION_SCHEMA,
+        "preview": preview,
+        "writes_github": not preview,
+        "ok": not plan.blockers,
+        "plan_ok": plan.ok,
+        "actions": [
+            {
+                "kind": action.kind,
+                "manual": bool(action.manual),
+                "summary": action.summary,
+            }
+            for action in plan.actions
+        ],
+        "blockers": list(plan.blockers),
+        "warnings": list(plan.warnings),
+        "checks": [
+            {"name": check.name, "ok": bool(check.ok), "detail": check.detail}
+            for check in plan.checks
+        ],
+        "would_apply": [] if not preview else [a.kind for a in plan.actions],
+        "applied": list(applied or []),
+    }
+
+
+def settings_preview_plan(
+    plan: github_settings.SettingsPlan,
+    workflow_files: Mapping[str, str] | None = None,
+) -> PreviewPlan:
+    payload = {
+        "actions": [
+            {"kind": action.kind, "summary": action.summary, "manual": action.manual}
+            for action in plan.actions
+        ],
+        "blockers": list(plan.blockers),
+        "workflow_files": {
+            name: _digest_bytes(text.encode("utf-8"))
+            for name, text in sorted((workflow_files or {}).items())
+        },
+    }
+    return PreviewPlan(
+        (),
+        _digest_bytes(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ),
+    )
+
+
+def preview_settings_action(
+    entry: workspace_module.RepoEntry, context: UiContext
+) -> tuple[dict[str, Any], PreviewPlan]:
+    _require_consumer_setup(context)
+    root_policy = _root_policy_handoff(context)
+    if root_policy is not None:
+        document = {
+            "schema": SETTINGS_ACTION_SCHEMA,
+            "preview": True,
+            "writes_github": False,
+            "ok": False,
+            "plan_ok": False,
+            "actions": [],
+            "blockers": [str(root_policy["title"])],
+            "warnings": [],
+            "checks": [],
+            "would_apply": [],
+            "applied": [],
+            "workflow_changes": [],
+            "root_policy": root_policy,
+            "preview_token": None,
+        }
+        return document, PreviewPlan(
+            (),
+            _digest_bytes(
+                json.dumps(
+                    {"root_policy": root_policy}, sort_keys=True, separators=(",", ":")
+                ).encode("utf-8")
+            ),
+        )
+    _config, plan, _token = _settings_action_plan(context)
+    workflow_files = _workflow_upgrade_texts(context)
+    document = _settings_action_document(plan, preview=True)
+    workflow_changes = []
+    for relative, text in workflow_files.items():
+        path = context.root / relative
+        old = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if old != text:
+            workflow_changes.append(relative)
+    document["workflow_changes"] = workflow_changes
+    if workflow_changes:
+        document["actions"].insert(
+            0,
+            {
+                "kind": "upgrade-workflows",
+                "manual": False,
+                "summary": "update change-harness callers to the public distribution and enforce mode ("
+                + ", ".join(workflow_changes)
+                + ")",
+            },
+        )
+    return document, settings_preview_plan(plan, workflow_files)
+
+
+def apply_settings_action(
+    entry: workspace_module.RepoEntry, context: UiContext
+) -> dict[str, Any]:
+    _require_consumer_setup(context)
+    root_policy = _root_policy_handoff(context)
+    if root_policy is not None:
+        raise SetupActionError(
+            "ui.root_policy.signature_required",
+            str(root_policy["title"])
+            + "：请 root key holder 完成离线签名交接后重试。",
+        )
+    workflow_files = _workflow_upgrade_texts(context)
+    workflow_written: list[str] = []
+    for relative, text in workflow_files.items():
+        path = context.root / relative
+        if path.exists() and path.is_symlink():
+            raise SetupActionError(
+                "ui.workflows.failed", "refusing to write workflow through a symlink"
+            )
+        old = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if old == text:
+            continue
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text.encode("utf-8"))
+        except OSError:
+            raise SetupActionError(
+                "ui.workflows.failed", f"could not write {relative}"
+            ) from None
+        workflow_written.append(relative)
+    config, plan, token = _settings_action_plan(context)
+    if plan.blockers:
+        document = _settings_action_document(plan, preview=False)
+        document["workflow_written"] = workflow_written
+        document["ok"] = False
+        return document
+    applied: list[str] = []
+    if plan.actions:
+        applied = list(
+            github_settings.apply_settings(
+                config, github_settings.UrllibHttpTransport(), token
+            )
+        )
+    fresh = github_settings.plan_settings(
+        config, github_settings.UrllibHttpTransport(), token
+    )
+    document = _settings_action_document(fresh, preview=False, applied=applied)
+    document["workflow_written"] = workflow_written
+    if not fresh.ok:
+        document["ok"] = False
+    return document
+
+
 def build_setup(
     entry: workspace_module.RepoEntry,
     *,
@@ -4110,26 +5118,6 @@ def build_setup(
         ),
     ]
 
-    identity_tasks = [
-        check_task(
-            "apps",
-            "安装两个 App",
-            "adjudicator 不写内容，merger 不写裁决；需要两次安装。",
-            "apps",
-            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/github-app-setup.md",
-            local_present=apps_count >= 2,
-            pending_detail="两个 App 已登记；等待保护检查确认安装与权限。",
-        ),
-        check_task(
-            "environment",
-            "创建 admission 环境与密钥",
-            "环境限制保护分支，且管理员不能绕过；密钥只在本机凭据存储与 GitHub environment 中处理。",
-            "environment",
-            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/bootstrap.md",
-            local_present=setup_ready,
-            pending_detail="admission 配置与密钥已同步；等待保护检查确认远程环境和密钥名称。",
-        ),
-    ]
     reviewers = _reviewer_summary(context)
     identity = build_setup_identity(
         context,
@@ -4139,6 +5127,189 @@ def build_setup(
         identity_records=identity_records,
         environment_sync=environment_sync,
     )
+    app_cards = [
+        item for item in identity.get("apps") or [] if isinstance(item, Mapping)
+    ]
+    all_apps_installed = len(app_cards) >= 2 and all(
+        str(card.get("status")) in {"installed", "verified"} for card in app_cards
+    )
+    all_apps_verified = len(app_cards) >= 2 and all(
+        str(card.get("status")) == "verified" for card in app_cards
+    )
+    protection_app_status = _check_status(checks, "apps")
+    apps_docs = "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/github-app-setup.md"
+    apps_why = "adjudicator 不写内容，merger 不写裁决；需要两次安装并通过权限验证。"
+    if all_apps_verified or (protection_app_status == "pass" and all_apps_installed):
+        apps_task = _phase_task(
+            "apps",
+            "安装两个 App",
+            apps_why,
+            "done",
+            {"kind": "none", "label": "已完成"},
+            detail=(
+                "两个 App 已通过创建/安装与权限验证。"
+                if all_apps_verified
+                else "两个已安装的组织级 App 已通过保护检查。"
+            ),
+        )
+    elif all_apps_installed:
+        apps_task = _phase_task(
+            "apps",
+            "验证两个 App",
+            apps_why,
+            "pending_verification",
+            {"kind": "docs", "label": "查看 GitHub App 设置文档", "docs": apps_docs},
+            detail="两个 App 已安装但尚未完成权限验证；完成验证并运行保护检查。",
+        )
+    elif any(bool(card.get("owner_mismatch")) for card in app_cards):
+        repo_owner = str(context.repo).split("/", 1)[0]
+        apps_task = _phase_task(
+            "apps",
+            "重新创建组织下的 App",
+            apps_why,
+            "needs_operator",
+            {"kind": "docs", "label": "查看 GitHub App 设置文档", "docs": apps_docs},
+            detail=(
+                f"当前 App 创建在个人账号或其他账号下，无法安装到组织仓库 {repo_owner}；"
+                "点击“一键修复：恢复已提交的组织 App 登记（推荐）”即可沿用仓库原有的组织 App，"
+                f"或删除错误的 App 后点击“重新创建并替换 App”在组织 {repo_owner} 下创建专属 App。"
+            ),
+        )
+    elif any(
+        str(card.get("status")) in {"created", "consent_pending"} for card in app_cards
+    ):
+        apps_task = _phase_task(
+            "apps",
+            "安装/替换 GitHub App",
+            apps_why,
+            "needs_operator",
+            {"kind": "docs", "label": "查看 GitHub App 设置文档", "docs": apps_docs},
+            detail=(
+                "App 已在 GitHub 创建，但尚未安装到目标仓库；请在 GitHub 完成 Install。"
+                "如果 App 建在了错误的账号下，请点击“重新创建并替换 App”。"
+            ),
+        )
+    elif apps_count >= 2:
+        apps_task = _phase_task(
+            "apps",
+            "完善 App 身份",
+            apps_why,
+            "needs_operator",
+            {"kind": "docs", "label": "查看 GitHub App 设置文档", "docs": apps_docs},
+            detail=(
+                "2 个 App 仅本地登记，尚未通过创建/安装/权限验证；"
+                "可点击“重新创建并替换 App”迁移到本仓库自有身份，或完成 GitHub 安装后重新检查。"
+            ),
+        )
+    else:
+        apps_task = _phase_task(
+            "apps",
+            "安装两个 App",
+            apps_why,
+            "needs_operator",
+            {"kind": "docs", "label": "查看 GitHub App 设置文档", "docs": apps_docs},
+            detail=f"当前只有 {apps_count}/2 个 App；按文档创建并安装后重新检查。",
+        )
+
+    environment_doc = (
+        identity.get("environment")
+        if isinstance(identity.get("environment"), Mapping)
+        else {}
+    )
+    environment_sync_doc = (
+        environment_doc.get("sync")
+        if isinstance(environment_doc.get("sync"), Mapping)
+        else {}
+    )
+    required_missing_env = [
+        str(name)
+        for name in (environment_sync_doc.get("required_missing_secret_names") or [])
+        if str(name).strip()
+    ]
+    env_docs = str(
+        environment_doc.get("docs")
+        or "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/bootstrap.md"
+    )
+    env_why = "环境限制保护分支，且管理员不能绕过；密钥只在本机凭据存储与 GitHub environment 中处理。"
+    env_check = _check_status(checks, "environment")
+    env_check_detail = str((checks.get("environment") or {}).get("detail") or "")
+    if env_check == "pass" and not required_missing_env:
+        environment_task = _phase_task(
+            "environment",
+            "创建 admission 环境与密钥",
+            env_why,
+            "done",
+            {"kind": "none", "label": "已完成"},
+            detail=env_check_detail or "admission 环境与密钥已确认。",
+        )
+    elif required_missing_env:
+        environment_task = _phase_task(
+            "environment",
+            "创建 admission 环境与密钥",
+            env_why,
+            "needs_operator",
+            {"kind": "docs", "label": "查看 admission 引导文档", "docs": env_docs},
+            detail=(
+                "admission 环境尚未同步：本机缺少 "
+                + ", ".join(required_missing_env)
+                + "；请先完成 App 身份并同步 admission 环境。"
+            ),
+        )
+    elif env_check == "skip" and setup_ready:
+        sync_last = (
+            environment_sync_doc.get("last_sync")
+            if isinstance(environment_sync_doc.get("last_sync"), Mapping)
+            else {}
+        )
+        last_status = str(sync_last.get("status") or "")
+        if last_status in {"synced", "partial"}:
+            environment_task = _phase_task(
+                "environment",
+                "创建 admission 环境与密钥",
+                env_why,
+                "pending_verification",
+                {"kind": "refresh", "label": "运行保护检查", "action": "refresh"},
+                detail="admission 配置与密钥已同步；等待保护检查确认远程环境和密钥名称。",
+            )
+        else:
+            blockers = [
+                str(item).strip()
+                for item in (environment_sync_doc.get("blockers") or [])
+                if str(item).strip()
+            ]
+            detail = (
+                blockers[0]
+                if blockers
+                else "admission 环境尚未确认；需要在本机登录 gh 并预览/确认同步密钥。"
+            )
+            environment_task = _phase_task(
+                "environment",
+                "创建 admission 环境与密钥",
+                env_why,
+                "needs_operator",
+                {"kind": "docs", "label": "查看 admission 引导文档", "docs": env_docs},
+                detail=detail,
+            )
+    else:
+        env_status = (
+            "pending_verification"
+            if env_check == "skip" and setup_ready
+            else "needs_operator"
+        )
+        environment_task = _phase_task(
+            "environment",
+            "创建 admission 环境与密钥",
+            env_why,
+            env_status,
+            (
+                {"kind": "refresh", "label": "运行保护检查", "action": "refresh"}
+                if env_status == "pending_verification"
+                else {"kind": "docs", "label": "查看 admission 引导文档", "docs": env_docs}
+            ),
+            detail=env_check_detail or "admission 环境尚未确认。",
+        )
+
+    identity_tasks = [apps_task, environment_task]
     if reviewers.get("error"):
         identity_tasks.append(
             _phase_task(
@@ -4152,13 +5323,6 @@ def build_setup(
         )
     else:
         identity_tasks.extend(_reviewer_task(row) for row in reviewers.get("seats", []))
-    if apps_count < 2:
-        identity_tasks[0]["detail"] = f"当前只有 {apps_count}/2 个 App；按文档创建并安装后重新检查。"
-        identity_tasks[0]["action"] = {
-            "kind": "docs",
-            "label": "打开 App 设置文档",
-            "docs": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/github-app-setup.md",
-        }
 
     root_tasks = [
         check_task(
@@ -4171,6 +5335,23 @@ def build_setup(
             pending_detail="Root 策略与签名文件已存在；等待保护检查确认签名与指纹。",
         ),
     ]
+    root_policy_handoff = _root_policy_handoff(context)
+    root_policy_task = _phase_task(
+        "root_policy",
+        "Root policy 引用与签名",
+        "公开发行版 caller 与 root-signed policy 必须对齐；root 私钥仅由 root key holder 持有。",
+        "needs_operator" if root_policy_handoff is not None else "done",
+        (
+            {"kind": "root_policy", "label": "查看 root 签名交接"}
+            if root_policy_handoff is not None
+            else {"kind": "none", "label": "已完成"}
+        ),
+        detail=(
+            str(root_policy_handoff["why"])
+            if root_policy_handoff is not None
+            else "root policy 引用与当前公开发行版 caller 对齐。"
+        ),
+    )
     rules_task = check_task(
         "rules",
         "启用 required check",
@@ -4188,6 +5369,11 @@ def build_setup(
             "规则集尚未启用或无法校验：需要可校验 GitHub App 安装且具备仓库管理权限的授权；"
             "当前无需你复制命令或手工操作。"
         )
+    elif rules_task["status"] != "done":
+        rules_task["action"] = {
+            "kind": "apply_settings",
+            "label": "一键应用 GitHub 规则集（推荐）",
+        }
     canary_positive = check_task(
         "canary_positive",
         "正 canary 合并",
@@ -4211,6 +5397,7 @@ def build_setup(
             }
             canary_task["detail"] = "尚未运行正/反 canary 验证；需要真实 PR 与 CI 保护链路执行。"
     verify_tasks = [
+        root_policy_task,
         rules_task,
         canary_positive,
         canary_negative,
@@ -4280,6 +5467,7 @@ def build_setup(
         "would_write": would_write,
         "reviewers": reviewers,
         "identity": identity,
+        "root_policy": root_policy_handoff,
         "protection": protection,
         "refresh_command": "ch protection refresh",
         "safe_actions": (

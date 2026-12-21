@@ -54,6 +54,11 @@ from .identity_provisioner import (
 )
 from .reviewer_keys import ReviewerKeyError, ReviewerKeyService
 from .api import (
+    apply_root_policy_resign_action,
+    apply_settings_action,
+    auto_configure_local_reviewers,
+    preview_root_policy_resign_action,
+    preview_settings_action,
     ERROR_SCHEMA,
     AppRegistrationError,
     CiBindingActionError,
@@ -132,8 +137,20 @@ PROTECTION_REFRESH_ROUTE = re.compile(
 REVIEWER_VERIFY_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/reviewers/verify$"
 )
+REVIEWER_AUTO_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/reviewers/auto$"
+)
+SETTINGS_APPLY_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/settings/apply$"
+)
+ROOT_POLICY_RESIGN_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/root-policy/resign$"
+)
 IDENTITY_BEGIN_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/begin$"
+)
+IDENTITY_RECOVER_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/identity/recover$"
 )
 IDENTITY_RECONCILE_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/reconcile$"
@@ -573,9 +590,25 @@ class UiHandler(BaseHTTPRequestHandler):
         if nested_credentials is not None:
             self._post_provider_credentials(nested_credentials.group(1))
             return
+        identity_recover = IDENTITY_RECOVER_ROUTE.fullmatch(path)
+        if identity_recover is not None:
+            self._post_identity_recover(identity_recover.group(1))
+            return
         protection_refresh = PROTECTION_REFRESH_ROUTE.fullmatch(path)
         if protection_refresh is not None:
             self._post_protection_refresh(protection_refresh.group(1))
+            return
+        root_resign = ROOT_POLICY_RESIGN_ROUTE.fullmatch(path)
+        if root_resign is not None:
+            self._post_root_policy_resign(root_resign.group(1))
+            return
+        settings_apply = SETTINGS_APPLY_ROUTE.fullmatch(path)
+        if settings_apply is not None:
+            self._post_settings_apply(settings_apply.group(1))
+            return
+        reviewer_auto = REVIEWER_AUTO_ROUTE.fullmatch(path)
+        if reviewer_auto is not None:
+            self._post_reviewer_auto(reviewer_auto.group(1))
             return
         reviewer_verify = REVIEWER_VERIFY_ROUTE.fullmatch(path)
         if reviewer_verify is not None:
@@ -601,6 +634,63 @@ class UiHandler(BaseHTTPRequestHandler):
                 self._post_scaffold(action.group(1))
             return
         self._read_only()
+
+    def _post_identity_recover(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.identity.invalid_body",
+                    "identity recovery body must be a JSON object",
+                ),
+            )
+            return
+        unknown = set(body) - {"commit"}
+        if unknown:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.identity.invalid",
+                    "unsupported identity recovery fields: " + ", ".join(sorted(unknown)),
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        commit = body.get("commit", "HEAD")
+        try:
+            document = self.ui_server.identity.recover_committed_apps(
+                entry, commit=commit if isinstance(commit, str) else "HEAD"
+            )
+        except IdentityProvisioningError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - report a safe action failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.identity.recover_failed",
+                    "could not recover committed App registrations",
+                ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
 
     def _post_protection_refresh(self, repo_id: str) -> None:
         if not self._origin_allowed():
@@ -641,6 +731,265 @@ class UiHandler(BaseHTTPRequestHandler):
                 self._error(
                     "ui.protection.refresh_failed",
                     "protection refresh failed",
+                ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
+    def _post_root_policy_resign(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or not isinstance(body.get("preview"), bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.root_policy.invalid_preview",
+                    "root policy request must include a JSON boolean preview",
+                ),
+            )
+            return
+        unknown = set(body) - {"preview", "preview_token"}
+        if unknown:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.root_policy.invalid",
+                    "unsupported root policy fields: " + ", ".join(sorted(unknown)),
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        context = build_context(Path(entry.path), entry.full_name)
+        try:
+            document, preview = preview_root_policy_resign_action(entry, context)
+        except SetupActionError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - never expose key/passphrase or paths
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.root_policy.failed",
+                    "无法准备 root policy 签名交接。",
+                ),
+            )
+            return
+        if body["preview"]:
+            token, expires_at = issue_preview_token(
+                self.ui_server.preview_secret, entry.repo_id, preview
+            )
+            document["preview_token"] = token
+            document["preview_expires_at"] = expires_at
+            self._send_json(HTTPStatus.OK, document)
+            return
+        supplied = body.get("preview_token")
+        if not isinstance(supplied, str) or not supplied:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.root_policy.preview_required",
+                    "root policy 签名前需要先预览并获得 preview_token。",
+                ),
+            )
+            return
+        try:
+            verify_preview_token(
+                self.ui_server.preview_secret,
+                supplied,
+                entry.repo_id,
+                preview,
+            )
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.action.preview_invalid", str(exc)),
+            )
+            return
+        try:
+            applied = apply_root_policy_resign_action(entry, context)
+        except SetupActionError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - never expose key/passphrase or paths
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.root_policy.failed",
+                    "root policy 签名失败；未写回任何文件。",
+                ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, applied)
+
+    def _post_settings_apply(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or not isinstance(body.get("preview"), bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.settings.invalid_preview",
+                    "settings request must include a JSON boolean preview",
+                ),
+            )
+            return
+        unknown = set(body) - {"preview", "preview_token"}
+        if unknown:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.settings.invalid",
+                    "unsupported settings action fields: " + ", ".join(sorted(unknown)),
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        context = build_context(Path(entry.path), entry.full_name)
+        try:
+            document, plan_preview = preview_settings_action(entry, context)
+        except SetupActionError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - never expose token or request details
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.settings.failed",
+                    "无法生成 GitHub 设置计划；未修改任何 GitHub 设置。",
+                ),
+            )
+            return
+        if body["preview"]:
+            token, expires_at = issue_preview_token(
+                self.ui_server.preview_secret, entry.repo_id, plan_preview
+            )
+            document["preview_token"] = token
+            document["preview_expires_at"] = expires_at
+            self._send_json(HTTPStatus.OK, document)
+            return
+        supplied = body.get("preview_token")
+        if not isinstance(supplied, str) or not supplied:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.settings.preview_required",
+                    "应用 GitHub 设置前需要先预览并获得 preview_token。",
+                ),
+            )
+            return
+        try:
+            verify_preview_token(
+                self.ui_server.preview_secret,
+                supplied,
+                entry.repo_id,
+                plan_preview,
+            )
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.action.preview_invalid", str(exc)),
+            )
+            return
+        try:
+            applied = apply_settings_action(entry, context)
+        except SetupActionError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - never echo GitHub responses or tokens
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.settings.failed",
+                    "应用 GitHub 设置失败；请检查本机 GitHub 凭据权限后重试。",
+                ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, applied)
+
+    def _post_reviewer_auto(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or body:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.reviewer.invalid",
+                    "auto reviewer setup accepts only an empty JSON object",
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        context = build_context(Path(entry.path), entry.full_name)
+        try:
+            document = auto_configure_local_reviewers(
+                entry, context, self.ui_server.reviewer_keys
+            )
+        except SetupActionError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except ReviewerKeyError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - never echo key material or paths
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.reviewer.auto_failed",
+                    "自动生成 reviewer 配置失败，未返回或写入任何私钥。",
                 ),
             )
             return

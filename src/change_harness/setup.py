@@ -37,6 +37,7 @@ _OPTIONAL_PLAN_KEYS = frozenset(
         "required_checks",
         "test_command",
         "target_risk",
+        "mode",
         "assurance",
         "reviewer_count",
         "seat_count",
@@ -89,7 +90,30 @@ def _check_no_secrets(value: Any, path: str = "plan") -> None:
             _fail(f"{path} must not contain secret material")
 
 
+_TARGET_RISKS = ("R2", "R3")
+_MODES = ("enforce", "shadow")
+
+
+def _target_risk(plan: Mapping[str, Any]) -> str:
+    raw = plan.get("target_risk", "R2")
+    if not isinstance(raw, str) or raw.strip().upper() not in _TARGET_RISKS:
+        _fail("target_risk must be one of: R2, R3")
+    return raw.strip().upper()
+
+
+def _mode(plan: Mapping[str, Any]) -> str:
+    raw = plan.get("mode", "enforce")
+    if not isinstance(raw, str) or raw.strip().lower() not in _MODES:
+        _fail("mode must be one of: enforce, shadow")
+    return raw.strip().lower()
+
+
+def _profile_relative(target_risk: str) -> str:
+    return f"profiles/{target_risk.lower()}.json"
+
+
 def _reviewer_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
+    target_risk = _target_risk(plan)
     raw = plan.get("reviewers")
     try:
         assurance, expected = reviewer_onboarding.plan_assurance(plan)
@@ -166,7 +190,7 @@ def _reviewer_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
             {
                 "schema": "change-harness/reviewer-plan/v0.1",
                 "assurance": assurance,
-                "target_risk": "R2",
+                "target_risk": target_risk,
                 "seats": seats,
             }
         )
@@ -174,10 +198,12 @@ def _reviewer_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
         _fail(str(exc))
 
 
-def _policy_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
+def _policy_plan(plan: Mapping[str, Any], target_risk: str) -> dict[str, Any]:
     _text(plan.get("repo"), "repo")
     return {
-        "profile": _text(plan.get("profile", "consumer-r2"), "profile"),
+        "profile": _text(
+            plan.get("profile", f"consumer-{target_risk.lower()}"), "profile"
+        ),
         "risk_overrides": {
             "README.md": "R0",
             "docs/**": "R0",
@@ -188,13 +214,20 @@ def _policy_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
             "risk_overrides[README.md]",
             "risk_overrides[docs/**]",
         ],
-        "risk_ceiling": "R2",
+        "risk_ceiling": target_risk,
         "default_risk": "C0",
         "c0": [".github/workflows/**", "root/**", "policies/**"],
     }
 
 
-def _profile() -> dict[str, Any]:
+def _profile(target_risk: str) -> dict[str, Any]:
+    risks = {
+        "R0": ["static", "format"],
+        "R1": ["tests"],
+        "R2": ["static", "format", "build", "tests"],
+    }
+    if target_risk == "R3":
+        risks["R3"] = ["static", "format", "build", "tests"]
     return {
         "schema": "change-harness/verification-profile/v0.1",
         "project": "consumer",
@@ -210,13 +243,9 @@ def _profile() -> dict[str, Any]:
             "daily": ["static", "format", "build", "tests"],
             "weekly": ["merge"],
         },
-        "risks": {
-            "R0": ["static", "format"],
-            "R1": ["tests"],
-            "R2": ["static", "format", "build", "tests"],
-        },
+        "risks": risks,
         "capability": {"build": True, "tests": True, "docs": False, "e2e": False, "nonfunctional": False},
-        "autonomy_ceiling": "R2",
+        "autonomy_ceiling": target_risk,
     }
 
 
@@ -296,7 +325,12 @@ def _required_checks(plan: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(checks))
 
 
-def _config(plan: Mapping[str, Any], reviewer_plan: Mapping[str, Any]) -> str:
+def _config(
+    plan: Mapping[str, Any],
+    reviewer_plan: Mapping[str, Any],
+    target_risk: str,
+    mode: str,
+) -> str:
     repo = _text(plan.get("repo"), "repo")
     test_command = _text(plan.get("test_command", "python -m pytest"), "test_command")
     checks = _required_checks(plan)
@@ -305,11 +339,11 @@ def _config(plan: Mapping[str, Any], reviewer_plan: Mapping[str, Any]) -> str:
     lines = [
         "schema: change-harness/consumer/v0.1",
         f"repo: {repo}",
-        "mode: enforce",
-        "autonomy: R2",
+        f"mode: {mode}",
+        f"autonomy: {target_risk}",
         f"assurance: {reviewer_plan['assurance']}",
         f"branch: {branch}",
-        "profile: profiles/r2.json",
+        f"profile: {_profile_relative(target_risk)}",
     ]
     if app_id is not None:
         lines.extend(
@@ -397,7 +431,10 @@ jobs:
 
 
 def _setup_markdown(
-    plan: Mapping[str, Any], reviewer_plan: Mapping[str, Any]
+    plan: Mapping[str, Any],
+    reviewer_plan: Mapping[str, Any],
+    target_risk: str,
+    mode: str,
 ) -> str:
     repo = _text(plan.get("repo"), "repo")
     root_principal = _text(plan.get("root_principal"), "root_principal")
@@ -419,14 +456,16 @@ def _setup_markdown(
 Repository: `{repo}`
 Protected branch: `{_branch(plan)}`
 Root principal: `{root_principal}`
+Target risk: `{target_risk}`
+Mode: `{mode}`
 Assurance: `{reviewer_plan['assurance']}` ({len(seats)} reviewer seats)
 
 Generated by `ch setup`. This is a **candidate** handoff, not live enforcement.
 
 ## Already generated
 
-- `policies/consumer.policy.json` (R2, no effective R3)
-- `profiles/r2.json`
+- `policies/consumer.policy.json` (risk ceiling {target_risk}{", no effective R3" if target_risk == "R2" else ""})
+- `{_profile_relative(target_risk)}`
 - `change-harness.candidate.yaml`
 - `.change-harness/reviewer-plan.json`
 - `base-ref-caller.candidate.yml`
@@ -489,16 +528,19 @@ def build_setup(
     unknown = sorted(set(plan) - _REQUIRED_PLAN_KEYS - _OPTIONAL_PLAN_KEYS)
     if unknown:
         _fail("setup plan has unsupported keys: " + ", ".join(unknown))
+    target_risk = _target_risk(plan)
+    mode = _mode(plan)
     reviewers = _reviewer_plan(plan)
     base = Path(root).expanduser().resolve() if root is not None else Path.cwd()
-    policy = calibrate(_policy_plan(plan), write=False)
-    profile = _profile()
-    config = _config(plan, reviewers)
+    policy = calibrate(_policy_plan(plan, target_risk), write=False)
+    profile = _profile(target_risk)
+    profile_rel = _profile_relative(target_risk)
+    config = _config(plan, reviewers, target_risk, mode)
     ruleset = _ruleset(plan)
     caller = _caller(plan)
     targets = [
         base / "policies" / "consumer.policy.json",
-        base / "profiles" / "r2.json",
+        base / profile_rel,
         base / "change-harness.candidate.yaml",
         base / "base-ref-caller.candidate.yml",
         base / "ruleset.candidate.json",
@@ -515,7 +557,7 @@ def build_setup(
             json.dumps(policy["overlay"], indent=2) + "\n", encoding="utf-8"
         )
         (base / "profiles").mkdir(parents=True, exist_ok=True)
-        (base / "profiles" / "r2.json").write_text(
+        (base / profile_rel).write_text(
             json.dumps(profile, indent=2) + "\n", encoding="utf-8"
         )
         (base / "change-harness.candidate.yaml").write_text(config, encoding="utf-8")
@@ -525,7 +567,7 @@ def build_setup(
         )
         reviewer_onboarding.reviewer_setup(base, plan=reviewers | {"schema": "change-harness/reviewer-plan/v0.1"}, write_plan=True)
         (base / "SETUP.md").write_text(
-            _setup_markdown(plan, reviewers), encoding="utf-8"
+            _setup_markdown(plan, reviewers, target_risk, mode), encoding="utf-8"
         )
     return {
         "schema": SETUP_SCHEMA,
@@ -533,9 +575,11 @@ def build_setup(
         "repo": plan["repo"],
         "root": str(base),
         "written": write,
+        "target_risk": target_risk,
+        "mode": mode,
         "files": [
             "policies/consumer.policy.json",
-            "profiles/r2.json",
+            profile_rel,
             "change-harness.candidate.yaml",
             "base-ref-caller.candidate.yml",
             "ruleset.candidate.json",

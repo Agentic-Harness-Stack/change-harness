@@ -105,6 +105,8 @@ class SetupFormAssetContractTests(unittest.TestCase):
             "setup-harness-sha",
             "setup-branch",
             "setup-profile",
+            "setup-target-risk",
+            "setup-mode",
             "setup-base-ref",
             "setup-test-command",
             "setup-required-checks",

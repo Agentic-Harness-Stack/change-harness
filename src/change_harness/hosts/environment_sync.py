@@ -259,10 +259,13 @@ def missing_required_secret_names(
 
 def environment_sync_blockers(
     entries: Iterable[SecretMappingEntry],
+    *,
+    remote_secret_names: Iterable[str] = (),
 ) -> list[str]:
     items = list(entries)
+    remote = set(remote_secret_names)
     missing = {
-        item.name for item in items if not item.available
+        item.name for item in items if not item.available and item.name not in remote
     }
     app_missing = [
         name for name in ADMISSION_APP_SECRET_NAMES if name in missing
@@ -712,6 +715,7 @@ class EnvironmentSyncPlan:
     secret_entries: tuple[SecretMappingEntry, ...]
     plan_digest: str
     variable_entries: tuple[EnvironmentVariableSetting, ...] = ()
+    remote_secret_names: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if self.environment_action not in {"create", "update", "unchanged"}:
@@ -744,6 +748,20 @@ class EnvironmentSyncPlan:
     @property
     def missing_required_secret_names(self) -> tuple[str, ...]:
         return missing_required_secret_names(self.secret_entries)
+
+    @property
+    def effective_missing_secret_names(self) -> tuple[str, ...]:
+        return tuple(
+            name for name in self.missing_secret_names if name not in self.remote_secret_names
+        )
+
+    @property
+    def effective_missing_required_secret_names(self) -> tuple[str, ...]:
+        return tuple(
+            name
+            for name in self.missing_required_secret_names
+            if name not in self.remote_secret_names
+        )
 
     @property
     def missing_required_app_names(self) -> tuple[str, ...]:
@@ -1011,6 +1029,16 @@ def resolve_environment_sync_plan(
             "the authenticated credential resolves to a different repository",
         )
 
+    remote_secret_names: frozenset[str] = frozenset()
+    list_secret_names = getattr(transport, "list_secret_names", None)
+    if callable(list_secret_names):
+        try:
+            remote_secret_names = _safe_secret_names(
+                list_secret_names(target_repository, target_environment)
+            )
+        except Exception:  # noqa: BLE001 - older/fake transports may not list secrets
+            remote_secret_names = frozenset()
+
     state = _transport_call(
         "environment read",
         lambda: transport.get_environment(target_repository, target_environment),
@@ -1082,6 +1110,7 @@ def resolve_environment_sync_plan(
         secret_entries=entries,
         plan_digest=digest,
         variable_entries=variable_entries,
+        remote_secret_names=remote_secret_names,
     )
 
 
@@ -1095,10 +1124,12 @@ def _plan_document(
     environment_written: bool = False,
     branch_policies_changed: bool = False,
 ) -> dict[str, Any]:
-    missing_required = plan.missing_required_secret_names
-    missing = plan.missing_secret_names
+    missing_required = plan.effective_missing_required_secret_names
+    missing = plan.effective_missing_secret_names
     can_confirm = not missing_required
-    blockers = environment_sync_blockers(plan.secret_entries)
+    blockers = environment_sync_blockers(
+        plan.secret_entries, remote_secret_names=plan.remote_secret_names
+    )
     state = plan.environment_state
     environment_actions: list[str] = []
     if preview:
@@ -1231,12 +1262,12 @@ def confirm_environment_sync(
             "environment.preview_stale",
             "the environment sync plan changed; run preview again before confirming",
         )
-    missing_required = plan.missing_required_secret_names
+    missing_required = plan.effective_missing_required_secret_names
     if missing_required:
         raise EnvironmentSyncError(
             "environment.missing_secret",
-            "required environment secrets are missing from the local secret store: "
-            + ", ".join(missing_required),
+            "required environment secrets are missing from both the local secret store "
+            "and the admission environment: " + ", ".join(missing_required),
         )
 
     environment_written = False
@@ -1386,7 +1417,7 @@ def confirm_environment_sync(
                 "GitHub did not confirm the exact deployment branch policy",
             )
 
-    missing = plan.missing_secret_names
+    missing = plan.effective_missing_secret_names
     status = "synced" if not missing else "partial"
     document = _plan_document(
         plan,

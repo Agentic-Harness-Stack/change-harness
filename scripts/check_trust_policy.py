@@ -223,6 +223,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/review/__init__.py",
     "src/change_harness/review/review_policy.py",
     "src/change_harness/review_policy.py",
+    "src/change_harness/hosts/github_admin_api.py",
 )
 
 # Ordinary product modules under `src/change_harness/` that are tracked source
