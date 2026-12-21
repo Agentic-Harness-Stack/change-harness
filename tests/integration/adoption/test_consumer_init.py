@@ -1160,9 +1160,80 @@ class ConsumerInitTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        replaced = self.init("--trusted-runner", "self-hosted:trusted", "--force")
+        replaced = self.init(
+            "--ref",
+            payload(first)["ref"],
+            "--trusted-runner",
+            "self-hosted:trusted",
+            "--force",
+        )
         self.assertEqual(replaced.returncode, 0, replaced.stderr)
         self.assertIn(good, verdict_path.read_text(encoding="utf-8"))
+
+    def test_comments_on_headers_and_selectors_are_preserved(self) -> None:
+        first = self.init(
+            "--reviewers",
+            "A,B",
+            "--runner",
+            "self-hosted:gpu",
+            "--trusted-runner",
+            "self-hosted:trusted",
+        )
+        self.assertEqual(first.returncode, 0, first.stderr)
+        verdict_path = self.root / consumer_init.VERDICT_WORKFLOW
+        verdict = verdict_path.read_text(encoding="utf-8")
+        verdict = verdict.replace("jobs:\n", "jobs: # admission jobs\n", 1)
+        verdict = verdict.replace(
+            "  change-harness-enforce:\n",
+            "  change-harness-enforce: # admission\n",
+            1,
+        )
+        verdict = verdict.replace(
+            "      runner: '[\"self-hosted\", \"gpu\"]'\n",
+            "      runner: '[\"self-hosted\", \"gpu\"]' # pool\n",
+            1,
+        )
+        verdict = verdict.replace(
+            "trusted_runner: '[\"self-hosted\", \"trusted\"]'",
+            "trusted_runner: '[\"self-hosted\", \"trusted\"]' # isolated",
+        )
+        verdict = verdict.replace(
+            "    with:\n",
+            "    with: # inputs\n",
+            1,
+        )
+        verdict_path.write_text(verdict, encoding="utf-8")
+        second = self.init("--force")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        rendered = verdict_path.read_text(encoding="utf-8")
+        self.assertIn("trusted_runner: '[\"self-hosted\", \"trusted\"]'", rendered)
+        self.assertEqual(payload(second)["trusted_runner"], "self-hosted:trusted")
+
+    def test_unreadable_upload_selector_requires_explicit_override(self) -> None:
+        first = self.init(
+            "--reviewers",
+            "A,B",
+            "--runner",
+            "self-hosted:gpu",
+            "--trusted-runner",
+            "self-hosted:trusted",
+        )
+        self.assertEqual(first.returncode, 0, first.stderr)
+        verdict_path = self.root / consumer_init.VERDICT_WORKFLOW
+        verdict = verdict_path.read_text(encoding="utf-8")
+        enforce_part, upload_part = verdict.split("  root-approval-upload:", 1)
+        upload_part = upload_part.replace(
+            "trusted_runner: '[\"self-hosted\", \"trusted\"]'",
+            "trusted_runner: not-json",
+            1,
+        )
+        verdict_path.write_text(enforce_part + "  root-approval-upload:" + upload_part, encoding="utf-8")
+        blocked = self.init("--force")
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn("root-approval-upload", blocked.stderr)
+        cleared = self.init("--trusted-runner", "same", "--force")
+        self.assertEqual(cleared.returncode, 0, cleared.stderr)
+        self.assertNotIn("trusted_runner: not-json", verdict_path.read_text(encoding="utf-8"))
 
     def test_upload_only_trusted_selector_is_preserved_separately(self) -> None:
         first = self.init(

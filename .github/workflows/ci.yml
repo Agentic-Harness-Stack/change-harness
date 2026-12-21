@@ -39,10 +39,10 @@ jobs:
           # that question, so the test job must fetch the full repository.
           fetch-depth: 0
       - name: Select Python 3.12+ on ECS
-        if: ${{ contains(vars.CI_RUNNER_LABELS, 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         uses: ./.github/actions/select-ecs-python
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
       - name: Workflow secret boundary guard
@@ -100,10 +100,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Select Python 3.12+ on ECS
-        if: ${{ contains(vars.CI_RUNNER_LABELS, 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         uses: ./.github/actions/select-ecs-python
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
       - name: Install the package
@@ -139,10 +139,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Select Python 3.12+ on ECS
-        if: ${{ contains(vars.CI_RUNNER_LABELS, 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         uses: ./.github/actions/select-ecs-python
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
       - name: Install pinned Helm
@@ -251,7 +251,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Select Python 3.12+ on ECS
-        if: ${{ contains(vars.CI_RUNNER_LABELS, 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         uses: ./.github/actions/select-ecs-python
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -259,7 +259,7 @@ jobs:
           cache: npm
           cache-dependency-path: tests/ui/package-lock.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
           cache: pip
@@ -291,7 +291,7 @@ jobs:
         run: npm test
 
   ui-cross-browser:
-    if: github.event_name == 'push' && !contains(vars.CI_RUNNER_LABELS, 'ecs')
+    if: github.event_name == 'push' && !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs')
     continue-on-error: true
     # Firefox/WebKit production smoke gate over a local TLS fixture so the
     # production __Host- Secure session cookie is exercised. Deliberately
@@ -303,7 +303,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Select Python 3.12+ on ECS
-        if: ${{ contains(vars.CI_RUNNER_LABELS, 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         uses: ./.github/actions/select-ecs-python
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -311,7 +311,7 @@ jobs:
           cache: npm
           cache-dependency-path: tests/ui/package-lock.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
           cache: pip
@@ -348,10 +348,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Select Python 3.12+ on ECS
-        if: ${{ contains(vars.CI_RUNNER_LABELS, 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         uses: ./.github/actions/select-ecs-python
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
       - name: Install test tooling
@@ -376,11 +376,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Select Python 3.12+ on ECS
-        if: ${{ contains(vars.CI_RUNNER_LABELS, 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         uses: ./.github/actions/select-ecs-python
       # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -402,13 +402,13 @@ jobs:
         with:
           fetch-depth: 0
       - name: Select Python 3.12+ on ECS
-        if: ${{ contains(vars.CI_RUNNER_LABELS, 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         uses: ./.github/actions/select-ecs-python
       # Hosted on purpose: this check fetches main and the ledger branch. The
       # self-hosted ECS network has failed that fetch with github.com timeouts,
       # turning a required check red without a code failure.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
       # Make the floor an assertion rather than an observation about the host:
@@ -515,11 +515,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Select Python 3.12+ on ECS
-        if: ${{ contains(vars.CI_RUNNER_LABELS, 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         uses: ./.github/actions/select-ecs-python
       # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -546,11 +546,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Select Python 3.12+ on ECS
-        if: ${{ contains(vars.CI_RUNNER_LABELS, 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         uses: ./.github/actions/select-ecs-python
       # GitHub-hosted job: use an explicit Python 3.12 interpreter.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
       - name: Interpreter
@@ -593,10 +593,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Select Python 3.12+ on ECS
-        if: ${{ contains(vars.CI_RUNNER_LABELS, 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         uses: ./.github/actions/select-ecs-python
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ !contains(fromJSON(vars.CI_RUNNER_LABELS || '[]'), 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
       - name: Workflow pin readiness

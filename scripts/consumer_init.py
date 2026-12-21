@@ -362,9 +362,39 @@ def _runner_input(value: str) -> str:
     return _runner_input_from_labels(_runner_labels(value))
 
 
+def _strip_yaml_comment(value: str) -> str:
+    in_single = False
+    in_double = False
+    escaped = False
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if in_double:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_double = False
+        elif in_single:
+            if ch == "'":
+                if i + 1 < len(value) and value[i + 1] == "'":
+                    i += 2
+                    continue
+                in_single = False
+        elif ch == "'":
+            in_single = True
+        elif ch == '"':
+            in_double = True
+        elif ch == "#" and (i == 0 or value[i - 1].isspace()):
+            return value[:i].rstrip()
+        i += 1
+    return value.rstrip()
+
+
 def _parse_runner_scalar(raw: str) -> list[str] | None:
-    text = raw.strip()
-    if not text or text.startswith("#"):
+    text = _strip_yaml_comment(raw).strip()
+    if not text:
         return None
     if text.startswith("'") and text.endswith("'") and len(text) >= 2:
         inner = text[1:-1].replace("''", "'")
@@ -403,7 +433,9 @@ def _parse_caller_jobs(text: str) -> dict[str, dict[str, str]]:
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
         indent = len(raw) - len(raw.lstrip(" "))
-        stripped = raw.strip()
+        stripped = _strip_yaml_comment(raw).strip()
+        if not stripped:
+            continue
         if not in_jobs:
             if indent == 0 and stripped == "jobs:":
                 in_jobs = True
@@ -429,20 +461,24 @@ def _parse_caller_jobs(text: str) -> dict[str, dict[str, str]]:
 
 
 def _job_runner_labels(
-    job: dict[str, str] | None, key: str, *, strict: bool
+    job: dict[str, str] | None,
+    key: str,
+    *,
+    strict: bool,
+    job_name: str = "change-harness-enforce",
 ) -> list[str] | None:
     if not isinstance(job, dict) or key not in job:
         return None
     raw = job[key]
-    value = raw.strip()
-    if not value or value.startswith("#") or value in ("''", '""'):
+    value = _strip_yaml_comment(raw).strip()
+    if not value or value in ("''", '""'):
         return None
     labels = _parse_runner_scalar(value)
     if labels:
         return labels
     if strict:
         raise BootstrapError(
-            f"the existing verdict caller has an invalid {key} selector; "
+            f"the existing {job_name} job has an invalid {key} selector; "
             "fix it or pass --trusted-runner same/--trusted-runner ... to replace it"
         )
     return None
@@ -460,15 +496,17 @@ def _existing_trusted_runner(root: Path, *, strict: bool = True) -> list[str] | 
 
 
 def _existing_upload_selection(
-    root: Path,
+    root: Path, *, strict: bool
 ) -> tuple[list[str] | None, list[str] | None]:
     jobs = _existing_caller_jobs(root)
     upload = jobs.get("root-approval-upload")
     if not isinstance(upload, dict):
         return None, None
     return (
-        _job_runner_labels(upload, "runner", strict=False),
-        _job_runner_labels(upload, "trusted_runner", strict=False),
+        _job_runner_labels(upload, "runner", strict=strict, job_name="root-approval-upload"),
+        _job_runner_labels(
+            upload, "trusted_runner", strict=strict, job_name="root-approval-upload"
+        ),
     )
 
 
@@ -2333,15 +2371,15 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     # Read the existing selector leniently so an explicit replacement or
     # `--trusted-runner same` can recover from a malformed caller.
     existing_trusted = _existing_trusted_runner(root, strict=False)
-    existing_upload_runner, existing_upload_trusted = _existing_upload_selection(root)
+    existing_upload_runner, existing_upload_trusted = _existing_upload_selection(
+        root, strict=raw_trusted is None
+    )
     trusted_labels = _resolve_trusted_runner(root, raw_trusted)
     ref, ref_source = _resolve_ref(root, getattr(args, "ref", None))
     trusted_explicit = raw_trusted is not None and str(raw_trusted).strip() not in ("", "same")
     distribution_ref_explicit = bool(getattr(args, "distribution_ref", None))
-    ref_is_pinned_sha = re.fullmatch(r"[0-9a-fA-F]{40}", ref or "") is not None
     if (
         trusted_explicit
-        and ref_is_pinned_sha
         and ref_source in ("config", "env")
         and not existing_trusted
         and not distribution_ref_explicit

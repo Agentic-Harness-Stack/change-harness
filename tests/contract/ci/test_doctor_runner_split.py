@@ -98,14 +98,14 @@ class DoctorRunnerSplitTests(unittest.TestCase):
 
     def test_double_quoted_escaped_json_scalar_is_decoded(self) -> None:
         # JSON-escaped inside a YAML double-quoted scalar:
-        quoted = '"[' + chr(92) + '"self-hosted' + chr(92) + '", ' + chr(92) + '"trusted' + chr(92) + '"]"'
+        quoted = '"[' + chr(92) + '"ubuntu-latest' + chr(92) + '"]"'
         self.write(
             "change-harness-verdict.yml",
             caller(
                 job(
                     "change-harness-enforce",
                     {
-                        "runner": "'[\"self-hosted\", \"ecs\"]'",
+                        "runner": "'[\"ubuntu-latest\"]'",
                         "trusted_runner": quoted,
                     },
                 )
@@ -205,8 +205,8 @@ class DoctorRunnerSplitTests(unittest.TestCase):
             ),
         )
         status, reason = self.check()
-        self.assertEqual(status, self.doctor.PASS, reason)
-        self.assertIn("trusted_runner", reason)
+        self.assertEqual(status, self.doctor.WARN, reason)
+        self.assertIn("unverified", reason)
 
     def test_pr_caller_matching_trusted_pool_warns(self) -> None:
         self.write(
@@ -268,7 +268,8 @@ class DoctorRunnerSplitTests(unittest.TestCase):
             ),
         )
         status, reason = self.check()
-        self.assertEqual(status, self.doctor.PASS, reason)
+        self.assertEqual(status, self.doctor.WARN, reason)
+        self.assertIn("unverified", reason)
 
     def test_upload_job_with_hosted_default_passes(self) -> None:
         self.write(
@@ -276,10 +277,7 @@ class DoctorRunnerSplitTests(unittest.TestCase):
             caller(
                 job(
                     "change-harness-enforce",
-                    {
-                        "runner": "'[\"self-hosted\", \"ecs\"]'",
-                        "trusted_runner": "'[\"self-hosted\", \"trusted\"]'",
-                    },
+                    {"runner": "'[\"ubuntu-latest\"]'"},
                 ),
                 job("root-approval-upload", {"root_approval_upload": "true"}),
             ),
@@ -429,6 +427,31 @@ class DoctorRunnerSplitTests(unittest.TestCase):
         status, reason = self.check()
         self.assertEqual(status, self.doctor.WARN)
         self.assertIn("invalid or empty runner", reason)
+
+    def test_omitted_runner_defaults_to_hosted(self) -> None:
+        self.write(
+            "change-harness-verdict.yml",
+            "jobs:\n  change-harness-enforce:\n    uses: owner/harness/.github/workflows/x.yml@" + "a" * 40 + "\n    with:\n      source_paths: x\n",
+        )
+        status, reason = self.check()
+        self.assertEqual(status, self.doctor.PASS, reason)
+
+    def test_comments_on_headers_and_selectors_are_ignored(self) -> None:
+        self.write(
+            "change-harness-verdict.yml",
+            "jobs: # admission jobs\n  change-harness-enforce: # admission\n    uses: x\n    with: # inputs\n      runner: '[\"ubuntu-latest\"]' # hosted\n",
+        )
+        status, reason = self.check()
+        self.assertEqual(status, self.doctor.PASS, reason)
+
+    def test_commented_self_hosted_caller_is_recognized(self) -> None:
+        self.write(
+            "change-harness-verdict.yml",
+            "jobs: # admission jobs\n  change-harness-enforce: # admission\n    uses: x\n    with: # inputs\n      runner: '[\"self-hosted\", \"ecs\"]' # pool\n",
+        )
+        status, reason = self.check()
+        self.assertEqual(status, self.doctor.WARN)
+        self.assertIn("trusted_runner", reason)
 
 
 if __name__ == "__main__":

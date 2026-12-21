@@ -368,7 +368,8 @@ link fast, and a checkout can still fail; when it does, re-run.
 untrusted `test` job continues to use `runner`. The trusted `inspect`/`classify`
 jobs verify evidence and compute subject metadata/risk; `classify` transfers
 the pinned harness checkout as an encrypted artifact (including required Git
-history), so `test` receives no App/private-key or mechanism token. Omitting
+history) with an ephemeral run-scoped key in Actions cache, so `test` receives
+no App/private-key, harness token, or mechanism token. Omitting
 `trusted_runner` preserves the previous single-runner behavior; generated
 callers omit the input until explicitly selected and preserve it on rerun.
 

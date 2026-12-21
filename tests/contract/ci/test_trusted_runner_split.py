@@ -56,8 +56,10 @@ class TrustedRunnerSplitTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, block)
         self.assertIn("name: change-harness-source", block)
-        self.assertIn("needs.classify.outputs.harness_key", block)
+        self.assertIn("actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684", block)
+        self.assertIn("harness-source-key-${{ github.run_id }}-${{ github.run_attempt }}", block)
         self.assertIn("credential-free", block)
+        self.assertNotIn("harness_key", self.text)
 
     def test_inspect_and_classify_are_trusted_and_use_encrypted_source_artifact(self) -> None:
         inspect = job_block(self.text, "inspect")
@@ -67,11 +69,15 @@ class TrustedRunnerSplitTests(unittest.TestCase):
         self.assertNotIn("subject_evidence.py", inspect)
         self.assertIn("Compute authoritative subject evidence and risk (trusted)", classify)
         self.assertIn("subject_evidence.py", classify)
-        self.assertIn("harness_key: ${{ steps.harness-package.outputs.harness_key }}", classify)
+        self.assertIn("actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684", classify)
+        self.assertIn("harness-source-key-${{ github.run_id }}-${{ github.run_attempt }}", classify)
         self.assertIn("openssl enc -aes-256-cbc", classify)
         self.assertIn("name: subject-evidence", classify)
         self.assertIn("name: change-harness-source", classify)
         self.assertIn("retention-days: 1", classify)
+        self.assertIn("Set up Python for trusted classification", classify)
+        self.assertIn("Set up Python for trusted verification", job_block(self.text, "verify"))
+        self.assertIn("persist-credentials: false", inspect)
 
     def test_verify_consumes_trusted_classify_outputs(self) -> None:
         self.assertEqual(self.text.count("needs.test.outputs.risk"), 1)

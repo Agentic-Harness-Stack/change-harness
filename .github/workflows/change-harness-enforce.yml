@@ -209,7 +209,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
-          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ job.workflow_repository }}
@@ -273,7 +273,6 @@ jobs:
     outputs:
       risk: ${{ steps.verify_inputs.outputs.risk }}
       tree: ${{ steps.verify_inputs.outputs.tree }}
-      harness_key: ${{ steps.harness-package.outputs.harness_key }}
     permissions:
       contents: read
     env:
@@ -328,6 +327,10 @@ jobs:
           fetch-depth: 0
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
+      - name: Set up Python for trusted classification
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ inputs.python_version }}
       - name: Fetch PR commits for trusted subject metadata
         env:
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
@@ -368,13 +371,19 @@ jobs:
           print("tree=" + subject["tree_sha"])
           PY
       - name: Package the pinned harness checkout for the untrusted test job
-        id: harness-package
         run: |
           set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/harness-key"
           KEY=$(openssl rand -hex 32)
+          printf '%s' "$KEY" > "$RUNNER_TEMP/harness-key/key"
           export HARNESS_KEY="$KEY"
           tar -czf - .change-harness | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:HARNESS_KEY -out "$RUNNER_TEMP/change-harness-source.tar.gz.enc"
-          printf 'harness_key=%s\n' "$KEY" >> "$GITHUB_OUTPUT"
+      - name: Store the ephemeral harness decryption key
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/harness-key
+          key: harness-source-key-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: subject-evidence
@@ -411,13 +420,19 @@ jobs:
         with:
           name: change-harness-source
           path: ${{ runner.temp }}/harness-source
+      - name: Restore the ephemeral harness decryption key
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/harness-key
+          key: harness-source-key-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
       - name: Extract the pinned harness checkout (credential-free)
-        env:
-          HARNESS_KEY: ${{ needs.classify.outputs.harness_key }}
         run: |
           set -euo pipefail
+          HARNESS_KEY=$(cat "$RUNNER_TEMP/harness-key/key")
           test -n "$HARNESS_KEY"
           echo "::add-mask::$HARNESS_KEY"
+          export HARNESS_KEY
           openssl enc -d -aes-256-cbc -pbkdf2 -pass env:HARNESS_KEY \
             -in "$RUNNER_TEMP/harness-source/change-harness-source.tar.gz.enc" \
             | tar -xzf - -C .
@@ -593,6 +608,10 @@ jobs:
           fetch-depth: 0
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
+      - name: Set up Python for trusted verification
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ inputs.python_version }}
       - name: Install pinned cosign
         run: |
           curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 10 --max-time 120 -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64

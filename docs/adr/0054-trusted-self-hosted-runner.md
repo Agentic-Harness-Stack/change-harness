@@ -53,8 +53,9 @@ trusted execution and admission credentials.
    verifies raw evidence OIDC and `classify` computes authoritative subject
    metadata and risk classification on trusted compute. `classify` transfers
    the pinned harness checkout (including required Git history) to `test` as
-   an encrypted artifact whose ephemeral key is passed only through this
-   workflow; `test` never receives the App private key, a harness token, or
+   an encrypted artifact whose ephemeral key is stored in a short-lived Actions
+   cache scoped to the workflow run and attempt, never in job outputs, step
+   env, or logs; `test` never receives the App private key, a harness token, or
    `mechanism_token`. `verify` recomputes and cross-checks the subject risk and
    tree on trusted compute before signing. The untrusted test job executes PR
    code; its reports remain untrusted input and deployments that need

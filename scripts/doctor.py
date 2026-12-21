@@ -352,6 +352,36 @@ def _workflow_caller_text(root: Path, filename: str) -> str | None:
     return text
 
 
+def _strip_yaml_comment(value: str) -> str:
+    in_single = False
+    in_double = False
+    escaped = False
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if in_double:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_double = False
+        elif in_single:
+            if ch == "'":
+                if i + 1 < len(value) and value[i + 1] == "'":
+                    i += 2
+                    continue
+                in_single = False
+        elif ch == "'":
+            in_single = True
+        elif ch == '"':
+            in_double = True
+        elif ch == "#" and (i == 0 or value[i - 1].isspace()):
+            return value[:i].rstrip()
+        i += 1
+    return value.rstrip()
+
+
 def _parse_caller_jobs(text: str) -> dict[str, dict[str, str]]:
     """Extract each job's ``with:`` scalar inputs from a thin generated caller."""
     jobs: dict[str, dict[str, str]] = {}
@@ -362,7 +392,9 @@ def _parse_caller_jobs(text: str) -> dict[str, dict[str, str]]:
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
         indent = len(raw) - len(raw.lstrip(" "))
-        stripped = raw.strip()
+        stripped = _strip_yaml_comment(raw).strip()
+        if not stripped:
+            continue
         if not in_jobs:
             if indent == 0 and stripped == "jobs:":
                 in_jobs = True
@@ -401,8 +433,8 @@ def _decode_runner_scalar(raw: str | None) -> tuple[list[str] | None, str]:
     """
     if raw is None:
         return None, "absent"
-    text = raw.strip()
-    if not text or text.startswith("#"):
+    text = _strip_yaml_comment(raw).strip()
+    if not text:
         return None, "empty"
     if text.startswith("'"):
         if len(text) < 2 or not text.endswith("'"):
@@ -451,6 +483,13 @@ def _pools_overlap_by_containment(a: list[str], b: list[str]) -> bool:
     return left <= right or right <= left
 
 
+def _runner_selector(raw: str | None) -> tuple[list[str] | None, str]:
+    labels, state = _decode_runner_scalar(raw)
+    if state == "absent":
+        return ["ubuntu-latest"], "ok"
+    return labels, state
+
+
 def check_runner_split(root: Path) -> tuple[str, str]:
     """Validate that generated verdict callers separate trusted and untrusted runners."""
     if (root / "root" / "self-hosted.json").is_file():
@@ -466,7 +505,7 @@ def check_runner_split(root: Path) -> tuple[str, str]:
     if not isinstance(enforce, dict):
         return SKIP, "verdict caller has no change-harness-enforce job to inspect"
     problems: list[str] = []
-    r_labels, r_state = _decode_runner_scalar(enforce.get("runner"))
+    r_labels, r_state = _runner_selector(enforce.get("runner"))
     t_labels, t_state = _decode_runner_scalar(enforce.get("trusted_runner"))
     if r_state != "ok" or r_labels is None:
         problems.append("verdict caller has no valid runner input")
@@ -493,7 +532,7 @@ def check_runner_split(root: Path) -> tuple[str, str]:
             pr_job = pr_jobs.get(pr_job_name)
             if not isinstance(pr_job, dict):
                 continue
-            labels, state = _decode_runner_scalar(pr_job.get("runner"))
+            labels, state = _runner_selector(pr_job.get("runner"))
             if state != "ok" or labels is None:
                 problems.append(f"{pr_job_name} has no valid runner input")
             else:
@@ -510,6 +549,7 @@ def check_runner_split(root: Path) -> tuple[str, str]:
                     f"{json.dumps(effective_trusted)}"
                 )
     upload = verdict_jobs.get("root-approval-upload")
+    upload_labels: list[str] | None = None
     if isinstance(upload, dict):
         ur_labels, ur_state = _decode_runner_scalar(upload.get("runner"))
         ut_labels, ut_state = _decode_runner_scalar(upload.get("trusted_runner"))
@@ -519,7 +559,7 @@ def check_runner_split(root: Path) -> tuple[str, str]:
             problems.append("root-approval-upload has a malformed trusted_runner input")
         if ur_state != "invalid" and ut_state != "invalid":
             if ut_labels is not None:
-                upload_labels: list[str] | None = ut_labels
+                upload_labels = ut_labels
             elif ur_labels is not None:
                 upload_labels = ur_labels
             else:
@@ -547,6 +587,16 @@ def check_runner_split(root: Path) -> tuple[str, str]:
                                 f"{pr_job_name} runner {json.dumps(pr_labels)} overlaps "
                                 f"root-approval-upload selector {json.dumps(upload_labels)}"
                             )
+    if not problems and effective_trusted is not None and not _is_known_hosted(effective_trusted):
+        problems.append(
+            "self-hosted trusted-runner separation is unverified from labels alone; "
+            "require runner inventory and runner-group scheduling restrictions"
+        )
+    if not problems and upload_labels is not None and not _is_known_hosted(upload_labels):
+        problems.append(
+            "root-approval-upload runner separation is unverified from labels alone; "
+            "require runner inventory and runner-group scheduling restrictions"
+        )
     if problems:
         return WARN, "; ".join(problems)
     if r_labels is not None:
