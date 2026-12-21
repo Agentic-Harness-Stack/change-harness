@@ -1497,7 +1497,7 @@ jobs:
               echo "cannot resolve PR number for failure verdict" >&2
               exit 1
             fi
-            pair=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.base.sha, .head.sha] | @tsv')
+            pair=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.base.sha, .head["sha"]] | @tsv')
             IFS=$'\t' read -r BASE_SHA PR_SHA <<< "$pair"
           fi
           if [ ! -s "$GH_APP_KEY" ] && [ -n "${APP_KEY:-}" ]; then
