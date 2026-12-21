@@ -49,7 +49,7 @@ EST = "sha256:7b7bb8baa214f7ec6b359e715cb80fa4403fe6e5aaf208847f83e79a4643888d"
 def a_record(digest_hint: str = "") -> dict:
     return {
         "schema": "change-harness/pin-line/v0.1",
-        "slug": "agentic-harness-stack__zeren",
+        "slug": "agentic-harness-stack__legacypilot",
         "deployment": "Agentic-Harness-Stack/LegacyPilot",
         "from": FROM,
         "to": TO,

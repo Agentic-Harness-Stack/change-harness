@@ -10,6 +10,12 @@ from tests.paths import repo_root
 
 REPO = repo_root()
 
+FORK_AWARE_RUNS_ON = (
+    "runs-on: ${{ fromJSON((github.event_name == 'pull_request' && "
+    "github.event.pull_request.head.repo.fork) && '[\"ubuntu-latest\"]' || "
+    "vars.CI_RUNNER_LABELS || '[\"ubuntu-latest\"]') }}"
+)
+
 
 def _job_blocks(workflow: str) -> dict[str, str]:
     lines = workflow.splitlines()
@@ -30,10 +36,14 @@ class CiGateInvariantTests(unittest.TestCase):
         self.workflow = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.jobs = _job_blocks(self.workflow)
 
-    def test_ci_has_no_hosted_runners(self) -> None:
-        self.assertNotIn("ubuntu-latest", self.workflow)
+    def test_ci_hosted_runners_only_for_fork_fallback(self) -> None:
+        self.assertIn(FORK_AWARE_RUNS_ON, self.workflow)
         self.assertNotIn("windows-latest", self.workflow)
         self.assertNotIn("macos-latest", self.workflow)
+        for job in self.jobs.values():
+            if "runs-on:" in job:
+                self.assertIn("github.event.pull_request.head.repo.fork", job)
+                self.assertIn("vars.CI_RUNNER_LABELS", job)
 
     def test_required_and_visible_jobs_do_not_ignore_failures(self) -> None:
         for name in (
@@ -45,7 +55,7 @@ class CiGateInvariantTests(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertIn(name, self.jobs)
                 self.assertNotIn("continue-on-error", self.jobs[name])
-                self.assertIn("runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}", self.jobs[name])
+                self.assertIn(FORK_AWARE_RUNS_ON, self.jobs[name])
 
 
 if __name__ == "__main__":
