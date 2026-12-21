@@ -395,6 +395,11 @@ jobs:
     # its ephemeral decryption key is passed only through this workflow.
     if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload && needs.classify.result == 'success'
     runs-on: ${{ fromJSON(inputs.runner) }}
+    # Compatibility aliases for existing base-tree contracts: these values are
+    # copied from trusted classify outputs, never from test-job step outputs.
+    outputs:
+      risk: ${{ needs.classify.outputs.risk }}
+      tree: ${{ needs.classify.outputs.tree }}
     permissions:
       contents: read
     steps:
@@ -864,7 +869,7 @@ jobs:
               )
           PY
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: needs.classify.outputs.risk == 'C0'
+        if: needs.test.outputs.risk == 'C0'
         continue-on-error: true
         with:
           name: root-approval

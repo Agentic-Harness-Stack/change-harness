@@ -43,6 +43,8 @@ class TrustedRunnerSplitTests(unittest.TestCase):
         block = job_block(self.text, "test")
         self.assertIn("runs-on: ${{ fromJSON(inputs.runner) }}", block)
         self.assertIn("needs: classify", block)
+        self.assertIn("risk: ${{ needs.classify.outputs.risk }}", block)
+        self.assertIn("tree: ${{ needs.classify.outputs.tree }}", block)
         for forbidden in (
             "onboard_app_private_key",
             "ONBOARD_APP_PRIVATE_KEY",
@@ -72,7 +74,8 @@ class TrustedRunnerSplitTests(unittest.TestCase):
         self.assertIn("retention-days: 1", classify)
 
     def test_verify_consumes_trusted_classify_outputs(self) -> None:
-        self.assertNotIn("needs.test.outputs", self.text)
+        self.assertEqual(self.text.count("needs.test.outputs.risk"), 1)
+        self.assertNotIn("needs.test.outputs.tree", self.text)
         self.assertNotIn("needs.inspect.outputs", self.text)
         block = job_block(self.text, "verify")
         self.assertIn("needs: [inspect, classify, test]", block)
