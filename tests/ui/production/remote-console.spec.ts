@@ -99,7 +99,8 @@ test.describe("authenticated remote UI", () => {
     await expect(page.locator(".context-meta")).toContainText("租户 tenant-ui-browser");
     await expect(page.locator(".context-meta")).toContainText("操作员 operator-ui-browser");
     await expect(page.locator(".readonly-badge")).toHaveText("只读");
-    await expect(page.locator("#main .status-hero h2")).toHaveText("保护已生效");
+    await expect(page.locator("#main .status-hero h2")).toHaveText("这个仓库受 Change Harness 保护");
+    await expect(page.locator("#main .status-hero .status-pill")).toHaveText("保护已生效");
     await expect(page.locator("#main .status-hero")).toContainText("评审、授权与验证均通过");
     const statusPanel = page.locator("#main .panel").filter({ hasText: "状态判定" });
     await expect(statusPanel.locator(".badges")).toContainText("已批准");
@@ -114,6 +115,7 @@ test.describe("authenticated remote UI", () => {
 
     await expect(page.locator("#main")).toContainText("只读视图");
     await expect(page.locator("#main table.config")).toContainText("change-harness/verdict");
+    await expect(page.locator("#main table.config")).toContainText("影子模式");
     await expect(page.locator('#main textarea, #main input[type="text"]')).toHaveCount(0);
   });
 
@@ -146,7 +148,8 @@ test.describe("authenticated remote UI", () => {
     await addRemoteSession(context, emptyEvidenceFixture.ready);
     await gotoRemote(page, emptyEvidenceFixture.ready, "/ui/");
 
-    await expect(page.locator("#main .status-hero h2")).toHaveText("待验证");
+    await expect(page.locator("#main .status-hero h2")).toHaveText("保护状态尚未确认");
+    await expect(page.locator("#main .status-hero .status-pill")).toHaveText("待验证");
     await expect(page.locator("#main .status-hero h2")).not.toHaveText("保护已生效");
     const statusPanel = page.locator("#main .panel").filter({ hasText: "状态判定" });
     await expect(statusPanel.locator(".badges")).toContainText("已批准");
@@ -189,7 +192,9 @@ test.describe("authenticated remote UI", () => {
     await expect(page.locator("#main")).toContainText("发布方结果");
     await expect(page.locator("#main")).toContainText("change-harness/verdict");
     await expect(page.locator("#main")).toContainText("最近裁决");
-    await expect(page.locator("#main")).toContainText("publication verified");
+    await expect(page.locator("#main")).toContainText("发布结果已验证");
+    await expect(page.locator("#main")).toContainText("门禁证据已验证");
+    await expect(page.locator("#main")).not.toContainText("publication verified");
   });
 
   test("keeps tenant, repository, operator, read-only context, and no write form on every page", async ({

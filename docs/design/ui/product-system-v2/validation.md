@@ -15,6 +15,10 @@ followed by implementation verification:
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
 - Latest main UI sync: Local UI 339 passed on `fd06bc6a`; later main changes
   are backend/workflow fixes (#1196–#1205).
+- 2026-12-21 Remote UI state audit: protection hero now separates the status
+  pill from the headline, known publication reasons and `shadow` mode are
+  localized, and help copy is Chinese-first. Remote production browser 16
+  passed; control-plane web 81 and Remote sanitization 10 passed.
 
 No claim of user research unless real users participate. If three internal
 participants are available, run a moderated 15-minute walkthrough.

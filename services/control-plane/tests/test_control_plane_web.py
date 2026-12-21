@@ -1397,7 +1397,7 @@ class PublicationViewTests(unittest.TestCase):
             PERMIT_DIGEST,
             "发布状态",
             "通过",
-            "gate evidence verified",
+            "门禁证据已验证",
             OPERATOR,
             "只读发布与证据视图",
             'href="/ui/publication" aria-current="page"',
