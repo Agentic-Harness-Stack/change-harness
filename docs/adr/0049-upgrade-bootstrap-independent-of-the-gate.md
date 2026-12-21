@@ -32,7 +32,7 @@ ADR 0033 and ADR 0034 recognised the pin deadlock. ADR 0040 quarantined the
 rescue/establishment path in v0.1; ADR 0046 proposes a versioned, thresholded,
 expiring root lifecycle, but it assumes a valid root and checkpoint. Neither
 defines how a deployment replaces a broken or unreachable pinned gate when the
-old root cannot act. The result is a general bootstrap problem, not a Zeren
+old root cannot act. The result is a general bootstrap problem, not a LegacyPilot
 problem: every consumer that loses its root after use, pins a defective
 harness, or needs an out-of-band upgrade can reach it.
 

@@ -4,7 +4,7 @@ root_keygen.mjs used to emit a stock PKCS#8 PEM. cosign sign-blob accepts only
 its own "ENCRYPTED SIGSTORE PRIVATE KEY" envelope, so every key the ceremony
 produced was unusable: `ch root sign` failed with "unsupported pem type" and no
 deployment that ran the documented ceremony could ever produce an approval.
-The Zeren deployment worked around it by copying a signed identity image from
+The LegacyPilot deployment worked around it by copying a signed identity image from
 elsewhere, and nobody noticed for a week.
 
 This test asks the question that would have caught it: take what the ceremony

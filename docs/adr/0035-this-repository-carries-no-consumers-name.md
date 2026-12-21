@@ -16,8 +16,8 @@ has to live with.
 Right now it has three of those facts, and they are load-bearing:
 
 ```
-establishments/Agentic-Harness-Stack__Zeren.json
-establishments/Agentic-Harness-Stack__Zeren.pin.json
+establishments/Agentic-Harness-Stack__LegacyPilot.json
+establishments/Agentic-Harness-Stack__LegacyPilot.pin.json
 ```
 
 ADR 0033 §1 put them there deliberately, and gave a reason that is still
@@ -45,7 +45,7 @@ audit past the record it was handed, and cannot revoke without another release.
 
 The failure this creates is not hypothetical. It is the current state of this
 repository: `AUDITED_ESTABLISHMENT_REFS` holds exactly one entry, and that
-entry is Zeren's.
+entry is LegacyPilot's.
 
 ## Decision
 
@@ -105,7 +105,7 @@ in a dedicated branch, or as a git note — is a design question this ADR
 deliberately leaves to the implementation following it. The constraint it fixes
 is the negative one: not in this repository.
 
-It also does not decide whether the existing Zeren records move in this change
+It also does not decide whether the existing LegacyPilot records move in this change
 or a later one. Removing them without a replacement breaks a deployment that is
 currently mid-adoption, which is a live-availability question, not an
 architecture one.
@@ -123,7 +123,7 @@ admission itself.
 
 **Migration.** This ADR and the rename ship together and are revertible. The
 `establishments/` removal ships after a replacement path exists, in its own
-change, with the Zeren deployment checked against it first.
+change, with the LegacyPilot deployment checked against it first.
 
 ## Alternatives considered
 
@@ -138,5 +138,5 @@ and its own availability, to hold facts whose natural anchor (git history)
 already exists in the consumer.
 
 **Do nothing.** Correct in that the current mechanism is tested and works for
-Zeren. Rejected because the cost is not paid by Zeren — it is paid by every
+LegacyPilot. Rejected because the cost is not paid by LegacyPilot — it is paid by every
 later consumer, in full, at the moment they arrive.

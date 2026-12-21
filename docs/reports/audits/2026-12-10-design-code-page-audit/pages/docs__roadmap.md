@@ -148,25 +148,25 @@ correct; the milestone content is not.
 - Revalidated at `dd7ea5e3d7a1f0a8fa4ae17d8db1d29ce3d45c14` (`HEAD` =
   `origin/main`); audit base remains `2420fd8`. The page is unchanged since the
   base, so this appendix corrects the base-time conclusions where live state
-  moved, especially the Zeren/doc-harness adoption status.
+  moved, especially the LegacyPilot/doc-harness adoption status.
 - Live checks (read-only): `docs/adr/status.json`; live rulesets and check runs
-  for `Agentic-Harness-Stack/Zeren` and `Agentic-Harness-Stack/doc-harness`;
+  for `Agentic-Harness-Stack/LegacyPilot` and `Agentic-Harness-Stack/doc-harness`;
   the external `change-harness-pr.yml` / verdict workflows; `root/gates.lock`;
   `scripts/check_trust_policy.py`; adapter files and release workflows.
 
 | Claim | Disposition at `dd7ea5e3` | Current evidence |
 |---|---|---|
-| C01 header: ADR 0040 v0.1; 0041-0044 target; PPTForge active pilot target; zeren/doc-harness historical/parallel (L3-5) | **mixed: ADR status verified; zeren/doc-harness label contradicted by live state** | `docs/adr/status.json` keeps 0040 current and 0041-0044 target. But live `Agentic-Harness-Stack/Zeren` workflows are active (`change-harness-pr` `mode: enforce`, `autonomy: R0`) and its main ruleset requires `change-harness/verdict` with no bypass; `doc-harness` is an active R1 shadow. Neither is merely historical/parallel. |
-| C02 current R0-only preview; R1-R3 blocked (L7) | **verified** | `root/authority.yaml:19-25`; live reference ruleset still lacks verdict/root; Zeren is R0 enforce, not R1-R3. |
-| C03 PPTForge active pilot target; zeren/doc-harness historical/parallel (L4-5) | **contradicted / owner decision** | PPTForge pilot page says **not live** (`docs/operations/pilots/pptforge-pilot.md:3-10`), so "active pilot target" is target-only. Zeren is live enforce R0 with a required verdict; doc-harness runs shadow R1. The prior report called this contradicted because zeren/doc-harness were not adopted; the live direction has reversed for Zeren. Owner must decide whether these repos are active adopters or historical references. |
-| C04 Goal: make zeren and doc-harness use one control plane (L11) | **partially implemented; not L5** | Zeren uses the control plane in enforce/R0; doc-harness uses it in shadow/R1. The goal's "gated R0-R3 agent-native target" remains target, not live. |
+| C01 header: ADR 0040 v0.1; 0041-0044 target; PPTForge active pilot target; zeren/doc-harness historical/parallel (L3-5) | **mixed: ADR status verified; zeren/doc-harness label contradicted by live state** | `docs/adr/status.json` keeps 0040 current and 0041-0044 target. But live `Agentic-Harness-Stack/LegacyPilot` workflows are active (`change-harness-pr` `mode: enforce`, `autonomy: R0`) and its main ruleset requires `change-harness/verdict` with no bypass; `doc-harness` is an active R1 shadow. Neither is merely historical/parallel. |
+| C02 current R0-only preview; R1-R3 blocked (L7) | **verified** | `root/authority.yaml:19-25`; live reference ruleset still lacks verdict/root; LegacyPilot is R0 enforce, not R1-R3. |
+| C03 PPTForge active pilot target; zeren/doc-harness historical/parallel (L4-5) | **contradicted / owner decision** | PPTForge pilot page says **not live** (`docs/operations/pilots/pptforge-pilot.md:3-10`), so "active pilot target" is target-only. LegacyPilot is live enforce R0 with a required verdict; doc-harness runs shadow R1. The prior report called this contradicted because zeren/doc-harness were not adopted; the live direction has reversed for LegacyPilot. Owner must decide whether these repos are active adopters or historical references. |
+| C04 Goal: make zeren and doc-harness use one control plane (L11) | **partially implemented; not L5** | LegacyPilot uses the control plane in enforce/R0; doc-harness uses it in shadow/R1. The goal's "gated R0-R3 agent-native target" remains target, not live. |
 | C05 M0: RFC 0001/schemas; 1-of-1 root; pinned gates; C0 paths; threat model/red-mode (L13-19) | **verified at HEAD; base lock defect fixed** | `docs/rfc/0001-change-harness.md` exists (security/threat model §15; red mode); `root/trustees.yaml` is solo 1-of-1; `root/gates.lock` parses and `check_trust_policy.py` reports `ok: true`; C0/policy layers exist. The base-time malformed-lock finding no longer applies. |
-| C06 M1: App least privilege; required `change-harness/verdict`; App/head/tree verification; contracts; OPA; CAS ledger; `ch verify`/`ch why` (L21-29) | **partial** | Mechanisms exist, but the reference repository's live ruleset still does not require `change-harness/verdict`; Zeren's consumer ruleset does. The milestone does not distinguish reference deployment from consumer adoption. |
+| C06 M1: App least privilege; required `change-harness/verdict`; App/head/tree verification; contracts; OPA; CAS ledger; `ch verify`/`ch why` (L21-29) | **partial** | Mechanisms exist, but the reference repository's live ruleset still does not require `change-harness/verdict`; LegacyPilot's consumer ruleset does. The milestone does not distinguish reference deployment from consumer adoption. |
 | C07 M2: DSSE/Sigstore; OIDC; test-change rejection; hidden/coverage/mutation; spoof/stale/rebase/stacked negatives; fork policy (L31-38) | **partial** | DSSE/keyless/OIDC/hidden tests/negatives exist; fork refusal is at `.github/workflows/verdict.yml:379`; no mutation-testing gate was found. |
-| C08 M3: L5 pilot on zeren/doc-harness; `change-policy.yml` in both; shadow; replace gate scripts; R0-R3 enablement; auto-freeze/revert/budget (L40-47) | **partially implemented and stale in detail** | Zeren is enforce R0 with a required verdict; doc-harness is shadow R1. Neither external repo has `change-policy.yml`; Zeren uses `profiles/change-harness.json` + `root/risk-policy.overlay.json`, doc-harness uses `profiles/doc-harness.json`. L5 is not enabled; auto-freeze/revert/budget remain target. |
+| C08 M3: L5 pilot on zeren/doc-harness; `change-policy.yml` in both; shadow; replace gate scripts; R0-R3 enablement; auto-freeze/revert/budget (L40-47) | **partially implemented and stale in detail** | LegacyPilot is enforce R0 with a required verdict; doc-harness is shadow R1. Neither external repo has `change-policy.yml`; LegacyPilot uses `profiles/change-harness.json` + `root/risk-policy.overlay.json`, doc-harness uses `profiles/doc-harness.json`. L5 is not enabled; auto-freeze/revert/budget remain target. |
 | C09 M4: AgentPort/registry; default seats Kilo, Workbuddy, Qwen, Doubao, OpenClaw; replaceable seats; attestations; max two seats (L49-55) | **partial / owner decision on WorkBuddy** | No `AgentPort` implementation found; seat names exist in `root/authority.yaml`; `max_review_seats_per_change` is explicitly **NOT ENFORCED** there. #812 moved the WorkBuddy bridge to `examples/community/workbuddy` and labels it "community example, unsupported", while the authority file still names `agent:workbuddy` as a default adversarial reviewer. Reconcile the default-seat claim. |
 | C10 M5: upstream pins/compatibility; gh-aw safe-output authority; Sigstore/OPA/PR-Agent adapters; fixtures/canary; upstream-watch; upstream-first policy (L57-64) | **partial** | `upstream/pins.yaml`, `upstream/compatibility.json`, and `.github/workflows/upstream-watch.yml` exist; no safe-output authority in `src/change_harness/hosts/gh_aw.py`; no PR-Agent adapter found; fixtures/canary are partial. |
-| C11 M6: public docs/demo/conformance; zeren/doc-harness cutover complete; metrics; no GitLab/Gerrit; no deploy/release automation (L66-72) | **contradicted / partially stale** | Zeren is enforce R0 with a required verdict (PR #307 merged with `change-harness/verdict` SUCCESS); doc-harness is shadow R1, so "cutover complete" is not true for both. GitLab/Gerrit adapters exist (`src/change_harness/hosts/gitlab.py`, `gerrit.py`, `gitlab_forge.py`); release/native/container/platform workflows exist. "No GitLab/Gerrit implementation" and "no deploy/release automation" are false as written. |
+| C11 M6: public docs/demo/conformance; zeren/doc-harness cutover complete; metrics; no GitLab/Gerrit; no deploy/release automation (L66-72) | **contradicted / partially stale** | LegacyPilot is enforce R0 with a required verdict (PR #307 merged with `change-harness/verdict` SUCCESS); doc-harness is shadow R1, so "cutover complete" is not true for both. GitLab/Gerrit adapters exist (`src/change_harness/hosts/gitlab.py`, `gerrit.py`, `gitlab_forge.py`); release/native/container/platform workflows exist. "No GitLab/Gerrit implementation" and "no deploy/release automation" are false as written. |
 | C12 Post-v0.1: GitLab/Gerrit adapter implementation; root repo; Postgres/Tessera; hosted control plane; conformance (L74-81) | **stale/understated** | GitLab and Gerrit adapters already exist (392/358/232 lines) and the GitLab self-hosted runbook exists; hosted control plane is target/experimental; Postgres/Tessera and conformance remain target. |
 | C13 v0.1 target: R0-only now, gated R0-R3 target (L7, L11, L45) | **needs owner decision; prior R3-first-only reading superseded** | #807 changed ADR 0042 to allow a truthful consumer R2 Phase B track while keeping a real R3 change as the release-freeze condition. Do not repeat the base report's "R3-first-only" conflict as if R2 were still forbidden; the remaining conflict is the roadmap's pilot identity (zeren/doc-harness vs PPTForge). |
 | C14 "No GitLab/Gerrit implementation" / "no deploy/release automation" (L71-72) and the post-v0.1 list | **contradicted** | Same code/workflow evidence as C11/C12. The page should say "no additional provider implementation in v0.1" or equivalent, not "none". |
@@ -174,9 +174,9 @@ correct; the milestone content is not.
 ### Correction to base-report conclusions
 
 - The base report's **C11 "zeren/doc-harness cutover is not done"** is now only
-  partly true. Zeren is live enforce R0 with a required verdict and a merged PR
+  partly true. LegacyPilot is live enforce R0 with a required verdict and a merged PR
   that passed the verdict (#307, 2026-12-09T13:21:26Z). doc-harness is an active
-  R1 shadow, not an enforce cutover. The correct finding is "Zeren adopted at
+  R1 shadow, not an enforce cutover. The correct finding is "LegacyPilot adopted at
   R0; doc-harness shadow-only; neither is L5".
 - The base report's **C03/C04/C08 central contradiction** is real but has
   reversed direction: the header's "historical/parallel" label is now the stale
@@ -196,7 +196,7 @@ correct; the milestone content is not.
 
 **Disposition:** `redesign` (two explicit tracks: current/adopted R0 and
 PPTForge/final-state target; update M3/M6/C12/C14 and WorkBuddy). Owner
-decisions: Zeren/doc-harness classification, PPTForge-vs-adopter framing, and
+decisions: LegacyPilot/doc-harness classification, PPTForge-vs-adopter framing, and
 the WorkBuddy default seat. No source page or live setting was modified.
 
 ### Broken links

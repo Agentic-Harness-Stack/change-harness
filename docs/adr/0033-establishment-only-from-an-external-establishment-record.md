@@ -7,9 +7,9 @@ Baseline: `e6bedf0e94f782a242d34e1621fb010cd3d2e2dd` (`change-harness` origin/ma
 
 ## Context
 
-Zeren declared a root on 2026-11-26, the key half of it existed and signed, and the private half is gone. Its ledger holds 36 events and none of them carries `root_key_id`, so the ledger says `unknowable`. ADR 0031 named this state and costed three ways out. All three, as written there, put the evidence inside the pull request being admitted, and ADR 0031's own non-negotiable constraint forbids exactly that:
+LegacyPilot declared a root on 2026-11-26, the key half of it existed and signed, and the private half is gone. Its ledger holds 36 events and none of them carries `root_key_id`, so the ledger says `unknowable`. ADR 0031 named this state and costed three ways out. All three, as written there, put the evidence inside the pull request being admitted, and ADR 0031's own non-negotiable constraint forbids exactly that:
 
-> whatever admits Zeren must be a record *outside* the pull request being admitted. An attestation written by the change it authorises is not evidence; it is the change talking about itself.
+> whatever admits LegacyPilot must be a record *outside* the pull request being admitted. An attestation written by the change it authorises is not evidence; it is the change talking about itself.
 
 Measured against this baseline (see *What was measured* at the end):
 
@@ -25,7 +25,7 @@ The third is the only one with a workable form, but not in the shape ADR 0031 sk
 
 `ROOT_NEVER_HELD` (`root_establishment.py:185-193`, implemented from ADR 0029) compares the base tree's pinned identity against anchored *history*: one introduction commit (G1), added whole into a rootless parent (G2), nothing under it ever verifies under the pinned key (G3, `verify.py:_walk_never_held`). That walk is a record outside the pull request in the only sense git can give: the base checkout, whose past the head cannot rewrite invisibly.
 
-It refuses Zeren, correctly. The bundle at Zeren's HEAD carries `publicKey.hint = 11c9af83...` and verifies over `lightweight-policy.json` as of `daabecbc`. G3 finds a signature under the pinned key and concludes "that key existed". It did. The deployment is not "never held"; it is "held, signed once, lost".
+It refuses LegacyPilot, correctly. The bundle at LegacyPilot's HEAD carries `publicKey.hint = 11c9af83...` and verifies over `lightweight-policy.json` as of `daabecbc`. G3 finds a signature under the pinned key and concludes "that key existed". It did. The deployment is not "never held"; it is "held, signed once, lost".
 
 No existing path admits that state:
 
@@ -61,7 +61,7 @@ It is *published* on `main` here, because that is where this repository's review
 
 The distinction is not cosmetic. A base-tree reader is the wrong side of the deadlock:
 
-- the chain a consumer pins is `AUDITED_REUSE_REFS` → an audited harness commit (`check_lightweight_trust.py:438-442`); Zeren is pinned behind any establishment path, and ADR 0030's floor lets it *advance* only within that audited set;
+- the chain a consumer pins is `AUDITED_REUSE_REFS` → an audited harness commit (`check_lightweight_trust.py:438-442`); LegacyPilot is pinned behind any establishment path, and ADR 0030's floor lets it *advance* only within that audited set;
 - the verifier that reads the record is the executing one, not the base one — cosign and the root-approval check already take the base key through `--root-dir`, and the record is the counterpart that cannot come from there;
 - a record read from `base` would require the consumer to pass `reuse-sha` first, i.e. to already execute code that knows the record exists — the same loop ADR 0030 measured and broke with a compiled literal, one hop later.
 
@@ -82,7 +82,7 @@ The second is a frozenset in `check_lightweight_trust.py`, exactly the mechanism
 {
   "schema": "change-harness/root-establishment/v0.1",
   "deployment": "zeren",
-  "repository": "Zeren",
+  "repository": "LegacyPilot",
   "claim": {
     "outgoing": {
       "fingerprint": "11:c9:af:83:....:ac:8d",
@@ -175,7 +175,7 @@ The engine-side rejection order matters. Zero installation commits means the bas
 
 ### 4. The ledger returns, in the only role it can honestly play
 
-`RETIREMENT_WITHOUT_KEY` uses the ledger as a *proof* and is thereby closed to Zeren. This path uses it as a **falsifier**, and can be:
+`RETIREMENT_WITHOUT_KEY` uses the ledger as a *proof* and is thereby closed to LegacyPilot. This path uses it as a **falsifier**, and can be:
 
 - `facts_digest` fixes the moment the claim was made, and the claim covers *everything up to that moment* — it is the operator's statement of what had happened, plus the observation that the key was already unusable in practice (it is lost);
 - after that moment, the ledger is append-only and chained; every later merge is an event with a `result_tree_sha`. Any later merge that carried C0 would have had to carry a `root_key_id`; if one does, R5 refuses. If one does not, then either C0 was never involved, or the gate ran with a bug that this ADR will not launder into an admission;
@@ -183,7 +183,7 @@ The engine-side rejection order matters. Zero installation commits means the bas
 
 This is the one place where ADR 0031 candidate 2's structure reaches the design — a *dated boundary* — but the date is not chosen by the claimant in the pull request: `facts_digest` is fixed at the adoption merge in this repository, so the boundary is a fact about the reviewing record, not a string in the head. Date selection is replaced by date *recording*. That is what makes candidate 2 admissible.
 
-The change is forward-looking and the ADR states it: **Zeren's adoption record is dated 2026-12-07, after its 36 unknowable events.** Between 2026-11-26 and adoption, the ledger cannot say whether `11:c9:af:83...` authorized anything, and that period is recorded as `unprovable`, not clean, exactly as ADR 0028:196-204 requires. The record's claim applies to the deployment's *present* state — that the key is lost — and not to its past. Its past is captured by R1 and R6 (one installation, one signature) and by nothing else. The ADR says so rather than showing a clean-looking `not-involved`.
+The change is forward-looking and the ADR states it: **LegacyPilot's adoption record is dated 2026-12-07, after its 36 unknowable events.** Between 2026-11-26 and adoption, the ledger cannot say whether `11:c9:af:83...` authorized anything, and that period is recorded as `unprovable`, not clean, exactly as ADR 0028:196-204 requires. The record's claim applies to the deployment's *present* state — that the key is lost — and not to its past. Its past is captured by R1 and R6 (one installation, one signature) and by nothing else. The ADR says so rather than showing a clean-looking `not-involved`.
 
 ### 5. What this does, in one sentence per path
 
@@ -273,10 +273,10 @@ All work is in this repository. Nothing here changes a consumer's tree, and noth
 | 12 | `tests/test_root_establishment_attested.py` (new) | The eleven refusal paths A1-A11, plus the seven-way adoption | R1 |
 | 13 | `tests/test_check_lightweight_trust.py` | The existing recompute test, extended to `AUDITED_ESTABLISHMENT_REFS`: every member's file exists at its digest and parses under the schema. | R1 |
 | 14 | `tests/test_establishment_record_parity.py` (new) | `src/change_harness/establishment_records.AUDITED_ESTABLISHMENT_REFS == check_lightweight_trust.AUDITED_ESTABLISHMENT_REFS`. | R1 |
-| 15 | `tests/test_verify.py` | One end-to-end: a repo shaped like Zeren, one installation, a real bundle, a ledger, a record in a fake `$GITHUB_ACTION_PATH`, admitted; then flip one byte in each of R3's fingerprint fields and one field in R5 and require the *specific* refusal string. | R1 |
+| 15 | `tests/test_verify.py` | One end-to-end: a repo shaped like LegacyPilot, one installation, a real bundle, a ledger, a record in a fake `$GITHUB_ACTION_PATH`, admitted; then flip one byte in each of R3's fingerprint fields and one field in R5 and require the *specific* refusal string. | R1 |
 | 16 | `.github/workflows/change-harness-*.yml` | Export `$GITHUB_ACTION_PATH` into the verifier step (it is already set by the runner for JS actions; confirm for composite/shell steps) or pass it explicitly as `--mechanism-dir`. Do not infer it from `reuse.ref`. | C0 |
 
-Tests that must **stay green** and are the regression net: `test_root_never_held` (G3 still refuses the Zeren-shaped tree), `test_ledger_record`, `test_pin_uses_outgoing_key` (the outgoing key still comes from the base and both trees still have to agree), `test_policy_overlay_demotion`, `test_check_lightweight_trust`.
+Tests that must **stay green** and are the regression net: `test_root_never_held` (G3 still refuses the LegacyPilot-shaped tree), `test_ledger_record`, `test_pin_uses_outgoing_key` (the outgoing key still comes from the base and both trees still have to agree), `test_policy_overlay_demotion`, `test_check_lightweight_trust`.
 
 ### The adoption procedure (not code, and part of the deliverable)
 
@@ -301,17 +301,17 @@ Tests that must **stay green** and are the regression net: `test_root_never_held
 Accepted requires all of these; none is sufficient alone.
 
 1. **The eleven refusal paths are tests, and each test fails when its guard is removed.** A refusal whose test still passes when the guard is deleted is not a guard.
-2. **One end-to-end on a Zeren-shaped repository**, run on this box, reproducing the state as measured on 2026-12-07 (36 unknowable events, one installation commit, one verifying bundle), admitted by R1-R7; and the same tree refused with each of A1-A11 substituted, naming the paragraph that refuses it.
+2. **One end-to-end on a LegacyPilot-shaped repository**, run on this box, reproducing the state as measured on 2026-12-07 (36 unknowable events, one installation commit, one verifying bundle), admitted by R1-R7; and the same tree refused with each of A1-A11 substituted, naming the paragraph that refuses it.
 3. **The `AUDITED_REUSE_REFS` parity test passes**, including the recompute from `main`.
 4. **ADR 0029 and ADR 0028's schema reference this ADR** in their `References`, and ADR 0028's `recovery.json` schema note says `kind: root-establishment-attested` adds no field to the document it defines.
 5. **A second reader**, not the implementer, runs the adoption procedure against a scratch deployment and finds the record unusable *only* through the recorded refusal paths — i.e. every wrong record is refused for a reason that is true, and no wrong record is admitted.
 6. **The ADR is Accepted by 老蒋 or 小鑫**, in writing, with the specific statement that A9 (review responsibility for `known_use`) and §6 (lost-after-last-signature indistinguishable from stolen-after-last-signature) are accepted residual risk.
 
-Until all six hold, this ADR stays Proposed and Zeren stays blocked. That is the same outcome ADR 0031 chose, and it is correct: a rule that admits on a record nobody reviewed would admit every deployment with a `admin` account and an old ledger.
+Until all six hold, this ADR stays Proposed and LegacyPilot stays blocked. That is the same outcome ADR 0031 chose, and it is correct: a rule that admits on a record nobody reviewed would admit every deployment with a `admin` account and an old ledger.
 
 ## Consequences
 
-- Zeren gains a path that does not require the missing key, does not touch its 36 unknowable events, and does not weaken any existing refusal.
+- LegacyPilot gains a path that does not require the missing key, does not touch its 36 unknowable events, and does not weaken any existing refusal.
 - change-harness gains a reviewed, permanent record of every root it has ever helped a deployment install. `git log establishments/` is a root history across deployments, and that history is a fact no deployment can rewrite.
 - The path is the **third** credential in the establishment module, and the table in `docs/design/history/root-establishment.md` needs its fourth column now, not later.
 - Residual risk stays where it was: an owner with `admin` on this repository and the deployment can record either a false reason or a true reason; the code cannot tell them apart, and neither can this ADR. What it can do — and does — is refuse every record that is *false about a fact the two trees or the ledger can see*: the wrong fingerprints, a second installation, a later C0 merge, a signature the record did not name.
@@ -323,7 +323,7 @@ Until all six hold, this ADR stays Proposed and Zeren stays blocked. That is the
 - **Read the record from the consumer's base tree.** Requires the record to exist in a commit the consumer has already passed `reuse-sha` for, which requires the record to exist before the deadlock is broken — the loop is the same loop with an extra hop.
 - **Read the record only from `main` of this repository.** Forces every verifier to reach GitHub for a file that is already in its own action checkout, and makes the outcome depend on network and on which ref GitHub envies served. The executing copy is the one that must be honest; `main` is the review, and both are required.
 - **Trust the record's own `attested_by` for the actor check.** The actor must come from the gate's token (R7); a record naming an actor is a claim about the past, not authority now.
-- **Let the record state `unused` instead of `known_use`.** That is `RETIREMENT_WITHOUT_KEY` under another name, and the ledger would be the thing deciding it, which is exactly what it cannot do for Zeren.
+- **Let the record state `unused` instead of `known_use`.** That is `RETIREMENT_WITHOUT_KEY` under another name, and the ledger would be the thing deciding it, which is exactly what it cannot do for LegacyPilot.
 - **A dated boundary chosen by the deployment (candidate 2 unmodified).** The boundary becomes the adoption merge in this repository, so the date is recorded, not picked.
 - **Have `verify` read a per-deployment environment variable naming the record.** A caller-named credential is a claim; the same reason `outgoing_key` is cross-checked against the base tree (`_outgoing_key_error`).
 

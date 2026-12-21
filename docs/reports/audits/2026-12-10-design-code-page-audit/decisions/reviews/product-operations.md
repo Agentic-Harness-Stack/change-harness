@@ -153,7 +153,7 @@ adopter demand and owner exist" rule is safer.
 ## D7. Adoption and status truth
 
 **Recommendation: adopt truth repair, subject to owner classification.** Record
-Zeren as an active R0 enforce adopter, doc-harness as an active R1 shadow
+LegacyPilot as an active R0 enforce adopter, doc-harness as an active R1 shadow
 deployment, and neither as L5. Treat WorkBuddy as a community/unsupported
 example, not a default seat. Make status pages cite live rulesets and observed
 evidence, not intent.
@@ -165,7 +165,7 @@ support scope, and the authority default seat are owner decisions.
 
 1. Define "active adopter" before publishing it: enforce versus shadow, whether
    the verdict check is required, and whether a post-ruleset-change merge
-   succeeded. Current evidence: Zeren is enforce/R0 with a required
+   succeeded. Current evidence: LegacyPilot is enforce/R0 with a required
    `change-harness/verdict` and PR #307 passed, but PR #308 merged with a failing
    verdict immediately before the ruleset update and no post-update successful
    merge was observed. doc-harness is shadow/R1 and its ruleset requires only
@@ -195,9 +195,9 @@ is reputationally costly even if technically easy. The authority-seat change
 should be treated as a root/owner change with an audit record, not a docs edit.
 
 **Support cost.** Low direct documentation cost; high expectation risk. Naming
-Zeren/doc-harness active creates support obligations that the current evidence
+LegacyPilot/doc-harness active creates support obligations that the current evidence
 does not resource, especially for doc-harness (shadow-only, no required verdict)
-and Zeren (no post-update success observed). De-listing WorkBuddy reduces
+and LegacyPilot (no post-update success observed). De-listing WorkBuddy reduces
 ambiguous community support but breaks existing R1 examples and any adopter that
 copied them.
 
@@ -216,7 +216,7 @@ PPTForge Phase B default-seat examples. `docs/design/hosts/host-adapters.md`
 keeps its current/target labels and needs no product claim change.
 
 **Strongest reason against adoption.** "Active adopter" overstates the evidence.
-doc-harness is a shadow deployment with no required verdict, and Zeren's only
+doc-harness is a shadow deployment with no required verdict, and LegacyPilot's only
 post-ruleset-change observation is a merge with a failing verdict and no
 observed post-update success. Publishing both as active adopters would create a
 support and roadmap commitment that the live controls do not justify, and moving

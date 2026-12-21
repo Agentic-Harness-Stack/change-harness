@@ -10,10 +10,10 @@ retire the outgoing root without its signature, which requires evidence that
 the key never authorized anything. ADR 0029 added a second path, for a
 deployment that *declared* a root and never held one.
 
-Zeren is neither.
+LegacyPilot is neither.
 
 It declared a root on 2026-11-26, and that root's private half really existed
-and really signed. The proof is in Zeren's own tree: the policy bundle carries
+and really signed. The proof is in LegacyPilot's own tree: the policy bundle carries
 `publicKey.hint` = `11c9af83...`, which is the key `root/trustees.public.pem`
 pins, and its signature verifies against the policy **as that file was at
 `daabecbc`**. So:
@@ -41,7 +41,7 @@ not-involved   some event carries the field, none names this key
 unknowable     no event carries the field at all
 ```
 
-Zeren is `unknowable`, not `not-involved`. The field did not exist when those
+LegacyPilot is `unknowable`, not `not-involved`. The field did not exist when those
 36 events were written, so their silence is not evidence of anything. Treating
 it as evidence would be the exact collapse ADR 0028:196-204 forbids: mapping
 "nobody can tell" onto "proof it was never used".
@@ -51,7 +51,7 @@ it as evidence would be the exact collapse ADR 0028:196-204 forbids: mapping
 compromised recovery must additionally advance the epoch
 (`root_establishment.py`, the `compromised` branch).
 
-The third fact is that Zeren's current seal is stale rather than absent: the
+The third fact is that LegacyPilot's current seal is stale rather than absent: the
 bundle at HEAD still carries the `daabecbc` digest, and 25 revisions of
 `lightweight-policy.json` have happened since without re-signing. So the tree is
 internally inconsistent, and no existing kind describes "the key existed, signed
@@ -60,7 +60,7 @@ once, was lost, and the policy drifted afterwards".
 ## Decision
 
 Nothing in the current design decides this case, and the honest response is to
-name that rather than widen a condition until it admits Zeren.
+name that rather than widen a condition until it admits LegacyPilot.
 
 An admission here would need evidence that does not depend on `root_key_id`,
 because the ledger cannot speak. The candidates worth costing, in order:
@@ -86,13 +86,13 @@ weakest, because it reduces to "the owner said so" - the same authority
 ADR 0029's trust-boundary section already records as relocated, not created.
 
 **All three share one requirement, and it is not negotiable:** whatever admits
-Zeren must be a record *outside* the pull request being admitted. An
+LegacyPilot must be a record *outside* the pull request being admitted. An
 attestation written by the change it authorises is not evidence; it is the
 change talking about itself.
 
 ## Consequences
 
-- Zeren stays blocked until one of the three is built. That is the correct
+- LegacyPilot stays blocked until one of the three is built. That is the correct
   outcome: the alternative is a rule that admits any deployment whose ledger is
   old enough, which is every deployment.
 - ADR 0028's sentence "evidence that it never authorized anything" stands

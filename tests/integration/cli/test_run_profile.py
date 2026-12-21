@@ -309,7 +309,7 @@ class RunProfileTests(unittest.TestCase):
 
 
 class PlaceholderIsRefusedBeforeExecutionTests(unittest.TestCase):
-    """Zeren P0-F: an unfilled placeholder must fail closed, not be executed.
+    """LegacyPilot P0-F: an unfilled placeholder must fail closed, not be executed.
 
     ``REPLACE_WITH_STATIC_COMMAND`` was passed to the shell as-is, so a first
     verify always went red with a meaningless exit=1 and never said what to fix.
@@ -415,7 +415,7 @@ class PlaceholderIsRefusedBeforeExecutionTests(unittest.TestCase):
 
 
 class VerifyProfilePlaceholderTests(unittest.TestCase):
-    """The CLI path (``ch verify-profile``) Zeren ran by hand."""
+    """The CLI path (``ch verify-profile``) LegacyPilot ran by hand."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

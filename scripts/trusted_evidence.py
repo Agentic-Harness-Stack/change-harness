@@ -216,7 +216,7 @@ _RAN_LINE = re.compile(r"^Ran (?P<count>\d+) tests? in ")
 # order, and omits the empty ones: ``OK (skipped=3, expected failures=1)``,
 # ``FAILED (skipped=25, errors=62)``. A grammar that only knows
 # ``failures=`` and ``errors=`` reads a failing run with any skip as "no
-# result line" and reports an abort (Zeren #271: 1131 tests, real failures,
+# result line" and reports an abort (LegacyPilot #271: 1131 tests, real failures,
 # filed as `summary_seen: false`). Each category is parsed by name, so the
 # order and the subset unittest chooses do not matter.
 _SUMMARY_HEAD = re.compile(

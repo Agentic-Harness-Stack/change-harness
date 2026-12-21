@@ -1181,7 +1181,7 @@ jobs:
           # the record is evidence.json, and the success report is produced by
           # `ch verify --report-out` in the next step. jq on a missing file printed
           # nothing, so every accepted change landed in `0:*` and was refused
-          # (#535; Zeren #271 at 7b27f62, verdict run 47039011450: "succeeded but
+          # (#535; LegacyPilot #271 at 7b27f62, verdict run 47039011450: "succeeded but
           # the report is not a success"). A missing report on exit 0 is the
           # success shape; a present one must say success.
           report_conclusion=none
@@ -1204,7 +1204,7 @@ jobs:
               # used to hand the next step an artefact that does not exist, so
               # it died inside `cosign sign-blob` with "open ...: no such file
               # or directory" and the real rejection never reached the PR
-              # (Zeren #291, run 47389860612). Fail the step carrying the
+              # (LegacyPilot #291, run 47389860612). Fail the step carrying the
               # report's own reason; the always-run publish step then posts it.
               echo "evidence computation was rejected (exit $evidence_status); no evidence bundle was produced" >&2
               jq -r '.verification.errors[]? // empty' "$RUNNER_TEMP/report.json" 2>/dev/null | head -20 >&2 || true
@@ -1505,7 +1505,7 @@ jobs:
     # red), but the verdict must still be published: the merge job is what
     # posts change-harness/verdict. Requiring verify to succeed made a rejected
     # PR fail with a bare red check and no App-owned conclusion, so consumers
-    # only ever saw the signer's file-not-found (Zeren #291). Every step that
+    # only ever saw the signer's file-not-found (LegacyPilot #291). Every step that
     # actually merges is still gated on `steps.verdict.outputs.conclusion ==
     # 'success'`, and this job only reads `needs.verify.outputs.pr`.
     if: "!cancelled() && !inputs.root_approval_upload"

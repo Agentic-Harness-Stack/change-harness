@@ -77,7 +77,7 @@ keyless 没有固定公钥，DSSE envelope 的 keyid 不再是公钥哈希。约
 
 ### D6 模式选择
 
-- 试点 Zeren on GitHub：默认 keyless，reviewer workflow 路径受 gates.lock 摘要锁定，与 identity 精确绑定形成闭环。
+- 试点 LegacyPilot on GitHub：默认 keyless，reviewer workflow 路径受 gates.lock 摘要锁定，与 identity 精确绑定形成闭环。
 - 离线/自有根：保留 key 模式。
 - 不允许在同一 binding 混用；**一次 admission 内跨模式合并计数目前尚未强制**（`check_admission_inputs` 的 seat 选择可混用），这是待实现约束。
 - “2026-11-25 真实环境验证”是历史记录；POC 仓为私有，当前仓库无法独立复现该声明。
@@ -154,4 +154,4 @@ def select_verifier(binding, ...):
 2. 实现 KeylessSigner / KeylessVerifier 并补单元测试。（已完成）
 3. 在测试仓库用真实 reviewer workflow 复跑，再接入 check_admission_inputs。（已完成）
 4. 验证离线 trusted-root 路径。（已完成）
-5. 在 Zeren 试点切换默认 keyless。（待启动）
+5. 在 LegacyPilot 试点切换默认 keyless。（待启动）

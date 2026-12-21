@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { assertClaimBindings } from "../verify_oidc.mjs";
 
-const CONSUMER = "Agentic-Harness-Stack/Zeren";
+const CONSUMER = "Agentic-Harness-Stack/LegacyPilot";
 const MECHANISM = "Agentic-Harness-Stack/change-harness";
 const SHA = "a".repeat(40);
 

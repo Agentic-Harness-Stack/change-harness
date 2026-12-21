@@ -6,7 +6,7 @@ is never written. The "Sign, consume, verify" step used to sign
 ``$RUNNER_TEMP/evidence.json`` unconditionally, so the signer failed on a
 missing file and the real rejection never reached the PR.
 
-Measured on Zeren #291 (enforce run 47389860612)::
+Measured on LegacyPilot #291 (enforce run 47389860612)::
 
     Using payload from: /home/runner/work/_temp/evidence.json
     Error: signing /home/runner/work/_temp/evidence.json: getting payload:

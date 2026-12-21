@@ -1,14 +1,14 @@
 """ADR 0033: an establishment admitted only from a record outside the pull request.
 
 The classification is ``ROOT_ESTABLISHMENT_ATTESTED``, and it exists because
-four other paths refuse Zeren's state for reasons that are all true:
+four other paths refuse LegacyPilot's state for reasons that are all true:
 
     GENESIS                 the base pins a root
     RECOVERY                needs root/recovery.sig by the outgoing key
     RETIREMENT_WITHOUT_KEY  the ledger cannot prove the key was unused
     ROOT_NEVER_HELD         something verifies under the pinned key, so it existed
 
-Zeren's key existed, signed a policy seal once, and is gone. The only party who
+LegacyPilot's key existed, signed a policy seal once, and is gone. The only party who
 knows that is the one who lost it, so the missing statement has to come from
 outside the change. ADR 0033 puts it in a record reviewed in *this* repository,
 read from the executing commit, and matched against anchors derived from both
@@ -66,7 +66,7 @@ from helpers import (  # noqa: E402
     token_verifier,
 )
 
-#: The incoming key of the Zeren-shaped head. The fixture README calls it
+#: The incoming key of the LegacyPilot-shaped head. The fixture README calls it
 #: FP_NEW, but the PEM that ships beside a fingerprint has to hash to it, and
 #: only ``_OTHER_FP``/``_OTHER_PEM`` do - so the tests use that pair and call it
 #: what it is: a genuinely different, self-consistent key.
@@ -110,7 +110,7 @@ def _ledger_event(seq: int, *, base: str, tree: str, merge: str,
     """One MERGED event, in the shape ``ledger.parse_events`` reads.
 
     ``root_key_id="ABSENT"`` means "the field is not present", which is the
-    pre-``root_key_id`` ledger Zeren carries; ``None`` means "present and
+    pre-``root_key_id`` ledger LegacyPilot carries; ``None`` means "present and
     null", which is the mixed-ledger shape; a string is an authorization.
     """
 
@@ -118,7 +118,7 @@ def _ledger_event(seq: int, *, base: str, tree: str, merge: str,
         "schema": "change-harness/ledger-event/v0.1",
         "type": "MERGED",
         "seq": seq,
-        "repo": "Zeren/Zeren",
+        "repo": "LegacyPilot/LegacyPilot",
         "pr": 1,
         "permit_id": "permit-%03d" % seq,
         "at": "2026-11-26T00:00:00Z",
@@ -150,7 +150,7 @@ def _consumed_event(index: int) -> dict:
         "schema": "change-harness/ledger-event/v0.1",
         "type": "CONSUMED",
         "seq": 2 * index - 1,
-        "repo": "Zeren/Zeren",
+        "repo": "LegacyPilot/LegacyPilot",
         "pr": 1,
         "permit_id": "permit-%03d" % index,
         "at": "2026-11-26T00:00:00Z",
@@ -162,7 +162,7 @@ def _merged_event(index: int, *, root_key_id: object = "ABSENT") -> dict:
     """The MERGED that terminates the consume two lines above it.
 
     ``root_key_id`` behaves as in ``_ledger_event``: ``"ABSENT"`` is the
-    pre-field ledger Zeren carries; a string names a key; ``None`` is a present,
+    pre-field ledger LegacyPilot carries; a string names a key; ``None`` is a present,
     null field.
     """
 
@@ -170,7 +170,7 @@ def _merged_event(index: int, *, root_key_id: object = "ABSENT") -> dict:
         "schema": "change-harness/ledger-event/v0.1",
         "type": "MERGED",
         "seq": 2 * index,
-        "repo": "Zeren/Zeren",
+        "repo": "LegacyPilot/LegacyPilot",
         "pr": 1,
         "permit_id": "permit-%03d" % index,
         "at": "2026-11-26T00:00:00Z",
@@ -186,7 +186,7 @@ def _merged_event(index: int, *, root_key_id: object = "ABSENT") -> dict:
 
 
 def _zeren_events(pairs: int = 18) -> list[dict]:
-    """Zeren's shape: CONSUMED/MERGED pairs, none carrying ``root_key_id``.
+    """LegacyPilot's shape: CONSUMED/MERGED pairs, none carrying ``root_key_id``.
 
     The base has 18 merges and the ledger cannot say whether the pinned key
     authorized any of them: exactly the ``unknowable`` state ADR 0031 named.
@@ -231,7 +231,7 @@ def _ledger_text(events: list[dict]) -> str:
 
 
 class _AttestedFixture(unittest.TestCase):
-    """A Zeren-shaped repository, a head that installs a new root, and a record.
+    """A LegacyPilot-shaped repository, a head that installs a new root, and a record.
 
     The base is a real git repository: one commit introduces the sealed
     identity whole into an empty tree, which is the shape ADR 0033 R1 and R6
@@ -242,8 +242,8 @@ class _AttestedFixture(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
-        self.slug = "Zeren__Zeren"
-        self.repository = "Zeren/Zeren"
+        self.slug = "LegacyPilot__LegacyPilot"
+        self.repository = "LegacyPilot/LegacyPilot"
         self.deployment = "zeren"
 
     # ---- bases -----------------------------------------------------------
@@ -435,7 +435,7 @@ class _AttestedFixture(unittest.TestCase):
 
 
 class AdoptionTests(_AttestedFixture):
-    """R1-R7 on a Zeren-shaped repository: the seven-way adoption."""
+    """R1-R7 on a LegacyPilot-shaped repository: the seven-way adoption."""
 
     def test_an_honest_record_is_admitted(self) -> None:
         repo, _tree, head_sha, ledger = self.zeren_base()
@@ -1001,7 +1001,7 @@ class RefusalPathTests(_AttestedFixture):
         self.declaration(head)
         head_sha = self.rewrite_known_use(head, repo)
         record = self.record(base_head=head_sha, policy_sha=head_sha, ledger=ledger,
-                             slug="Zeren__Other")
+                             slug="LegacyPilot__Other")
         action = self.mechanism_dir(record)
         verdict = self.admit(repo, head, action=action)
         self.assertFalse(verdict.admitted, verdict.reason)

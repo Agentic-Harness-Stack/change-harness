@@ -46,7 +46,7 @@ PASSPHRASE = KEY_DIR / "root.passphrase"
 PUBLIC_KEY = Path(
     os.environ.get(
         "CHANGE_HARNESS_REAL_PUBLIC_KEY",
-        PROJECT_DIR / "Zeren" / "root" / "trustees.public.pem",
+        PROJECT_DIR / "LegacyPilot" / "root" / "trustees.public.pem",
     )
 )
 COSIGN = Path(os.environ.get("CHANGE_HARNESS_COSIGN", PROJECT_DIR / "bin" / "cosign"))

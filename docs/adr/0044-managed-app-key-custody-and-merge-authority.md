@@ -11,7 +11,7 @@ ADR 0041 proposed a project-owned Managed GitHub App for public GitHub, with
 "installations and keys per deployment/environment". That is not how GitHub Apps
 work: an App has one app-global private key; only installation access tokens are
 per installation. The current `root/apps.yaml` already has adjudicator App
-5871655 and merger App 5875157 installed on change-harness, Zeren, and
+5871655 and merger App 5875157 installed on change-harness, LegacyPilot, and
 doc-harness. There is no HSM/KMS, rotation, revocation, or break-glass decision.
 
 A project-held merger key with `contents:write` is a vendor trust domain: one key

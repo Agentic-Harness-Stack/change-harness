@@ -17,10 +17,10 @@ verifier from the **executing** mechanism commit. Its adoption procedure (step
 > `kind: root-establishment-attested`.
 
 That step is written as if advancing the pin were free. It is not. Measured on
-Zeren, 2026-12-07, immediately after ADR 0033 merged:
+LegacyPilot, 2026-12-07, immediately after ADR 0033 merged:
 
 ```text
-Zeren pin (change-harness-pr.yml / change-harness-verdict.yml `uses:`)
+LegacyPilot pin (change-harness-pr.yml / change-harness-verdict.yml `uses:`)
     4e1536cb0d0875b5a6c50c3033e0bb836817bd68
 
 4e1536c carries src/change_harness/root_establishment.py?
@@ -90,7 +90,7 @@ Measured, the answer is **no**. The composition of the mechanism is:
 `reuse.ref` is read by `check_lightweight_trust.py:453-476` from the
 **executing** tree (`.change-harness/scripts/…`), so a value the consumer
 writes in `root/lightweight-policy.json` today is compared by `4e1536c`'s
-hard-equality rule against `4e1536c` — which is exactly what Zeren's red
+hard-equality rule against `4e1536c` — which is exactly what LegacyPilot's red
 verdict says. There is no external data file the old code consults at verdict
 time, no environment variable it honours, and no change to *this* repository's
 `enforce.yml` that reaches a consumer pinned below it.
@@ -148,7 +148,7 @@ establishment record itself:
 ```json
 {
   "schema": "change-harness/pin-line/v0.1",
-  "deployment": "Agentic-Harness-Stack/Zeren",
+  "deployment": "Agentic-Harness-Stack/LegacyPilot",
   "from": "4e1536cb0d0875b5a6c50c3033e0bb836817bd68",
   "to":   "260fe9effa16346061df520c8f0eff14bcfc5a04",
   "reason": "root-establishment-attested",
@@ -263,9 +263,9 @@ commit*, so "a person did it" is not the same as "a person decided it".
 
 ## Consequences
 
-- **Zeren can be unblocked**, but only in this order: (a) open the pin-line
-  record here naming `4e1536c -> 260fe9e` with the Zeren establishment digest,
-  merge it; (b) the owner applies it in Zeren with one commit; (c) Zeren
+- **LegacyPilot can be unblocked**, but only in this order: (a) open the pin-line
+  record here naming `4e1536c -> 260fe9e` with the LegacyPilot establishment digest,
+  merge it; (b) the owner applies it in LegacyPilot with one commit; (c) LegacyPilot
   reopens the `root/recovery.json` PR, which now runs `260fe9e`'s code and
   reads the record. Step (b) is the only human action, and it is the action
   the system has no way to automate.
@@ -344,7 +344,7 @@ Docs:
   commit, which the admin bypass does not.
 - **Delete `root/` and start over as genesis.** `root/**` is tracked; deleting
   it is a C0 change needing the same missing signature.
-- **Tell Zeren to pin an unaudited commit and verify anyway.** That is ADR
+- **Tell LegacyPilot to pin an unaudited commit and verify anyway.** That is ADR
   0030's floor removed, not extended.
 
 ## Open question this ADR deliberately leaves open

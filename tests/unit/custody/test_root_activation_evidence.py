@@ -69,7 +69,7 @@ class EvidenceToolTests(unittest.TestCase):
             if path == "root/lightweight-policy.json":
                 return json.dumps({"schema": "s", "epoch": epoch})
             if path == "root/trustees.yaml":
-                # Byte-for-byte the shape Zeren's real document uses: the value is an
+                # Byte-for-byte the shape LegacyPilot's real document uses: the value is an
                 # indented key under a sequence item, never on the dash line itself.
                 return ('trustees:\n  - id: r\n    kind: human\n'
                         '    fingerprint: "%s"\n' % (fingerprint or ""))

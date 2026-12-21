@@ -60,6 +60,6 @@ documented in `docs/operations/start/consumer-root.md` §"Path B".
   reader skimming can mistake them.
 - The consumer tree does not inherit this repo's `.gitignore` (`*.enc`); the
   run kept the envelope outside the tree, as the doc instructs.
-- Not covered here: T7 (a real named consumer repository, e.g. Zeren). That
+- Not covered here: T7 (a real named consumer repository, e.g. LegacyPilot). That
   needs an owner-designated repo; this run proves the tooling path, not an
   external integrator's success.

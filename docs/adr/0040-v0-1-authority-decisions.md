@@ -101,7 +101,7 @@ v0.1 is an explicit **no-root preview**:
   must be quarantined (no release, no root claim) or deleted; the red team
   prefers deletion.
 - ADR 0035 is **rejected as written**: `root/apps.yaml` and `establishments/`
-  name Zeren/doc-harness; the no-consumer-name claim is false today.
+  name LegacyPilot/doc-harness; the no-consumer-name claim is false today.
 - One “v0.1 root limitations” record: lost root is unrecoverable; no managed
   custody; no recovery/genesis/establishment in v0.1.
 

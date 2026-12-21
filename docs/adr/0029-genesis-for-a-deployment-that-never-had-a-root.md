@@ -8,7 +8,7 @@ Baseline: `dae8ee5` (`change-harness` origin/main, synced 2026-12-06 02:2x +0800
 ## Context
 
 A deployment declares a root, ships its public half, and never had the private
-half. Zeren is this case: `root/trustees.yaml` pins
+half. LegacyPilot is this case: `root/trustees.yaml` pins
 `11:c9:af:83:...:ac:8d`, `root/trustees.public.pem` matches it, and a full host
 scan found no key exporting that public key. ADR 0028:260 names this state
 *recovery*, and ADR 0028:199 states the keyless route is closed to it:
@@ -25,16 +25,16 @@ root" describes an operation the same ADR's rules forbid.
 
 ADR 0028 tried to close this with a *genesis* state, defined as "the base tree
 pins no root" (ADR 0028:230). Read against the code, that definition does not
-cover Zeren, and cannot be made to:
+cover LegacyPilot, and cannot be made to:
 
 ```
 anchor_of(base) -> (fingerprint, policy_path, sealed)
 classify() -> if not base_fp or not base_sealed: GENESIS
 ```
 
-Zeren's base tree pins `11:c9:af:83...` and carries
+LegacyPilot's base tree pins `11:c9:af:83...` and carries
 `root/lightweight-policy.bundle`. `anchor_of` returns a fingerprint and
-`sealed = True`, so Zeren lands in the "a root is pinned" branch, never in
+`sealed = True`, so LegacyPilot lands in the "a root is pinned" branch, never in
 genesis. Deleting `root/` to reach the genesis branch is refused as
 `tampering` — correctly, since ADR 0028:245 says a deployment that *had* a root
 cannot re-enter genesis by deleting it.
@@ -42,9 +42,9 @@ cannot re-enter genesis by deleting it.
 The merged keyless recovery (`RETIREMENT_WITHOUT_KEY`,
 `src/change_harness/root_establishment.py:139-158`, `:1078-1096`;
 `classify_for_actor:316-392`) also does not reach it. Two of its gates fail
-for Zeren, and both failures are correct rather than bugs:
+for LegacyPilot, and both failures are correct rather than bugs:
 
-| gate | code | Zeren's answer |
+| gate | code | LegacyPilot's answer |
 |---|---|---|
 | actor is the repository owner | `classify_for_actor:353-375` | passes |
 | ledger proves the outgoing root never authorized anything | `classify_for_actor:377-390`, `ledger.py:328-368` returns `unknowable` | **fails** — 36 events, 0 carry `root_key_id` |
@@ -61,7 +61,7 @@ already rejects that: it is the collapse the three-state reader
 seq 1 cannot testify about the commits before it, and a deployment could
 manufacture a clean history by destroying its ledger.
 
-The honest statement about Zeren is: **the ledger cannot show that
+The honest statement about LegacyPilot is: **the ledger cannot show that
 `11:c9:af:83...` ever authorized anything, because the ledger did not exist
 when that root was declared.** That is a weaker proposition than "it never
 authorized anything", and the difference is exactly what the keyless path must
@@ -171,12 +171,12 @@ signature either verifies against `11:c9:af:83...` or it does not, and producing
 one requires the key.
 
 **G4 — the ledger cannot contradict G3, and is not consulted as if it could.**
-The ledger is `unknowable` for Zeren and this neither helps nor hinders. The rule
+The ledger is `unknowable` for LegacyPilot and this neither helps nor hinders. The rule
 is: a ledger verdict of `authorized` refuses G3's presumption outright; anything
 else leaves the decision to G3, which is the stronger test — G3 covers history
 the ledger never saw.
 
-For Zeren, on `dae8ee5`, G1–G4 were **claimed to** hold: the identity was
+For LegacyPilot, on `dae8ee5`, G1–G4 were **claimed to** hold: the identity was
 introduced on 2026-11-26 in one commit, into a tree with no root, and (the claim
 went) nothing in the 269 commits since verifies under `11:c9:af:83...`.
 
@@ -184,11 +184,11 @@ That last clause was wrong, and it was the load-bearing one. Measured on
 2026-12-06 against the merged code: the bundle at HEAD carries
 `publicKey.hint` = `11c9af83...` — the pinned key itself — and its signature
 verifies over `lightweight-policy.json` as that file stood at `daabecbc`. The
-pinned key existed and signed. G3 refuses, and it is right to: Zeren's state is
+pinned key existed and signed. G3 refuses, and it is right to: LegacyPilot's state is
 "the key was used and then lost", not "the key never existed". See ADR 0031.
 
 Numbers in the original sentence were also off: `dae8ee5` is a change-harness
-SHA, not Zeren's, and Zeren's main was 56 commits deep, not 269. The case was
+SHA, not LegacyPilot's, and LegacyPilot's main was 56 commits deep, not 269. The case was
 reasoned about rather than run, which is how a false premise survived review.
 
 The `recovery.json` a submitter writes for this path is a **declaration**, not
@@ -201,7 +201,7 @@ classifier knows which gates to run.
 It does not say the deployment is safe. It says the pinned identity was never
 operational. An operator who genuinely held the key but produced no signature
 ever — merged no C0 change under it, approved nothing — satisfies G3 by
-inactivity, not by non-existence. That case is indistinguishable from Zeren's
+inactivity, not by non-existence. That case is indistinguishable from LegacyPilot's
 by every check available and is admitted alongside it. This is stated as a
 limitation rather than closed, because closing it requires exactly the evidence
 ADR 0028:196 says cannot exist.
@@ -269,7 +269,7 @@ recovery path: there, the head's seal is *shape-checked* because the outgoing
 key is what matters; here, the incoming key is the only cryptography in the
 change, so it must be a real verification. A `ROOT_NEVER_HELD` admission that
 does not verify the incoming seal would install a root nobody proved they hold
-— which is how Zeren got here.
+— which is how LegacyPilot got here.
 
 The classification name and the `kind` value deliberately differ from
 `genesis` and from `lost-key`: the ledger, the permit's `establishment` block,
@@ -303,9 +303,9 @@ convenience, not a wall against a holder of the key, and this ADR does not
 pretend otherwise.
 
 **An attacker with write access but no key** is the case this path most
-resembles, and is the case it cannot distinguish from Zeren by any check. The
+resembles, and is the case it cannot distinguish from LegacyPilot by any check. The
 defense is not detection, it is that this attacker's change is *the same change
-Zeren needs*: a new root, a new sealed policy, and an owner account behind the
+LegacyPilot needs*: a new root, a new sealed policy, and an owner account behind the
 token. ADR 0028:161-176 already reasons that an owner with write access can do
 this through the host's admin bypass; the ADR's contribution is recording it,
 not preventing it. The same reasoning applies here, and it is stated rather
@@ -322,7 +322,7 @@ What remains, and is accepted: a deployment whose root was produced by a
 ceremony, whose key was then destroyed before any use, whose policy was
 committed in a single sealed commit, and whose ledger predates the field, is
 admitted as `ROOT_NEVER_HELD` if an owner asks. It is indistinguishable from
-Zeren. Its cost is the surrender in Q5.
+LegacyPilot. Its cost is the surrender in Q5.
 
 ### Rejections that the check must implement
 
@@ -478,11 +478,11 @@ here rather than left implicit in the code.
 
 ## Consequences
 
-- Zeren can install a usable root without disabling protection, and the record
+- LegacyPilot can install a usable root without disabling protection, and the record
  of why is in `root/recovery.json` plus `root/root-surrenders.json`.
-- Every later change to Zeren's root needs a signature by the new key, or a
+- Every later change to LegacyPilot's root needs a signature by the new key, or a
  genuine keyless recovery on a ledger that covers the whole governed life.
- This is the first time that sentence is true of Zeren.
+ This is the first time that sentence is true of LegacyPilot.
 - `doctor` gains nothing here; the state is only detectable with history, which
  doctor does not have. Recorded rather than invented.
 - ADR 0028 gains a section and four edits, listed in "This amends ADR 0028" above.

@@ -75,7 +75,7 @@ them. Evidence and per-page dispositions are in `../pages/` and
 
 ## D7. Adoption and status truth
 
-- Decision: classify Zeren/doc-harness as active adopters or historical
+- Decision: classify LegacyPilot/doc-harness as active adopters or historical
   references; decide the WorkBuddy default-seat vs community-example boundary;
   refresh program-status/roadmap/status metrics.
 - Why blocked: live adopters exist but roadmap/status call them historical;

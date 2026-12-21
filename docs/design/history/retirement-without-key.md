@@ -5,7 +5,7 @@
 
 Status: historical design; classification code exists in `src/change_harness/root/root_establishment.py`, but v0.1 does not grant this recovery path (ADR 0040).
 Date: 2026-12-05
-Related: #299 (Zeren), #590 (lifecycle doc), #594 (compromised), #595 (evidence tool). ADR 0031 supersedes the Zeren premise; the path remains deferred/quarantined.
+Related: #299 (LegacyPilot), #590 (lifecycle doc), #594 (compromised), #595 (evidence tool). ADR 0031 supersedes the LegacyPilot premise; the path remains deferred/quarantined.
 
 ## 问题
 
@@ -18,7 +18,7 @@ classify()  →  recovery 路径要求 root/recovery.sig
             →  无解
 ```
 
-**Zeren 就是这个情形。** `zeren-root-2026-11` 的 `trustees.yaml` 写着
+**LegacyPilot 就是这个情形。** `zeren-root-2026-11` 的 `trustees.yaml` 写着
 `key_custody: same-user-encrypted-file`，但那把私钥从未生成（#299 自述「本仓库
 第一次真正的 ceremony」在 2026-12-04，晚于 2026-11-26 的根声明）。
 
@@ -197,9 +197,9 @@ ledger 事件本来就记为 MERGED，带 permit_id
 ⑦ 反例：有 recovery.sig 但验不过 → 必须仍是 TAMPERING
 ```
 
-## 对 Zeren 的适用
+## 对 LegacyPilot 的适用
 
-**实现并合入后，Zeren 走的是：**
+**实现并合入后，LegacyPilot 走的是：**
 
 ```
 #299（补完 recovery.json）

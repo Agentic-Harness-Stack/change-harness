@@ -37,7 +37,7 @@ Code verifier: batch1-verify-pair-8 (Code Verifier)
 - `R14`: The GitLab/Gerrit/doctor/hidden-ID bullet is true but structurally sits under "Not yet implemented"; it should be moved to the current section or the heading should be narrowed to the actual remaining gaps (YAML/`ch init`, image binding, permit integration).
 - `R1`, `R4`: The runtime command and all five fail-closed paths are implemented and tested; 21 targeted tests passed (`.venv/bin/python -m unittest tests.unit.test_runtime_guard tests.test_schemas.RuntimeEvidenceSchemaTests`).
 - `R10`, `R12`, `R13`: Correctly labeled target gaps. No runtime YAML contract loader, `ch init`, container/image digest binding, or signed-bundle/permit integration was found.
-- No live ruleset claim appears on this page; no live ruleset query was needed. The Zeren ledger query used elsewhere is recorded in the permit-and-ledger report.
+- No live ruleset claim appears on this page; no live ruleset query was needed. The LegacyPilot ledger query used elsewhere is recorded in the permit-and-ledger report.
 
 ## Proposed disposition
 

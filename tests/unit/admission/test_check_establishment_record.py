@@ -71,9 +71,9 @@ def make_deployment(
 def make_record(path: Path, *, policy_sha: str) -> Path:
     record = {
         "schema": "change-harness/root-establishment/v0.1",
-        "slug": "Agentic-Harness-Stack__Zeren",
+        "slug": "Agentic-Harness-Stack__LegacyPilot",
         "deployment": "zeren",
-        "repository": "Zeren",
+        "repository": "LegacyPilot",
         "claim": {
             "outgoing": {
                 "fingerprint": OUTGOING,
@@ -110,7 +110,7 @@ class SealedPolicyComparisonTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             deployment = make_deployment(root / "dep")
-            record = make_record(root / "Agentic-Harness-Stack__Zeren.json", policy_sha="daabecbc")
+            record = make_record(root / "Agentic-Harness-Stack__LegacyPilot.json", policy_sha="daabecbc")
             wrong = root / "wrong.json"
             wrong.write_bytes(DRIFTED_BYTES)
 
@@ -125,7 +125,7 @@ class SealedPolicyComparisonTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             deployment = make_deployment(root / "dep")
-            record = make_record(root / "Agentic-Harness-Stack__Zeren.json", policy_sha="daabecbc")
+            record = make_record(root / "Agentic-Harness-Stack__LegacyPilot.json", policy_sha="daabecbc")
             right = root / "right.json"
             right.write_bytes(SEALED_BYTES)
 
@@ -139,7 +139,7 @@ class SealedPolicyComparisonTests(unittest.TestCase):
     def test_a_drifted_working_file_is_judged_by_the_seal(self) -> None:
         """The bundle's own messageDigest is the baseline, not the file on disk.
 
-        Zeren's policy drifted after the seal: the bundle attests one digest and
+        LegacyPilot's policy drifted after the seal: the bundle attests one digest and
         the working file hashes to another. Comparing the supplied policy to the
         *file* would refuse a record that is true about the seal it names.
         """
@@ -151,7 +151,7 @@ class SealedPolicyComparisonTests(unittest.TestCase):
                 hashlib.sha256(DRIFTED_BYTES).hexdigest(),
                 hashlib.sha256(SEALED_BYTES).hexdigest(),
             )
-            record = make_record(root / "Agentic-Harness-Stack__Zeren.json", policy_sha="daabecbc")
+            record = make_record(root / "Agentic-Harness-Stack__LegacyPilot.json", policy_sha="daabecbc")
             right = root / "right.json"
             right.write_bytes(SEALED_BYTES)
 

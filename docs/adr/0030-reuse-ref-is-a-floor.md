@@ -27,7 +27,7 @@ consumer-side document can influence it. Therefore an exact pin means:
 * a deployment whose root was never held has no key that can produce one
   (ADR 0029).
 
-The three conditions compose into a state with no in-rule exit. Zeren reached
+The three conditions compose into a state with no in-rule exit. LegacyPilot reached
 it: pinned at `4e1536c`, needing the establishment path that commit does not
 carry (`root_establishment.py` first appears after it; `ROOT_NEVER_HELD` was
 added by ADR 0029's implementation, #622).
@@ -37,7 +37,7 @@ Three narrower routes were measured and all failed:
 | Route | Where it breaks |
 | --- | --- |
 | Edit the caller's `uses:` pin | `.github/**` = C0 = needs the missing root key |
-| Manually upload a signed root-approval | The cosign verify step reads `root/trustees.public.pem` from the **base** checkout (`--root-dir .`), so a new key cannot be recognised by the old base. Line numbers are tree-specific: `enforce.yml:485` at `4e1536c` (the commit Zeren's pin actually runs), `:541`/`:547` on current `main` |
+| Manually upload a signed root-approval | The cosign verify step reads `root/trustees.public.pem` from the **base** checkout (`--root-dir .`), so a new key cannot be recognised by the old base. Line numbers are tree-specific: `enforce.yml:485` at `4e1536c` (the commit LegacyPilot's pin actually runs), `:541`/`:547` on current `main` |
 | Execute from the head tree | The reviewed PR would choose its own reviewer. Red line. |
 
 ## Decision
@@ -137,7 +137,7 @@ An exact pin made the executing code and the declared version the same value.
 Relaxing it to a floor lets a consumer that is *behind* advance — but only
 while it already executes code that understands the floor rule.
 
-A consumer whose **executing code predates this ADR** cannot use it. Zeren is
+A consumer whose **executing code predates this ADR** cannot use it. LegacyPilot is
 that case: `4e1536c` contains the hard equality, has no `root_establishment.py`,
 and no `recovery`/`never-held` handling. A `root/` PR from it fails at
 `check_lightweight_trust.py:302` before any establishment logic is reachable.
@@ -152,7 +152,7 @@ new code     + 3019a42 ref  -> 14/14 green
 ```
 
 This ADR is therefore **necessary but not sufficient** for a consumer in
-Zeren's position. The remaining question — whether a deployment in that state
+LegacyPilot's position. The remaining question — whether a deployment in that state
 has any in-rule first movement, or whether change-harness must define a
 first-bootstrap entry point that old code can already reach — is left open
 deliberately. It needs its own ADR, and it is the honest blocker rather than

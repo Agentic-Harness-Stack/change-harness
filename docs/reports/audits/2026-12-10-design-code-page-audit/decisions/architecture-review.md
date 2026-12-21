@@ -48,7 +48,7 @@ The 46 historical/research/index/governance/report/transitional pages were struc
 
 ## Current-main adoption packet AR-19
 
-Zeren and doc-harness are live adopters (Zeren enforce/R0 with a required
+LegacyPilot and doc-harness are live adopters (LegacyPilot enforce/R0 with a required
 `change-harness/verdict`; doc-harness shadow/R1), but program-status/roadmap and
 ADR 0007 still describe them as historical/reference or not-yet-adopted. Decide
 whether they are active adopters or historical references and update the

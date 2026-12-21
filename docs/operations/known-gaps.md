@@ -83,7 +83,7 @@ So the process that is trusted to publish the verdict does not have the binary
 its own verification path calls. Where that process runs, how it is deployed,
 and what it depends on are not documented anywhere in this repository.
 
-The same shape was seen on the Zeren consumer, where the check-run is published
+The same shape was seen on the LegacyPilot consumer, where the check-run is published
 by `zeren-adjudicator` with the same zero duration and the same pointer to the
 repository home page. Two repositories, one undocumented deployment.
 

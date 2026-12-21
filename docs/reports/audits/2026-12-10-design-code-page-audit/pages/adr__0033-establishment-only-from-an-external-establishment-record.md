@@ -12,7 +12,7 @@ conflicts with ADR 0035." The status index says Deferred with implementation
 `shipped` (`docs/adr/status.json:286-297`), and the adoption page says "Deferred
 and quarantined in v0.1: lost-root establishment is not an admitted authority
 path. No record is audited" (`docs/operations/root/root-adoption.md:1-3`). But
-the body ends with "Until all six hold, this ADR stays **Proposed** and Zeren
+the body ends with "Until all six hold, this ADR stays **Proposed** and LegacyPilot
 stays blocked" (L310). Three different lifecycle labels (Deferred, Proposed,
 shipped) appear in one page; the reader cannot tell which is authoritative.
 
@@ -21,7 +21,7 @@ shipped) appear in one page; the reader cannot tell which is authoritative.
 | ID | Quote / line | Claim type | Presented as | Evidence | Status | Drift hint |
 |---|---|---|---|---|---|---|
 | C01 | "Deferred/Experimental by ADR 0040 ...; shipped #640 is not an accepted v0.1 authority claim; conflicts with ADR 0035." (L3) | status | target/deferred | `docs/adr/0033-establishment-only-from-an-external-establishment-record.md:3-5`; `docs/adr/status.json:286-297`; `docs/operations/root/root-adoption.md:1-3`; `docs/adr/0040-v0-1-authority-decisions.md:60,94`. | verified | Deferred/quarantined is the operative authority status; "shipped" is implementation. The module still ships in the core wheel and is pinned (see the partial-quarantine finding). |
-| C02 | Zeren declared a root on 2026-11-26; the key half signed once, the private half is gone; its ledger has 36 events and no `root_key_id`, so the ledger says `unknowable`. (L10, L26-40) | historical context | historical | No Zeren checkout or ledger exists in this repository; the state is described in ADR 0028/0031 and is the motivating case. The code and tests model the shape. | not-found | External-deployment fact; not a live repository claim and not verifiable here. Correctly used as context, not authority. |
+| C02 | LegacyPilot declared a root on 2026-11-26; the key half signed once, the private half is gone; its ledger has 36 events and no `root_key_id`, so the ledger says `unknowable`. (L10, L26-40) | historical context | historical | No LegacyPilot checkout or ledger exists in this repository; the state is described in ADR 0028/0031 and is the motivating case. The code and tests model the shape. | not-found | External-deployment fact; not a live repository claim and not verifiable here. Correctly used as context, not authority. |
 | C03 | Introduce `ESTABLISHMENT_RECORD` and admit exactly one new classification, `ROOT_ESTABLISHMENT_ATTESTED`; the pull request carries only a pointer; the record is in a different repository. (L48-50) | authority | target | `src/change_harness/root/root_establishment.py:211-215` (`ROOT_ESTABLISHMENT_ATTESTED`); `src/change_harness/root/establishment_records.py:1-36`; `src/change_harness/verification/verify.py:2252-2345` (`_attested_admission`). | verified | The credential and classification exist in code. The path is disabled by an empty audited set, not absent. |
 | C04 | The record is a file in the executing mechanism's commit, `establishments/<owner>__<repo>.json`, and must also be present on this repository's `main`; `AUDITED_ESTABLISHMENT_REFS` is a compiled literal whose members are recomputed from `git ls-tree`. (L54-77) | authority/process | target | `src/change_harness/root/establishment_records.py:77-93` (`RECORD_ROOT`, empty `AUDITED_ESTABLISHMENT_REFS`); `src/change_harness/root/pin_lines.py:42-91`; `scripts/check_lightweight_trust.py:54-72`; `tests/unit/admission/test_establishment_record_parity.py:61-110`. | verified | The two-sided gate is implemented. The audited set is deliberately empty under ADR 0040 quarantine. |
 | C05 | The record names deployment/repository, outgoing/incoming fingerprints, `known_use`, ledger `facts_digest`, `state: believed-unused-since-last-signature`, and `attested_by` copied from the adoption PR. (L81-125) | data contract | target | `src/change_harness/root/establishment_records.py:51-87` (schema/root/state constants); `:300-520` (`record_errors`, `known_use_errors`, ledger facts); `docs/operations/root/root-adoption.md:72-80`. | verified | Record shape and refusal rules are implemented and tested; no audited instance exists. |
@@ -31,9 +31,9 @@ shipped) appear in one page; the reader cannot tell which is authoritative.
 | C09 | Abuse paths A1-A11 are refused; A9 (`known_use` falsehood) is the review's job; A10 (rewritten ledger) is not distinguishable if every hash is reproduced. (L198-240) | security/abuse | target | `tests/test_root_establishment_attested.py:759-1051` covers A1-A10; A9 admissions rely on adoption review, not code; A10's limit is stated in §6/L240. | verified | Tests cover the named refusals. A9 is correctly labelled residual review risk, not a code guarantee. |
 | C10 | Implementation checklist: `root_establishment.py` kind/installations/known-use/stray-signature; `verify.py` route and R1-R7; `scripts/check_lightweight_trust.py` literal; new `scripts/check_establishment_record.py`; docs tables; tests. (L256-279) | implementation | target/shipped | Files exist: `src/change_harness/root/root_establishment.py`, `src/change_harness/verification/verify.py`, `scripts/check_lightweight_trust.py`, `scripts/check_establishment_record.py`; tests `tests/test_root_establishment_attested.py`, `tests/unit/admission/test_establishment_record_parity.py`. | verified | The checklist is shipped, but the feature is unowned/quarantined by ADR 0040. |
 | C11 | Adoption procedure: deployment PR adds record + evidence; reviewer uses the root-adoption template; merges as C0 under this repository's root; same PR adds the digest to the literal; deployment advances `reuse.ref`; ADR 0034 pin line covers deployments that cannot advance it. (L281-297) | process | target | `docs/operations/root/root-adoption.md:1-80`; `src/change_harness/root/pin_lines.py`; `scripts/check_establishment_record.py`. | verified | Procedure and pin-line fallback are documented and implemented. The procedure has not been run end to end with a real root. |
-| C12 | Acceptance requires all six: guard-removal tests, a Zeren-shaped e2e on this box, parity, ADR 0028/0029 references, a second reader, and written owner acceptance of A9/§6. (L299-310) | acceptance | target | Tests and parity exist; the code is shipped; no second-reader record or written owner acceptance was found. `establishments/` is empty and `AUDITED_ESTABLISHMENT_REFS` is empty. | not-found | Acceptance conditions are not evidenced as complete. The shipped code is explicitly not an accepted authority claim. |
-| C13 | "Until all six hold, this ADR stays **Proposed** and Zeren stays blocked." (L310) | status | target/deferred | `docs/adr/status.json:286-297` says Deferred; ADR 0040 says Deferred/withdrawn; L3 says Deferred/Experimental. | contradicted | Body lifecycle statement is stale/conflicting. It should say Deferred (or whatever the owner chooses), not Proposed. |
-| C14 | Consequences: Zeren gains a path, change-harness gains a reviewed record history, the credential table needs a fourth column, and the residual lost-vs-stolen risk remains. (L312-318) | design consequence | target | `docs/design/history/root-establishment.md:328`; `docs/design/history/root-lifecycle.md:322-341`; `docs/operations/root/root-adoption.md`. | verified | Docs were updated. The path is not live; the record history is empty by design. |
+| C12 | Acceptance requires all six: guard-removal tests, a LegacyPilot-shaped e2e on this box, parity, ADR 0028/0029 references, a second reader, and written owner acceptance of A9/§6. (L299-310) | acceptance | target | Tests and parity exist; the code is shipped; no second-reader record or written owner acceptance was found. `establishments/` is empty and `AUDITED_ESTABLISHMENT_REFS` is empty. | not-found | Acceptance conditions are not evidenced as complete. The shipped code is explicitly not an accepted authority claim. |
+| C13 | "Until all six hold, this ADR stays **Proposed** and LegacyPilot stays blocked." (L310) | status | target/deferred | `docs/adr/status.json:286-297` says Deferred; ADR 0040 says Deferred/withdrawn; L3 says Deferred/Experimental. | contradicted | Body lifecycle statement is stale/conflicting. It should say Deferred (or whatever the owner chooses), not Proposed. |
+| C14 | Consequences: LegacyPilot gains a path, change-harness gains a reviewed record history, the credential table needs a fourth column, and the residual lost-vs-stolen risk remains. (L312-318) | design consequence | target | `docs/design/history/root-establishment.md:328`; `docs/design/history/root-lifecycle.md:322-341`; `docs/operations/root/root-adoption.md`. | verified | Docs were updated. The path is not live; the record history is empty by design. |
 
 ## Findings
 
@@ -45,7 +45,7 @@ shipped) appear in one page; the reader cannot tell which is authoritative.
   `AUDITED_ESTABLISHMENT_REFS` is the empty frozenset with an explicit "no
   record is audited" comment (`establishment_records.py:87`), `establishments/`
   is empty, `root-adoption.md` says "deferred and quarantined", and status.json
-  says Deferred/shipped. No Zeren record can be admitted today. But the module
+  says Deferred/shipped. No LegacyPilot record can be admitted today. But the module
   still ships in the core wheel (`pyproject.toml:74-76` includes
   `change_harness*`) and is pinned in `scripts/check_trust_policy.py:50-62`.
   ADR 0040's "no release, no root claim" condition is therefore only partly
@@ -58,7 +58,7 @@ shipped) appear in one page; the reader cannot tell which is authoritative.
   rescue chain. The page cannot be cited as one lifecycle state until this is
   reconciled.
 - Acceptance is not proven. The second-reader condition, written owner
-  acceptance of A9/§6, and a real Zeren-shaped adoption run are not evidenced.
+  acceptance of A9/§6, and a real LegacyPilot-shaped adoption run are not evidenced.
   The test suite models the refusals and an honest admission, but the external
   record set is empty, so the positive path is only a fixture.
 - The design's authority story is sound: the record must live outside the PR,
@@ -75,7 +75,7 @@ shipped) appear in one page; the reader cannot tell which is authoritative.
   the records, but the ADR's status note still says it conflicts. This needs a
   single owner statement, not a code change.
 - Target claims correctly not implemented: any audited establishment record, a
-  live Zeren adoption, the second-reader review, and the owner acceptance.
+  live LegacyPilot adoption, the second-reader review, and the owner acceptance.
   Missing audit records are not stale documentation.
 
 ## Dependencies and blockers
@@ -89,7 +89,7 @@ shipped) appear in one page; the reader cannot tell which is authoritative.
 - Root approval and the #672 required check; a real root key and ceremony are
   absent. The adoption PR must merge under this repository's root.
 - ADR 0030 `reuse.ref` floor and ADR 0028/0029/0031 schemas/references.
-- A real deployment that needs the lost-key state (Zeren) and a reviewed record
+- A real deployment that needs the lost-key state (LegacyPilot) and a reviewed record
   under `establishments/`; none exists.
 - ADR 0035 conflict and the owner's choice between quarantine, deletion, or
   reactivation.
@@ -99,7 +99,7 @@ shipped) appear in one page; the reader cannot tell which is authoritative.
 
 | Dimension | Rating | Notes |
 |---|---|---|
-| Problem validity | strong | The Zeren state is real: a lost key, unknowable ledger, and no existing establishment path. The design addresses exactly that gap. |
+| Problem validity | strong | The LegacyPilot state is real: a lost key, unknowable ledger, and no existing establishment path. The design addresses exactly that gap. |
 | Authority/security fit | adequate | External record, compiled digest set, two-sided root, and non-delegable C0 are strong. The path is deferred, has no live record, and depends on a root this repository does not have. |
 | Advancedness | strong | The record-as-pointer, ledger-as-falsifier, and A1-A11 abuse analysis are unusually rigorous. |
 | Dependency readiness | weak | No audited record, no root ceremony, no #672, no second reader, and an unresolved ADR 0035 conflict. |
@@ -138,11 +138,11 @@ shipped) appear in one page; the reader cannot tell which is authoritative.
   - B. Delete the shipped rescue code and docs, per the ADR 0040 red-team
     preference; keep the design record as historical.
   - C. Reactivate: complete the root ceremony, audit one record, add the digest
-    to `AUDITED_ESTABLISHMENT_REFS`, and run the Zeren-shaped adoption with a
+    to `AUDITED_ESTABLISHMENT_REFS`, and run the LegacyPilot-shaped adoption with a
     second reader and written owner acceptance.
 - **Evidence**: shipped module/verifier/tests/checker; empty audited set; code
   still in the core wheel and pinned; Deferred status; no active root; #672
-  missing; ADR 0035 conflict; Zeren is not in this repository.
+  missing; ADR 0035 conflict; LegacyPilot is not in this repository.
 - **Recommendation (proposed)**: A in v0.1, with the lifecycle label corrected;
   reactivation only after an owner decision and a real deployment need. Do not
   ship a public authority claim for this path.

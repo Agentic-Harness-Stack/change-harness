@@ -41,7 +41,7 @@ Code verifier: pending
 | C29 | "现有 dsse、registry、verify_quorum 的签名与验证均为注入式 callable，核心数据流不变。新增两个实现类，分别满足现有端口形状。" L68 | architecture | current | candidate: `src/change_harness/evidence/dsse.py`, `src/change_harness/verification/verify.py`, `src/change_harness/custody/registry.py` | pending | - |
 | C30 | "在线模式：cosign 从 TUF 自动获取 Fulcio/Rekor 信任根。" L72 | behavior | current | candidate: `src/change_harness/verification/keyless.py` | pending | - |
 | C31 | "离线模式：预置 `trusted_root.json`，用 `--trusted-root` 验证；该文件需人工或供给层定期更新，不依赖实时 TUF。" L73 | behavior | current | candidate: `src/change_harness/verification/keyless.py` | pending | - |
-| C32 | "试点 Zeren on GitHub：默认 keyless，reviewer workflow 路径受 gates.lock 摘要锁定，与 identity 精确绑定形成闭环。" L77 | behavior/authority | target | candidate: `.github/workflows/`, `root/gates.lock`, deployment config (Zeren pilot) | pending | - |
+| C32 | "试点 LegacyPilot on GitHub：默认 keyless，reviewer workflow 路径受 gates.lock 摘要锁定，与 identity 精确绑定形成闭环。" L77 | behavior/authority | target | candidate: `.github/workflows/`, `root/gates.lock`, deployment config (LegacyPilot pilot) | pending | - |
 | C33 | "离线/自有根：保留 key 模式。" L78 | capability | current | candidate: `src/change_harness/verification/keyless.py`, `src/change_harness/custody/registry.py` | pending | - |
 | C34 | "不允许在同一 binding 混用；**一次 admission 内跨模式合并计数目前尚未强制**（`check_admission_inputs` 的 seat 选择可混用），这是待实现约束。" L79 | behavior/gap | current | candidate: `scripts/check_admission_inputs.py` | pending | - |
 | C35 | "“2026-11-25 真实环境验证”是历史记录；POC 仓为私有，当前仓库无法独立复现该声明。" L80 | status/verification | historical/unknown | candidate: none in this repo (private POC) | pending | - |
@@ -66,12 +66,12 @@ Code verifier: pending
 | C54 | "实现 KeylessSigner / KeylessVerifier 并补单元测试。（已完成）" L151 | status/capability | current | candidate: `src/change_harness/verification/keyless.py`, `tests/test_keyless.py` | pending | - |
 | C55 | "在测试仓库用真实 reviewer workflow 复跑，再接入 check_admission_inputs。（已完成）" L152 | status | current | candidate: `scripts/check_admission_inputs.py`, private POC workflow | pending | - |
 | C56 | "验证离线 trusted-root 路径。（已完成）" L153 | status | current | candidate: `src/change_harness/verification/keyless.py`, `tests/test_keyless.py` | pending | - |
-| C57 | "在 Zeren 试点切换默认 keyless。（待启动）" L154 | status | target | candidate: deployment config for Zeren pilot | pending | - |
+| C57 | "在 LegacyPilot 试点切换默认 keyless。（待启动）" L154 | status | target | candidate: deployment config for LegacyPilot pilot | pending | - |
 
 ## Scope notes
 
 - Current portions: the page opens with "状态：已实现并经真实环境验证" (L3) and D1-D5 present the bundle format, registry field, keyid convention, injection ports, and trust-root handling as the chosen/live approach.
-- Target portion: D6 (L77) is a pilot target; "目标运行时对齐 cosign v3.x" (L44) is target; the component pseudocode (L82-124) is explicitly "伪代码，非业务实现" (pseudo-code, not business implementation) and must not be verified as shipped code; the final rollout item "在 Zeren 试点切换默认 keyless" (L154) is target/pending.
+- Target portion: D6 (L77) is a pilot target; "目标运行时对齐 cosign v3.x" (L44) is target; the component pseudocode (L82-124) is explicitly "伪代码，非业务实现" (pseudo-code, not business implementation) and must not be verified as shipped code; the final rollout item "在 LegacyPilot 试点切换默认 keyless" (L154) is target/pending.
 - Historical: verification results L141-146 and the POC caveat L80 describe a 2026-11-25 run in a private POC repository (`ralf003/ch-keyless-poc`); they are not independently reproducible from this repository.
 - Ambiguity: "两种模式互斥" (L14) is scoped to a single binding, while L79 states cross-mode counting within one admission is not yet enforced; the Code Verifier should treat these as separate claims.
 - Ambiguity: C1 "已实现并经真实环境验证" conflicts in strength with C35 "当前仓库无法独立复现该声明"; both are recorded as presented.

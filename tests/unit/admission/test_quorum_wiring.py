@@ -3,7 +3,7 @@
 Before this, ``scripts/trusted_evidence.py`` offered eight quorum flags
 (``--seat-registry`` and friends) that no workflow passed. Every R1+ change was
 therefore rejected with ``admission quorum inputs are required for this risk
-class`` no matter what the deployment configured - Zeren's five non-C0 PRs were
+class`` no matter what the deployment configured - LegacyPilot's five non-C0 PRs were
 blocked by exactly that. Wiring the flags is the fix; these tests pin the
 properties that make the wiring real instead of cosmetic.
 

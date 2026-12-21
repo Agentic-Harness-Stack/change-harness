@@ -255,7 +255,7 @@ kit:
 
 - **PPTForge edits:** B2 is not applied here. The caller must be copied and
   reviewed on an authorized PPTForge branch; this kit does not touch
-  `/home/10053917/source_code/PPTForge`.
+  `/path/to/PPTForge`.
 - **Root material:** no root key exists in this repository or kit. The root
   ceremony, registry signature, lightweight policy, and C0 approval are offline
   operator actions.

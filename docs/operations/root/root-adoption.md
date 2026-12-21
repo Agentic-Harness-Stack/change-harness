@@ -1,5 +1,5 @@
 > Deferred and quarantined in v0.1: lost-root establishment is not an admitted
-> authority path. No record is audited; the former Zeren records were removed.
+> authority path. No record is audited; the former LegacyPilot records were removed.
 > See [root limitations](root-limitations.md). The canonical continuity design
 > is [root-continuity.md](../../design/authority/root-continuity.md); a new root
 > is a new deployment root, not a recovery of the old identity.

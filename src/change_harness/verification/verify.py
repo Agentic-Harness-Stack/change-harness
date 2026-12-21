@@ -2312,7 +2312,7 @@ def window_count(base: Path, base_head: str, staged: str) -> str:
 
     The window is the change (``staged``) on top of the base, so a zero means
     the base never installed a root, one is the rung-2 shape ADR 0033 measured
-    on Zeren, and two or more means a second identity was introduced between
+    on LegacyPilot, and two or more means a second identity was introduced between
     the base and this change - a recovery or a rotation the record cannot
     cover.
     """

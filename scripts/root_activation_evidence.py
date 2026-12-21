@@ -89,7 +89,7 @@ def read_epoch(text: str | None, layout: str) -> int | None:
 def read_fingerprint(text: str | None) -> str | None:
     """The first ``fingerprint:`` value in a trustees document.
 
-    The real document (Zeren's root/trustees.yaml:9) writes it as a plain indented
+    The real document (LegacyPilot's root/trustees.yaml:9) writes it as a plain indented
     key under a sequence item::
 
         trustees:

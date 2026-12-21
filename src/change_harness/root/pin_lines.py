@@ -100,7 +100,7 @@ PIN_LINE_REASONS = frozenset({"root-establishment-attested"})
 #: ``tests/test_pin_lines.py`` recomputes every member from the file it names;
 #: ``tests/test_pin_line_parity.py`` proves the script re-exports this object.
 AUDITED_PIN_LINES: frozenset[str] = frozenset()
-# v0.1 quarantine (ADR 0040): no pin-line is audited. The real Zeren pin line
+# v0.1 quarantine (ADR 0040): no pin-line is audited. The real LegacyPilot pin line
 # was removed from establishments/ and this set was emptied with it; the code
 # remains shipped for the deferred path but grants no authority here.
 

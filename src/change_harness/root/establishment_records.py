@@ -1,6 +1,6 @@
 """ESTABLISHMENT_RECORD: an establishment admitted from a record outside the PR.
 
-ADR 0033. Zeren's state - the key existed, signed a policy seal once, the
+ADR 0033. LegacyPilot's state - the key existed, signed a policy seal once, the
 private half is gone, and the ledger predates ``root_key_id`` - is admitted by
 none of the four existing paths. This module is the fifth credential:
 
@@ -85,7 +85,7 @@ KNOWN_USE_ARTIFACTS = ("root/lightweight-policy.bundle", "root/trust-policy.bund
 #: file it names; ``tests/test_establishment_record_parity.py`` proves the
 #: script re-exports this exact object.
 AUDITED_ESTABLISHMENT_REFS: frozenset[str] = frozenset()
-# v0.1 quarantine (ADR 0040): no record is audited. The real Zeren records
+# v0.1 quarantine (ADR 0040): no record is audited. The real LegacyPilot records
 # were removed from establishments/ and this set was emptied with them; the
 # code remains shipped for the deferred path but grants no authority here.
 
