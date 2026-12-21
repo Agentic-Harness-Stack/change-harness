@@ -525,18 +525,14 @@ def approve_pr(
     gh = _which_gh()
     with tempfile.TemporaryDirectory(prefix="ch-root-approve-") as tmp:
         work = Path(tmp) / "work"
+        _git(root, "fetch", "origin", "main")
         try:
-            _git(root, "fetch", "origin", "main")
             _git(root, "fetch", "origin", f"refs/pull/{pr}/head")
-            _git(root, "worktree", "add", "--detach", str(work), pull.head_sha)
         except FlowError:
-            # A local repository may already have the PR commit; still require
-            # the main ref for the merge-base check.
-            _git(root, "fetch", "origin", "main")
-            try:
-                _git(work, "rev-parse", "HEAD")
-            except FlowError:
-                raise
+            # A local repository may already have the PR commit; confirm it
+            # before creating the disposable worktree.
+            _git(root, "cat-file", "-e", f"{pull.head_sha}^{{commit}}")
+        _git(root, "worktree", "add", "--detach", str(work), pull.head_sha)
         try:
             actual = _git(work, "rev-parse", "HEAD")
             if actual != pull.head_sha:
