@@ -482,20 +482,6 @@ def manifest_digest(payload: Mapping[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(canonical).hexdigest()
 
 
-def _digest_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """Digest the manifest payload, omitting an empty audited-refs field.
-
-    Older bundles without audited refs keep their historical digest shape;
-    non-empty audited refs are covered by the digest.
-    """
-
-    return {
-        key: value
-        for key, value in payload.items()
-        if key != "audited_reuse_refs" or value
-    }
-
-
 def _parse_audited_reuse_refs(value: str) -> list[str]:
     refs = [part for part in re.split(r"[\s,]+", value.strip()) if part]
     unknown = sorted(set(refs) - set(AUDITED_SOURCE_REFS))
@@ -551,7 +537,7 @@ def write_staged_bundle_manifest(
         "generated_at": generated,
         "file_count": payload["file_count"],
         "files": payload["files"],
-        "manifest_digest": manifest_digest(_digest_payload(payload)),
+        "manifest_digest": manifest_digest(payload),
     }
     (bundle / MANIFEST_NAME).write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
@@ -673,7 +659,7 @@ def stage_bundle(
             "generated_at": generated,
             "file_count": payload["file_count"],
             "files": payload["files"],
-            "manifest_digest": manifest_digest(_digest_payload(payload)),
+            "manifest_digest": manifest_digest(payload),
         }
         (staged / MANIFEST_NAME).write_text(
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
