@@ -20,9 +20,12 @@ class CoverageWorkflowContractTests(unittest.TestCase):
         self.assertIn('"src/**"', self.workflow)
         self.assertIn("cancel-in-progress: false", self.workflow)
         self.assertIn("python3 -m tests.coverage_ratchet", self.workflow)
-        self.assertIn("runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}", self.workflow)
+        self.assertIn("github.event.pull_request.head.repo.fork", self.workflow)
+        self.assertIn("vars.CI_RUNNER_LABELS", self.workflow)
         self.assertIn("uses: ./.github/actions/select-ecs-python", self.workflow)
-        self.assertNotIn("ubuntu-latest", self.workflow)
+        self.assertNotIn("runs-on: ubuntu-latest", self.workflow)
+        self.assertNotIn("windows-latest", self.workflow)
+        self.assertNotIn("macos-latest", self.workflow)
         self.assertNotIn("upload-artifact", self.workflow)
 
     def test_coverage_job_is_removed_from_ci_workflow(self) -> None:

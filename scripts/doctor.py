@@ -603,18 +603,12 @@ def _check_repository_secrets(
         name for name in REQUIRED_ENVIRONMENT_SECRETS if name.lower() in present
     ]
     if overlap:
-        # Cross-repository reusable workflows cannot receive environment-scoped
-        # secrets from a thin caller job (GitHub rejects `environment` on a
-        # `uses` job). The admission environment remains the source of record;
-        # repository-level copies with the same names are therefore tolerated
-        # here, while the environment-secrets check still verifies the required
-        # names exist in the admission environment.
         _add(
             checks,
             "repository-secrets",
-            PASS,
-            "repository-level forwarding copies are present for reusable workflow "
-            "dispatch: " + ", ".join(sorted(overlap)),
+            FAIL,
+            "repository-level secrets with the same required names still exist; remove them: "
+            + ", ".join(overlap),
         )
         return
     _add(

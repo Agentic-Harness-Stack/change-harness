@@ -594,17 +594,23 @@ def _check_environment_pr_head(path: Path, job_name: str, job: _Map) -> list[Fin
             step_line = steps.item_lines[index] if index < len(steps.item_lines) else steps.line
             findings.append(Finding(path, step_line, f'job {job_name!r} has a job-level environment but a step is not a mapping; cannot verify checkout refs'))
     seen: set[tuple[int, str]] = set()
-    for value, line in _walk(job, job.line):
-        if not isinstance(value, str):
+    # `runs-on` only selects a runner label; it never materializes PR code in
+    # the privileged job. Runner-selection expressions commonly inspect a
+    # fork flag or other pull-request metadata, so exclude that one job key.
+    for key, item in job.items():
+        if key == 'runs-on':
             continue
-        pattern = _pr_head_pattern(value)
-        if pattern is None:
-            continue
-        marker = (line, pattern)
-        if marker in seen:
-            continue
-        seen.add(marker)
-        findings.append(Finding(path, line, f'job {job_name!r} has a job-level environment but checks out or references PR head/ref via {pattern!r}'))
+        for value, line in [(key, job.key_lines.get(key, job.line)), *_walk(item, job.value_lines.get(key, job.line))]:
+            if not isinstance(value, str):
+                continue
+            pattern = _pr_head_pattern(value)
+            if pattern is None:
+                continue
+            marker = (line, pattern)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            findings.append(Finding(path, line, f'job {job_name!r} has a job-level environment but checks out or references PR head/ref via {pattern!r}'))
     return findings
 
 
@@ -747,12 +753,6 @@ def check_workflow(path: Path, environment: str = DEFAULT_ENVIRONMENT) -> list[F
         for scalar, line in _walk(on_value, on_line):
             if scalar == 'pull_request_target' and not allow_pull_request_target:
                 findings.append(Finding(path, line, 'workflow trigger pull_request_target is forbidden'))
-    trusted_reusable_caller = (
-        isinstance(jobs_document, _Map)
-        and _thin_pinned_reusable_caller(jobs_document)
-        and bool(trigger_names)
-        and trigger_names <= {'workflow_run', 'workflow_dispatch', 'schedule', 'push'}
-    )
 
     jobs = document.get('jobs')
     if not isinstance(jobs, _Map):
@@ -785,8 +785,7 @@ def check_workflow(path: Path, environment: str = DEFAULT_ENVIRONMENT) -> list[F
         if secret_labels:
             labels = ' and '.join(secret_labels)
             if not has_environment:
-                if not trusted_reusable_caller:
-                    findings.append(Finding(path, job_line, f'job {job_name!r} references {labels} but has no job-level environment (expected {environment!r})'))
+                findings.append(Finding(path, job_line, f'job {job_name!r} references {labels} but has no job-level environment (expected {environment!r})'))
             elif actual_environment != environment and actual_environment != 'reviewer-attestations':
                 findings.append(Finding(path, environment_line, f'job {job_name!r} references {labels} but job-level environment is {actual_environment!r}, expected {environment!r}'))
         if has_environment:

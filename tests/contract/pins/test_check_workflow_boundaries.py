@@ -198,6 +198,22 @@ jobs:
         run: git fetch origin "$HEAD"
 '''
 
+PR_HEAD_IN_RUNS_ON = '''\
+name: pr-head-runs-on
+on:
+  workflow_run:
+    workflows: [evidence]
+    types: [completed]
+jobs:
+  privileged:
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'ubuntu-latest' }}
+    environment: admission
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+'''
+
 PR_HEAD_IN_RUN = '''\
 name: pr-head-run
 on:
@@ -451,6 +467,14 @@ class WorkflowBoundaryTests(unittest.TestCase):
                     self.assertIn('FAIL .github/workflows/pr-head.yml:11:', result.stdout)
                     self.assertIn('checks out or references PR head/ref', result.stdout)
                     self.assertIn(expected_pattern, result.stdout)
+
+    def test_environment_job_pr_head_in_runner_selector_is_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_workflow(root, 'pr-head-runs-on.yml', PR_HEAD_IN_RUNS_ON)
+            result = run_checker(root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('PASS .github/workflows/pr-head-runs-on.yml', result.stdout)
 
     def test_environment_job_pr_head_reference_outside_checkout_fails(self) -> None:
         cases = (
