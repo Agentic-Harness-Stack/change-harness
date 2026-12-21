@@ -20,6 +20,10 @@ followed by implementation verification:
   the credential callout to the Identity step, removed duplicate checkout
   labels, and localized raw verification reasons. Local UI 339 and production
   Chromium 99 pass.
+- 2026-12-21 Remote UI state audit: protection hero now separates the status
+  pill from the headline, known publication reasons and `shadow` mode are
+  localized, and help copy is Chinese-first. Remote production browser 16
+  passed; control-plane web 81 and Remote sanitization 10 passed.
 
 No claim of user research unless real users participate. If three internal
 participants are available, run a moderated 15-minute walkthrough.

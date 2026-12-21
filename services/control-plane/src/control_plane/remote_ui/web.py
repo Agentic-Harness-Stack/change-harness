@@ -2554,6 +2554,36 @@ def _evidence_html(
     )
 
 
+_PUBLICATION_REASON_LABELS = {
+    "gate evidence verified": "门禁证据已验证",
+    "publication verified": "发布结果已验证",
+}
+
+_CONFIG_MODE_LABELS = {
+    "shadow": "影子模式",
+    "enforce": "强制执行",
+    "active": "强制执行",
+}
+
+
+def _display_reasons(reasons: Sequence[str]) -> tuple[str, ...]:
+    return tuple(
+        _PUBLICATION_REASON_LABELS.get(reason.strip().casefold(), reason)
+        for reason in reasons
+    )
+
+
+def _display_config_rows(
+    rows: Sequence[tuple[str, str]],
+) -> tuple[tuple[str, str], ...]:
+    rendered: list[tuple[str, str]] = []
+    for key, value in rows:
+        if key == "mode" and isinstance(value, str):
+            value = _CONFIG_MODE_LABELS.get(value.strip().casefold(), value)
+        rendered.append((key, value))
+    return tuple(rendered)
+
+
 def _publication_requests_html(
     requests: Sequence[UIPublicationRequest],
 ) -> str:
@@ -2610,7 +2640,7 @@ def _publisher_outcome_html(outcome: UIPublisherOutcome | None) -> str:
         + web_assets.config_table(rows)
         + "<h3>原因</h3>"
         + web_assets.reasons_list(
-            outcome.reasons,
+            _display_reasons(outcome.reasons),
             empty_text="暂无发布方原因记录。",
         )
         + "</div>"
@@ -2656,7 +2686,7 @@ def _decisions_html(decisions: Sequence[UIDecision]) -> str:
             content += web_assets.config_table(rows)
         if item.reasons:
             content += "<h3>原因</h3>" + web_assets.reasons_list(
-                item.reasons
+                _display_reasons(item.reasons)
             )
         blocks.append(f'<div class="panel">{content}</div>')
     return "".join(blocks)
@@ -2783,6 +2813,14 @@ def _boundary_card() -> str:
     )
 
 
+_PROTECTION_HEADLINES = {
+    "保护已生效": "这个仓库受 Change Harness 保护",
+    "待验证": "保护状态尚未确认",
+    "需要处理": "保护状态需要处理",
+    "未配置": "这个仓库尚未受保护",
+}
+
+
 def _dashboard_body(view: UIView) -> str:
     snapshot = view.snapshot
     label, tone_value, reason = _protection_state(snapshot, view.evidence)
@@ -2793,6 +2831,7 @@ def _dashboard_body(view: UIView) -> str:
     main = (
         web_assets.hero(
             label=label,
+            headline=_PROTECTION_HEADLINES.get(label, label),
             value=tone_value,
             reason=reason,
             actions=actions,
@@ -2844,7 +2883,7 @@ def _config_body(view: UIView) -> str:
             title="配置值",
             description="仅展示白名单内的非敏感配置。",
             body=web_assets.config_table(
-                view.config, empty_text="暂无配置值。"
+                _display_config_rows(view.config), empty_text="暂无配置值。"
             ),
         )
     )
@@ -2875,7 +2914,8 @@ def _setup_body(view: UIView) -> str:
             title="当前配置快照",
             description="只展示白名单内的非敏感配置；完整接入写入在本地控制台或终端完成。",
             body=web_assets.config_table(
-                view.config, empty_text="暂无远程可见的配置值。"
+                _display_config_rows(view.config),
+                empty_text="暂无远程可见的配置值。",
             ),
         )
     )
@@ -2956,9 +2996,9 @@ def _help_body() -> str:
     main = (
         web_assets.panel(
             title="只读远程控制台",
-            description="Remote UI 用于跨租户查看保护状态、证据与审计，不替代本地接入。",
+            description="远程界面用于跨租户查看保护状态、证据与审计，不替代本地接入。",
             body=(
-                "<p>需要安装 App、导入公钥、更新 Root、修复策略或运行"
+                "<p>需要安装 App、导入公钥、更新 Root、修复策略或运行 "
                 "canary 时，请回到本地控制台或终端。</p>"
                 + web_assets.reasons_list(
                     (
