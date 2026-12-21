@@ -221,6 +221,39 @@ class GitHubCheckRunObserverTests(unittest.TestCase):
                 self.assertEqual(result.status, "mismatch")
                 self.assertEqual(result.evidence_obs, "mismatch")
 
+    def test_missing_installation_is_mismatch_when_binding_requires_one(self) -> None:
+        # A configured installation id is a floor: a check run that omits it
+        # must fail closed rather than being accepted as observed evidence.
+        # ADR 0050 decision 1 and verify.adjudicator_identity_errors agree.
+        missing = FakeTransport(
+            response_with(check_run(app_id=15368, installation_id=None))
+        )
+        result = self.observe(
+            missing, expected_app_id=15368, expected_installation_id=42
+        )
+        self.assertEqual(result.status, "mismatch")
+        self.assertEqual(result.evidence_obs, "mismatch")
+        self.assertEqual(result.observed_check_names, ())
+        self.assertTrue(
+            any("installation identity" in reason for reason in result.reasons)
+        )
+
+    def test_missing_adjudicator_installation_is_mismatch_for_gate_check(self) -> None:
+        missing = FakeTransport(
+            response_with(check_run(name=GATE_CHECK, app_id=111, installation_id=None))
+        )
+        result = self.observe(
+            missing,
+            expected=[GATE_CHECK],
+            adjudicator_app_id=111,
+            adjudicator_installation_id=222,
+        )
+        self.assertEqual(result.status, "mismatch")
+        self.assertEqual(result.evidence_obs, "mismatch")
+        self.assertTrue(
+            any("installation identity" in reason for reason in result.reasons)
+        )
+
     def test_adjudicator_app_identity_is_required_for_gate_check(self) -> None:
         wrong_app = FakeTransport(
             response_with(check_run(name=GATE_CHECK, app_id=999))
