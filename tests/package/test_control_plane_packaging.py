@@ -267,7 +267,7 @@ class MakefileTests(unittest.TestCase):
         self.assertIn("control-plane-image", self.text.split(".PHONY:", 1)[1].split("\n", 1)[0])
         self.assertRegex(
             self.text,
-            r"(?m)^CONTROL_PLANE_IMAGE \?= change-harness:\S+$",
+            r"(?m)^CONTROL_PLANE_IMAGE \?= change-harness-control-plane:\S+$",
         )
         block = self.text.split("\ncontrol-plane-image:\n", 1)[1].split("\n\n", 1)[0]
         self.assertIn("docker build", block)

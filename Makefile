@@ -7,7 +7,7 @@ PIP ?= $(PYTHON) -m pip
 INSTALL_ARGS ?=
 RUFF ?= ruff
 MYPY ?= mypy
-CONTROL_PLANE_IMAGE ?= change-harness:0.1.0.dev0
+CONTROL_PLANE_IMAGE ?= change-harness-control-plane:0.1.0.dev0
 
 .PHONY: help install test runtime validate check lint type upstream-check promotion-check control-plane-image artifact-freeze
 
