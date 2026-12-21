@@ -1337,6 +1337,194 @@ def _default_incoming_verifier(
     return verify_for
 
 
+def _c0_threshold_approval_errors(
+    bundle: dict[str, Any],
+    permit: dict[str, Any],
+    *,
+    now: datetime,
+    root_approval: dict[str, Any] | None,
+    root_approval_bundle: dict[str, Any] | None,
+    root_cosign_verifier: Any,
+    root_key_id: str | None,
+    root_approval_paths: list[str] | None,
+    base_tree: Path | None,
+    head_tree: Path | None,
+    establishment_owner: str | None,
+    establishment_authority: Any,
+    establishment_mechanism_dir: Path | None,
+    establishment_repository: str | None,
+    establishment_deployment: str | None,
+    root_ledger_text: str | None,
+    root_ledger_error: str | None,
+    root_approval_schema: dict[str, Any] | None,
+    root_approval_policy: dict[str, Any] | None,
+    root_approval_classify: Any,
+    root_approval_schema_path: Path | None,
+    root_approval_policy_path: Path | None,
+    root_approval_epoch: int | None,
+    root_approval_pr: str | int | None,
+    root_approval_artifact_pr: str | int | None,
+    root_public_key_digest: str | None,
+    root_public_key: Path | None,
+    live_bindings: dict[str, Any] | None,
+    current: datetime,
+) -> list[str]:
+    errors: list[str] = []
+    # root signature: it is the change that installs the key. It is admitted
+    # by the classifier instead, and only on that module's terms - an owner
+    # actor, the establishment path allowlist, both trees present, and a
+    # declaration when a root is being retired.
+    #
+    # The ledger is read here, from the trusted base tree, rather than by
+    # the caller: the classifier needs to know whether the outgoing root
+    # was ever used, and that answer must come from evidence outside the
+    # pull request. An absent or unreadable ledger is ``absent`` evidence,
+    # never ``not-involved`` (#599).
+    establishment = _establishment_verdict(
+        base_tree=base_tree,
+        head_tree=head_tree,
+        owner=establishment_owner,
+        changed=root_approval_paths,
+        authority=establishment_authority,
+        # Explicit ``None`` here means "there is no base tree to ask about",
+        # and the classifier declines to judge before reading evidence.
+        # This is NOT the old forgotten-default: ``root_evidence`` has no
+        # default, so a caller cannot omit it and get this behaviour.
+        root_evidence=_root_evidence_for(base_tree, root_ledger_text,
+                                         root_ledger_error)
+        if base_tree is not None else None,
+        root_cosign_verifier=root_cosign_verifier,
+        root_public_key_digest=root_public_key_digest,
+        root_public_key=root_public_key,
+        mechanism_dir=establishment_mechanism_dir,
+        attested_repository=establishment_repository,
+        attested_deployment=establishment_deployment,
+    )
+    if establishment.admitted:
+        # Admitted: record which path admitted it. Metadata, not an error -
+        # any entry in `errors` fails the change, and the classifier has
+        # already decided.
+        permit.setdefault("establishment", {}).update(establishment.as_dict())
+    else:
+        # Two legitimate C0 paths, evaluated in order and never combined
+        # into a pass: a root approval wins outright, and a standing grant
+        # is consulted only when no root approval document was supplied.
+        #
+        # The root-approval reasons are computed either way. When the
+        # document is absent they are the four "not supplied" lines the
+        # gate has always reported, and dropping them would make "no
+        # approval at all" read differently from "a broken approval".
+        approval_errors = _c0_approval_errors(
+            bundle,
+            permit,
+            now=current,
+            root_approval=root_approval,
+            root_approval_bundle=root_approval_bundle,
+            root_cosign_verifier=root_cosign_verifier,
+            root_key_id=root_key_id,
+            root_approval_paths=root_approval_paths,
+            base_tree=base_tree,
+            root_approval_schema=root_approval_schema,
+            root_approval_policy=root_approval_policy,
+            root_approval_classify=root_approval_classify,
+            root_approval_schema_path=root_approval_schema_path,
+            root_approval_policy_path=root_approval_policy_path,
+            root_approval_epoch=root_approval_epoch,
+            root_approval_pr=root_approval_pr,
+            root_approval_artifact_pr=root_approval_artifact_pr,
+            revoked_key_ids=(live_bindings or {}).get("revoked_key_ids", ()),
+        )
+        if root_approval is not None:
+            # Supplied and not admitted by the establishment path: final.
+            # A grant must never rescue a failed root signature.
+            errors.extend(approval_errors)
+        else:
+            from . import root_approval as _approval_module
+
+            try:
+                if isinstance(root_approval_policy, dict):
+                    delegation_policy: dict[str, Any] | None = root_approval_policy
+                elif root_approval_policy_path is not None:
+                    delegation_policy = _approval_module.load_policy_from_path(
+                        root_approval_policy_path
+                    )
+                elif base_tree is not None:
+                    delegation_policy = _approval_module.load_policy_from_path(
+                        Path(base_tree) / "policies" / "change-harness.policy.json"
+                    )
+                else:
+                    delegation_policy = None
+            except Exception:
+                delegation_policy = None
+            # Three states, never two. "No policy to read" is *not* "the
+            # grant admitted it": an empty delegation list must only ever
+            # mean "a grant was evaluated and passed". Without a policy no
+            # grant was evaluated, so nothing admits this change, and the
+            # root-approval reasons below are the whole verdict.
+            if isinstance(delegation_policy, dict) and "c0_delegation" in delegation_policy:
+                delegation_errors = [
+                    C0_APPROVAL_ERROR,
+                    "C0 delegation is forbidden; use per-change C0 approval",
+                ]
+                admitted_by_grant = False
+            elif isinstance(delegation_policy, dict) and "c0_approval" in delegation_policy:
+                delegation_errors = _c0_per_change_errors(
+                    delegation_policy,
+                    live_bindings,
+                    now=current,
+                    permit=permit,
+                    bundle=bundle,
+                    changed_paths=root_approval_paths,
+                    classify=root_approval_classify,
+                )
+                admitted_by_grant = not delegation_errors
+            else:
+                # No policy, so no grant was evaluated. Nothing admits the
+                # change on this path; the root-approval reasons are the whole
+                # verdict.
+                delegation_errors = []
+                admitted_by_grant = False
+            if not admitted_by_grant:
+                # Neither path admitted it. Report what was tried, but keep
+                # ``approval_errors`` intact whenever the grant path
+                # produced nothing: it carries the ``C0_APPROVAL_ERROR``
+                # sentinel, and slicing it off would remove the one string
+                # the gate keys on.
+                if delegation_errors:
+                    errors.extend(delegation_errors)
+                    errors.extend(approval_errors[1:])
+                else:
+                    errors.extend(approval_errors)
+        # Why the establishment path did not admit it, when it looked at all.
+        # With no head tree it declines to judge and says nothing, so the
+        # verdict reads exactly as it does today.
+        if establishment.reason:
+            errors.append(establishment.reason)
+    return errors
+
+
+def c0_profile_policy(
+    root_approval_policy: dict[str, Any] | None,
+    root_approval_policy_path: Path | None,
+    base_tree: Path | None,
+) -> dict[str, Any] | None:
+    """Load the policy that declares the active C0 governance profile."""
+    try:
+        if isinstance(root_approval_policy, dict):
+            return root_approval_policy
+        if root_approval_policy_path is not None:
+            from . import root_approval as approval_module
+
+            return approval_module.load_policy_from_path(root_approval_policy_path)
+        if base_tree is not None:
+            from . import root_approval as approval_module
+
+            return approval_module.load_policy_from_tree(Path(base_tree))
+    except Exception:  # noqa: BLE001 - absence is fail-closed at the caller
+        return None
+    return None
+
+
 def verify_documents(
     bundle: dict[str, Any],
     permit: dict[str, Any],
@@ -1526,52 +1714,26 @@ def verify_documents(
     if permit.get("phase") != "consumption":
         errors.append("permit phase is not consumption")
     if permit.get("risk_class") == "C0":
-        # A root establishment is the one C0 class whose approval cannot be a
-        # root signature: it is the change that installs the key. It is admitted
-        # by the classifier instead, and only on that module's terms - an owner
-        # actor, the establishment path allowlist, both trees present, and a
-        # declaration when a root is being retired.
-        #
-        # The ledger is read here, from the trusted base tree, rather than by
-        # the caller: the classifier needs to know whether the outgoing root
-        # was ever used, and that answer must come from evidence outside the
-        # pull request. An absent or unreadable ledger is ``absent`` evidence,
-        # never ``not-involved`` (#599).
-        establishment = _establishment_verdict(
-            base_tree=base_tree,
-            head_tree=head_tree,
-            owner=establishment_owner,
-            changed=root_approval_paths,
-            authority=establishment_authority,
-            # Explicit ``None`` here means "there is no base tree to ask about",
-            # and the classifier declines to judge before reading evidence.
-            # This is NOT the old forgotten-default: ``root_evidence`` has no
-            # default, so a caller cannot omit it and get this behaviour.
-            root_evidence=_root_evidence_for(base_tree, root_ledger_text,
-                                             root_ledger_error)
-            if base_tree is not None else None,
-            root_cosign_verifier=root_cosign_verifier,
-            root_public_key_digest=root_public_key_digest,
-            root_public_key=root_public_key,
-            mechanism_dir=establishment_mechanism_dir,
-            attested_repository=establishment_repository,
-            attested_deployment=establishment_deployment,
+        profile_policy = c0_profile_policy(
+            root_approval_policy, root_approval_policy_path, base_tree
         )
-        if establishment.admitted:
-            # Admitted: record which path admitted it. Metadata, not an error -
-            # any entry in `errors` fails the change, and the classifier has
-            # already decided.
-            permit.setdefault("establishment", {}).update(establishment.as_dict())
+        profile = (
+            profile_policy.get("c0_profile")
+            if isinstance(profile_policy, dict)
+            else None
+        )
+        if profile == "minimal":
+            # ADR 0053: the minimal single-owner profile relies on the
+            # protected branch, required trusted verdict, human approval outside
+            # the agent's approval scope, and no bypass. The trusted verdict
+            # still checks the full evidence/permit subject; root-signed C0
+            # approval is a threshold-profile requirement only.
+            pass
+        elif profile not in (None, "threshold"):
+            errors.append(C0_APPROVAL_ERROR)
+            errors.append(f"unknown C0 profile: {profile!r}")
         else:
-            # Two legitimate C0 paths, evaluated in order and never combined
-            # into a pass: a root approval wins outright, and a standing grant
-            # is consulted only when no root approval document was supplied.
-            #
-            # The root-approval reasons are computed either way. When the
-            # document is absent they are the four "not supplied" lines the
-            # gate has always reported, and dropping them would make "no
-            # approval at all" read differently from "a broken approval".
-            approval_errors = _c0_approval_errors(
+            errors.extend(_c0_threshold_approval_errors(
                 bundle,
                 permit,
                 now=current,
@@ -1581,6 +1743,14 @@ def verify_documents(
                 root_key_id=root_key_id,
                 root_approval_paths=root_approval_paths,
                 base_tree=base_tree,
+                head_tree=head_tree,
+                establishment_owner=establishment_owner,
+                establishment_authority=establishment_authority,
+                establishment_mechanism_dir=establishment_mechanism_dir,
+                establishment_repository=establishment_repository,
+                establishment_deployment=establishment_deployment,
+                root_ledger_text=root_ledger_text,
+                root_ledger_error=root_ledger_error,
                 root_approval_schema=root_approval_schema,
                 root_approval_policy=root_approval_policy,
                 root_approval_classify=root_approval_classify,
@@ -1589,74 +1759,12 @@ def verify_documents(
                 root_approval_epoch=root_approval_epoch,
                 root_approval_pr=root_approval_pr,
                 root_approval_artifact_pr=root_approval_artifact_pr,
-                revoked_key_ids=(live_bindings or {}).get("revoked_key_ids", ()),
-            )
-            if root_approval is not None:
-                # Supplied and not admitted by the establishment path: final.
-                # A grant must never rescue a failed root signature.
-                errors.extend(approval_errors)
-            else:
-                from . import root_approval as _approval_module
+                root_public_key_digest=root_public_key_digest,
+                root_public_key=root_public_key,
+                live_bindings=live_bindings,
+                current=current,
+            ))
 
-                try:
-                    if isinstance(root_approval_policy, dict):
-                        delegation_policy: dict[str, Any] | None = root_approval_policy
-                    elif root_approval_policy_path is not None:
-                        delegation_policy = _approval_module.load_policy_from_path(
-                            root_approval_policy_path
-                        )
-                    elif base_tree is not None:
-                        delegation_policy = _approval_module.load_policy_from_path(
-                            Path(base_tree) / "policies" / "change-harness.policy.json"
-                        )
-                    else:
-                        delegation_policy = None
-                except Exception:
-                    delegation_policy = None
-                # Three states, never two. "No policy to read" is *not* "the
-                # grant admitted it": an empty delegation list must only ever
-                # mean "a grant was evaluated and passed". Without a policy no
-                # grant was evaluated, so nothing admits this change, and the
-                # root-approval reasons below are the whole verdict.
-                if isinstance(delegation_policy, dict) and "c0_delegation" in delegation_policy:
-                    delegation_errors = [
-                        C0_APPROVAL_ERROR,
-                        "C0 delegation is forbidden; use per-change C0 approval",
-                    ]
-                    admitted_by_grant = False
-                elif isinstance(delegation_policy, dict) and "c0_approval" in delegation_policy:
-                    delegation_errors = _c0_per_change_errors(
-                        delegation_policy,
-                        live_bindings,
-                        now=current,
-                        permit=permit,
-                        bundle=bundle,
-                        changed_paths=root_approval_paths,
-                        classify=root_approval_classify,
-                    )
-                    admitted_by_grant = not delegation_errors
-                else:
-                    # No policy, so no grant was evaluated. Nothing admits the
-                    # change on this path; the root-approval reasons are the whole
-                    # verdict.
-                    delegation_errors = []
-                    admitted_by_grant = False
-                if not admitted_by_grant:
-                    # Neither path admitted it. Report what was tried, but keep
-                    # ``approval_errors`` intact whenever the grant path
-                    # produced nothing: it carries the ``C0_APPROVAL_ERROR``
-                    # sentinel, and slicing it off would remove the one string
-                    # the gate keys on.
-                    if delegation_errors:
-                        errors.extend(delegation_errors)
-                        errors.extend(approval_errors[1:])
-                    else:
-                        errors.extend(approval_errors)
-            # Why the establishment path did not admit it, when it looked at all.
-            # With no head tree it declines to judge and says nothing, so the
-            # verdict reads exactly as it does today.
-            if establishment.reason:
-                errors.append(establishment.reason)
     if permit.get("evidence_bundle_digest") != digest(bundle):
         errors.append("permit evidence_bundle_digest does not match bundle")
     ci_oidc = bundle.get("ci_oidc", {})
