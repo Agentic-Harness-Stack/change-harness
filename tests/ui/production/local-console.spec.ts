@@ -76,9 +76,13 @@ test.describe("real local console", () => {
     await expect(overview.locator(".hero .status-pill")).toHaveText("配置中");
     await expect(overview.locator(".blocker-list > li")).toHaveCount(3);
     await expect(overview.locator(".summary-card")).toHaveCount(3);
+    await expect(overview.locator(".repo-meta")).toHaveText("本地检出：repo");
+    await expect(overview).toContainText("0/6 项信任材料已就绪");
+    await expect(overview).not.toContainText("凭据元数据");
     await expect(
       overview.getByRole("button", { name: "下一步：完成接入准备", exact: true })
     ).toBeVisible();
+    await expect(page.getByRole("button", { name: "下一步：完成接入准备", exact: true })).toHaveCount(1);
 
     await expectNoHorizontalScroll(page, "local overview");
   });
@@ -90,6 +94,10 @@ test.describe("real local console", () => {
     const steps = page.locator(".stepper .step");
     await expect(steps).toHaveCount(4);
     await expect(page.locator(".step-panel")).toHaveCount(1);
+    await expect(page.locator(".step-panel")).not.toContainText("页面只接收云 API key");
+
+    await steps.nth(1).click();
+    await expect(page.locator(".step-panel")).toContainText("页面只接收云 API key");
 
     await steps.nth(3).click();
     await expect(page.locator(".step-panel h2")).toHaveText("验证");

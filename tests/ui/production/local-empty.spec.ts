@@ -35,6 +35,11 @@ test.describe("real local console with an empty repository", () => {
       view.getByRole("button", { name: "下一步：完成接入准备", exact: true })
     ).toBeVisible();
     await expect(view.locator(".blocker-list > li")).toHaveCount(3);
+    await expect(view.locator(".repo-meta")).toHaveText("本地检出：repo");
+
+    await openLocalArea(page, "setup");
+    await expect(page.locator(".step-panel")).toContainText("未检测到测试命令");
+    await expect(page.locator(".step-panel")).not.toContainText("no test command found");
   });
 
   test("renders every area and stays accessible without configuration", async ({ page }) => {

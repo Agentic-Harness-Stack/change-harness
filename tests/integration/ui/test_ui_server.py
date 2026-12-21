@@ -780,6 +780,9 @@ class UiServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         document = json.loads(body)
         self.assertEqual([item["id"] for item in document["summary"]], ["admissions", "readiness", "trust"])
+        trust = next(item for item in document["summary"] if item["id"] == "trust")
+        self.assertIn("信任材料", trust["detail"])
+        self.assertNotIn("元数据", trust["detail"])
         self.assertIn("protection", document)
         self.assertNotIn("PRIVATE KEY", body.decode("utf-8"))
 

@@ -4434,7 +4434,7 @@ def build_evidence(entry: workspace_module.RepoEntry) -> dict[str, Any]:
                 "id": "trust",
                 "label": "信任",
                 "status": "pass" if present and protection["state"] == protection_module.STATE_PROTECTED else "attention",
-                "detail": f"{present}/{len(trust_items)} 项凭据元数据存在",
+                "detail": f"{present}/{len(trust_items)} 项信任材料已就绪",
                 "observed_at": (protection.get("snapshot") or {}).get("checked_at"),
                 "target": "trust",
             },
