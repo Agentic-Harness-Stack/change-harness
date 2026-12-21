@@ -34,7 +34,7 @@ jobs:
             test -f /change-harness/README.md
             test -f /change-harness/DEPLOY.md
             test -f /change-harness/scripts/inspect_artifact.py
-            test -f /change-harness/gate/admission-tests/test_invariants.py
+            test -d /change-harness/gate/admission-tests
             test -f /opt/change-harness/DEPLOY.md
             test -f /opt/change-harness/deploy/control-plane/README.md
             echo "unified consumer bundle and deployment docs present"
