@@ -839,6 +839,7 @@ jobs:
 
       - name: Sign, consume, verify
         env:
+          RISK: ${{ needs.test.outputs.risk }}
           EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
           PERMIT_PASSWORD: ${{ secrets.CHANGE_HARNESS_PERMIT_PASSWORD }}
           ADJUDICATOR_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}

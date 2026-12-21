@@ -24,7 +24,9 @@ except ImportError:
 import base64
 import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -65,15 +67,61 @@ def _materials_present() -> bool:
     )
 
 
-@unittest.skipUnless(_materials_present(), "real root key/cosign materials are absent")
 class RealKeyC0ApprovalTests(unittest.TestCase):
+    _ephemeral_dir: tempfile.TemporaryDirectory[str] | None = None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        global COSIGN, PASSPHRASE, PRIVATE_KEY, PUBLIC_KEY
+        if _materials_present():
+            return
+        try:
+            from cryptography.hazmat.primitives import serialization
+            from cryptography.hazmat.primitives.asymmetric import rsa
+        except ModuleNotFoundError as exc:
+            raise unittest.SkipTest("cryptography is required for the real-key test") from exc
+        cosign = shutil.which("cosign")
+        if not cosign:
+            raise unittest.SkipTest("cosign is not available")
+        cls._ephemeral_dir = tempfile.TemporaryDirectory()
+        root = Path(cls._ephemeral_dir.name)
+        passphrase = b"ephemeral-test-passphrase"
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        PRIVATE_KEY = root / "trustees.private.pem"
+        PRIVATE_KEY.write_bytes(
+            private_key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.BestAvailableEncryption(passphrase),
+            )
+        )
+        PASSPHRASE = root / "root.passphrase"
+        PASSPHRASE.write_bytes(passphrase)
+        PUBLIC_KEY = root / "trustees.public.pem"
+        PUBLIC_KEY.write_bytes(
+            private_key.public_key().public_bytes(
+                serialization.Encoding.PEM,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+        )
+        COSIGN = Path(cosign)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._ephemeral_dir is not None:
+            cls._ephemeral_dir.cleanup()
+            cls._ephemeral_dir = None
+
     def _real_signed_pair(self):
         """Build the C0 fixture, then replace the mock signature with a real one."""
 
         from change_harness.policy import load_policy
         from helpers import make_c0_case
 
-        bundle, permit, document, envelope = make_c0_case()
+        policy = load_policy(REPO_ROOT / "policies" / "change-harness.policy.json")
+        policy["c0_profile"] = "threshold"
+        policy.pop("c0_approval", None)
+        bundle, permit, document, envelope = make_c0_case(policy)
         # The fixture carries the changed paths out-of-band; remove them before
         # the bundle digest is computed, and re-pin the permit to that digest.
         changed = bundle.pop("_c0_paths")
@@ -104,9 +152,6 @@ class RealKeyC0ApprovalTests(unittest.TestCase):
         schema = root_approval.load_schema(
             REPO_ROOT / root_approval.SCHEMA_RELATIVE_PATH
         )
-        policy = load_policy(REPO_ROOT / "policies" / "change-harness.policy.json")
-        policy["c0_profile"] = "threshold"
-        policy.pop("c0_approval", None)
         return bundle, permit, document, real_envelope, changed, schema, policy
 
     def test_real_signature_verifies_end_to_end(self) -> None:
