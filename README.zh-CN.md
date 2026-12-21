@@ -60,7 +60,7 @@ flowchart LR
 
 ## 快速开始
 
-项目当前处于预发布阶段，尚未发布到公共包仓库，需从源码运行。它仅依赖 Python 3.12 标准库，没有第三方运行时依赖。
+项目当前处于预发布阶段，Python 包尚未发布到 PyPI，因此需从源码运行。公共容器镜像已统一发布为 `ghcr.io/agentic-harness-stack/change-harness`（按 digest 固定），其中包含 CLI、消费者 workflow bundle、角色服务和可选 control plane；部署 profile 见 [deploy/README.md](deploy/README.md)。核心 CLI 仅依赖 Python 3.12 标准库，没有第三方运行时依赖。
 
 ```bash
 git clone https://github.com/Agentic-Harness-Stack/change-harness.git

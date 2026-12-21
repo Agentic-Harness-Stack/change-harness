@@ -47,7 +47,7 @@ except IndexError:  # the script is mounted at /drill inside the image
     REPO_ROOT = SCRIPT_PATH.parent
 CORE_SRC = REPO_ROOT / "src"
 SERVICE_SRC = REPO_ROOT / "services" / "control-plane" / "src"
-DEFAULT_IMAGE = "change-harness-control-plane:local"
+DEFAULT_IMAGE = "change-harness:local"
 SCRIPT_NAME = SCRIPT_PATH.name
 STORE_NAME = "control-plane.sqlite3"
 SCHEMA_NAME = "change-harness/control-plane-store/v0.1"

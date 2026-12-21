@@ -32,7 +32,7 @@ DEPLOY = REPO / "deploy" / "control-plane"
 CHART = DEPLOY / "helm" / "change-harness"
 SERVICE_SRC = REPO / "services" / "control-plane" / "src"
 DIGEST = "sha256:" + "a" * 64
-IMAGE_REPOSITORY = "ghcr.io/agentic-harness-stack/change-harness-control-plane"
+IMAGE_REPOSITORY = "ghcr.io/agentic-harness-stack/change-harness"
 SECRET_NAME = re.compile(
     r"(secret|token|password|passwd|private[_-]?key|api[_-]?key)",
     re.IGNORECASE,

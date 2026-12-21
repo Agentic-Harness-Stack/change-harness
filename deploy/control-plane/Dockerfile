@@ -1,13 +1,14 @@
 # syntax=docker/dockerfile:1
 #
-# One image for the Change Harness core CLI (`ch`) and the optional
+# Unified image for the Change Harness core CLI (`ch`), the public consumer
+# tool bundle (`/change-harness`), the deployment role services, and the optional
 # control-plane service (`control_plane`).
 #
 # Build from the repository root so both local packages resolve without a
 # package index:
 #
 #   docker build -f deploy/control-plane/Dockerfile \
-#     -t change-harness-control-plane:0.3.2 .
+#     -t change-harness:0.3.2 .
 #
 # The image installs the core `change-harness` wheel and the separate
 # `change-harness-control-plane` distribution (with its `server` extra) into
@@ -24,8 +25,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PATH="/opt/venv/bin:${PATH}"
 
-LABEL org.opencontainers.image.title="change-harness-core-control-plane" \
-      org.opencontainers.image.description="Change Harness CLI and optional control-plane service in one image" \
+LABEL org.opencontainers.image.title="change-harness" \
+      org.opencontainers.image.description="Change Harness CLI, public consumer tool bundle, deployment role services, and optional control-plane service in one image" \
+      org.opencontainers.image.source="https://github.com/Agentic-Harness-Stack/change-harness" \
+      org.opencontainers.image.url="https://github.com/Agentic-Harness-Stack/change-harness" \
       org.opencontainers.image.version="0.3.2" \
       org.opencontainers.image.licenses="Apache-2.0"
 
@@ -43,6 +46,15 @@ COPY src ./src
 COPY services/control-plane/pyproject.toml ./services/control-plane/pyproject.toml
 COPY services/control-plane/README.md ./services/control-plane/README.md
 COPY services/control-plane/src/control_plane ./services/control-plane/src/control_plane
+COPY services/signer/pyproject.toml ./services/signer/pyproject.toml
+COPY services/signer/README.md ./services/signer/README.md
+COPY services/signer/src/signer ./services/signer/src/signer
+COPY services/publisher/pyproject.toml ./services/publisher/pyproject.toml
+COPY services/publisher/README.md ./services/publisher/README.md
+COPY services/publisher/src/publisher ./services/publisher/src/publisher
+COPY services/merger/pyproject.toml ./services/merger/pyproject.toml
+COPY services/merger/README.md ./services/merger/README.md
+COPY services/merger/src/merger ./services/merger/src/merger
 
 # The root package ships these paths as data files, and setuptools fails when a
 # declared data-file is absent. They also give the installed CLI its reference
@@ -59,20 +71,42 @@ RUN python -m venv /opt/venv \
     && /opt/venv/bin/python -m pip install --no-cache-dir --upgrade pip \
     && /opt/venv/bin/python -m pip install --no-cache-dir . \
     && /opt/venv/bin/python -m pip install --no-cache-dir "./services/control-plane[server]" \
+    && /opt/venv/bin/python -m pip install --no-cache-dir ./services/signer ./services/publisher ./services/merger \
     && /opt/venv/bin/python -m pip uninstall -y pip \
     && /usr/local/bin/python -m pip uninstall -y pip
 
 # Documentation is bundled read-only. It is a separate layer from the installed
 # packages and stays owned by root so the runtime user cannot rewrite it.
 COPY docs ./docs
+COPY deploy/README.md ./DEPLOY.md
+COPY deploy/README.md ./deploy/README.md
+COPY deploy/control-plane/README.md ./deploy/control-plane/README.md
+COPY deploy/signer/README.md ./deploy/signer/README.md
+COPY deploy/native/README.md ./deploy/native/README.md
+COPY deploy/offline/README.md ./deploy/offline/README.md
+
+# Public consumer bundle used by GitHub Actions workflows: `docker cp
+# <image>:/change-harness/. .change-harness` yields the same public tree as
+# `scripts/ops/build_action_bundle.py`.
+COPY pyproject.toml README.md LICENSE SECURITY.md /change-harness/
+COPY .github /change-harness/.github
+COPY gate /change-harness/gate
+COPY policies /change-harness/policies
+COPY profiles /change-harness/profiles
+COPY root /change-harness/root
+COPY scripts /change-harness/scripts
+COPY spec /change-harness/spec
+COPY src /change-harness/src
+COPY deploy/README.md /change-harness/DEPLOY.md
 
 # Non-root runtime user. The checkout directory stays writable for reports and
 # temporary extraction trees, while bundled docs are root-owned and read-only.
 RUN useradd --create-home --uid 10001 controlplane \
     && chown -R controlplane:controlplane /opt/change-harness \
-    && chown -R root:root /opt/change-harness/docs \
-    && chmod -R a-w /opt/change-harness/docs \
-    && chmod a-w /opt/change-harness/README.md
+    && chown -R root:root /opt/change-harness/docs /opt/change-harness/deploy \
+    && chmod -R a-w /opt/change-harness/docs /opt/change-harness/deploy \
+    && chown root:root /opt/change-harness/README.md /opt/change-harness/DEPLOY.md \
+    && chmod a-w /opt/change-harness/README.md /opt/change-harness/DEPLOY.md
 
 USER controlplane
 

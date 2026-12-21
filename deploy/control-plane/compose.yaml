@@ -5,7 +5,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/control-plane/Dockerfile
-    image: change-harness-control-plane:local
+    image: change-harness:local
     env_file:
       - .env.control-plane
     ports:

@@ -74,7 +74,7 @@ jobs:
 
       - name: Set the lowercase image name
         run: |
-          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/change-harness-control-plane" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/change-harness" >> "$GITHUB_ENV"
 
       - name: Install pinned image evidence tools
         run: |
@@ -532,6 +532,12 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           find release/wheels -type f ! -name SHA256SUMS -exec cp {} release-assets/ \;
+          cp README.md release-assets/README.md
+          cp deploy/README.md release-assets/DEPLOY.md
+          cp deploy/control-plane/README.md release-assets/DEPLOY.control-plane.md
+          cp deploy/signer/README.md release-assets/DEPLOY.signer.md
+          cp deploy/native/README.md release-assets/DEPLOY.native.md
+          cp deploy/offline/README.md release-assets/DEPLOY.offline.md
           cp release/wheels/SHA256SUMS release-assets/SHA256SUMS.wheels
           cp "$(find release/image -name image-digest.txt)" release-assets/
           cp "$(find release/image -name image.sbom.cdx.json)" release-assets/
