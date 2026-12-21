@@ -359,7 +359,7 @@ devcontainer/Codespaces 的 `postCreateCommand` 也应先跑 `ch demo`，让用�
 
 新增 reusable `.github/workflows/change-harness-shadow.yml`（`workflow_call`）：
 
-- 双 checkout：消费者树 + `.change-harness/`（`job.workflow_sha`）。
+- 双 checkout：消费者树 + `.change-harness-runtime/`（`job.workflow_sha`）。
 - `permissions: contents: read, pull-requests: read`；默认不写 check-run。
 - 运行新的只读脚本 `scripts/shadow_report.py`，复用
   `policy.evaluate_git` 与 `verification.plan`。
@@ -1206,3 +1206,29 @@ ch tools install cosign [--version V] [--sha256 HEX]
   本文的 manifest flow 是其替代，手工页保留为回退。
 - [bootstrap.md](../../operations/start/bootstrap.md)：特权 secret 上传；本文包装它，
   不改变 ADR 0006 的 operator 边界。
+
+## 15. Consumer `.change-harness/` directory contract
+
+`.change-harness/` in a consumer repository is a **machine-generated,
+secret-free consumer metadata directory**, not the change-harness tooling
+checkout. User-owned inputs are the deployment setup/reviewer plan and the
+consumer configuration (`change-harness.yaml`, `policies/consumer.policy.json`,
+`profiles/*.json`, workflows); `ch setup --plan ... --write` and
+`ch reviewer setup --plan ...` generate the derived files. Users do not hand-edit
+`.change-harness/`.
+
+- **Tracked allowlist:** `.change-harness/reviewer-plan.json`
+  (`change-harness/reviewer-plan/v0.1`), generated from the secret-free setup
+  plan; it is reviewable/committable and grants no authority.
+- **Ignored local state:** `.change-harness/state/`, `.change-harness/cache/`,
+  `.change-harness/ledger.local/` are local-only and gitignored; local reviewer
+  test state is not admission evidence or registry input.
+- **No executable gate tooling:** consumer repositories do not commit
+  `.change-harness/{src,scripts,gate,policies,spec,root}`. Reusable workflows
+  check out the pinned harness source into the ephemeral
+  `.change-harness-runtime/` directory (`job.workflow_sha`,
+  `persist-credentials: false`) and run `PYTHONPATH=.change-harness-runtime/src`.
+  `.change-harness-runtime/` is gitignored and never committed.
+- **Update rule:** change the plan input and regenerate; upgrade the pinned
+  workflow ref to move the runtime checkout path while keeping the consumer plan
+  path stable.

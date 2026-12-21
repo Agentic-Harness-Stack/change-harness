@@ -131,7 +131,7 @@ jobs:
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          path: .change-harness
+          path: .change-harness-runtime
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
 
@@ -154,7 +154,7 @@ jobs:
             echo "profile not found: $PROFILE" >&2
             exit 1
           fi
-          PYTHONPATH=.change-harness/src PROFILE="$PROFILE" python3 - <<'PY'
+          PYTHONPATH=.change-harness-runtime/src PROFILE="$PROFILE" python3 - <<'PY'
           import os
           from change_harness.verification import load_profile, plan
 
@@ -178,7 +178,7 @@ jobs:
             echo "consumer workflow still contains REPLACE_WITH_PINNED_COMMIT_SHA; rerun ch bootstrap --ref <audited-sha>" >&2
             exit 1
           fi
-          PYTHONPATH=.change-harness/src python3 .change-harness/scripts/check_workflow_boundaries.py --root . --environment admission
+          PYTHONPATH=.change-harness-runtime/src python3 .change-harness-runtime/scripts/check_workflow_boundaries.py --root . --environment admission
 
       - name: Set up writable Python
         if: inputs.mode == 'enforce'
@@ -192,7 +192,7 @@ jobs:
         env:
           PYTHON_EXTRAS: ${{ inputs.python_extras }}
           UV_VERSION: "0.12.17"
-        run: bash .change-harness/scripts/ci/prepare_test_deps.sh
+        run: bash .change-harness-runtime/scripts/ci/prepare_test_deps.sh
       - name: Generate raw evidence in enforce mode (no secrets)
         if: inputs.mode == 'enforce'
         env:
@@ -204,17 +204,17 @@ jobs:
           PROFILE: ${{ inputs.profile }}
         run: |
           set -euo pipefail
-          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/universal.policy.json)}"
+          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness-runtime/policies/universal.policy.json)}"
           TEST_COMMAND="python3 -P -m unittest discover -s tests"
           if [ "$TEST_MODE" = "profile" ]; then
-            TEST_COMMAND="python3 -P .change-harness/scripts/run_profile.py --tests-only --root . --profile $PROFILE --risk R1 --base $BASE --head $HEAD --trusted-tests-out $RUNNER_TEMP/raw-trusted-tests.json --print-summary"
+            TEST_COMMAND="python3 -P .change-harness-runtime/scripts/run_profile.py --tests-only --root . --profile $PROFILE --risk R1 --base $BASE --head $HEAD --trusted-tests-out $RUNNER_TEMP/raw-trusted-tests.json --print-summary"
           fi
           # The verdict run hands its deps prefix to trusted_tests.py. The raw
           # run must see the same prefix, or the two measurements of one tree
           # differ by what was importable, not by what the pull request did.
           DEPS_ARGS=()
           if [ -n "${DEPS_DIR:-}" ]; then DEPS_ARGS=(--deps-dir "$DEPS_DIR"); fi
-          PYTHONPATH=.change-harness/src python3 .change-harness/scripts/ci_evidence.py \
+          PYTHONPATH=.change-harness-runtime/src python3 .change-harness-runtime/scripts/ci_evidence.py \
             --repo . \
             --slug "${{ github.repository }}" \
             --pr "$PR_NUMBER" \

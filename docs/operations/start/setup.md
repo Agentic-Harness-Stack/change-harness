@@ -83,3 +83,17 @@ keys, App installation, root signatures, and ruleset application. The ruleset
 application action must bind `change-harness/verdict` and
 `change-harness/root-approval` to the adjudicator App's `integration_id`; a
 context-only or merger-App-bound verdict is not a valid result.
+
+## Generated `.change-harness/` directory
+
+After `ch setup --plan setup-plan.json --root . --write` or `ch reviewer setup
+--root . --plan reviewer-plan.json`, the repository may contain
+`.change-harness/reviewer-plan.json`. That file is generated from the
+secret-free plan and is safe to commit; do not hand-edit it.
+
+Do not commit any other `.change-harness/` content. `.change-harness/src`,
+`scripts`, `gate`, `policies`, `spec`, `root` are not consumer files: reusable
+workflows check out the pinned harness source into the ephemeral CI directory
+`.change-harness-runtime/`. Local `.change-harness/state/`, `cache/`, and
+`ledger.local/` are gitignored and are not admission evidence. Change the setup
+plan and regenerate instead of editing generated files.

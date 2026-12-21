@@ -64,7 +64,7 @@ jobs:
           git -C "$CONSUMER" fetch --no-tags origin "$HEAD_SHA"
           git -C "$CONSUMER" cat-file -e "$HEAD_SHA^{commit}"
           TREE_SHA="$(git -C "$CONSUMER" rev-parse "$HEAD_SHA^{tree}")"
-          POLICY_PATH="${CHANGE_HARNESS_POLICY_PATH:-.change-harness/policies/universal.policy.json}"
+          POLICY_PATH="${CHANGE_HARNESS_POLICY_PATH:-policies/consumer.policy.json}"
           if [ ! -f "$CONSUMER/$POLICY_PATH" ]; then
             echo "missing policy file: $POLICY_PATH (set vars.CHANGE_HARNESS_POLICY_PATH)" >&2
             exit 1

@@ -117,14 +117,14 @@ jobs:
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          path: .change-harness
+          path: .change-harness-runtime
           token: ${{ secrets.mechanism_token || github.token }}
           persist-credentials: false
 
       - name: Require and verify the R1 verification report
         if: inputs.mode == 'shadow' && inputs.autonomy == 'R1'
         env:
-          PYTHONPATH: .change-harness/src
+          PYTHONPATH: .change-harness-runtime/src
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           HEAD_SHA: ${{ steps.target.outputs.head }}
@@ -183,7 +183,7 @@ jobs:
             echo "the verification report has no risk" >&2
             exit 1
           fi
-          python3 .change-harness/scripts/verification_report.py --verify \
+          python3 .change-harness-runtime/scripts/verification_report.py --verify \
             --report "$REPORT" \
             --profile "$PROFILE_FILE" \
             --cadence verify \

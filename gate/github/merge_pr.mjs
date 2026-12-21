@@ -732,7 +732,7 @@ function defaultBundlePath(payloadPath) {
 }
 
 function readLockedDigest(names) {
-  const locks = ["root/gates.lock", ".change-harness/root/gates.lock"];
+  const locks = ["root/gates.lock", ".change-harness-runtime/root/gates.lock"];
   for (const lock of locks) {
     if (!fs.existsSync(lock)) continue;
     const text = fs.readFileSync(lock, "utf8");
@@ -743,7 +743,7 @@ function readLockedDigest(names) {
   }
   for (const policyPath of [
     "root/lightweight-policy.json",
-    ".change-harness/root/lightweight-policy.json",
+    ".change-harness-runtime/root/lightweight-policy.json",
   ]) {
     if (!fs.existsSync(policyPath)) continue;
     try {
@@ -833,13 +833,13 @@ export function verifySignedAuthorization({
     permitPublicKeyPath ||
     firstExisting([
       "root/trusted-permit.pub",
-      ".change-harness/root/trusted-permit.pub",
+      ".change-harness-runtime/root/trusted-permit.pub",
     ]);
   const resolvedReportKey =
     reportPublicKeyPath ||
     firstExisting([
       "root/trusted-evidence.pub",
-      ".change-harness/root/trusted-evidence.pub",
+      ".change-harness-runtime/root/trusted-evidence.pub",
     ]);
   const resolvedPermitDigest =
     permitPublicKeyDigest ||

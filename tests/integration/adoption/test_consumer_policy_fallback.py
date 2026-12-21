@@ -26,8 +26,8 @@ class ConsumerPolicyFallbackTests(unittest.TestCase):
         for path in WORKFLOWS:
             text = path.read_text(encoding="utf-8")
             with self.subTest(workflow=path.name):
-                self.assertIn(".change-harness/policies/universal.policy.json", text)
-                self.assertNotIn(".change-harness/policies/change-harness.policy.json", text)
+                self.assertIn(".change-harness-runtime/policies/universal.policy.json", text)
+                self.assertNotIn(".change-harness-runtime/policies/change-harness.policy.json", text)
                 self.assertIn("Empty uses the universal consumer policy", text)
 
 

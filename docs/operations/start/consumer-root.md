@@ -423,7 +423,7 @@ together with your evidence and permit public-key digests. It fails until every
 value matches; that failure is the check working.
 
 `verifier_digest` pins `src/change_harness/verification/verify.py` in the tree the gate runs from.
-On the lightweight path the gate runs from the reusable workflow's `.change-harness/`
+On the lightweight path the gate runs from the reusable workflow's `.change-harness-runtime/`
 checkout, not from your repository, so this pin is the harness's, not yours: take it
 from the pinned reusable workflow rather than computing it against your own tree.
 

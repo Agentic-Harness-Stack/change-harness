@@ -100,7 +100,7 @@ The workflow index below is machine-checked; the reusable
 `change-harness-*.yml` files use `workflow_call` and are called by consumer
 repositories pinned to a SHA.
 There is deliberately no in-repo `uses:` reference to them — consumers check
-out `.change-harness/` and pass `--reusable-sha` themselves. `verdict.yml` is
+out `.change-harness-runtime/` and pass `--reusable-sha` themselves. `verdict.yml` is
 the only `workflow_run` workflow and is triggered by a completed
 `evidence.yml` run.
 

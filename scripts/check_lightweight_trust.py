@@ -176,7 +176,7 @@ def _git_search_roots() -> list[Path]:
 
     ``CHANGE_HARNESS_GIT_DIR`` names the base checkout the workflow made
     (``change-harness-enforce.yml``: the ``ref: main``, ``fetch-depth: 0``
-    checkout). The harness checkout at ``.change-harness`` is *not* used: it
+    checkout). The harness checkout at ``.change-harness-runtime`` is *not* used: it
     is shallow, and a shallow clone answers "not an ancestor" for a commit it
     simply has not downloaded - a wrong answer, not a missing one.
 
@@ -193,7 +193,7 @@ def _git_search_roots() -> list[Path]:
     else:
         # No explicit checkout: a *present* commit pair can still be answered
         # by the checkout this script came from, but that checkout may be the
-        # shallow ``.change-harness`` one. The attempt is harmless because a
+        # shallow ``.change-harness-runtime`` one. The attempt is harmless because a
         # shallow clone that lacks the object returns "cannot answer", which
         # the caller reports as unproven rather than as a pass.
         roots = [Path(__file__).resolve().parents[1]]

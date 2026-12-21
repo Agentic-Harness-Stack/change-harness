@@ -14,7 +14,7 @@ visible to the caller.
 
 **When no onboarding App token is configured and the upstream is private,
 `github.token` cannot read `job.workflow_repository`.** It is scoped to the calling repository and has no
-permission there, so the fallback fails at the `.change-harness` checkout and
+permission there, so the fallback fails at the `.change-harness-runtime` checkout and
 the gate cannot start. Passing the secret is then a precondition, not an
 option -- and nothing in the current code detects the difference, because a
 missing secret and a deliberately empty one are the same value at runtime.

@@ -126,6 +126,7 @@ _EXCLUDED_TEST_DIRS = frozenset(
         "__pycache__",
         "node_modules",
         ".change-harness",
+        ".change-harness-runtime",
         ".tox",
         ".mypy_cache",
         ".pytest_cache",

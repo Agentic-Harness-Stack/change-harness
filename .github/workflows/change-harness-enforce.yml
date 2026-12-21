@@ -6,7 +6,7 @@
 #
 #   * dual checkout: the consumer tree (main only; PR head is never checked out
 #     in a privileged job) plus Change Harness pinned to job.workflow_sha
-#     under .change-harness;
+#     under .change-harness-runtime;
 #   * privileged jobs declare a job-level environment so the consumer's own
 #     environment secrets are used without passing them through the caller;
 #   * the consumer's root-signed lightweight-policy.json is the identity anchor;
@@ -74,7 +74,7 @@ on:
         description: Repository-relative admission-test directory for this deployment.
         required: false
         type: string
-        default: .change-harness/gate/admission-tests
+        default: .change-harness-runtime/gate/admission-tests
       risk_policy:
         description: Repository-relative path to a consumer policy overlay that binds the consumer's own paths to risk classes. Empty uses the universal consumer policy (`policies/universal.policy.json`).
         required: false
@@ -246,7 +246,7 @@ jobs:
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          path: .change-harness
+          path: .change-harness-runtime
           fetch-depth: 0
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
@@ -292,7 +292,7 @@ jobs:
         env:
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          python3 .change-harness/scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier .change-harness/gate/github/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "refs/heads/main" --caller-workflow change-harness-verdict.yml --reusable-repo "${{ job.workflow_repository }}" --reusable-workflow change-harness-enforce.yml --reusable-sha "${{ job.workflow_sha }}" --run-id "${{ github.run_id }}"
+          python3 .change-harness-runtime/scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier .change-harness-runtime/gate/github/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "refs/heads/main" --caller-workflow change-harness-verdict.yml --reusable-repo "${{ job.workflow_repository }}" --reusable-workflow change-harness-enforce.yml --reusable-sha "${{ job.workflow_sha }}" --run-id "${{ github.run_id }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: evidence-sanitized
@@ -356,7 +356,7 @@ jobs:
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          path: .change-harness
+          path: .change-harness-runtime
           fetch-depth: 0
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
@@ -381,17 +381,17 @@ jobs:
           RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
           set -euo pipefail
-          python3 .change-harness/scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --baseline merge-base --out "$RUNNER_TEMP/subject-evidence.json"
+          python3 .change-harness-runtime/scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --baseline merge-base --out "$RUNNER_TEMP/subject-evidence.json"
           SUBJECT_BASE=$(jq -r '.base_sha // empty' "$RUNNER_TEMP/subject-evidence.json")
           if [ -z "$SUBJECT_BASE" ]; then echo "subject evidence baseline commit is missing"; exit 1; fi
           EXPECTED_MERGE_BASE=$(git merge-base "$BASE" "$HEAD")
           if [ -z "$EXPECTED_MERGE_BASE" ] || [ "$EXPECTED_MERGE_BASE" != "$SUBJECT_BASE" ]; then
             echo "subject evidence base_sha is not merge-base(base, head)"; exit 1
           fi
-          PYTHONPATH=.change-harness/src python3 -P - <<'PY' >> "$GITHUB_OUTPUT"
+          PYTHONPATH=.change-harness-runtime/src python3 -P - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
           from change_harness.policy import classify, load_policy
-          policy_path = os.environ["RISK_POLICY"].strip() or ".change-harness/policies/universal.policy.json"
+          policy_path = os.environ["RISK_POLICY"].strip() or ".change-harness-runtime/policies/universal.policy.json"
           subject = json.load(open(os.environ["RUNNER_TEMP"] + "/subject-evidence.json", encoding="utf-8"))
           paths = []
           for item in subject.get("files", []):
@@ -411,7 +411,7 @@ jobs:
           KEY=$(openssl rand -hex 32)
           printf '%s' "$KEY" > "$RUNNER_TEMP/harness-key/key"
           export HARNESS_KEY="$KEY"
-          tar -czf - .change-harness | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:HARNESS_KEY -out "$RUNNER_TEMP/change-harness-source.tar.gz.enc"
+          tar -czf - .change-harness-runtime | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:HARNESS_KEY -out "$RUNNER_TEMP/change-harness-source.tar.gz.enc"
       - name: Store the ephemeral harness decryption key
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
         with:
@@ -469,7 +469,7 @@ jobs:
           openssl enc -d -aes-256-cbc -pbkdf2 -pass env:HARNESS_KEY \
             -in "$RUNNER_TEMP/harness-source/change-harness-source.tar.gz.enc" \
             | tar -xzf - -C .
-          test -f .change-harness/scripts/trusted_tests.py
+          test -f .change-harness-runtime/scripts/trusted_tests.py
       - name: Set up writable Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -490,24 +490,24 @@ jobs:
         env:
           PYTHON_EXTRAS: ${{ inputs.python_extras }}
           UV_VERSION: "0.12.17"
-        run: bash .change-harness/scripts/ci/prepare_test_deps.sh
+        run: bash .change-harness-runtime/scripts/ci/prepare_test_deps.sh
       - name: Run trusted tests (no keys)
         if: inputs.test_mode != 'profile'
         env:
-          PYTHONPATH: .change-harness/src
+          PYTHONPATH: .change-harness-runtime/src
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
         run: |
-          python3 .change-harness/scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --strict --source-paths "${{ inputs.source_paths }}" --external-tests "${{ inputs.external_tests }}" --deps-dir "${DEPS_DIR:-}" --test-command "python3 -P -m unittest discover -s tests"
+          python3 .change-harness-runtime/scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --strict --source-paths "${{ inputs.source_paths }}" --external-tests "${{ inputs.external_tests }}" --deps-dir "${DEPS_DIR:-}" --test-command "python3 -P -m unittest discover -s tests"
 
       - name: Run profile tests (JUnit, no keys)
         if: inputs.test_mode == 'profile'
         env:
-          PYTHONPATH: .change-harness/src
+          PYTHONPATH: .change-harness-runtime/src
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
         run: |
-          python3 .change-harness/scripts/run_profile.py --tests-only \
+          python3 .change-harness-runtime/scripts/run_profile.py --tests-only \
             --root . \
             --profile "${{ inputs.profile }}" \
             --risk R1 \
@@ -516,16 +516,16 @@ jobs:
             --trusted-tests-out "$RUNNER_TEMP/trusted-tests.json"
       - name: Run main-controlled admission tests (no keys)
         env:
-          PYTHONPATH: .change-harness/src
+          PYTHONPATH: .change-harness-runtime/src
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
           RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
-          TRUSTED_POLICY="${RISK_POLICY:-$(echo .change-harness/policies/universal.policy.json)}"
-          python3 .change-harness/scripts/run_admission_tests.py --tests-dir "${{ inputs.hidden_tests_dir }}" --repo . --head "$HEAD" --trusted-src .change-harness/src --trusted-policy "$TRUSTED_POLICY" --out "$RUNNER_TEMP/hidden-tests.json"
+          TRUSTED_POLICY="${RISK_POLICY:-$(echo .change-harness-runtime/policies/universal.policy.json)}"
+          python3 .change-harness-runtime/scripts/run_admission_tests.py --tests-dir "${{ inputs.hidden_tests_dir }}" --repo . --head "$HEAD" --trusted-src .change-harness-runtime/src --trusted-policy "$TRUSTED_POLICY" --out "$RUNNER_TEMP/hidden-tests.json"
       - name: Build the R1 verification report
         if: needs.classify.outputs.risk == 'R1' || needs.classify.outputs.risk == 'R2' || needs.classify.outputs.risk == 'R3'
         env:
-          PYTHONPATH: .change-harness/src
+          PYTHONPATH: .change-harness-runtime/src
           RISK: ${{ needs.classify.outputs.risk }}
           TREE: ${{ needs.classify.outputs.tree }}
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
@@ -545,7 +545,7 @@ jobs:
           print(digest({"trusted_tests": load(os.environ["TRUSTED"]), "hidden_tests": load(os.environ["HIDDEN"])}))
           PY
           )
-          python3 .change-harness/scripts/verification_report.py \
+          python3 .change-harness-runtime/scripts/verification_report.py \
             --profile "${{ inputs.profile }}" \
             --cadence verify \
             --risk "$RISK" \
@@ -637,7 +637,7 @@ jobs:
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          path: .change-harness
+          path: .change-harness-runtime
           fetch-depth: 0
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
@@ -658,9 +658,9 @@ jobs:
           # has no harness commits; using it made every pin move fail the
           # reuse-sha check. The harness checkout is fetched with full history
           # for this job.
-          python3 .change-harness/scripts/check_lightweight_trust.py \
+          python3 .change-harness-runtime/scripts/check_lightweight_trust.py \
             --root-dir . \
-            --git-dir .change-harness \
+            --git-dir .change-harness-runtime \
             --policy root/lightweight-policy.json \
             --bundle root/lightweight-policy.bundle \
             --trustees root/trustees.yaml \
@@ -724,7 +724,7 @@ jobs:
           if [ -z "$SUBJECT_TREE" ] || [ "$SUBJECT_TREE" != "$LIVE_TREE" ]; then
             echo "subject evidence tree_sha does not match the live PR head tree"; exit 1
           fi
-          COMPUTED=$(PYTHONPATH=.change-harness/src python3 -P - "$SUBJECT" "${RISK_POLICY:-.change-harness/policies/universal.policy.json}" <<'PY'
+          COMPUTED=$(PYTHONPATH=.change-harness-runtime/src python3 -P - "$SUBJECT" "${RISK_POLICY:-.change-harness-runtime/policies/universal.policy.json}" <<'PY'
           import json, sys
           from change_harness.policy import classify, load_policy
           subject = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -1048,7 +1048,7 @@ jobs:
           QUORUM_POLICY: ${{ vars.CHANGE_HARNESS_QUORUM_POLICY }}
           ATTESTATION_KEYS_DIR: ${{ vars.CHANGE_HARNESS_ATTESTATION_KEYS_DIR }}
           REQUIRED_SEATS: ${{ vars.CHANGE_HARNESS_REQUIRED_SEATS }}
-          HARNESS: .change-harness
+          HARNESS: .change-harness-runtime
           # ADR 0009 author overlay opt-in. Unset/empty/false keeps admission
           # author-agnostic; only an explicit true adds --author arguments.
           CHANGE_HARNESS_AUTHOR_OVERLAY: ${{ vars.CHANGE_HARNESS_AUTHOR_OVERLAY }}
@@ -1224,8 +1224,8 @@ jobs:
               exit 1
             fi
             POLICY_PATH="${{ inputs.risk_policy }}"
-            if [ -z "$POLICY_PATH" ]; then POLICY_PATH=".change-harness/policies/universal.policy.json"; fi
-            POLICY_DIGEST=$(PYTHONPATH=.change-harness/src python3 -c 'import sys; from change_harness.policy import load_policy; from change_harness.verification.verify import digest; print(digest(load_policy(sys.argv[1])))' "$POLICY_PATH")
+            if [ -z "$POLICY_PATH" ]; then POLICY_PATH=".change-harness-runtime/policies/universal.policy.json"; fi
+            POLICY_DIGEST=$(PYTHONPATH=.change-harness-runtime/src python3 -c 'import sys; from change_harness.policy import load_policy; from change_harness.verification.verify import digest; print(digest(load_policy(sys.argv[1])))' "$POLICY_PATH")
             EVIDENCE_DIGEST="$EVIDENCE_BUNDLE_DIGEST"
             python3 "$HARNESS/scripts/check_admission_inputs.py" \
               --seat-registry "$SEAT_REGISTRY" \
@@ -1272,7 +1272,7 @@ jobs:
           ADJUDICATOR_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
         run: |
           set -euo pipefail
-          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/universal.policy.json)}"
+          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness-runtime/policies/universal.policy.json)}"
           REPORT_ARGS=()
           IDENTITY_ARGS=()
           # Declared for every risk: an empty array expands to nothing, so an
@@ -1290,7 +1290,7 @@ jobs:
           # The harness checkout this workflow already made. The identical
           # scripts run here, so the verdict and the evidence agree byte for
           # byte instead of being rebuilt from a second source.
-          HARNESS=".change-harness"
+          HARNESS=".change-harness-runtime"
           case "$RISK" in
             R1|R2|R3)
               REPORT="$RUNNER_TEMP/verification-report/verification.json"
@@ -1337,7 +1337,7 @@ jobs:
           # why. Suspending it around this one call gives the real status; `if ! cmd`
           # would not, because `!` inverts the result and `$?` then always reads 0.
           set +e
-          PYTHONPATH=.change-harness/src python3 .change-harness/scripts/trusted_evidence.py \
+          PYTHONPATH=.change-harness-runtime/src python3 .change-harness-runtime/scripts/trusted_evidence.py \
             --raw "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" \
             --subject-evidence "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
             --repo "${{ github.repository }}" \
@@ -1442,7 +1442,7 @@ jobs:
           EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
           /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/report-signing-config.json" >/dev/null
           COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/report.bundle" --signing-config "$RUNNER_TEMP/report-signing-config.json" "$RUNNER_TEMP/report.json"
-          node .change-harness/gate/github/check_run.mjs --report "$RUNNER_TEMP/report.json"
+          node .change-harness-runtime/gate/github/check_run.mjs --report "$RUNNER_TEMP/report.json"
       - name: Sign, consume, verify
         env:
           EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
@@ -1526,7 +1526,7 @@ jobs:
             ESTABLISHMENT_ARGS+=(--gate-token "$GH_TOKEN")
           fi
           POLICY_EPOCH=$(jq -r '.epoch' root/lightweight-policy.json)
-          export PYTHONPATH=.change-harness/src
+          export PYTHONPATH=.change-harness-runtime/src
           # A report on disk is not a reason to stop. The old line here was
           # `if [ -f report.json ]; then exit 0; fi`, which skipped signing the
           # evidence, issuing the permit, consuming it and verifying it whenever
@@ -1544,13 +1544,13 @@ jobs:
           if [ -n "$ADJUDICATOR_APP_ID" ] && [ -n "$ADJUDICATOR_INSTALLATION_ID" ]; then
             IDENTITY_ARGS=(--expected-app-id "$ADJUDICATOR_APP_ID" --expected-installation-id "$ADJUDICATOR_INSTALLATION_ID")
           fi
-          if ! python3 .change-harness/scripts/permit_issue.py \
+          if ! python3 .change-harness-runtime/scripts/permit_issue.py \
             --bundle "$RUNNER_TEMP/evidence.json" \
             --out "$RUNNER_TEMP/permit.json" \
             --gates root/lightweight-policy.json \
             --trust-policy root/lightweight-policy.json \
             --epoch "$POLICY_EPOCH" \
-            --revocation-digest "$(PYTHONPATH=.change-harness/src python3 -c 'from change_harness.verification.verify import digest; print(digest({"revoked": []}))')" \
+            --revocation-digest "$(PYTHONPATH=.change-harness-runtime/src python3 -c 'from change_harness.verification.verify import digest; print(digest({"revoked": []}))')" \
             "${APP_ARGS[@]}"; then
             echo "no permit was issued for this evidence; refusing to sign or consume it" >&2
             exit 1
@@ -1566,14 +1566,14 @@ jobs:
           fi
           if python3 -m change_harness.admission_cli consume --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --request-id "$GITHUB_RUN_ID" --ledger-dir "$RUNNER_TEMP/ledger" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign "${IDENTITY_ARGS[@]}" --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml \
               --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" "${ESTABLISHMENT_ARGS[@]}" \
-              --base-tree . --root-approval-policy "${ROOT_APPROVAL_POLICY:-root/risk-policy.overlay.json}" --root-approval-schema .change-harness/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR"; then
+              --base-tree . --root-approval-policy "${ROOT_APPROVAL_POLICY:-root/risk-policy.overlay.json}" --root-approval-schema .change-harness-runtime/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR"; then
             python3 -m change_harness.admission_cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --ledger-dir "$RUNNER_TEMP/ledger" --request-id "$GITHUB_RUN_ID" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign "${IDENTITY_ARGS[@]}" --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml --report-out "$RUNNER_TEMP/report.json" \
               --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" "${ESTABLISHMENT_ARGS[@]}" \
-              --base-tree . --root-approval-policy "${ROOT_APPROVAL_POLICY:-root/risk-policy.overlay.json}" --root-approval-schema .change-harness/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR" || true
+              --base-tree . --root-approval-policy "${ROOT_APPROVAL_POLICY:-root/risk-policy.overlay.json}" --root-approval-schema .change-harness-runtime/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR" || true
           else
             python3 -m change_harness.admission_cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign "${IDENTITY_ARGS[@]}" --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml --report-out "$RUNNER_TEMP/report.json" \
               --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" "${ESTABLISHMENT_ARGS[@]}" \
-              --base-tree . --root-approval-policy "${ROOT_APPROVAL_POLICY:-root/risk-policy.overlay.json}" --root-approval-schema .change-harness/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR" || true
+              --base-tree . --root-approval-policy "${ROOT_APPROVAL_POLICY:-root/risk-policy.overlay.json}" --root-approval-schema .change-harness-runtime/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR" || true
           fi
       - name: Publish App-owned verdict
         env:
@@ -1586,7 +1586,7 @@ jobs:
           EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
           /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/report-signing-config.json" >/dev/null
           COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/report.bundle" --signing-config "$RUNNER_TEMP/report-signing-config.json" "$RUNNER_TEMP/report.json"
-          node .change-harness/gate/github/check_run.mjs --report "$RUNNER_TEMP/report.json"
+          node .change-harness-runtime/gate/github/check_run.mjs --report "$RUNNER_TEMP/report.json"
       - name: Publish failure verdict when report is missing
         if: always() && !cancelled()
         env:
@@ -1604,7 +1604,7 @@ jobs:
           set -euo pipefail
           REPORT="$RUNNER_TEMP/report.json"
           if [ -s "$REPORT" ]; then exit 0; fi
-          if [ ! -d .change-harness ]; then
+          if [ ! -d .change-harness-runtime ]; then
             echo "::warning title=Change Harness verdict missing::Harness checkout unavailable; cannot publish failure verdict."
             exit 0
           fi
@@ -1630,7 +1630,7 @@ jobs:
             echo "::warning title=Change Harness verdict missing::Missing App/evidence signing material; cannot publish failure verdict."
             exit 0
           fi
-          PYTHONPATH=.change-harness/src:.change-harness/scripts python3 - "$REPORT" "$REPO" "$PR_SHA" "$BASE_SHA" "${GH_APP_ID:-0}" "${GH_INSTALLATION_ID:-0}" <<'PY'
+          PYTHONPATH=.change-harness-runtime/src:.change-harness-runtime/scripts python3 - "$REPORT" "$REPO" "$PR_SHA" "$BASE_SHA" "${GH_APP_ID:-0}" "${GH_INSTALLATION_ID:-0}" <<'PY'
           import json
           import sys
           from pathlib import Path
@@ -1649,7 +1649,7 @@ jobs:
           EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
           /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/report-signing-config.json" >/dev/null
           COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/report.bundle" --signing-config "$RUNNER_TEMP/report-signing-config.json" "$REPORT"
-          GH_REPO="$REPO" GH_HEAD_SHA="$PR_SHA" node .change-harness/gate/github/check_run.mjs --report "$REPORT"
+          GH_REPO="$REPO" GH_HEAD_SHA="$PR_SHA" node .change-harness-runtime/gate/github/check_run.mjs --report "$REPORT"
 
       - name: Notify author when blocked
         if: always()
@@ -1829,7 +1829,7 @@ jobs:
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          path: .change-harness
+          path: .change-harness-runtime
           fetch-depth: 0
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
@@ -1850,7 +1850,7 @@ jobs:
         #
         # This is a whole repository tree, so it must not land inside the base
         # tree. `path: _head` would put it at `./_head` within the base checkout,
-        # next to that checkout's `.change-harness`, and any relative --head-tree
+        # next to that checkout's `.change-harness-runtime`, and any relative --head-tree
         # would then be resolved against whatever process cwd the step happens to
         # have. `runner.temp` is outside the workspace and its absolute path is
         # what --head-tree is given; nothing depends on the working directory.
@@ -1901,7 +1901,7 @@ jobs:
       - name: Bind the verification report to the permit
         if: steps.verdict.outputs.conclusion == 'success'
         env:
-          PYTHONPATH: .change-harness/src
+          PYTHONPATH: .change-harness-runtime/src
         run: |
           set -euo pipefail
           PERMIT="$RUNNER_TEMP/verdict-report/permit.json"
@@ -1920,14 +1920,14 @@ jobs:
           BASE_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["base_sha"])' "$PERMIT")
           HEAD_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["head_sha"])' "$PERMIT")
           TREE_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["head_tree_sha"])' "$PERMIT")
-          python3 .change-harness/scripts/verification_report.py --verify \
+          python3 .change-harness-runtime/scripts/verification_report.py --verify \
             --report "$REPORT" --profile "${{ inputs.profile }}" --cadence verify \
             --risk "$RISK" --base "$BASE_SHA" --head "$HEAD_SHA" --tree "$TREE_SHA" \
             --require-artifact-digest
       - name: Predict the merge tree
         if: steps.verdict.outputs.conclusion == 'success'
         run: |
-          python3 .change-harness/scripts/merge_tree_check.py \
+          python3 .change-harness-runtime/scripts/merge_tree_check.py \
             --permit "$RUNNER_TEMP/verdict-report/permit.json" \
             --base "$(git rev-parse HEAD)" --fetch
       - name: Merge only on success
@@ -1941,7 +1941,7 @@ jobs:
           CHANGE_HARNESS_COSIGN: /tmp/cosign
         run: |
           REPORT="$RUNNER_TEMP/verdict-report/report.json"
-          node .change-harness/gate/github/merge_pr.mjs --repo "${{ github.repository }}" --pr "${{ needs.verify.outputs.pr }}" --report "$REPORT" --permit "$RUNNER_TEMP/verdict-report/permit.json"
+          node .change-harness-runtime/gate/github/merge_pr.mjs --repo "${{ github.repository }}" --pr "${{ needs.verify.outputs.pr }}" --report "$REPORT" --permit "$RUNNER_TEMP/verdict-report/permit.json"
 
   # ADR 0013 §6 upload half, reusable form. The caller's workflow_dispatch is
   # the trigger; this job is the only thing it does. Two files in, one artifact
