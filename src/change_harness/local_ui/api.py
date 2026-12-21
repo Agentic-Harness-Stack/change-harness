@@ -4733,6 +4733,7 @@ def _workflow_upgrade_texts(context: UiContext) -> dict[str, str]:
         )),
         '      python_extras: ""',
         '      external_tests: ""',
+        "      test_mode: profile",
         "  change-harness-verify:",
         f"    uses: {PUBLIC_DISTRIBUTION_REPO}/.github/workflows/change-harness-verify.yml@{PUBLIC_DISTRIBUTION_REF}",
         "    with:",
