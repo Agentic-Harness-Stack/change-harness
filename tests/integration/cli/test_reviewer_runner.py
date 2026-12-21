@@ -482,6 +482,118 @@ class ReviewerRunnerIntegrationTests(unittest.TestCase):
         self.assertTrue(summary["ok"])
         self.assertEqual(timeout_calls["n"], 2)
 
+    def test_runner_honors_per_attempt_timeout_from_cli_and_env(self) -> None:
+        observed: list[float] = []
+
+        class RecordingProvider:
+            def complete(
+                self, _request: Any, _metadata: Any, timeout: float
+            ) -> dict[str, Any]:
+                observed.append(timeout)
+                return result_document()
+
+        cases: list[tuple[str, dict[str, Any], dict[str, str], float]] = [
+            (
+                "cli",
+                {"attempt_timeout": 0.25},
+                {},
+                0.25,
+            ),
+            (
+                "env",
+                {"attempt_timeout": None},
+                {"CH_REVIEW_ATTEMPT_TIMEOUT_SECONDS": "0.3"},
+                0.3,
+            ),
+        ]
+        for name, arg_overrides, env_overrides, expected in cases:
+            with self.subTest(source=name):
+                observed.clear()
+                with mock.patch.object(
+                    reviewers, "_build_provider", return_value=RecordingProvider()
+                ):
+                    args = self.runner_args(
+                        url="http://127.0.0.1:9/review",
+                        timeout=10.0,
+                        retries=2,
+                        output_dir=self.tmp / f"attempt-timeout-{name}",
+                        **arg_overrides,
+                    )
+                    summary = reviewers.run_reviewer_command(
+                        args, env=self.runner_env(**env_overrides)
+                    )
+                self.assertTrue(summary["ok"])
+                self.assertEqual(len(observed), 1)
+                self.assertAlmostEqual(observed[0], expected, places=6)
+
+    def test_reviewer_retries_schema_invalid_output_but_not_binding_or_secret(
+        self,
+    ) -> None:
+        calls = {"n": 0}
+
+        def schema_flaky(_call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return 200, {"verdict": "MAYBE", "findings": []}
+            return 200, result_document()
+
+        with http_server(schema_flaky) as (port, requests):
+            args = self.runner_args(
+                url=f"http://127.0.0.1:{port}/review",
+                retries=1,
+                retry_delay=0.0,
+                output_dir=self.tmp / "schema-retry-output",
+            )
+            summary = reviewers.run_reviewer_command(args, env=self.runner_env())
+        self.assertTrue(summary["ok"])
+        self.assertEqual(len(requests), 2)
+
+        def mismatched(_call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
+            document = result_document()
+            document["head_sha"] = "c" * 40
+            return 200, document
+
+        with http_server(mismatched) as (port, requests):
+            args = self.runner_args(
+                url=f"http://127.0.0.1:{port}/review",
+                retries=2,
+                retry_delay=0.0,
+                output_dir=self.tmp / "binding-output",
+            )
+            with self.assertRaises(reviewers.RunnerBindingError) as raised:
+                reviewers.run_reviewer_command(args, env=self.runner_env())
+        self.assertEqual(raised.exception.code, "REV-BINDING-MISMATCH")
+        self.assertEqual(len(requests), 1)
+        self.assertFalse((self.tmp / "binding-output" / "findings.json").exists())
+
+        def leaked(_call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
+            return 200, result_document(
+                findings=[
+                    {
+                        "code": "LEAK",
+                        "severity": "error",
+                        "target": "app.py",
+                        "message": f"echoed {HTTP_TOKEN}",
+                    }
+                ]
+            )
+
+        with http_server(leaked) as (port, requests):
+            args = self.runner_args(
+                url=f"http://127.0.0.1:{port}/review",
+                retries=2,
+                retry_delay=0.0,
+                output_dir=self.tmp / "secret-output",
+            )
+            with self.assertRaises(reviewers.RunnerOutputError) as raised:
+                reviewers.run_reviewer_command(
+                    args, env=self.runner_env(REVIEWER_HTTP_TOKEN=HTTP_TOKEN)
+                )
+        self.assertEqual(raised.exception.code, "REV-OUTPUT-INVALID")
+        self.assertEqual(len(requests), 1)
+        self.assertNotIn(HTTP_TOKEN, str(raised.exception))
+        self.assertFalse((self.tmp / "secret-output" / "findings.json").exists())
+
     def test_http_json_timeout_fails_closed(self) -> None:
         def slow(_call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
             time.sleep(0.4)
