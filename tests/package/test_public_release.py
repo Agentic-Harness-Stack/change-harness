@@ -264,6 +264,7 @@ class SanitizedBundleTests(PublicReleaseFixture):
             "schema": manifest["schema"],
             "source_commit": manifest["source_commit"],
             "source_dirty": manifest["source_dirty"],
+            "audited_reuse_refs": manifest["audited_reuse_refs"],
             "file_count": manifest["file_count"],
             "files": manifest["files"],
         }
@@ -700,6 +701,164 @@ class CleanupFailureTests(PublicReleaseFixture):
         self.assertTrue(
             (self.out / "PUBLIC_ACTION_REJECTED.txt").is_file()
         )
+
+
+CARRIER_WORKFLOW = """\
+name: change-harness-enforce
+on:
+  workflow_call:
+    secrets:
+      mechanism_token:
+        description: Optional read token for the private change-harness repository.
+        required: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout consumer
+        uses: actions/checkout@v4
+        with:
+          path: consumer
+      - name: Checkout change-harness
+        uses: actions/checkout@v4
+        with:
+          repository: Agentic-Harness-Stack/change-harness
+          ref: ${{ job.workflow_sha }}
+          path: .change-harness
+          token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
+          persist-credentials: false
+      - name: Use harness
+        run: python3 .change-harness/scripts/check_lightweight_trust.py
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Agentic-Harness-Stack/change-harness
+          ref: ${{ job.workflow_sha }}
+          path: .change-harness
+"""
+
+PACKAGE_REF = (
+    "ghcr.io/agentic-harness-stack/change-harness-tool"
+    "@sha256:" + "a" * 64
+)
+
+
+def prepare_carrier(
+    source: Path, output: Path, *, package_ref: str = PACKAGE_REF
+) -> dict:
+    return public_release.prepare_public_workflow_carrier(
+        source,
+        output,
+        distribution_repo=DISTRIBUTION_REPO,
+        distribution_ref=DISTRIBUTION_REF,
+        package_ref=package_ref,
+        generated_at=GENERATED_AT,
+        allow_dirty=True,
+    )
+
+
+class PublicWorkflowCarrierTests(PublicReleaseFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        write(
+            self.source / ".github/workflows/change-harness-enforce.yml",
+            CARRIER_WORKFLOW,
+        )
+        self.carrier = self.temp / "carrier"
+
+    def test_carrier_keeps_only_workflows_and_extracts_digest_pinned_package(
+        self,
+    ) -> None:
+        report = prepare_carrier(self.source, self.carrier)
+        self.assertTrue(report["public"], report)
+        self.assertTrue(report["carrier"])
+        self.assertEqual(report["package_ref"], PACKAGE_REF)
+        self.assertEqual(report["checkout_replacements"], 2)
+        self.assertIn("change-harness-enforce.yml", report["workflow_files"])
+
+        workflow_files = sorted(
+            path.relative_to(self.carrier).as_posix()
+            for path in self.carrier.rglob("*")
+            if path.is_file()
+        )
+        self.assertEqual(
+            workflow_files,
+            [
+                ".github/workflows/change-harness-enforce.yml",
+                ".github/workflows/change-harness-pr.yml",
+                ".github/workflows/change-harness-verdict.yml",
+                ".github/workflows/change-harness-verify.yml",
+            ],
+        )
+        self.assertFalse((self.carrier / "scripts").exists())
+        self.assertFalse((self.carrier / "src").exists())
+
+        text = (
+            self.carrier / ".github/workflows/change-harness-enforce.yml"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(
+            text.count("Fetch Change Harness bundle from GitHub Packages"), 2
+        )
+        self.assertIn(f"CHANGE_HARNESS_PACKAGE: {PACKAGE_REF}", text)
+        self.assertIn('docker cp "$container_id:/change-harness/." .change-harness/', text)
+        self.assertNotIn("repository: ${{ job.workflow_repository }}", text)
+        self.assertNotIn("secrets.mechanism_token", text)
+        self.assertNotIn("Agentic-Harness-Stack/change-harness", text)
+
+    def test_carrier_rejects_unpinned_or_malformed_package_refs(self) -> None:
+        for bad in (
+            "ghcr.io/agentic-harness-stack/change-harness-tool:latest",
+            "ghcr.io/agentic-harness-stack/change-harness-tool@sha256:abc",
+            "docker.io/library/change-harness@sha256:" + "a" * 64,
+            "ghcr.io/agentic-harness-stack/change-harness-tool@sha256:" + "A" * 64,
+        ):
+            with self.subTest(package_ref=bad):
+                with self.assertRaises(ValueError):
+                    prepare_carrier(self.source, self.carrier, package_ref=bad)
+                self.assertFalse(self.carrier.exists())
+        self.assertEqual(list(self.temp.glob(".*.carrier-*")), [])
+
+    def test_carrier_failure_cleans_staging(self) -> None:
+        write(
+            self.source / ".github/workflows/change-harness-enforce.yml",
+            "name: change-harness-enforce\non: workflow_call\njobs: {}\n",
+        )
+        with self.assertRaises(public_release.PublicReleaseError):
+            prepare_carrier(self.source, self.carrier)
+        self.assertFalse(self.carrier.exists())
+        self.assertEqual(list(self.temp.glob(".*.carrier-*")), [])
+
+
+class ManifestAuditedRefsTests(PublicReleaseFixture):
+    def test_recomputed_manifest_preserves_audited_reuse_refs(self) -> None:
+        audited = ["4e1536cb0d0875b5a6c50c3033e0bb836817bd68"]
+        with mock.patch.object(
+            public_release.build_action_bundle,
+            "_audited_reuse_refs",
+            return_value=audited,
+        ):
+            report = prepare(self.source, self.out)
+        manifest = json.loads(
+            (self.out / "distribution-manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(manifest["audited_reuse_refs"], audited)
+        payload = {
+            "schema": manifest["schema"],
+            "source_commit": manifest["source_commit"],
+            "source_dirty": manifest["source_dirty"],
+            "audited_reuse_refs": audited,
+            "file_count": manifest["file_count"],
+            "files": manifest["files"],
+        }
+        self.assertEqual(
+            manifest["manifest_digest"],
+            public_release.build_action_bundle.manifest_digest(payload),
+        )
+        self.assertEqual(report["manifest_digest"], manifest["manifest_digest"])
 
 
 if __name__ == "__main__":

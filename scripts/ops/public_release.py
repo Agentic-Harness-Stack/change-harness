@@ -14,6 +14,13 @@ recognized BOM, is refused rather than passed through.  The tool is offline:
 it never publishes, pushes, tags, uploads, or opens a network connection.  If
 the gate still reports a violation, the staged output directory is removed and
 the refusal is raised.
+
+``prepare_public_workflow_carrier`` produces the thin public GitHub Actions
+carrier from the sanitized bundle.  It keeps only workflow YAML and replaces
+every harness checkout with a digest-pinned GitHub Packages image pull that
+copies ``/change-harness`` into ``.change-harness``.  Build outputs live in the
+package, not in Git; the carrier supplies only the workflow entry points that
+GitHub Actions can call.
 """
 
 from __future__ import annotations
@@ -23,7 +30,9 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -33,6 +42,10 @@ UI_PLACEHOLDER = "/home/you/src/repo"
 UI_PLACEHOLDER_REPLACEMENT = "./path/to/repo"
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+PACKAGE_REF_RE = re.compile(
+    r"^ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$"
+)
+HARNESS_BUNDLE_STEP_NAME = "Fetch Change Harness bundle from GitHub Packages"
 
 
 def _load_sibling(name: str) -> Any:
@@ -497,10 +510,11 @@ def _recompute_manifest(
         )
     files.sort(key=lambda item: item["path"])
 
-    payload = {
+    payload: dict[str, Any] = {
         "schema": build_action_bundle.MANIFEST_SCHEMA,
         "source_commit": manifest.get("source_commit"),
         "source_dirty": manifest.get("source_dirty"),
+        "audited_reuse_refs": list(manifest.get("audited_reuse_refs") or []),
         "file_count": len(files),
         "files": files,
     }
@@ -508,6 +522,7 @@ def _recompute_manifest(
         "schema": payload["schema"],
         "source_commit": payload["source_commit"],
         "source_dirty": payload["source_dirty"],
+        "audited_reuse_refs": payload["audited_reuse_refs"],
         "generated_at": manifest.get("generated_at"),
         "file_count": payload["file_count"],
         "files": payload["files"],
@@ -517,6 +532,169 @@ def _recompute_manifest(
         json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
     return document
+
+
+def _validate_package_ref(package_ref: str) -> str:
+    package = package_ref.strip()
+    if not PACKAGE_REF_RE.fullmatch(package):
+        raise ValueError(
+            "package_ref must be ghcr.io/<owner>/<name>@sha256:<64 lowercase hex>"
+        )
+    return package
+
+
+def _is_harness_checkout_block(block: list[str]) -> bool:
+    text = "".join(block)
+    return bool(
+        re.search(r"(?m)^\s*(?:-\s+)?uses:\s*actions/checkout@", text)
+        and re.search(r"(?m)^\s+path:\s*\.change-harness\s*$", text)
+    )
+
+
+def _package_bundle_step(indent: str, package_ref: str) -> list[str]:
+    return [
+        f"{indent}- name: {HARNESS_BUNDLE_STEP_NAME}\n",
+        f"{indent}  shell: bash\n",
+        f"{indent}  env:\n",
+        f"{indent}    CHANGE_HARNESS_PACKAGE: {package_ref}\n",
+        f"{indent}  run: |\n",
+        f"{indent}    set -euo pipefail\n",
+        f"{indent}    mkdir -p .change-harness\n",
+        f"{indent}    docker pull \"$CHANGE_HARNESS_PACKAGE\"\n",
+        f"{indent}    container_id=\"$(docker create \"$CHANGE_HARNESS_PACKAGE\" /bin/true)\"\n",
+        f"{indent}    trap 'docker rm -f \"$container_id\" >/dev/null 2>&1 || true' EXIT\n",
+        f"{indent}    docker cp \"$container_id:/change-harness/.\" .change-harness/\n",
+        f"{indent}    test -f .change-harness/distribution-manifest.json\n",
+    ]
+
+
+def _rewrite_harness_checkout_steps(
+    text: str, package_ref: str
+) -> tuple[str, int]:
+    lines = text.splitlines(keepends=True)
+    rewritten: list[str] = []
+    index = 0
+    replacements = 0
+    while index < len(lines):
+        line = lines[index]
+        stripped = line.lstrip(" \t")
+        if not stripped.startswith("- "):
+            rewritten.append(line)
+            index += 1
+            continue
+        header_indent = len(line) - len(stripped)
+        end = index + 1
+        while end < len(lines):
+            candidate = lines[end]
+            if candidate.strip() == "" or candidate.lstrip().startswith("#"):
+                end += 1
+                continue
+            candidate_indent = len(candidate) - len(candidate.lstrip(" \t"))
+            if candidate_indent <= header_indent:
+                break
+            end += 1
+        block = lines[index:end]
+        if _is_harness_checkout_block(block):
+            rewritten.extend(_package_bundle_step(line[:header_indent], package_ref))
+            replacements += 1
+        else:
+            rewritten.extend(block)
+        index = end
+    return "".join(rewritten), replacements
+
+
+def _workflow_bytes_with_package(
+    data: bytes, package_ref: str
+) -> tuple[bytes, int]:
+    bom_text = build_action_bundle.decode_bom_text(data)
+    if bom_text is not None:
+        text, bom, encoding = bom_text
+        rewritten, replacements = _rewrite_harness_checkout_steps(text, package_ref)
+        return bom + rewritten.encode(encoding), replacements
+    text = data.decode("utf-8")
+    rewritten, replacements = _rewrite_harness_checkout_steps(text, package_ref)
+    return rewritten.encode("utf-8"), replacements
+
+
+def prepare_public_workflow_carrier(
+    source: Path | str,
+    output: Path | str,
+    *,
+    distribution_repo: str,
+    distribution_ref: str,
+    package_ref: str,
+    generated_at: str | None = None,
+    allow_dirty: bool = False,
+) -> dict[str, Any]:
+    """Stage the thin GitHub Actions carrier for a packaged public bundle.
+
+    The carrier contains only ``.github/workflows`` from the sanitized public
+    release. Every harness checkout is replaced by a step that pulls the
+    digest-pinned GitHub Packages image and copies ``/change-harness`` to
+    ``.change-harness``; the build output itself stays in the package.
+    """
+
+    repo, ref = _validate_distribution(distribution_repo, distribution_ref)
+    package = _validate_package_ref(package_ref)
+    source_path = Path(source)
+    output_path = Path(output)
+    build_action_bundle._check_output_path(source_path, output_path, False)
+    if output_path.exists():
+        raise ValueError("carrier output already exists")
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(
+        tempfile.mkdtemp(prefix=f".{output_path.name}.carrier-", dir=output_path.parent)
+    )
+    bundle_path = staging / "bundle"
+    carrier_path = staging / "carrier"
+    try:
+        report = prepare_public_release(
+            source_path,
+            bundle_path,
+            distribution_repo=repo,
+            distribution_ref=ref,
+            generated_at=generated_at,
+            allow_dirty=allow_dirty,
+        )
+        workflows_dir = bundle_path / ".github" / "workflows"
+        workflow_files = sorted(
+            path
+            for path in workflows_dir.glob("*")
+            if path.is_file() and path.suffix in (".yml", ".yaml")
+        )
+        if not workflow_files:
+            message = "sanitized bundle has no workflow files"
+            raise PublicReleaseError(message, _refusal_report(message, None))
+        rewritten_names: list[str] = []
+        total_replacements = 0
+        for path in workflow_files:
+            data = path.read_bytes()
+            rewritten, replacements = _workflow_bytes_with_package(data, package)
+            if b".change-harness" in data and b"actions/checkout@" in data:
+                if not replacements:
+                    message = (
+                        f"{path.name} has a .change-harness checkout that was not rewritten"
+                    )
+                    raise PublicReleaseError(message, _refusal_report(message, None))
+            total_replacements += replacements
+            destination = carrier_path / ".github" / "workflows" / path.name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(rewritten)
+            rewritten_names.append(path.name)
+        if total_replacements == 0:
+            message = "no harness checkout steps found in workflows"
+            raise PublicReleaseError(message, _refusal_report(message, None))
+        if carrier_path.exists():
+            carrier_path.rename(output_path)
+        report = dict(report)
+        report["carrier"] = True
+        report["package_ref"] = package
+        report["workflow_files"] = rewritten_names
+        report["checkout_replacements"] = total_replacements
+        return report
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def _discard(output: Path) -> str | None:
