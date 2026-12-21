@@ -141,8 +141,8 @@ class GitHubAdapterTemplateTests(unittest.TestCase):
             self.assertNotRegex(value, r"^[A-Za-z]:[\\/]")
 
     def test_base_and_head_checkouts_use_inputs(self) -> None:
-        self.assertIn("ref: ${{ inputs.base-ref }}", self.base)
-        self.assertIn("ref: ${{ inputs.head-sha }}", self.base)
+        self.assertIn("ref: ${{ inputs['base-ref'] }}", self.base)
+        self.assertIn("ref: ${{ inputs['head-sha'] }}", self.base)
         self.assertIn("path: base", self.base)
         self.assertIn("path: head", self.base)
         self.assertIn("working-directory: head", self.base)
@@ -226,7 +226,7 @@ class GitHubAdapterTemplateTests(unittest.TestCase):
         self.assertIn("base/pyproject.toml", self.base)
 
     def test_test_command_input_is_executed_in_the_head(self) -> None:
-        self.assertIn("TEST_COMMAND: ${{ inputs.test-command }}", self.base)
+        self.assertIn("TEST_COMMAND: ${{ inputs['test-command'] }}", self.base)
         self.assertIn('bash -euo pipefail -c "$TEST_COMMAND"', self.base)
         self.assertIn("working-directory: head", self.base)
 
@@ -291,7 +291,7 @@ class GitHubAdapterTemplateTests(unittest.TestCase):
                 self.assertIn(phrase, lowered)
 
     def test_caller_uses_base_branch_event_and_head_shas(self) -> None:
-        self.assertIn("  pull_request_target:", self.caller)
+        self.assertIn("  pull_request:", self.caller)
         self.assertIn(
             "base-ref: ${{ github.event.pull_request.base.sha }}", self.caller
         )

@@ -420,13 +420,16 @@ def admit(
         quorum_result is not None
         and quorum_result.ok
         and role_plan.required_reviewers > 0
-        and request.risk != "R1"
     ):
-        # R1 requires one independent reviewer. A dual-seat consumer workflow
-        # legitimately submits both registered seats; the additional valid
-        # attestation must not turn a passing R1 quorum into a rejection.
         selected = {reviewer.principal for reviewer in role_plan.selected_reviewers}
         outside = sorted(set(quorum_result.accepted_principals) - selected)
+        if request.risk == "R1" and outside:
+            # A dual-seat consumer workflow legitimately submits both registered
+            # seats for R1 even though the R1 role plan selects only one. Allow
+            # extra valid attestations only from registered available reviewers;
+            # any other principal remains outside the routed plan.
+            available = {reviewer.principal for reviewer in available_reviewers}
+            outside = [principal for principal in outside if principal not in available]
         if outside:
             failures.append(
                 "quorum accepted principals outside the routed role plan: "
