@@ -18,6 +18,7 @@ from change_harness.hosts.github_identity import (
 )
 from change_harness.hosts.github_settings import HttpResponse, TransportError
 from change_harness.hosts.identity import (
+    MERGER_PROFILE,
     ConsentError,
     IdentityCallback,
     IdentityRequest,
@@ -591,6 +592,14 @@ class CapabilityAndGrantTests(unittest.TestCase):
         self.assertEqual(merger["merge"], "write")
         self.assertEqual(merger["write_contents"], "write")
         self.assertEqual(merger["publish_verdict"], "read")
+        self.assertEqual(merger["read_contents"], "read")
+        assessment = MERGER_PROFILE.check(
+            [
+                grant
+                for grant in github_grants(dict(MERGER_APP_PERMISSIONS))
+            ]
+        )
+        self.assertTrue(assessment.ok, assessment.blockers())
 
 
 if __name__ == "__main__":

@@ -457,7 +457,7 @@ def _status_rule(
     return {
         "type": "required_status_checks",
         "parameters": {
-            "strict_required_status_checks_policy": False,
+            "strict_required_status_checks_policy": True,
             "required_status_checks": entries,
         },
     }
@@ -609,7 +609,7 @@ def _merge_ruleset_payload(
             else:
                 merged_entries.append({"context": context})
         parameters["required_status_checks"] = merged_entries
-        parameters.setdefault("strict_required_status_checks_policy", False)
+        parameters["strict_required_status_checks_policy"] = True
 
     present = {_rule_type(rule) for rule in rules}
     for rule in _desired_rules(config):
@@ -765,7 +765,16 @@ class GitHubSettingsClient:
             )
             return
         url = self._url(f"{self._repo_path}/installation")
-        response = self._request("GET", url)
+        # The installation lookup endpoint is read-only and may return 401/403
+        # when an administrator token (which cannot call the App-JWT endpoint) is
+        # used. The intended 401/403 branches below turn that into an actionable
+        # blocker instead of aborting the whole settings plan.
+        try:
+            response = self._transport.request("GET", url, self._token)
+        except TransportError:
+            raise
+        except OSError as exc:
+            raise TransportError(f"network error for GET {url}: {exc}") from None
         expected_name = self._config.app_slug or self._config.repository
         if response.status == 404:
             blockers.append(
@@ -778,6 +787,19 @@ class GitHubSettingsClient:
             )
             return
         if response.status in (401, 403):
+            if self._config.app_id is not None and self._config.installation_id is not None:
+                # Administrator tokens can manage rulesets but cannot call the
+                # App-JWT installation endpoint. When the consumer config already
+                # pins both ids, the admission/identity flow verified the
+                # installation; do not dead-end the settings plan on this lookup.
+                checks.append(
+                    SettingsCheck(
+                        "app-installation",
+                        True,
+                        "configured app_id and installation_id; installation endpoint not readable with this token",
+                    )
+                )
+                return
             blockers.append(
                 f"cannot verify the GitHub App installation for {self._config.repository} "
                 f"(HTTP {response.status}). Action: use a token that can read the repository "

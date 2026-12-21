@@ -297,10 +297,12 @@ def _trusted_test_payload(
             files=(),
         )
     )
+    passed_count = max(0, len(expected_ids) - failed - len(skipped_ids))
     return {
         "base_sha": base,
         "head_sha": head,
         "collected": len(expected_ids),
+        "passed": passed_count,
         "failed": failed,
         "skipped": len(skipped_ids),
         "tests": {
@@ -308,6 +310,7 @@ def _trusted_test_payload(
             "collected": len(expected_ids),
             "expected_digest": expected_digest,
             "expected_ids": expected_ids,
+            "passed": passed_count,
             "failed": failed,
             "missing_ids": [],
             "ran_on_head": True,

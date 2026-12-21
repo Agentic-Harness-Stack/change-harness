@@ -1180,10 +1180,11 @@ def cosign_attestation_verifier(
             return False
         try:
             from agent_attest import canonical_payload
+            from change_harness.evidence.dsse import PAYLOAD_TYPE, pae
         except Exception:
             return False
         try:
-            payload = canonical_payload(attestation)
+            payload = pae(PAYLOAD_TYPE, canonical_payload(attestation))
         except Exception:
             return False
         try:

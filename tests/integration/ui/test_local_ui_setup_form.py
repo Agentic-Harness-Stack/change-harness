@@ -455,6 +455,27 @@ class SetupFormApiContractTests(unittest.TestCase):
             "下一步：完成验证与保护检查",
         )
 
+    def test_overview_surfaces_verify_blocker_instead_of_dead_end_cta(self) -> None:
+        from change_harness.local_ui import api as local_api
+
+        setup = {
+            "current_phase": "verify",
+            "progress": {
+                "next_step": {
+                    "task_id": "rules",
+                    "title": "启用 required check",
+                    "status": "blocked",
+                    "detail": "规则集尚未启用或无法校验：需要授权；当前无需你复制命令或手工操作。",
+                    "action": {"kind": "automation_pending"},
+                }
+            },
+        }
+        action = local_api._overview_next_action(setup, "in_progress")
+        self.assertEqual(action["label"], "当前受阻：启用 required check")
+        self.assertEqual(action["kind"], "inspect")
+        self.assertEqual(action["button_label"], "查看阻塞详情")
+        self.assertIn("无需你复制命令", action["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

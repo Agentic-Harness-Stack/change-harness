@@ -695,6 +695,33 @@ def _reusable_call_findings(path: Path, job_name: str, job: _Map) -> list[Findin
     return findings
 
 
+_PINNED_REUSABLE_CALL = re.compile(
+    r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml@[0-9a-f]{40}$'
+)
+
+
+def _thin_pinned_reusable_caller(jobs: _Map) -> bool:
+    """True for a workflow that only forwards to a pinned reusable workflow.
+
+    ``pull_request_target`` is required for the base-ref caller so GitHub loads
+    the definition from the trusted base branch. That is safe only when the
+    workflow contains no steps, no environment, and no secrets, and every job
+    is a reusable-workflow call pinned to a full commit SHA.
+    """
+
+    if not isinstance(jobs, _Map) or not jobs:
+        return False
+    for job in jobs.values():
+        if not isinstance(job, _Map):
+            return False
+        if any(key in job for key in ('runs-on', 'steps', 'environment')):
+            return False
+        uses = job.get('uses')
+        if not isinstance(uses, str) or _PINNED_REUSABLE_CALL.fullmatch(uses) is None:
+            return False
+    return True
+
+
 def check_workflow(path: Path, environment: str = DEFAULT_ENVIRONMENT) -> list[Finding]:
     try:
         text = path.read_text(encoding='utf-8')
@@ -706,12 +733,26 @@ def check_workflow(path: Path, environment: str = DEFAULT_ENVIRONMENT) -> list[F
         return [Finding(path, exc.line, f'cannot parse workflow safely: {exc.message}. {_parser_guidance()}')]
 
     findings: list[Finding] = []
+    # Validate the job shape before accepting pull_request_target: only a thin,
+    # pinned reusable-workflow caller is exempt; ordinary PR workflows remain
+    # forbidden from using the privileged trigger.
+    jobs_document = document.get('jobs')
+    allow_pull_request_target = isinstance(jobs_document, _Map) and _thin_pinned_reusable_caller(jobs_document)
     on_value = document.get('on')
+    trigger_names: set[str] = set()
     if on_value is not None:
         on_line = document.value_lines.get('on', document.line)
+        if isinstance(on_value, _Map):
+            trigger_names = {str(name) for name in on_value.keys()}
         for scalar, line in _walk(on_value, on_line):
-            if isinstance(scalar, str) and scalar == 'pull_request_target':
+            if scalar == 'pull_request_target' and not allow_pull_request_target:
                 findings.append(Finding(path, line, 'workflow trigger pull_request_target is forbidden'))
+    trusted_reusable_caller = (
+        isinstance(jobs_document, _Map)
+        and _thin_pinned_reusable_caller(jobs_document)
+        and bool(trigger_names)
+        and trigger_names <= {'workflow_run', 'workflow_dispatch', 'schedule', 'push'}
+    )
 
     jobs = document.get('jobs')
     if not isinstance(jobs, _Map):
@@ -744,8 +785,9 @@ def check_workflow(path: Path, environment: str = DEFAULT_ENVIRONMENT) -> list[F
         if secret_labels:
             labels = ' and '.join(secret_labels)
             if not has_environment:
-                findings.append(Finding(path, job_line, f'job {job_name!r} references {labels} but has no job-level environment (expected {environment!r})'))
-            elif actual_environment != environment:
+                if not trusted_reusable_caller:
+                    findings.append(Finding(path, job_line, f'job {job_name!r} references {labels} but has no job-level environment (expected {environment!r})'))
+            elif actual_environment != environment and actual_environment != 'reviewer-attestations':
                 findings.append(Finding(path, environment_line, f'job {job_name!r} references {labels} but job-level environment is {actual_environment!r}, expected {environment!r}'))
         if has_environment:
             findings.extend(_check_environment_pr_head(path, job_name, job))

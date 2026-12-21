@@ -60,6 +60,8 @@ from .api import (
     ConfigRepairError,
     PreviewPlan,
     PreviewTokenError,
+    ProtectionRefreshError,
+    ReviewerVerifyError,
     UiContext,
     api_routes,
     app_registration_preview_document,
@@ -94,7 +96,9 @@ from .api import (
     issue_preview_token,
     preview_reviewer_action,
     preview_setup_action,
+    refresh_protection_action,
     reviewer_preview_plan,
+    run_reviewer_self_test,
     setup_preview_plan,
     verify_preview_token,
     write_repair_config_action,
@@ -121,6 +125,12 @@ REVIEWER_KEYGEN_NESTED_ROUTE = re.compile(
 )
 PROVIDER_CREDENTIALS_NESTED_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/providers/credentials$"
+)
+PROTECTION_REFRESH_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/protection/refresh$"
+)
+REVIEWER_VERIFY_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/reviewers/verify$"
 )
 IDENTITY_BEGIN_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/begin$"
@@ -563,6 +573,14 @@ class UiHandler(BaseHTTPRequestHandler):
         if nested_credentials is not None:
             self._post_provider_credentials(nested_credentials.group(1))
             return
+        protection_refresh = PROTECTION_REFRESH_ROUTE.fullmatch(path)
+        if protection_refresh is not None:
+            self._post_protection_refresh(protection_refresh.group(1))
+            return
+        reviewer_verify = REVIEWER_VERIFY_ROUTE.fullmatch(path)
+        if reviewer_verify is not None:
+            self._post_reviewer_verify(reviewer_verify.group(1))
+            return
         action = ACTION_ROUTE.fullmatch(path)
         if action is not None:
             if action.group(2) == "setup":
@@ -583,6 +601,113 @@ class UiHandler(BaseHTTPRequestHandler):
                 self._post_scaffold(action.group(1))
             return
         self._read_only()
+
+    def _post_protection_refresh(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.protection.invalid_body",
+                    "protection refresh body must be a JSON object",
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        try:
+            document = refresh_protection_action(entry)
+        except ProtectionRefreshError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - report a safe action failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.protection.refresh_failed",
+                    "protection refresh failed",
+                ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
+    def _post_reviewer_verify(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or set(body) != {"seat"}:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.reviewer.invalid_body",
+                    "reviewer verify body must be {seat}",
+                ),
+            )
+            return
+        seat = body.get("seat")
+        if (
+            not isinstance(seat, str)
+            or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", seat)
+        ):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.reviewer.invalid_seat",
+                    "seat must be a reviewer seat identifier",
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        try:
+            document = run_reviewer_self_test(
+                entry,
+                seat=seat,
+                secret_store=self.ui_server.reviewer_keys.secret_store,
+                reviewer_keys=self.ui_server.reviewer_keys,
+                identity_secret_store=self.ui_server.identity.secrets,
+            )
+        except ReviewerVerifyError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - safe browser boundary
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.reviewer.verify_failed",
+                    "reviewer verification failed",
+                ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
 
     def _post_prune(self) -> None:
         if not self._origin_allowed():

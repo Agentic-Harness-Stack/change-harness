@@ -12,6 +12,8 @@ contains tokens, App private keys, signing keys, passphrases, or root material.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -145,14 +147,99 @@ def _has_placeholders(value: Any) -> bool:
     return False
 
 
+def _public_key_fingerprint(public_key: Path) -> str | None:
+    """Return the colon-separated SHA-256 of a PEM public key's SPKI DER."""
+
+    try:
+        text = public_key.read_text(encoding="utf-8")
+        encoded = "".join(
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.startswith("-----")
+        )
+        der = base64.b64decode(encoded, validate=True)
+    except (OSError, ValueError):
+        return None
+    digest = hashlib.sha256(der).hexdigest()
+    return ":".join(digest[index:index + 2] for index in range(0, len(digest), 2))
+
+
+def _normalise_fingerprint(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    raw = value.strip().lower()
+    if raw.startswith("sha256:"):
+        raw = raw[len("sha256:"):]
+    hexdigits = raw.replace(":", "")
+    if len(hexdigits) != 64 or any(ch not in "0123456789abcdef" for ch in hexdigits):
+        return None
+    return ":".join(hexdigits[index:index + 2] for index in range(0, 64, 2))
+
+
+def _lightweight_root_check(
+    root: Path, policy_path: Path, policy: Mapping[str, Any], public_key: Path
+) -> dict[str, Any]:
+    """Verify a lightweight policy bundle with cosign and bind its root key."""
+
+    bundle = policy_path.with_name(policy_path.stem + ".bundle")
+    if not bundle.is_file():
+        return _check("root", "skip", "local", "root signature bundle or public key is not configured")
+    expected = _normalise_fingerprint(policy.get("root_fingerprint"))
+    actual = _normalise_fingerprint(_public_key_fingerprint(public_key))
+    if expected is None or actual is None:
+        return _check("root", "fail", "local", "root fingerprint is missing or malformed")
+    if expected != actual:
+        return _check("root", "fail", "local", "root fingerprint does not match the configured public key")
+    now = datetime.now(UTC)
+    try:
+        valid_from = datetime.fromisoformat(str(policy.get("valid_from")).replace("Z", "+00:00"))
+        valid_until = datetime.fromisoformat(str(policy.get("valid_until")).replace("Z", "+00:00"))
+    except ValueError:
+        return _check("root", "fail", "local", "root policy validity window is invalid")
+    if now < valid_from or now >= valid_until:
+        return _check("root", "fail", "local", "root policy is outside its validity window")
+    try:
+        completed = subprocess.run(
+            [
+                "cosign",
+                "verify-blob",
+                "--key",
+                str(public_key),
+                "--bundle",
+                str(bundle),
+                "--insecure-ignore-tlog=true",
+                str(policy_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return _check("root", "skip", "local", f"root signature check unavailable: {exc.__class__.__name__}")
+    if completed.returncode != 0:
+        return _check("root", "fail", "local", "root signature verification failed")
+    return _check(
+        "root",
+        "pass",
+        "local",
+        "lightweight root signature verified and fingerprint matches",
+        fingerprint=actual,
+    )
+
+
 def _root_check(root: Path) -> dict[str, Any]:
     policy_path, policy = _policy(root)
     if policy_path is None or policy is None:
         return _check("root", "skip", "local", "root policy is not configured")
     if _has_placeholders(policy):
         return _check("root", "fail", "local", "root policy still contains REPLACE_WITH placeholders")
-    bundle = root_sign.default_bundle_path(policy_path)
     public_key = root / "root" / "trustees.public.pem"
+    if policy_path.name == "lightweight-policy.json":
+        if not public_key.is_file():
+            return _check("root", "skip", "local", "root signature bundle or public key is not configured")
+        return _lightweight_root_check(root, policy_path, policy, public_key)
+    bundle = root_sign.default_bundle_path(policy_path)
     if not bundle.is_file() or not public_key.is_file():
         return _check("root", "skip", "local", "root signature bundle or public key is not configured")
     try:

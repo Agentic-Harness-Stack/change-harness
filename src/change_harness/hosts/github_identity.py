@@ -128,7 +128,7 @@ def github_grants(permissions: Mapping[str, object]) -> tuple[PermissionGrant, .
         return value if value in {"read", "write"} else "none"
 
     publish = level(checks)
-    read_contents = level(contents)
+    read_contents = "read" if contents in {"read", "write"} else "none"
     write_contents = "write" if contents == "write" else "none"
     read_changes = level(pull_requests)
     merge = (

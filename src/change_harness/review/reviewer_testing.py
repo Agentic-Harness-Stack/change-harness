@@ -307,6 +307,7 @@ def run_fixture_test(
     cosign: str = "cosign",
     verifier: Any = None,
     now: datetime | None = None,
+    environment: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run one fixture test and return a ``reviewer-test/v0.1`` result."""
 
@@ -428,6 +429,12 @@ def run_fixture_test(
                 "CH_REVIEW_FIXTURE_DIR": str(fixture),
             }
         )
+        if environment:
+            # Runner-owned provider credentials and seat keys are injected into
+            # the child environment only; they never enter argv, result JSON, or
+            # state files.
+            for env_key, env_value in environment.items():
+                env[str(env_key)] = str(env_value)
         if command is not None:
             try:
                 completed = subprocess.run(

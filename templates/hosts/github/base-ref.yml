@@ -64,7 +64,7 @@ jobs:
       - name: Require immutable base/head SHAs
         run: |
           set -euo pipefail
-          for value in "${{ inputs.base-ref }}" "${{ inputs.head-sha }}"; do
+          for value in "${{ inputs['base-ref'] }}" "${{ inputs['head-sha'] }}"; do
             if ! [[ "$value" =~ ^[0-9a-f]{40}$ ]]; then
               echo "base-ref and head-sha must be full lowercase commit SHAs" >&2
               exit 1
@@ -73,7 +73,7 @@ jobs:
       - name: Checkout the trusted base ref
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.base-ref }}
+          ref: ${{ inputs['base-ref'] }}
           path: base
           fetch-depth: 0
           persist-credentials: false
@@ -81,7 +81,7 @@ jobs:
       - name: Checkout the head SHA
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.head-sha }}
+          ref: ${{ inputs['head-sha'] }}
           path: head
           fetch-depth: 0
           persist-credentials: false
@@ -214,9 +214,9 @@ jobs:
         continue-on-error: true
         working-directory: head
         env:
-          BASE_REF: ${{ inputs.base-ref }}
-          HEAD_SHA: ${{ inputs.head-sha }}
-          TEST_COMMAND: ${{ inputs.test-command }}
+          BASE_REF: ${{ inputs['base-ref'] }}
+          HEAD_SHA: ${{ inputs['head-sha'] }}
+          TEST_COMMAND: ${{ inputs['test-command'] }}
           PYTEST_ADDOPTS: ""
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONPATH: ${{ github.workspace }}/head:${{ github.workspace }}/head/src
@@ -228,9 +228,9 @@ jobs:
         id: summary
         if: always()
         env:
-          BASE_REF: ${{ inputs.base-ref }}
-          HEAD_SHA: ${{ inputs.head-sha }}
-          TEST_COMMAND: ${{ inputs.test-command }}
+          BASE_REF: ${{ inputs['base-ref'] }}
+          HEAD_SHA: ${{ inputs['head-sha'] }}
+          TEST_COMMAND: ${{ inputs['test-command'] }}
           TEST_OUTCOME: ${{ steps.test.outcome }}
           SUMMARY_PATH: ${{ runner.temp }}/base-ref-summary.json
         run: |

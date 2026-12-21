@@ -52,9 +52,14 @@ from ..hosts.github_admin import GhCliGitHubAdminTransport
 from ..hosts.github_identity import (
     GitHubIdentityProvisioner,
     InstallationInspector,
+    github_grants,
 )
 from ..hosts.github_settings import HttpTransport
-from .installation_lookup import InstallationLookupError, find_installation
+from .installation_lookup import (
+    InstallationLookupError,
+    find_installation,
+    inspect_installation,
+)
 from ..hosts.gitlab_identity import GitLabIdentityProvisioner
 from ..hosts.identity import (
     ConsentError,
@@ -68,6 +73,8 @@ from ..hosts.identity import (
     SecretStore,
     code_challenge,
     identity_secret_reference,
+    role_profile,
+    verify_grants,
 )
 
 SCHEMA = "change-harness/ui-identity-state/v0.1"
@@ -1781,6 +1788,58 @@ class LocalIdentityService:
                     for item in blockers
                     if "installation requires a human click" not in str(item)
                 ]
+            # Verify the installation's effective permissions and repository
+            # access with the locally held App key. A failed or unavailable
+            # inspection never upgrades the status to verified; the existing
+            # installed state and blockers remain truthful.
+            try:
+                access = inspect_installation(
+                    app_id, pem, installation_id, http=http, jwt=jwt
+                )
+                assessment = verify_grants(
+                    role_profile(role), github_grants(access.permissions)
+                )
+                permission_blockers = list(assessment.blockers())
+                target_repo = str(
+                    updated_metadata.get("repository") or repository or ""
+                )
+                if (
+                    target_repo
+                    and access.repositories
+                    and target_repo not in access.repositories
+                ):
+                    permission_blockers.append(
+                        "the installation does not include the target repository"
+                    )
+                if permission_blockers:
+                    updated["status"] = "installed"
+                    updated["blockers"] = permission_blockers
+                    updated_metadata["permission_check"] = "failed"
+                else:
+                    updated["status"] = "verified"
+                    updated["permissions"] = [
+                        grant.to_dict() for grant in assessment.actual
+                    ]
+                    updated["blockers"] = []
+                    updated_metadata["permission_check"] = "verified"
+                    if access.repository_selection is not None:
+                        updated_metadata["repository_selection"] = (
+                            access.repository_selection
+                        )
+            except (InstallationLookupError, ValueError):
+                existing = updated.get("blockers")
+                current = list(existing) if isinstance(existing, list) else []
+                if not any(
+                    "permission verification" in str(item).lower()
+                    for item in current
+                ):
+                    current.append(
+                        "permission verification could not be completed from the local App key"
+                    )
+                updated["status"] = "installed"
+                updated["blockers"] = current
+                updated_metadata["permission_check"] = "unavailable"
+            updated["metadata"] = updated_metadata
             apps_recorded = bool(record.get("apps_recorded"))
             apps_error = record.get("apps_error")
             try:

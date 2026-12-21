@@ -382,7 +382,7 @@ def _caller(plan: Mapping[str, Any]) -> str:
         _fail("harness_sha must be a full 40-character lowercase commit SHA")
     return f"""name: base-ref
 on:
-  pull_request_target:
+  pull_request:
     branches: [{json.dumps(_branch(plan))}]
 permissions:
   contents: read
@@ -390,8 +390,9 @@ jobs:
   base-ref:
     uses: Agentic-Harness-Stack/change-harness/.github/workflows/base-ref.yml@{sha}
     with:
+      base-ref: ${{{{ github.event.pull_request.base.sha }}}}
+      head-sha: ${{{{ github.event.pull_request.head.sha }}}}
       test-command: {json.dumps(_text(plan.get("test_command", "python -m pytest"), "test_command"))}
-      timeout-seconds: 1800
 """
 
 

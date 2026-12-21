@@ -413,8 +413,41 @@ def policy_document(root: Path) -> Path | None:
     return None
 
 
+def recorded_profile(root: Path) -> str | None:
+    """The ``profile:`` path ``change-harness.yaml`` records, when usable.
+
+    A consumer that picked a non-default profile (for example ``profiles/r2.json``)
+    is already wired; onboarding must not report its default placeholder profile
+    as a missing write. The value is a repository-relative JSON path.
+    """
+
+    path = root / CONFIG_FILE
+    if not path.is_file():
+        return None
+    try:
+        document = load_document(path)
+    except ConsumerConfigError:
+        return None
+    if not isinstance(document, dict):
+        return None
+    value = document.get("profile")
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip().replace("\\", "/")
+    if not candidate or candidate == "auto":
+        return None
+    if candidate.startswith("/") or (len(candidate) > 2 and candidate[1] == ":"):
+        return None
+    parts = [part for part in candidate.split("/") if part not in {"", "."}]
+    if not parts or any(part == ".." for part in parts):
+        return None
+    if not candidate.endswith(".json"):
+        return None
+    return "/".join(parts)
+
+
 def profile_path(root: Path) -> Path:
-    return root / DEFAULT_PROFILE
+    return root / (recorded_profile(root) or DEFAULT_PROFILE)
 
 
 def _plan_files(root: Path, layout: str | None = None) -> list[tuple[Path, Path]]:
