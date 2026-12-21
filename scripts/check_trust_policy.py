@@ -142,6 +142,7 @@ GATE_SCRIPT_FILES = (
     "gate/admission-tests/test_invariants.py",
     "tests/__init__.py",
     "tests/coverage_ratchet.py",
+    "tests/fixtures/keyless/test-cert.pem",
     "gate/admission-tests/test_r1_guards.py",
     "src/change_harness/verification/admission.py",
     "src/change_harness/canonical.py",
