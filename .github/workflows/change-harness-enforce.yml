@@ -40,6 +40,11 @@ on:
         required: false
         type: string
         default: '["ubuntu-latest"]'
+      trusted_runner:
+        description: Optional JSON array of GitHub runner labels for trusted verify, merge, and root-approval jobs; empty uses runner
+        required: false
+        type: string
+        default: ''
       source_paths:
         description: Comma-separated repository-relative import paths (e.g. src or a flat package name).
         required: false
@@ -155,7 +160,7 @@ permissions:
 jobs:
   inspect:
     if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ fromJSON(inputs.trusted_runner != '' && inputs.trusted_runner || inputs.runner) }}
     permissions:
       contents: read
       actions: read
@@ -189,6 +194,7 @@ jobs:
           private-key: ${{ secrets.onboard_app_private_key }}
           owner: ${{ steps.harness-repo.outputs.owner }}
           repositories: ${{ steps.harness-repo.outputs.name }}
+          permission-contents: read
 
       - name: Warn when the harness checkout falls back off the App token
         if: env.ONBOARD_APP_ID == '' || env.ONBOARD_APP_PRIVATE_KEY == ''
@@ -203,7 +209,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
-          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ job.workflow_repository }}
@@ -261,18 +267,13 @@ jobs:
           path: ${{ runner.temp }}/evidence-sanitized/evidence-raw.json
           if-no-files-found: error
 
-  test:
-    # The same precondition `inspect` and `verify` use, and for the same reason:
-    # this job's outputs feed `verify`, which does not run when the calling
-    # workflow did not succeed. Running the suite anyway spends a runner and
-    # produces a risk class that nothing consumes, and it makes the two jobs
-    # disagree about when the gate applies -- which is how a pull request ends
-    # up with no verdict at all: test ran, verify did not, nobody published.
+  classify:
     if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ fromJSON(inputs.trusted_runner != '' && inputs.trusted_runner || inputs.runner) }}
     outputs:
       risk: ${{ steps.verify_inputs.outputs.risk }}
       tree: ${{ steps.verify_inputs.outputs.tree }}
+      harness_key: ${{ steps.harness-package.outputs.harness_key }}
     permissions:
       contents: read
     env:
@@ -303,6 +304,7 @@ jobs:
           private-key: ${{ secrets.onboard_app_private_key }}
           owner: ${{ steps.harness-repo.outputs.owner }}
           repositories: ${{ steps.harness-repo.outputs.name }}
+          permission-contents: read
 
       - name: Warn when the harness checkout falls back off the App token
         if: env.ONBOARD_APP_ID == '' || env.ONBOARD_APP_PRIVATE_KEY == ''
@@ -323,11 +325,98 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .change-harness
-          # The reuse.ref -> workflow-sha ancestry check needs the harness
-          # history, not the consumer checkout (which has no harness commits).
           fetch-depth: 0
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
+      - name: Fetch PR commits for trusted subject metadata
+        env:
+          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+        run: |
+          if [ -z "$BASE" ] || [ -z "$HEAD" ]; then echo "PR base/head missing"; exit 1; fi
+          git fetch --no-tags --force origin "$BASE" "$HEAD"
+          test "$(git cat-file -t "$BASE")" = commit
+          test "$(git cat-file -t "$HEAD")" = commit
+      - name: Compute authoritative subject evidence and risk (trusted)
+        id: verify_inputs
+        env:
+          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          RISK_POLICY: ${{ inputs.risk_policy }}
+        run: |
+          set -euo pipefail
+          python3 .change-harness/scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --baseline merge-base --out "$RUNNER_TEMP/subject-evidence.json"
+          SUBJECT_BASE=$(jq -r '.base_sha // empty' "$RUNNER_TEMP/subject-evidence.json")
+          if [ -z "$SUBJECT_BASE" ]; then echo "subject evidence baseline commit is missing"; exit 1; fi
+          EXPECTED_MERGE_BASE=$(git merge-base "$BASE" "$HEAD")
+          if [ -z "$EXPECTED_MERGE_BASE" ] || [ "$EXPECTED_MERGE_BASE" != "$SUBJECT_BASE" ]; then
+            echo "subject evidence base_sha is not merge-base(base, head)"; exit 1
+          fi
+          PYTHONPATH=.change-harness/src python3 -P - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          from change_harness.policy import classify, load_policy
+          policy_path = os.environ["RISK_POLICY"].strip() or ".change-harness/policies/universal.policy.json"
+          subject = json.load(open(os.environ["RUNNER_TEMP"] + "/subject-evidence.json", encoding="utf-8"))
+          paths = []
+          for item in subject.get("files", []):
+              for key in ("path", "previous_filename"):
+                  value = item.get(key)
+                  if isinstance(value, str) and value:
+                      paths.append(value)
+          decision = classify(paths, load_policy(policy_path))
+          print("risk=" + decision["risk"])
+          print("tree=" + subject["tree_sha"])
+          PY
+      - name: Package the pinned harness checkout for the untrusted test job
+        id: harness-package
+        run: |
+          set -euo pipefail
+          KEY=$(openssl rand -hex 32)
+          export HARNESS_KEY="$KEY"
+          tar -czf - .change-harness | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:HARNESS_KEY -out "$RUNNER_TEMP/change-harness-source.tar.gz.enc"
+          printf 'harness_key=%s\n' "$KEY" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: subject-evidence
+          path: ${{ runner.temp }}/subject-evidence.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: change-harness-source
+          path: ${{ runner.temp }}/change-harness-source.tar.gz.enc
+          retention-days: 1
+          if-no-files-found: error
+
+  test:
+    needs: classify
+    # Untrusted runner: this job executes base tests against the pull request
+    # source, so it receives no long-lived credentials. The pinned harness
+    # source is produced by the trusted classify job as an encrypted artifact;
+    # its ephemeral decryption key is passed only through this workflow.
+    if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload && needs.classify.result == 'success'
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: change-harness-source
+          path: ${{ runner.temp }}/harness-source
+      - name: Extract the pinned harness checkout (credential-free)
+        env:
+          HARNESS_KEY: ${{ needs.classify.outputs.harness_key }}
+        run: |
+          set -euo pipefail
+          test -n "$HARNESS_KEY"
+          echo "::add-mask::$HARNESS_KEY"
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:HARNESS_KEY \
+            -in "$RUNNER_TEMP/harness-source/change-harness-source.tar.gz.enc" \
+            | tar -xzf - -C .
+          test -f .change-harness/scripts/trusted_tests.py
       - name: Set up writable Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -341,59 +430,6 @@ jobs:
           git fetch --no-tags --force origin "$BASE" "$HEAD"
           test "$(git cat-file -t "$BASE")" = commit
           test "$(git cat-file -t "$HEAD")" = commit
-      - name: Compute subject evidence (no keys)
-        env:
-          # Same baseline as verdict.yml: diff against merge-base(BASE, HEAD),
-          # never the PR's stale base sha. Without this the auto-merge path
-          # counts every other PR that landed on main after this PR opened,
-          # so the enforce file count can never match the API's
-          # `.changed_files` (which is base...head).
-          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
-          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
-        run: |
-          python3 .change-harness/scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --baseline merge-base --out "$RUNNER_TEMP/subject-evidence.json"
-      - name: Bind base_sha to the merge-base
-        env:
-          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
-          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
-          SUBJECT: ${{ runner.temp }}/subject-evidence.json
-        run: |
-          # Mirrors verdict.yml: bind here, where the full history and both
-          # commits are present, rather than in the verify job.
-          SUBJECT_BASE=$(jq -r '.base_sha // empty' "$SUBJECT")
-          if [ -z "$SUBJECT_BASE" ]; then
-            echo "subject evidence baseline commit is missing"; exit 1
-          fi
-          EXPECTED_MERGE_BASE=$(git merge-base "$BASE" "$HEAD")
-          if [ -z "$EXPECTED_MERGE_BASE" ]; then
-            echo "no merge-base for $BASE and $HEAD"; exit 1
-          fi
-          if [ "$EXPECTED_MERGE_BASE" != "$SUBJECT_BASE" ]; then
-            echo "subject evidence base_sha is not merge-base(base, head): $SUBJECT_BASE vs $EXPECTED_MERGE_BASE"
-            exit 1
-          fi
-      - name: Resolve risk and head tree for verification
-        id: verify_inputs
-        env:
-          RISK_POLICY: ${{ inputs.risk_policy }}
-        run: |
-          PYTHONPATH=.change-harness/src python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json
-          import os
-          from change_harness.policy import classify, load_policy
-
-          policy_path = os.environ["RISK_POLICY"].strip() or ".change-harness/policies/universal.policy.json"
-          subject = json.load(open(os.environ["RUNNER_TEMP"] + "/subject-evidence.json", encoding="utf-8"))
-          paths = []
-          for item in subject.get("files", []):
-              for key in ("path", "previous_filename"):
-                  value = item.get(key)
-                  if isinstance(value, str) and value:
-                      paths.append(value)
-          decision = classify(paths, load_policy(policy_path))
-          print("risk=" + decision["risk"])
-          print("tree=" + subject["tree_sha"])
-          PY
       - name: Prepare Python dependencies
         # Single implementation shared with the factory verdict workflow
         # (scripts/ci/prepare_test_deps.sh). Two copies is what let verdict run
@@ -434,11 +470,11 @@ jobs:
           TRUSTED_POLICY="${RISK_POLICY:-$(echo .change-harness/policies/universal.policy.json)}"
           python3 .change-harness/scripts/run_admission_tests.py --tests-dir "${{ inputs.hidden_tests_dir }}" --repo . --head "$HEAD" --trusted-src .change-harness/src --trusted-policy "$TRUSTED_POLICY" --out "$RUNNER_TEMP/hidden-tests.json"
       - name: Build the R1 verification report
-        if: steps.verify_inputs.outputs.risk == 'R1' || steps.verify_inputs.outputs.risk == 'R2' || steps.verify_inputs.outputs.risk == 'R3'
+        if: needs.classify.outputs.risk == 'R1' || needs.classify.outputs.risk == 'R2' || needs.classify.outputs.risk == 'R3'
         env:
           PYTHONPATH: .change-harness/src
-          RISK: ${{ steps.verify_inputs.outputs.risk }}
-          TREE: ${{ steps.verify_inputs.outputs.tree }}
+          RISK: ${{ needs.classify.outputs.risk }}
+          TREE: ${{ needs.classify.outputs.tree }}
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
           TRUSTED: ${{ runner.temp }}/trusted-tests.json
@@ -482,22 +518,16 @@ jobs:
           path: ${{ runner.temp }}/trusted-tests.json
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: subject-evidence
-          path: ${{ runner.temp }}/subject-evidence.json
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: steps.verify_inputs.outputs.risk == 'R1' || steps.verify_inputs.outputs.risk == 'R2' || steps.verify_inputs.outputs.risk == 'R3'
+        if: needs.classify.outputs.risk == 'R1' || needs.classify.outputs.risk == 'R2' || needs.classify.outputs.risk == 'R3'
         with:
           name: verification-report
           path: ${{ runner.temp }}/verification.json
           if-no-files-found: warn
 
   verify:
-    needs: [inspect, test]
+    needs: [inspect, classify, test]
     if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ fromJSON(inputs.trusted_runner != '' && inputs.trusted_runner || inputs.runner) }}
     environment: admission
     outputs:
       pr: ${{ steps.pr.outputs.pr }}
@@ -592,6 +622,9 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
+          RISK_POLICY: ${{ inputs.risk_policy }}
+          EXPECTED_RISK: ${{ needs.classify.outputs.risk }}
+          EXPECTED_TREE: ${{ needs.classify.outputs.tree }}
         run: |
           SUBJECT="$RUNNER_TEMP/subject-evidence/subject-evidence.json"
           if [ ! -f "$SUBJECT" ]; then echo "subject evidence artifact missing"; exit 1; fi
@@ -628,6 +661,34 @@ jobs:
           if [ "$LOGICAL_FILES" -ne "$CHANGED_FILES" ] || [ "$LOGICAL_FILES" -ge 3000 ]; then
             echo "PR file count mismatch or at cap: logical $LOGICAL_FILES vs API $CHANGED_FILES"; exit 1
           fi
+          SUBJECT_TREE=$(jq -r '.tree_sha // empty' "$SUBJECT")
+          LIVE_TREE=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/commits/$PR_HEAD" | jq -r '.commit.tree.sha // empty')
+          if [ -z "$SUBJECT_TREE" ] || [ "$SUBJECT_TREE" != "$LIVE_TREE" ]; then
+            echo "subject evidence tree_sha does not match the live PR head tree"; exit 1
+          fi
+          COMPUTED=$(PYTHONPATH=.change-harness/src python3 -P - "$SUBJECT" "${RISK_POLICY:-.change-harness/policies/universal.policy.json}" <<'PY'
+          import json, sys
+          from change_harness.policy import classify, load_policy
+          subject = json.load(open(sys.argv[1], encoding="utf-8"))
+          paths = []
+          for item in subject.get("files", []):
+              for key in ("path", "previous_filename"):
+                  value = item.get(key)
+                  if isinstance(value, str) and value:
+                      paths.append(value)
+          decision = classify(paths, load_policy(sys.argv[2]))
+          print(json.dumps({"risk": decision["risk"], "tree": subject.get("tree_sha")}))
+          PY
+          )
+          COMPUTED_RISK=$(printf '%s' "$COMPUTED" | jq -r '.risk // empty')
+          COMPUTED_TREE=$(printf '%s' "$COMPUTED" | jq -r '.tree // empty')
+          if [ -z "$EXPECTED_RISK" ] || [ "$COMPUTED_RISK" != "$EXPECTED_RISK" ]; then
+            echo "trusted recomputed risk $COMPUTED_RISK does not match inspect risk $EXPECTED_RISK"; exit 1
+          fi
+          if [ -z "$EXPECTED_TREE" ] || [ "$COMPUTED_TREE" != "$EXPECTED_TREE" ]; then
+            echo "trusted recomputed tree $COMPUTED_TREE does not match inspect tree $EXPECTED_TREE"; exit 1
+          fi
           echo "pr=$PR" >> "$GITHUB_OUTPUT"
           echo "head=$PR_HEAD" >> "$GITHUB_OUTPUT"
           echo "PR=$PR" >> "$GITHUB_ENV"
@@ -646,7 +707,7 @@ jobs:
           name: hidden-tests
           path: ${{ runner.temp }}/hidden-tests
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: needs.test.outputs.risk == 'R1' || needs.test.outputs.risk == 'R2' || needs.test.outputs.risk == 'R3'
+        if: needs.classify.outputs.risk == 'R1' || needs.classify.outputs.risk == 'R2' || needs.classify.outputs.risk == 'R3'
         with:
           name: verification-report
           path: ${{ runner.temp }}/verification-report
@@ -657,7 +718,7 @@ jobs:
       # run-id the action defaults to this workflow_run and never finds the pair.
       - name: Resolve the root-approval upload run bound to this pull request
         id: upload-run
-        if: needs.test.outputs.risk == 'C0'
+        if: needs.classify.outputs.risk == 'C0'
         env:
           GH_TOKEN: ${{ github.token }}
           # This workflow never runs on `pull_request`: it is a reusable
@@ -803,7 +864,7 @@ jobs:
               )
           PY
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: needs.test.outputs.risk == 'C0'
+        if: needs.classify.outputs.risk == 'C0'
         continue-on-error: true
         with:
           name: root-approval
@@ -846,7 +907,7 @@ jobs:
           PY
 
       - name: Download reviewer attestations for the PR head
-        if: needs.test.outputs.risk != 'R0' && needs.test.outputs.risk != 'C0'
+        if: needs.classify.outputs.risk != 'R0' && needs.classify.outputs.risk != 'C0'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -899,7 +960,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # Same source as the evidence step below. RISK has to be here, not
           # read later: this step is what decides whether a verdict is built.
-          RISK: ${{ needs.test.outputs.risk }}
+          RISK: ${{ needs.classify.outputs.risk }}
           # The subject the verdict binds to. Read from the API, never from
           # the workflow_run payload: this privileged job is boundary-checked
           # so it does not read the PR object out of the event, and the head sha
@@ -1110,7 +1171,7 @@ jobs:
           # repository owner (ADR 0028). Added here rather than in a later
           # step because ESTABLISHMENT_ARGS is built in this one.
           GH_TOKEN: ${{ github.token }}
-          RISK: ${{ needs.test.outputs.risk }}
+          RISK: ${{ needs.classify.outputs.risk }}
           RISK_POLICY: ${{ inputs.risk_policy }}
           ADJUDICATOR_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
           ADJUDICATOR_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
@@ -1451,7 +1512,7 @@ jobs:
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: needs.test.outputs.risk == 'R1' || needs.test.outputs.risk == 'R2' || needs.test.outputs.risk == 'R3'
+        if: needs.classify.outputs.risk == 'R1' || needs.classify.outputs.risk == 'R2' || needs.classify.outputs.risk == 'R3'
         with:
           name: verification-report-signed
           path: |
@@ -1541,7 +1602,7 @@ jobs:
     # actually merges is still gated on `steps.verdict.outputs.conclusion ==
     # 'success'`, and this job only reads `needs.verify.outputs.pr`.
     if: "!cancelled() && !inputs.root_approval_upload"
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ fromJSON(inputs.trusted_runner != '' && inputs.trusted_runner || inputs.runner) }}
     environment: admission
     permissions:
       contents: read
@@ -1717,7 +1778,7 @@ jobs:
   # checks in lockstep with verdict.yml's root-approval-upload.
   root-approval-upload:
     if: inputs.root_approval_upload
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ fromJSON(inputs.trusted_runner != '' && inputs.trusted_runner || inputs.runner) }}
     permissions:
       contents: read
       pull-requests: read

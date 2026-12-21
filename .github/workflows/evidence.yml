@@ -35,7 +35,7 @@ jobs:
       # `requires-python = ">=3.12"`, so the `pip install -e ".[test]"` below
       # cannot resolve on 3.11. 3.12 satisfies both.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == '' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)
+        if: ${{ !contains(vars.CI_RUNNER_LABELS, 'ecs') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         with:
           python-version: "3.12"
       - name: Prepare base-tree tests
@@ -138,7 +138,11 @@ jobs:
           # ci_evidence.py itself is main-controlled tooling; run it with the
           # runner interpreter. The suite's third-party dependencies reach it
           # through --deps-dir, the same channel the verdict path uses.
-          PYTHONPATH=src python3 scripts/ci_evidence.py \
+          # Run the suite against the prepared base-tests checkout so its
+          # source path is the tree the tests inspect. Inheriting a relative
+          # ``src`` from the PR checkout made module-path assertions compare
+          # two different checkouts and fail on an otherwise green PR.
+          PYTHONPATH="$RUNNER_TEMP/base-tests/src" python3 scripts/ci_evidence.py \
             --repo . \
             --slug "${{ github.repository }}" \
             --pr "${{ github.event.pull_request.number }}" \

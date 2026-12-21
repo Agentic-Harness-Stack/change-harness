@@ -251,6 +251,9 @@ def _bootstrap_argv(args: argparse.Namespace) -> list[str]:
     ):
         if value:
             argv.extend([flag, str(value)])
+    trusted_runner = getattr(args, "trusted_runner", None)
+    if trusted_runner is not None:
+        argv.extend(["--trusted-runner", str(trusted_runner)])
     if getattr(args, "public_action", False):
         argv.append("--public-action")
     if args.dry_run:
@@ -2117,6 +2120,11 @@ def _add_bootstrap_parser(sub: argparse._SubParsersAction) -> None:
         "--app", dest="app_mode", choices=("existing", "create"), default=None
     )
     bootstrap.add_argument("--runner", default=None, help="github-hosted or self-hosted:LABEL")
+    bootstrap.add_argument(
+        "--trusted-runner",
+        default=None,
+        help="optional github-hosted, self-hosted:LABEL, or same for trusted jobs",
+    )
     bootstrap.add_argument("--ref", default=None, help="audited change-harness SHA or ref")
     bootstrap.add_argument(
         "--distribution-repo",

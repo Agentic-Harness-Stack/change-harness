@@ -339,6 +339,228 @@ LIVE_ROOT_NAMES = (
 )
 
 
+def _workflow_caller_text(root: Path, filename: str) -> str | None:
+    path = root / ".github" / "workflows" / filename
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8", errors="replace")
+    # Reusable workflow definitions (including the harness repository's own
+    # change-harness-verdict.yml/change-harness-pr.yml) declare workflow_call.
+    # They are not generated consumer callers and carry no runner selection.
+    if "workflow_call:" in text:
+        return None
+    return text
+
+
+def _parse_caller_jobs(text: str) -> dict[str, dict[str, str]]:
+    """Extract each job's ``with:`` scalar inputs from a thin generated caller."""
+    jobs: dict[str, dict[str, str]] = {}
+    in_jobs = False
+    current: str | None = None
+    in_with = False
+    for raw in text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        stripped = raw.strip()
+        if not in_jobs:
+            if indent == 0 and stripped == "jobs:":
+                in_jobs = True
+            continue
+        if indent == 0:
+            break
+        if indent == 2 and stripped.endswith(":") and not stripped.startswith("-"):
+            current = stripped[:-1].strip()
+            jobs[current] = {}
+            in_with = False
+            continue
+        if current is None:
+            continue
+        if indent == 4:
+            if stripped == "with:":
+                in_with = True
+            elif stripped.endswith(":") and not stripped.startswith("with:"):
+                in_with = False
+            else:
+                in_with = False
+            continue
+        if in_with and indent == 6 and ":" in stripped:
+            key, value = stripped.split(":", 1)
+            key = key.strip()
+            if key and not key.startswith("#"):
+                jobs[current][key] = value.strip()
+    return jobs
+
+
+def _decode_runner_scalar(raw: str | None) -> tuple[list[str] | None, str]:
+    """Decode a YAML scalar carrying a JSON runner-label array.
+
+    Returns (labels, state) where state is ``ok``, ``absent``, ``empty`` or
+    ``invalid``. CLI aliases such as ``github-hosted`` are not valid here:
+    the reusable workflow feeds the input to ``fromJSON``.
+    """
+    if raw is None:
+        return None, "absent"
+    text = raw.strip()
+    if not text or text.startswith("#"):
+        return None, "empty"
+    if text.startswith("'"):
+        if len(text) < 2 or not text.endswith("'"):
+            return None, "invalid"
+        inner = text[1:-1].replace("''", "'")
+    elif text.startswith('"'):
+        if len(text) < 2 or not text.endswith('"'):
+            return None, "invalid"
+        try:
+            inner = json.loads(text)
+        except ValueError:
+            return None, "invalid"
+    else:
+        inner = text
+    if not inner.strip():
+        return None, "empty"
+    try:
+        labels = json.loads(inner)
+    except ValueError:
+        return None, "invalid"
+    if (
+        isinstance(labels, list)
+        and labels
+        and all(isinstance(item, str) and item for item in labels)
+    ):
+        return labels, "ok"
+    return None, "invalid"
+
+
+_HOSTED_LABEL = re.compile(
+    r"^(?:ubuntu-(?:latest|\d{2}\.\d{2})|windows-(?:latest|\d{4})|macos-(?:latest|\d{1,2}))$"
+)
+
+
+def _is_known_hosted(labels: list[str]) -> bool:
+    return len(labels) == 1 and _HOSTED_LABEL.fullmatch(labels[0].lower()) is not None
+
+
+def _label_set(labels: list[str]) -> frozenset[str]:
+    return frozenset(label.lower() for label in labels)
+
+
+def _pools_overlap_by_containment(a: list[str], b: list[str]) -> bool:
+    left = _label_set(a)
+    right = _label_set(b)
+    return left <= right or right <= left
+
+
+def check_runner_split(root: Path) -> tuple[str, str]:
+    """Validate that generated verdict callers separate trusted and untrusted runners."""
+    if (root / "root" / "self-hosted.json").is_file():
+        return SKIP, "self-hosting tree; the consumer runner-split check does not apply"
+    verdict_text = _workflow_caller_text(root, "change-harness-verdict.yml")
+    pr_text = _workflow_caller_text(root, "change-harness-pr.yml")
+    if verdict_text is None and pr_text is None:
+        return SKIP, "change-harness consumer caller workflows are not present"
+    if verdict_text is None:
+        return SKIP, "verdict caller is not present; trusted/untrusted separation cannot be checked"
+    verdict_jobs = _parse_caller_jobs(verdict_text)
+    enforce = verdict_jobs.get("change-harness-enforce")
+    if not isinstance(enforce, dict):
+        return SKIP, "verdict caller has no change-harness-enforce job to inspect"
+    problems: list[str] = []
+    r_labels, r_state = _decode_runner_scalar(enforce.get("runner"))
+    t_labels, t_state = _decode_runner_scalar(enforce.get("trusted_runner"))
+    if r_state != "ok" or r_labels is None:
+        problems.append("verdict caller has no valid runner input")
+    if t_state == "invalid":
+        problems.append("verdict caller has a malformed trusted_runner input")
+    if r_labels is not None and t_state != "invalid":
+        if t_labels is None:
+            if not _is_known_hosted(r_labels):
+                problems.append(
+                    "verdict caller has no trusted_runner; trusted jobs fall back to the "
+                    f"untrusted runner {json.dumps(r_labels)}"
+                )
+        elif not (_is_known_hosted(r_labels) and _is_known_hosted(t_labels)):
+            if _pools_overlap_by_containment(t_labels, r_labels):
+                problems.append(
+                    f"trusted_runner {json.dumps(t_labels)} and untrusted runner "
+                    f"{json.dumps(r_labels)} overlap by label containment"
+                )
+    effective_trusted = t_labels if t_labels is not None else r_labels
+    pr_selectors: list[tuple[str, list[str]]] = []
+    if pr_text is not None:
+        pr_jobs = _parse_caller_jobs(pr_text)
+        for pr_job_name in ("change-harness-pr", "change-harness-verify"):
+            pr_job = pr_jobs.get(pr_job_name)
+            if not isinstance(pr_job, dict):
+                continue
+            labels, state = _decode_runner_scalar(pr_job.get("runner"))
+            if state != "ok" or labels is None:
+                problems.append(f"{pr_job_name} has no valid runner input")
+            else:
+                pr_selectors.append((pr_job_name, labels))
+        if not pr_selectors and "change-harness-pr" not in pr_jobs and "change-harness-verify" not in pr_jobs:
+            problems.append("PR caller has no change-harness-pr or change-harness-verify job with runner input")
+    if effective_trusted is not None:
+        for pr_job_name, pr_labels in pr_selectors:
+            if _is_known_hosted(pr_labels) and _is_known_hosted(effective_trusted):
+                continue
+            if _pools_overlap_by_containment(pr_labels, effective_trusted):
+                problems.append(
+                    f"{pr_job_name} runner {json.dumps(pr_labels)} overlaps trusted pool "
+                    f"{json.dumps(effective_trusted)}"
+                )
+    upload = verdict_jobs.get("root-approval-upload")
+    if isinstance(upload, dict):
+        ur_labels, ur_state = _decode_runner_scalar(upload.get("runner"))
+        ut_labels, ut_state = _decode_runner_scalar(upload.get("trusted_runner"))
+        if ur_state in ("invalid", "empty"):
+            problems.append("root-approval-upload has an invalid or empty runner input")
+        if ut_state == "invalid":
+            problems.append("root-approval-upload has a malformed trusted_runner input")
+        if ur_state != "invalid" and ut_state != "invalid":
+            if ut_labels is not None:
+                upload_labels: list[str] | None = ut_labels
+            elif ur_labels is not None:
+                upload_labels = ur_labels
+            else:
+                upload_labels = None
+            if upload_labels is not None and not _is_known_hosted(upload_labels):
+                if ut_labels is None:
+                    problems.append(
+                        "root-approval-upload selects self-hosted/custom runner "
+                        f"{json.dumps(upload_labels)} without trusted_runner; keep it on "
+                        "the hosted default or pass trusted_runner"
+                    )
+                else:
+                    if r_labels is not None and _pools_overlap_by_containment(
+                        upload_labels, r_labels
+                    ):
+                        problems.append(
+                            f"root-approval-upload selector {json.dumps(upload_labels)} "
+                            f"overlaps untrusted runner {json.dumps(r_labels)}"
+                        )
+                    for pr_job_name, pr_labels in pr_selectors:
+                        if _is_known_hosted(pr_labels):
+                            continue
+                        if _pools_overlap_by_containment(pr_labels, upload_labels):
+                            problems.append(
+                                f"{pr_job_name} runner {json.dumps(pr_labels)} overlaps "
+                                f"root-approval-upload selector {json.dumps(upload_labels)}"
+                            )
+    if problems:
+        return WARN, "; ".join(problems)
+    if r_labels is not None:
+        trusted_desc = (
+            json.dumps(t_labels)
+            if t_labels is not None
+            else "unset (hosted default)"
+        )
+        return PASS, (
+            f"verdict caller separates trusted_runner={trusted_desc} from runner={json.dumps(r_labels)}"
+        )
+    return PASS, "verdict caller runner split is valid"
+
+
 def check_live_root_identity(root: Path) -> tuple[str, str]:
     if (root / "root" / "self-hosted.json").is_file():
         return PASS, "self-hosting instance; live root identity is expected here"
@@ -645,6 +867,12 @@ def run_doctor(
     ):
         status, reason = check(root)
         _add(checks, name, status, reason)
+
+    if _workflow_caller_text(root, "change-harness-verdict.yml") is not None or _workflow_caller_text(
+        root, "change-harness-pr.yml"
+    ) is not None:
+        status, reason = check_runner_split(root)
+        _add(checks, "runner-split", status, reason)
 
     owner, separator, name = repo.partition("/")
     repository_ok = bool(separator and owner and name and "/" not in name)

@@ -360,3 +360,25 @@ http.postBuffer     524288000
 
 These reduce how often a slow handshake becomes a hard failure. They do not make the
 link fast, and a checkout can still fail; when it does, re-run.
+
+## Trusted runner split (ADR 0054)
+
+`change-harness-enforce.yml` now accepts an optional `trusted_runner` input for
+`inspect`, `classify`, `verify`, `merge`, and `root-approval-upload`; only the
+untrusted `test` job continues to use `runner`. The trusted `inspect`/`classify`
+jobs verify evidence and compute subject metadata/risk; `classify` transfers
+the pinned harness checkout as an encrypted artifact (including required Git
+history), so `test` receives no App/private-key or mechanism token. Omitting
+`trusted_runner` preserves the previous single-runner behavior; generated
+callers omit the input until explicitly selected and preserve it on rerun.
+
+This runbook's ECS runner remains **untrusted compute** and must never be
+selected as `trusted_runner`: it executes PR head code and is not an admission
+host. A self-hosted `trusted_runner` deployment must satisfy the isolation
+properties in ADR 0054 (dedicated isolated host/strong sandbox, no PR code, no
+shared filesystem/network/caches, non-root, restricted credentials, verified
+by doctor/deployment evidence). Its runner group must also be restricted so
+only the pinned `change-harness-enforce.yml` reusable workflow in the consumer
+repository can target its labels; an unrestricted self-hosted label can be
+requested by any pull-request workflow and is not a trust boundary. See
+`docs/adr/0054-trusted-self-hosted-runner.md`.
