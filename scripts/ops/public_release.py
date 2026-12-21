@@ -46,6 +46,12 @@ PACKAGE_REF_RE = re.compile(
     r"^ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$"
 )
 HARNESS_BUNDLE_STEP_NAME = "Fetch Change Harness bundle from GitHub Packages"
+DISTRIBUTION_ONLY_STEP_NAMES = frozenset(
+    {
+        "Resolve the harness repository owner and name",
+        "Mint a token that can read the harness",
+    }
+)
 
 
 def _load_sibling(name: str) -> Any:
@@ -551,6 +557,13 @@ def _is_harness_checkout_block(block: list[str]) -> bool:
     )
 
 
+def _is_distribution_only_step(block: list[str]) -> bool:
+    if not block:
+        return False
+    match = re.match(r"^\s*-\s+name:\s*(.+?)\s*$", block[0])
+    return bool(match and match.group(1) in DISTRIBUTION_ONLY_STEP_NAMES)
+
+
 def _package_bundle_step(indent: str, package_ref: str) -> list[str]:
     return [
         f"{indent}- name: {HARNESS_BUNDLE_STEP_NAME}\n",
@@ -597,7 +610,7 @@ def _rewrite_harness_checkout_steps(
         if _is_harness_checkout_block(block):
             rewritten.extend(_package_bundle_step(line[:header_indent], package_ref))
             replacements += 1
-        else:
+        elif not _is_distribution_only_step(block):
             rewritten.extend(block)
         index = end
     return "".join(rewritten), replacements

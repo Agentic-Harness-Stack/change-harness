@@ -719,6 +719,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: consumer
+      - name: Resolve the harness repository owner and name
+        run: echo resolve
+      - name: Mint a token that can read the harness
+        uses: actions/create-github-app-token@v1
       - name: Checkout change-harness
         uses: actions/checkout@v4
         with:
@@ -806,6 +810,8 @@ class PublicWorkflowCarrierTests(PublicReleaseFixture):
         self.assertNotIn("repository: ${{ job.workflow_repository }}", text)
         self.assertNotIn("secrets.mechanism_token", text)
         self.assertNotIn("Agentic-Harness-Stack/change-harness", text)
+        self.assertNotIn("Mint a token that can read the harness", text)
+        self.assertNotIn("Resolve the harness repository owner and name", text)
 
     def test_carrier_rejects_unpinned_or_malformed_package_refs(self) -> None:
         for bad in (
