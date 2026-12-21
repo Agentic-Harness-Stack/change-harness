@@ -120,6 +120,8 @@ class DockerfileTests(unittest.TestCase):
     def test_ships_public_consumer_bundle_and_deploy_docs(self) -> None:
         for needle in (
             "COPY pyproject.toml README.md LICENSE SECURITY.md /change-harness/",
+            ".github/workflows/change-harness-verdict.yml",
+            "root/trustees.example.yaml",
             "COPY gate /change-harness/gate",
             "COPY scripts /change-harness/scripts",
             "COPY src /change-harness/src",

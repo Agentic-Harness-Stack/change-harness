@@ -89,14 +89,30 @@ COPY deploy/offline/README.md ./deploy/offline/README.md
 # <image>:/change-harness/. .change-harness` yields the same public tree as
 # `scripts/ops/build_action_bundle.py`.
 COPY pyproject.toml README.md LICENSE SECURITY.md /change-harness/
-COPY .github /change-harness/.github
+COPY .github/workflows/base-ref.yml \
+     .github/workflows/change-harness-enforce.yml \
+     .github/workflows/change-harness-merge-group.yml \
+     .github/workflows/change-harness-pr.yml \
+     .github/workflows/change-harness-verdict.yml \
+     .github/workflows/change-harness-verify.yml \
+     /change-harness/.github/workflows/
 COPY gate /change-harness/gate
 COPY policies /change-harness/policies
 COPY profiles /change-harness/profiles
-COPY root /change-harness/root
+COPY root/apps.example.yaml \
+     root/authority.example.yaml \
+     root/gates.example.yaml \
+     root/lightweight-policy.example.json \
+     root/seat-registry.example.json \
+     root/seat-roster.example.json \
+     root/standing-grants.example.json \
+     root/trustees.example.yaml \
+     root/trust-policy.example.json \
+     /change-harness/root/
 COPY scripts /change-harness/scripts
 COPY spec /change-harness/spec
 COPY src /change-harness/src
+RUN rm -f /change-harness/src/README.md
 COPY deploy/README.md /change-harness/DEPLOY.md
 
 # Non-root runtime user. The checkout directory stays writable for reports and
