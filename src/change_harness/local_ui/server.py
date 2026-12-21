@@ -114,6 +114,35 @@ STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/assets/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/assets/styles.css": ("styles.css", "text/css; charset=utf-8"),
 }
+
+
+def _parse_content_length(raw: str | None) -> int | None:
+    """Parse an HTTP ``Content-Length`` value, or ``None`` when invalid.
+
+    RFC 9110 defines Content-Length as ``1*DIGIT`` -- ASCII decimal digits only.
+    Bare ``int()`` is too permissive: it silently accepts non-ASCII decimal
+    digits (``int("１0") == 10``, ``int("١٠") == 10``), underscores
+    (``int("1_0") == 10``) and signs (``int("+10") == 10``). Accepting those
+    lets a peer state a body length that this server and another HTTP parser
+    could read differently, which is the precondition for request smuggling.
+    Fail closed: only an optional ASCII minus sign followed by a non-empty run
+    of ASCII digits is accepted. A leading minus is preserved so a negative
+    length still reaches the existing ``length <= 0`` branch (its established
+    ``ui.body.required`` answer); it is never itself a valid body length.
+    CPython's decimal-conversion cap (3.11+) is caught as a second guard.
+    """
+    if raw is None:
+        return None
+    stripped = raw.strip()
+    digits = stripped[1:] if stripped.startswith("-") else stripped
+    if not digits or not digits.isascii() or not digits.isdigit():
+        return None
+    try:
+        return int(stripped)
+    except ValueError:
+        return None
+
+
 REPO_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance|ci-binding|repair-plan))?$"
 )
@@ -2184,9 +2213,8 @@ class UiHandler(BaseHTTPRequestHandler):
                 self._error("ui.length.required", "Content-Length is required"),
             )
             return None
-        try:
-            length = int(raw_length)
-        except ValueError:
+        length = _parse_content_length(raw_length)
+        if length is None:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
                 self._error("ui.length.invalid", "invalid Content-Length"),
