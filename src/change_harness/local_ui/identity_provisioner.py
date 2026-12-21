@@ -61,6 +61,7 @@ from .installation_lookup import (
     find_installation,
     inspect_installation,
 )
+from .secret_sealing import seal_github_secret
 from ..hosts.gitlab_identity import GitLabIdentityProvisioner
 from ..hosts.identity import (
     ConsentError,
@@ -606,7 +607,7 @@ class LocalIdentityService:
         self._environment_admin: EnvironmentAdminTransport = (
             environment_admin_transport
             if environment_admin_transport is not None
-            else GitHubApiAdminTransport()
+            else GitHubApiAdminTransport(secret_sealer=seal_github_secret)
         )
         self._environment_signing_references: (
             dict[str, SecretReference | None] | None
@@ -820,7 +821,7 @@ class LocalIdentityService:
             )
         content = completed.stdout
         entries: list[dict[str, Any]] = []
-        current = None
+        current: dict[str, Any] | None = None
         for raw in content.splitlines():
             line = raw.strip()
             if line.startswith("- slug:"):

@@ -5001,16 +5001,18 @@ def preview_settings_action(
             workflow_changes.append(relative)
     document["workflow_changes"] = workflow_changes
     if workflow_changes:
-        document["actions"].insert(
-            0,
-            {
-                "kind": "upgrade-workflows",
-                "manual": False,
-                "summary": "update change-harness callers to the public distribution and enforce mode ("
-                + ", ".join(workflow_changes)
-                + ")",
-            },
-        )
+        document_actions = document.get("actions")
+        if isinstance(document_actions, list):
+            document_actions.insert(
+                0,
+                {
+                    "kind": "upgrade-workflows",
+                    "manual": False,
+                    "summary": "update change-harness callers to the public distribution and enforce mode ("
+                    + ", ".join(workflow_changes)
+                    + ")",
+                },
+            )
     return document, settings_preview_plan(plan, workflow_files)
 
 
@@ -5246,15 +5248,13 @@ def build_setup(
             detail=f"当前只有 {apps_count}/2 个 App；按文档创建并安装后重新检查。",
         )
 
-    environment_doc = (
-        identity.get("environment")
-        if isinstance(identity.get("environment"), Mapping)
-        else {}
+    raw_environment = identity.get("environment")
+    environment_doc: Mapping[str, Any] = (
+        raw_environment if isinstance(raw_environment, Mapping) else {}
     )
-    environment_sync_doc = (
-        environment_doc.get("sync")
-        if isinstance(environment_doc.get("sync"), Mapping)
-        else {}
+    raw_environment_sync = environment_doc.get("sync")
+    environment_sync_doc: Mapping[str, Any] = (
+        raw_environment_sync if isinstance(raw_environment_sync, Mapping) else {}
     )
     required_missing_env = [
         str(name)
@@ -5291,10 +5291,9 @@ def build_setup(
             ),
         )
     elif env_check == "skip" and setup_ready:
-        sync_last = (
-            environment_sync_doc.get("last_sync")
-            if isinstance(environment_sync_doc.get("last_sync"), Mapping)
-            else {}
+        raw_sync_last = environment_sync_doc.get("last_sync")
+        sync_last: Mapping[str, Any] = (
+            raw_sync_last if isinstance(raw_sync_last, Mapping) else {}
         )
         last_status = str(sync_last.get("status") or "")
         if last_status in {"synced", "partial"}:

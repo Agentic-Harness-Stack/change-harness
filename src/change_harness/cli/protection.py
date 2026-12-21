@@ -415,8 +415,8 @@ def _token(token: str | None, token_env: str) -> str | None:
     try:
         from ..hosts.github_admin_api import resolve_local_github_token
     except ImportError:
-        resolve_local_github_token = None
-    if resolve_local_github_token is not None:
+        pass
+    else:
         candidate = resolve_local_github_token()
         if candidate:
             return candidate

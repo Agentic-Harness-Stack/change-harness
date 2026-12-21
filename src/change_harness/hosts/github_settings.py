@@ -1356,8 +1356,8 @@ def _github_cli_token() -> str | None:
     try:
         from .github_admin_api import resolve_local_github_token
     except ImportError:
-        resolve_local_github_token = None
-    if resolve_local_github_token is not None:
+        pass
+    else:
         candidate = resolve_local_github_token()
         if candidate:
             return candidate

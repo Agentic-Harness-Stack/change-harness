@@ -10,13 +10,12 @@ enter logs, errors, or browser responses.
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import subprocess
 import urllib.error
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from .environment_sync import (
@@ -143,23 +142,7 @@ def _parse_json(raw: bytes) -> Any:
         return None
 
 
-def _sealed_secret(public_key: str, value: str) -> str:
-    try:
-        from nacl import public
-    except ImportError:
-        raise GitHubAdminError(
-            "github_secret.encryption_unavailable",
-            "environment secret encryption requires PyNaCl",
-        ) from None
-    try:
-        key = public.PublicKey(base64.b64decode(public_key))
-        sealed = public.SealedBox(key).encrypt(value.encode("utf-8"))
-    except Exception:
-        raise GitHubAdminError(
-            "github_secret.encrypt_failed",
-            "environment secret could not be encrypted",
-        ) from None
-    return base64.b64encode(sealed).decode("ascii")
+SecretSealer = Callable[[str, str], str]
 
 
 class GitHubApiAdminTransport(GhCliGitHubAdminTransport):
@@ -171,6 +154,7 @@ class GitHubApiAdminTransport(GhCliGitHubAdminTransport):
         self,
         *,
         token_provider: LocalGitHubTokenProvider | None = None,
+        secret_sealer: SecretSealer | None = None,
         hostname: str = "github.com",
         timeout: float = 30.0,
         environ: Mapping[str, str] | None = None,
@@ -179,8 +163,11 @@ class GitHubApiAdminTransport(GhCliGitHubAdminTransport):
             raise ValueError("hostname must be a safe GitHub hostname")
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
             raise ValueError("timeout must be positive")
+        if secret_sealer is not None and not callable(secret_sealer):
+            raise ValueError("secret_sealer must be callable")
         self._hostname = hostname
         self._timeout = float(timeout)
+        self._secret_sealer = secret_sealer
         self._token_provider = token_provider or LocalGitHubTokenProvider(
             hostname, timeout=min(float(timeout), 10.0), environ=environ
         )
@@ -313,7 +300,18 @@ class GitHubApiAdminTransport(GhCliGitHubAdminTransport):
                 "github_api.malformed",
                 "GitHub repository public key response is malformed",
             )
-        encrypted = _sealed_secret(public_key, value)
+        if self._secret_sealer is None:
+            raise GitHubAdminError(
+                "github_secret.encryption_unavailable",
+                "environment secret encryption requires a configured secret sealer",
+            )
+        try:
+            encrypted = self._secret_sealer(public_key, value)
+        except Exception:
+            raise GitHubAdminError(
+                "github_secret.encrypt_failed",
+                "environment secret could not be encrypted",
+            ) from None
         status, _payload = self._api_request(
             "PUT",
             f"repos/{target_repo}/environments/{target_env}/secrets/{name}",
