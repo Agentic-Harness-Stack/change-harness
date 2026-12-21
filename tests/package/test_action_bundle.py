@@ -222,6 +222,7 @@ class BundleFixture(unittest.TestCase):
             "schema": manifest["schema"],
             "source_commit": manifest["source_commit"],
             "source_dirty": manifest["source_dirty"],
+            "audited_reuse_refs": manifest["audited_reuse_refs"],
             "file_count": manifest["file_count"],
             "files": manifest["files"],
         }
