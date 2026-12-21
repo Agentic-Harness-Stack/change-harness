@@ -21,7 +21,7 @@ jobs:
     # the queue for the two self-hosted ECS machines. Those two stay for the
     # required checks (`test`, `test-311`, `ledger-integrity`), which is what
     # stops 8 jobs per PR from starving them.
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-latest"]' || vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -35,7 +35,7 @@ jobs:
       # `requires-python = ">=3.12"`, so the `pip install -e ".[test]"` below
       # cannot resolve on 3.11. 3.12 satisfies both.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == ''
+        if: vars.CI_RUNNER_LABELS == '' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)
         with:
           python-version: "3.12"
       - name: Prepare base-tree tests
