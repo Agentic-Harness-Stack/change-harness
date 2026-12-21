@@ -105,6 +105,8 @@ class RealKeyC0ApprovalTests(unittest.TestCase):
             REPO_ROOT / root_approval.SCHEMA_RELATIVE_PATH
         )
         policy = load_policy(REPO_ROOT / "policies" / "change-harness.policy.json")
+        policy["c0_profile"] = "threshold"
+        policy.pop("c0_approval", None)
         return bundle, permit, document, real_envelope, changed, schema, policy
 
     def test_real_signature_verifies_end_to_end(self) -> None:

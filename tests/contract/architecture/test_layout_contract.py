@@ -216,6 +216,7 @@ class LayoutContractTests(unittest.TestCase):
             "upstream-watch.yml": "schedule",
             "v02-acceptance.yml": "workflow_dispatch",
             "container-smoke.yml": "pull_request",
+            "coverage.yml": "push",
             "platform-smoke.yml": "pull_request",
             "release.yml": "push",
             "native-build.yml": "pull_request",

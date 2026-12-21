@@ -89,6 +89,7 @@ def _policy() -> dict:
     # These tests exercise the root-approval/upload path; the shipped policy
     # enables per-change C0Approval, so remove it for the legacy-root fixture.
     policy.pop("c0_approval", None)
+    policy["c0_profile"] = "threshold"
     return policy
 
 
