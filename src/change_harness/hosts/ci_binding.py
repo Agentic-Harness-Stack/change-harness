@@ -607,17 +607,25 @@ class GitHubCheckRunObserver:
                         f"not the required App {required_app}"
                     )
                     continue
-                if (
-                    required_installation is not None
-                    and record.installation_id is not None
-                    and record.installation_id != required_installation
-                ):
-                    name_reasons.append(
-                        f"check run {name!r} belongs to installation "
-                        f"{record.installation_id}, not the required installation "
-                        f"{required_installation}"
-                    )
-                    continue
+                if required_installation is not None:
+                    if record.installation_id is None:
+                        # A configured installation binding is a floor, not an
+                        # optional hint. Mirroring adjudicator_identity_errors
+                        # (verification/verify.py), a missing installation must
+                        # fail closed with a named reason; only a present and
+                        # matching id may count as observed evidence.
+                        name_reasons.append(
+                            f"check run {name!r} has no App installation identity; "
+                            f"the configured installation {required_installation} is required"
+                        )
+                        continue
+                    if record.installation_id != required_installation:
+                        name_reasons.append(
+                            f"check run {name!r} belongs to installation "
+                            f"{record.installation_id}, not the required installation "
+                            f"{required_installation}"
+                        )
+                        continue
                 if record.head_sha is None:
                     name_reasons.append(
                         f"check run {name!r} is missing its head SHA"
