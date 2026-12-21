@@ -986,6 +986,18 @@ class OutputContractTests(_MainCase):
         self.assertEqual(res.stdout["risk"], "R0")
         self.assertTrue(res.stdout["out"].endswith("out_evidence.json"))
 
+    def test_failure_report_includes_configured_adjudicator_identity(self) -> None:
+        report = te.failure_report(
+            REPO, HEAD, BASE, ["probe"], app_id=12345, installation_id=67890
+        )
+        self.assertEqual(report["inputs"], {
+            "repo": REPO,
+            "base_sha": BASE,
+            "head_sha": HEAD,
+            "app_id": 12345,
+            "installation_id": 67890,
+        })
+
     def test_failure_stdout_payload(self) -> None:
         res = self._run(raw=_raw_doc(verdict="FAIL"))
         self.assertIs(res.stdout["ok"], False)

@@ -841,15 +841,28 @@ def validate_test_evidence(test_evidence: dict, *, base: str, head: str) -> list
     return errors
 
 
-def failure_report(repo: str, head: str, base: str, errors: list[str]) -> dict:
+def failure_report(
+    repo: str,
+    head: str,
+    base: str,
+    errors: list[str],
+    *,
+    app_id: int | None = None,
+    installation_id: int | None = None,
+) -> dict:
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     external = "chf:" + digest({"repo": repo, "base": base, "head": head})[7:39]
+    inputs = {"repo": repo, "base_sha": base, "head_sha": head}
+    if app_id is not None:
+        inputs["app_id"] = app_id
+    if installation_id is not None:
+        inputs["installation_id"] = installation_id
     report = {
         "schema": "change-harness/verify-report/v0.1",
         "report_id": str(uuid.uuid4()),
         "generated_at": now,
         "tool": {"name": "change-harness", "version": __version__},
-        "inputs": {"repo": repo, "base_sha": base, "head_sha": head},
+        "inputs": inputs,
         "verification": {
             "scope": "trusted-verifier",
             "structural_ok": False,
@@ -1483,6 +1496,8 @@ def main() -> int:
     parser.add_argument("--standing-grants-public-key", type=Path)
     parser.add_argument("--grant-id")
     parser.add_argument("--cosign", default="cosign")
+    parser.add_argument("--app-id", type=int)
+    parser.add_argument("--installation-id", type=int)
     parser.add_argument("--out-evidence", required=True, type=Path)
     parser.add_argument("--out-report", required=True, type=Path)
     args = parser.parse_args()
@@ -1775,7 +1790,14 @@ def main() -> int:
     errors.extend(verification_report_errors)
 
     if errors:
-        report = failure_report(args.repo, args.head, args.base, errors)
+        report = failure_report(
+            args.repo,
+            args.head,
+            args.base,
+            errors,
+            app_id=args.app_id,
+            installation_id=args.installation_id,
+        )
         args.out_report.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
         print(json.dumps({"ok": False, "errors": errors}, indent=2))
         return 1
