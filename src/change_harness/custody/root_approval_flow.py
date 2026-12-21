@@ -400,12 +400,15 @@ class GhForge:
 
     def pull(self, repo: str, pr: int) -> PullSnapshot:
         raw = self._api(f"repos/{repo}/pulls/{pr}")
-        data = json.loads(raw)
+        data: Any = json.loads(raw)
         if not isinstance(data, dict):
             raise FlowError(f"PR #{pr} metadata is not an object")
-        base = data.get("base") if isinstance(data.get("base"), dict) else {}
-        head = data.get("head") if isinstance(data.get("head"), dict) else {}
-        head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+        base_data = data.get("base")
+        base: dict[str, Any] = base_data if isinstance(base_data, dict) else {}
+        head_data = data.get("head")
+        head: dict[str, Any] = head_data if isinstance(head_data, dict) else {}
+        head_repo_data = head.get("repo")
+        head_repo: dict[str, Any] = head_repo_data if isinstance(head_repo_data, dict) else {}
         return PullSnapshot(
             repo=repo,
             number=int(data.get("number", pr)),
