@@ -4162,6 +4162,25 @@ def auto_configure_local_reviewers(
     """One-click local reviewer plan and key generation for zero-extra-step setup."""
 
     _require_consumer_setup(context)
+    registry_path = context.root / "root" / "seat-registry.json"
+    if registry_path.is_file():
+        try:
+            registry_doc = json.loads(registry_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            registry_doc = {}
+        bindings = registry_doc.get("bindings") if isinstance(registry_doc, Mapping) else None
+        signature = registry_doc.get("signature") if isinstance(registry_doc, Mapping) else None
+        if (
+            isinstance(bindings, list)
+            and bindings
+            and isinstance(signature, Mapping)
+            and signature.get("key_id")
+        ):
+            raise SetupActionError(
+                "ui.reviewer.registry_exists",
+                "仓库已有 root 签名的 seat registry；不能自动覆盖为三席 reviewer 配置。"
+                "请沿用已登记席位与公钥，或由 root 重新签发 registry。",
+            )
     seats: list[dict[str, str]] = []
     for item in AUTO_LOCAL_REVIEWER_SEATS:
         role = item["seat"].removesuffix("_reviewer")
