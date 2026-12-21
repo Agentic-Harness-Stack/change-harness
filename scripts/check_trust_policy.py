@@ -112,6 +112,7 @@ GATE_SCRIPT_FILES = (
     # `GATE_UNPINNED_DEV`; moving one of these back to `tools/` would blur the
     # authority boundary.
     "scripts/ops/build_action_bundle.py",
+    "scripts/ops/write_bundle_manifest.py",
     "scripts/ops/github_ruleset_adapter.py",
     "scripts/ops/merge_pr.py",
     "scripts/ops/opa_bundle.py",
