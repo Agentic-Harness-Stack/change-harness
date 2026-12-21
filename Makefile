@@ -61,7 +61,7 @@ promotion-check:
 
 control-plane-image:
 	@source_commit="$$(git rev-parse HEAD 2>/dev/null || printf '0000000000000000000000000000000000000000')"; \
-	audited_refs="$$($(PYTHON) scripts/ops/write_bundle_manifest.py --print-audited-refs --source . 2>/dev/null || true)"; \
+	audited_refs="$$($(PYTHON) scripts/ops/build_action_bundle.py --print-audited-refs --source . 2>/dev/null || true)"; \
 	docker build -f deploy/control-plane/Dockerfile \
 		--build-arg SOURCE_COMMIT="$$source_commit" \
 		--build-arg AUDITED_REUSE_REFS="$$audited_refs" \

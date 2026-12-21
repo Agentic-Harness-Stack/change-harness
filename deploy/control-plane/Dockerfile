@@ -117,11 +117,10 @@ COPY spec /change-harness/spec
 COPY src /change-harness/src
 RUN rm -f /change-harness/src/README.md
 COPY deploy/README.md /change-harness/DEPLOY.md
-RUN /opt/venv/bin/python /opt/change-harness/scripts/ops/write_bundle_manifest.py \
-    --bundle /change-harness \
-    --source-commit "${SOURCE_COMMIT}" \
-    --audited-reuse-refs "${AUDITED_REUSE_REFS}" \
-    --source-dirty false
+RUN /opt/venv/bin/python /opt/change-harness/scripts/ops/build_action_bundle.py \
+    --bundle-dir /change-harness \
+    --bundle-source-commit "${SOURCE_COMMIT}" \
+    --bundle-audited-refs "${AUDITED_REUSE_REFS}"
 
 # Non-root runtime user. The checkout directory stays writable for reports and
 # temporary extraction trees, while bundled docs are root-owned and read-only.

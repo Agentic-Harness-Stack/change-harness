@@ -130,7 +130,7 @@ class DockerfileTests(unittest.TestCase):
             "COPY deploy/control-plane/README.md ./deploy/control-plane/README.md",
             'org.opencontainers.image.source="https://github.com/Agentic-Harness-Stack/change-harness"',
             "./services/signer ./services/publisher ./services/merger",
-            "write_bundle_manifest.py",
+            "build_action_bundle.py",
             "ARG SOURCE_COMMIT=",
             "AUDITED_REUSE_REFS",
         ):
@@ -495,7 +495,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("cp deploy/README.md release-assets/DEPLOY.md", self.text)
         self.assertIn("cp deploy/control-plane/README.md release-assets/DEPLOY.control-plane.md", self.text)
         self.assertIn("fetch-depth: 0", self.text)
-        self.assertIn("write_bundle_manifest.py --print-audited-refs --source .", self.text)
+        self.assertIn("build_action_bundle.py --print-audited-refs --source .", self.text)
         self.assertIn('--build-arg SOURCE_COMMIT="$source_commit"', self.text)
 
     def test_packages_the_one_chart_with_the_image_digest(self) -> None:

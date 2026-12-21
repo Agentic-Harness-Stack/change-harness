@@ -113,7 +113,7 @@ jobs:
           set -euo pipefail
           version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
           source_commit=$(git rev-parse HEAD)
-          audited_refs=$(python3 scripts/ops/write_bundle_manifest.py --print-audited-refs --source .)
+          audited_refs=$(python3 scripts/ops/build_action_bundle.py --print-audited-refs --source .)
           docker buildx version
           docker buildx build --push \
             --build-arg SOURCE_COMMIT="$source_commit" \
