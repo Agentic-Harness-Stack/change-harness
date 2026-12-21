@@ -54,6 +54,7 @@ from . import ci_guidance as ci_guidance_module
 from . import detection as detection_module
 from . import workspace as workspace_module
 from .identity_provisioner import host_for_entry
+from .installation_lookup import ascii_id_int
 
 STATUS_SCHEMA = "change-harness/ui-status/v0.1"
 META_SCHEMA = "change-harness/ui-meta/v0.1"
@@ -613,8 +614,9 @@ def _parse_apps(path: Path) -> list[dict[str, Any]]:
             "client_id",
             "key_rotated_at",
         }:
-            if key in {"app_id", "installation_id"} and value.isdigit():
-                current[key] = int(value)
+            parsed_id = ascii_id_int(value)
+            if key in {"app_id", "installation_id"} and parsed_id is not None:
+                current[key] = parsed_id
             else:
                 current[key] = value
     if current is not None:
@@ -686,10 +688,10 @@ def _placeholder(value: Any, field: str) -> bool:
     if isinstance(value, bool) or value is None:
         return True
     if field in {"app_id", "installation_id"}:
-        if isinstance(value, int):
-            return value <= 0
-        text = str(value).strip()
-        return not text.isdigit() or "REPLACE_WITH" in text.upper() or int(text) <= 0
+        parsed_id = ascii_id_int(value)
+        if parsed_id is None:
+            return True
+        return parsed_id <= 0 or "REPLACE_WITH" in str(value).upper()
     text = str(value).strip()
     return not text or "REPLACE_WITH" in text.upper()
 
@@ -867,11 +869,12 @@ def _app_registration_values(payload: Mapping[str, Any]) -> dict[str, Any]:
                 "ui.apps.placeholder",
                 f"{label} still contains a template placeholder",
             )
-        if not text.isdigit() or int(text) <= 0:
+        parsed_id = ascii_id_int(text)
+        if parsed_id is None or parsed_id <= 0:
             raise AppRegistrationError(
                 "ui.apps.invalid_id", f"{label} must be a positive integer"
             )
-        identifiers[field] = int(text)
+        identifiers[field] = parsed_id
     return {
         "role": role,
         "slug": slug,
@@ -1261,13 +1264,13 @@ def record_provisioned_app_metadata(
         raise AppRegistrationError("ui.apps.invalid_role", "unknown App role")
     if not isinstance(slug, str) or not _APP_SLUG.fullmatch(slug.strip()):
         raise AppRegistrationError("ui.apps.invalid_slug", "invalid App slug")
-    app_text = str(app_id).strip()
-    if not app_text.isdigit() or int(app_text) <= 0:
+    app_value = ascii_id_int(app_id)
+    if app_value is None or app_value <= 0:
         raise AppRegistrationError("ui.apps.invalid_id", "App ID must be numeric")
-    installation_text = (
-        "0" if installation_id is None else str(installation_id).strip()
+    installation_value = (
+        0 if installation_id is None else ascii_id_int(installation_id)
     )
-    if not installation_text.isdigit():
+    if installation_value is None:
         raise AppRegistrationError(
             "ui.apps.invalid_id", "Installation ID must be numeric"
         )
@@ -1278,8 +1281,8 @@ def record_provisioned_app_metadata(
         root_path,
         role=role,
         slug=slug.strip(),
-        app_id=int(app_text),
-        installation_id=int(installation_text),
+        app_id=app_value,
+        installation_id=installation_value,
     )
     _atomic_write(target, root_path, payload)
     return True

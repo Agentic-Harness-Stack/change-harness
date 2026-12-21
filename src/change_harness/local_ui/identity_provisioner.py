@@ -57,6 +57,7 @@ from ..hosts.github_identity import (
 from ..hosts.github_settings import HttpTransport
 from .installation_lookup import (
     InstallationLookupError,
+    ascii_id_int,
     find_installation,
     inspect_installation,
 )
@@ -903,12 +904,10 @@ class LocalIdentityService:
         if isinstance(value, bool) or value is None:
             return True
         if field in {"app_id", "installation_id"}:
-            text = str(value).strip()
-            return (
-                not text.isdigit()
-                or "REPLACE_WITH" in text.upper()
-                or int(text) <= 0
-            )
+            parsed_id = ascii_id_int(value)
+            if parsed_id is None:
+                return True
+            return parsed_id <= 0 or "REPLACE_WITH" in str(value).upper()
         text = str(value).strip()
         return not text or "REPLACE_WITH" in text.upper()
 
