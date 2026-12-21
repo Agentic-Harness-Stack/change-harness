@@ -15,6 +15,10 @@ followed by implementation verification:
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
 - Latest main UI sync: Local UI 339 passed on `fd06bc6a`; later main changes
   are backend/workflow fixes (#1196–#1205).
+- Latest main CI (run `50759414683`, `55887379`): `ui-browser` completed
+  success (Chromium production suite); `ui-cross-browser` remains skipped on
+  ECS. `test-311`/`node-gate` failures were runner checkout proxy/dumb-http
+  infrastructure errors, not UI failures.
 
 No claim of user research unless real users participate. If three internal
 participants are available, run a moderated 15-minute walkthrough.
