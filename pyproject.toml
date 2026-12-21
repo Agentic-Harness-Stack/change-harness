@@ -46,6 +46,9 @@ bootstrap = ["PyNaCl>=1.5"]
 test = [
   "PyNaCl>=1.5",
   "PyYAML>=6.0",
+  # The signer service tests import cryptography directly; without it those
+  # cases skip and the trusted zero-skip rule fails every verdict.
+  "cryptography>=42",
   "ruff>=0.6",
   # The type-clean guard in test_tooling_baseline.py must find mypy in the
   # trusted-test deps directory on CI, just as the lint-clean guard finds ruff.
