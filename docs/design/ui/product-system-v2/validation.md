@@ -13,6 +13,8 @@ followed by implementation verification:
 - Focused UI regressions: identity-wizard 6, reviewer-onboarding 3,
   environment-sync, self-hosted 1, root/verify Overview 2.
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
+- Latest main UI sync: Local UI 339 passed on `fd06bc6a`; later main changes
+  are backend/workflow fixes (#1196–#1205).
 
 No claim of user research unless real users participate. If three internal
 participants are available, run a moderated 15-minute walkthrough.
@@ -77,7 +79,9 @@ The design is ready for UI implementation when:
    environment/self-hosted/root-verify checks pass locally, and the latest main
    full browser baseline still needs a stable CI confirmation. Penpot and the
    original owner signoff are complete (2026-12-13); post-signoff UI deltas are
-   reviewed through #1120/#1122/#1123/#1139/#1144/#1146 and related fixes.
+   reviewed through #1120/#1122/#1123/#1139/#1144/#1146 and related fixes;
+later onboarding/CI/identity deltas (#1191/#1199/#1203/#1205) remain subject to
+the next UI state audit.
 
 ## Known limitations
 
