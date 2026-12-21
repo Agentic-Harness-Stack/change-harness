@@ -243,7 +243,7 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertIn("runner: '[\"self-hosted\", \"gpu\"]'", pr)
         self.assertIn("pull_request:", pr)
         self.assertIn("workflow_run:", verdict)
-        self.assertIn('workflows: ["change-harness-pr"]', verdict)
+        self.assertIn('workflows: ["change-harness-pr", "reviewer-evidence"]', verdict)
         # ADR 0013 upload half: the caller owns the dispatch trigger and a
         # separate upload job; both jobs are gated on the event name.
         self.assertIn("workflow_dispatch:", verdict)

@@ -253,6 +253,7 @@ class ReviewerRunnerIntegrationTests(unittest.TestCase):
             "kilo_cloud_command": None,
             "workbuddy_bridge": None,
             "timeout": 5.0,
+            "attempt_timeout": None,
             "retries": 0,
             "retry_delay": 0.0,
             "expires_minutes": 120,
@@ -438,6 +439,48 @@ class ReviewerRunnerIntegrationTests(unittest.TestCase):
         self.assertEqual(len(requests), 1)
         self.assertNotIn(HTTP_TOKEN, str(raised.exception))
         self.assertFalse((self.tmp / "forbidden-output" / "findings.json").exists())
+
+    def test_reviewer_retries_transient_invalid_output_and_timeout(self) -> None:
+        calls = {"n": 0}
+
+        def flaky(_call: int, _raw: bytes) -> tuple[int, str]:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return 200, "not-json"
+            return 200, result_document()
+
+        with http_server(flaky) as (port, requests):
+            args = self.runner_args(
+                url=f"http://127.0.0.1:{port}/review",
+                retries=1,
+                retry_delay=0.0,
+                attempt_timeout=1.0,
+            )
+            summary = reviewers.run_reviewer_command(args, env=self.runner_env())
+        self.assertTrue(summary["ok"])
+        self.assertEqual(len(requests), 2)
+
+        timeout_calls = {"n": 0}
+
+        class TimeoutProvider:
+            def complete(self, _request: Any, _metadata: Any, _timeout: float) -> dict[str, Any]:
+                timeout_calls["n"] += 1
+                if timeout_calls["n"] == 1:
+                    raise reviewers.RunnerTimeout("provider timed out")
+                return result_document()
+
+        with mock.patch.object(reviewers, "_build_provider", return_value=TimeoutProvider()):
+            args = self.runner_args(
+                url="http://127.0.0.1:9/review",
+                timeout=1.0,
+                attempt_timeout=0.05,
+                retries=1,
+                retry_delay=0.0,
+                output_dir=self.tmp / "timeout-retry-output",
+            )
+            summary = reviewers.run_reviewer_command(args, env=self.runner_env())
+        self.assertTrue(summary["ok"])
+        self.assertEqual(timeout_calls["n"], 2)
 
     def test_http_json_timeout_fails_closed(self) -> None:
         def slow(_call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
