@@ -71,6 +71,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
 
       - name: Set the lowercase image name
         run: |
@@ -110,8 +112,12 @@ jobs:
         run: |
           set -euo pipefail
           version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          source_commit=$(git rev-parse HEAD)
+          audited_refs=$(python3 scripts/ops/write_bundle_manifest.py --print-audited-refs --source .)
           docker buildx version
           docker buildx build --push \
+            --build-arg SOURCE_COMMIT="$source_commit" \
+            --build-arg AUDITED_REUSE_REFS="$audited_refs" \
             --file deploy/control-plane/Dockerfile \
             --tag "$IMAGE:${GITHUB_REF_NAME}" \
             --tag "$IMAGE:${version}" \

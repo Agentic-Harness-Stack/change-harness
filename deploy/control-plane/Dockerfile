@@ -20,6 +20,9 @@
 
 FROM python:3.12-slim
 
+ARG SOURCE_COMMIT=0000000000000000000000000000000000000000
+ARG AUDITED_REUSE_REFS=""
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -114,6 +117,11 @@ COPY spec /change-harness/spec
 COPY src /change-harness/src
 RUN rm -f /change-harness/src/README.md
 COPY deploy/README.md /change-harness/DEPLOY.md
+RUN /opt/venv/bin/python /opt/change-harness/scripts/ops/write_bundle_manifest.py \
+    --bundle /change-harness \
+    --source-commit "${SOURCE_COMMIT}" \
+    --audited-reuse-refs "${AUDITED_REUSE_REFS}" \
+    --source-dirty false
 
 # Non-root runtime user. The checkout directory stays writable for reports and
 # temporary extraction trees, while bundled docs are root-owned and read-only.
