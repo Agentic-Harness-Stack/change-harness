@@ -119,8 +119,12 @@ def _positive_int(value: Any) -> int | None:
         return value if value > 0 else None
     if isinstance(value, str):
         text = value.strip()
-        if text.isdigit() and int(text) > 0:
-            return int(text)
+        # str.isdigit() accepts non-decimal numerals (e.g. "²", "③") that
+        # int() rejects with ValueError. isdecimal() is the exact predicate
+        # for strings int(base=10) can parse, so validate before converting.
+        if text.isdecimal():
+            parsed = int(text)
+            return parsed if parsed > 0 else None
     return None
 
 
