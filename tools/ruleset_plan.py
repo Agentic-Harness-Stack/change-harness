@@ -402,9 +402,9 @@ def _validate_structure(
         )
 
     merge_queue = _rule(plan, "merge_queue")
-    if require_merge_queue:
-        if merge_queue is None:
-            raise PlanError("plan has no merge_queue rule", "MISSING_MERGE_QUEUE_RULE")
+    if require_merge_queue and profile != MINIMAL_PROFILE and merge_queue is None:
+        raise PlanError("plan has no merge_queue rule", "MISSING_MERGE_QUEUE_RULE")
+    if merge_queue is not None:
         merge_parameters = merge_queue.get("parameters")
         if not isinstance(merge_parameters, Mapping):
             raise PlanError(

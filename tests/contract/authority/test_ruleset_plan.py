@@ -514,6 +514,21 @@ class RulesetPlanTests(unittest.TestCase):
         with self.assertRaises(self.plan.PlanError):
             self.build(profile="unknown", required_apps={VERDICT: ADJUDICATOR})
 
+    def test_minimal_profile_may_omit_merge_queue(self) -> None:
+        plan = self.build(
+            profile="minimal",
+            required_apps={VERDICT: ADJUDICATOR},
+            merge_queue=False,
+        )
+        self.assertNotIn("merge_queue", self.rule_types(plan))
+        self.plan.validate_ruleset_plan(plan, profile="minimal")
+        with self.assertRaises(self.plan.PlanError) as caught:
+            self.build(
+                required_apps={VERDICT: ADJUDICATOR, ROOT_APPROVAL: ADJUDICATOR},
+                merge_queue=False,
+            )
+        self.assertEqual(caught.exception.code, "MISSING_MERGE_QUEUE_RULE")
+
 
 
 class ProfileNameCompatibilityTests(unittest.TestCase):
