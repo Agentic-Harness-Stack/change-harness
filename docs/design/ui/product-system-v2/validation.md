@@ -15,6 +15,11 @@ followed by implementation verification:
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
 - Latest main UI sync: Local UI 339 passed on `fd06bc6a`; later main changes
   are backend/workflow fixes (#1196–#1205).
+- 2026-12-21 UI state audit: removed the duplicate Overview primary action,
+  replaced the technical trust summary with user-facing trust readiness, moved
+  the credential callout to the Identity step, removed duplicate checkout
+  labels, and localized raw verification reasons. Local UI 339 and production
+  Chromium 99 pass.
 
 No claim of user research unless real users participate. If three internal
 participants are available, run a moderated 15-minute walkthrough.

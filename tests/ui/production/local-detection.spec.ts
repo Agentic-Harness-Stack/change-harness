@@ -348,9 +348,8 @@ test.describe("verification configuration card", () => {
     await expect(block.getByText("需补充", { exact: true })).toHaveCount(0);
     await expect(block.getByText("验证要求未就绪", { exact: true })).toBeVisible();
     await expect(block.locator(".configuration-check-list")).toContainText("未检测到运行时版本");
-    await expect(verificationValue(page, "readiness")).toContainText(
-      "Python version not found in pyproject.toml, .python-version, or CI matrix"
-    );
+    await expect(verificationValue(page, "readiness")).toContainText("未检测到运行时版本");
+    await expect(verificationValue(page, "readiness")).not.toContainText("Python version not found");
     await expect(page.locator("#view").getByText("保护已生效", { exact: true })).toHaveCount(0);
   });
 
