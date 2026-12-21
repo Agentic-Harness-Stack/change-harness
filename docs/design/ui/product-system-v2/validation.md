@@ -68,7 +68,7 @@ The design is ready for UI implementation when:
 
 1. The three high-fidelity pages pass the task walkthrough.
 2. The seven-page IA and capability matrix are approved.
-3. Design tokens, eight native components with variants, thirty-one primary frames,
+3. Design tokens, eight native components with variants, thirty-three primary frames,
    and the remaining target frames are documented in [penpot.md](penpot.md).
 4. Remote read-only behavior and error states are specified.
 5. Penpot and the clickable reference were signed off by the owner after the
