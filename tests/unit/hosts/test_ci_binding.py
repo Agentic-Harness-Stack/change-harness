@@ -209,6 +209,18 @@ class GitHubCheckRunObserverTests(unittest.TestCase):
         self.assertEqual(result.evidence_obs, "mismatch")
         self.assertTrue(any("installation" in reason for reason in result.reasons))
 
+    def test_nondecimal_digit_strings_do_not_crash_identity_parsing(self) -> None:
+        # str.isdigit() is True for superscripts/circled digits, but int()
+        # raises ValueError on them. These must be rejected, not raised.
+        for value in ("²", "③", "Ⅷ"):
+            with self.subTest(value=value):
+                transport = FakeTransport(
+                    response_with(check_run(app_id=value))  # type: ignore[arg-type]
+                )
+                result = self.observe(transport)
+                self.assertEqual(result.status, "mismatch")
+                self.assertEqual(result.evidence_obs, "mismatch")
+
     def test_adjudicator_app_identity_is_required_for_gate_check(self) -> None:
         wrong_app = FakeTransport(
             response_with(check_run(name=GATE_CHECK, app_id=999))
