@@ -3241,6 +3241,30 @@ def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
             "still checks head_sha against the permit"
         ),
     )
+    root_approve = root_sub.add_parser(
+        "approve",
+        help=(
+            "one-step C0 root approval: resolve PR, detect layout/workflow, "
+            "confirm in a TTY, sign with the offline root key, upload, and re-trigger verdict"
+        ),
+    )
+    root_approve.add_argument("pr", type=int, help="pull request number")
+    root_approve.add_argument("--repo", default=None, help="owner/name (default: change-harness.yaml or git)")
+    root_approve.add_argument("--root", type=Path, default=None, help="consumer repository checkout (default: cwd)")
+    root_approve.add_argument("--key", type=Path, default=None, help="offline root private key (default: CHANGE_HARNESS_ROOT_KEY)")
+    root_approve.add_argument("--cosign", default="cosign", help="cosign executable")
+    root_approve.add_argument("--workflow", default=None, help="verdict workflow filename override")
+    root_approve.add_argument("--dry-run", action="store_true", help="print the approval plan without signing/uploading")
+    root_approve.add_argument("--json", action="store_true")
+
+    root_pending = root_sub.add_parser(
+        "pending",
+        help="list open C0 pull requests that need a root approval (read-only)",
+    )
+    root_pending.add_argument("--repo", default=None, help="owner/name (default: change-harness.yaml or git)")
+    root_pending.add_argument("--root", type=Path, default=None, help="consumer repository checkout (default: cwd)")
+    root_pending.add_argument("--json", action="store_true")
+
     root_policy = root_sub.add_parser(
         "policy",
         help=(
@@ -3955,11 +3979,79 @@ def _run_root(args: argparse.Namespace) -> int:
             print(root_sign.render_human(result))
         return result.exit_code
 
+    if args.root_command == "approve":
+        return _run_root_approve(args)
+
+    if args.root_command == "pending":
+        return _run_root_pending(args)
+
     if args.root_command == "policy":
         return _run_root_policy(args)
 
     print(f"unknown root command: {args.root_command}", file=sys.stderr)
     return 2
+
+
+def _run_root_pending(args: argparse.Namespace) -> int:
+    from ..custody import root_approval_flow as flow
+
+    root = (args.root or Path.cwd()).resolve()
+    try:
+        repo = args.repo or flow.infer_repo(root)
+        rows = flow.pending_approvals(root, repo=repo, forge=flow.GhForge())
+    except Exception as exc:  # noqa: BLE001 - owner-facing one-line error
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps({"ok": True, "pending": rows}, indent=2, sort_keys=True))
+    else:
+        if not rows:
+            print("no C0 pull requests are awaiting root approval")
+        for row in rows:
+            print(f"#{row['pr']} {row['title']} [{row['state']}] {row['next_action']}")
+    return 0
+
+
+def _run_root_approve(args: argparse.Namespace) -> int:
+    import os
+
+    from ..custody import root_approval_flow as flow
+    from ..custody import root_approval_upload as upload_module
+    from ..root import root_sign
+
+    root = (args.root or Path.cwd()).resolve()
+    try:
+        repo = args.repo or flow.infer_repo(root)
+        key = args.key or (
+            Path(os.environ["CHANGE_HARNESS_ROOT_KEY"])
+            if os.environ.get("CHANGE_HARNESS_ROOT_KEY")
+            else None
+        )
+        if key is None:
+            raise flow.FlowError(
+                "offline root key not resolved; set CHANGE_HARNESS_ROOT_KEY or pass --key"
+            )
+        result = flow.approve_pr(
+            args.pr,
+            repo=repo,
+            root=root,
+            key=key,
+            cosign=args.cosign,
+            workflow=args.workflow,
+            dry_run=args.dry_run,
+            out=sys.stderr if args.json else sys.stdout,
+        )
+    except root_sign.RootSignRefused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return root_sign.EXIT_CODES[root_sign.VERDICT_UNAVAILABLE]
+    except (flow.FlowError, root_sign.RootSignError, upload_module.UploadError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    elif not args.dry_run:
+        print("root approval uploaded and verdict rerun triggered")
+    return 0
 
 
 def _run_root_policy(args: argparse.Namespace) -> int:

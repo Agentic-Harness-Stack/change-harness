@@ -70,9 +70,9 @@ class RootSignRefused(RootSignError):
 
 
 def default_bundle_path(document: Path) -> Path:
-    """Sidecar bundle path: ``root/trust-policy.json`` -> ``root/trust-policy.bundle``."""
+    """Sidecar bundle path: ``root-approval.json`` -> ``root-approval.json.bundle``."""
 
-    return document.with_suffix("").with_suffix(".bundle")
+    return document.with_name(document.name + ".bundle")
 
 
 def document_fingerprint(data: bytes) -> str:
