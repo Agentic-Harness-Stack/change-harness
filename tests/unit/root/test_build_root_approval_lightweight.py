@@ -1,6 +1,6 @@
 """Characterization of the lightweight consumer-tree path in build_root_approval.
 
-A lightweight consumer tree (e.g. Zeren) carries neither ``root/gates.lock``
+A lightweight consumer tree (e.g. LegacyPilot) carries neither ``root/gates.lock``
 nor ``root/revocations.json``; its epoch lives in the lightweight policy and
 its effective classifier is an overlay that extends the base policy. The
 builder must therefore accept ``--policy`` plus an explicit ``--epoch`` and
@@ -44,7 +44,7 @@ with mock.patch.object(sys, "path", list(sys.path)):
 _HEAD = "h" * 40
 _BASE = "b" * 40
 _TREE = "t" * 40
-_REPO_NAME = "Agentic-Harness-Stack/Zeren"
+_REPO_NAME = "Agentic-Harness-Stack/LegacyPilot"
 _MAIN_REF = "origin/main"
 _DOCUMENT_NAME = "root-approval.json"
 _POLICY_DIGEST = "sha256:" + "p" * 64

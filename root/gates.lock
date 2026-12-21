@@ -15,7 +15,7 @@ gate:
   status: design-stage
   commit: d5c930cdbced41f19c39fafabfc8df3bc66ea5ae
   verifier: src/change_harness/verification/verify.py
-  verifier_digest: sha256:337eda1027cfd45f7eef347ce5eeab95d4e90fefcf63692bad7e04ce6fa2902c
+  verifier_digest: sha256:da5260b953d3204aa9cdcf834bdf2c0d54db8922ed15e3325dc053c8c9af9d6f
 schemas:
   change-contract: sha256:0e95400459327d4d1a34526a8c36ae803952f6270dfd57a84e2b9e245b415062
   evidence-bundle: sha256:1c6b8cf178a2c69547fa2b8f27cad91cd58474e9f5239d813eeb6880f560e2a8
@@ -32,5 +32,5 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
-  gate_scripts_digest: sha256:24d952deb4859583ca2f9a08f168c540daeeaff9fdb82f3d8043b8860ec2356e
-  gate_workflows_digest: sha256:8861e3e4a5cbe15d4184d91d201f4588f1d3c61a25be07265f0361da7349f023
+  gate_scripts_digest: sha256:933b8a2b83ff5e087eb1360e61f4b2411233f9cb1755b06c04b593056758dffb
+  gate_workflows_digest: sha256:eba3e5b4c55f42f7e77650998c6eb3dfce18fbe14df85ff89aaad406e17d5043

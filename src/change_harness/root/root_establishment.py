@@ -693,7 +693,7 @@ def _public_key_fingerprint(tree: Path) -> str | None:
     The fingerprint a deployment publishes is the digest of its public key's
     DER, so this is how the pinned value is compared with the key that ships
     beside it. Internal consistency only: a copied key is consistent with
-    itself, which is exactly how Zeren passed every check while holding nothing
+    itself, which is exactly how LegacyPilot passed every check while holding nothing
     that could sign.
     """
 

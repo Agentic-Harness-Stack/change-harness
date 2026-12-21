@@ -7,7 +7,7 @@ ledger. Doing that by hand is where ADR 0033 A9 puts the remaining risk, so this
 script runs R1-R6 for them and prints the outcome:
 
     python scripts/check_establishment_record.py \\
-        --record establishments/Zeren__Zeren.json \\
+        --record establishments/LegacyPilot__LegacyPilot.json \\
         --deployment-checkout /path/to/zeren \\
         --base <sha-in-the-deployment> \\
         --head <sha-in-the-deployment> \\
@@ -97,7 +97,7 @@ def _sealed_policy_digest(deployment: Path | None) -> str | None:
         if not bundle.is_file():
             continue
         # Read the digest the bundle *says* it sealed, not the bytes currently
-        # on disk. Zeren's policy drifted after the seal (the bundle attests
+        # on disk. LegacyPilot's policy drifted after the seal (the bundle attests
         # 155b3afc..., the working file hashes to 343566904b...), and hashing
         # the file would compare against the drift and refuse a record that is
         # true about the thing it names: the seal.

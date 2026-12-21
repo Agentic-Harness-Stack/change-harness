@@ -233,7 +233,7 @@ def main() -> int:
         # The captured output is the only record of *why* the suite ended the
         # way it did. Kept nowhere, a FAIL read as "aborted after Ran N tests"
         # with nothing to tell a crash, a lost summary line and a real failure
-        # apart (Zeren #271/#292 raw evidence). The log is diagnostics, not
+        # apart (LegacyPilot #271/#292 raw evidence). The log is diagnostics, not
         # evidence: it never enters the bundle or a verdict. It is written from
         # the end, bounded, because a runaway suite can print without limit and
         # the result is always at the end.

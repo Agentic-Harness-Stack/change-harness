@@ -81,7 +81,7 @@ re-checking the cited evidence at the repair base.
 ## Current-main final revalidation — 16:00Z
 
 - program-status/roadmap/status: stale adopter, commit/metric, cutover, verdict/
-  auto-merge and update instructions; owner decision on Zeren/doc-harness.
+  auto-merge and update instructions; owner decision on LegacyPilot/doc-harness.
 - factory/runtime/merger/pptforge/reviewer-runner: correct target-only wording,
   caller SHA/check name, calibrator field behavior, reviewer schema/live canary.
 - WorkBuddy community links and default-seat/pin claims need owner/policy review.

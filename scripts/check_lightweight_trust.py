@@ -43,7 +43,7 @@ POLICY_SCHEMA = "change-harness/lightweight-policy/v0.1"
 # recomputes it from each commit's policy file rather than trusting this note.
 AUDITED_REUSE_REFS = frozenset(
     {
-        # Consumer pin in use (Zeren #271 and the "first four steps" template).
+        # Consumer pin in use (LegacyPilot #271 and the "first four steps" template).
         "4e1536cb0d0875b5a6c50c3033e0bb836817bd68",
         # The consumer floor (#497) baseline: the commit the `universal` floor
         # consumers extend was introduced, so a consumer pinned here gets the

@@ -1098,7 +1098,7 @@ class BootstrapWithoutDocsChainTests(unittest.TestCase):
 
 
 class SingleModuleProjectTests(unittest.TestCase):
-    """Zeren P0-B: a repo whose whole program is one hello.py is a Python project.
+    """LegacyPilot P0-B: a repo whose whole program is one hello.py is a Python project.
 
     Before this, ``_has_python`` only swept src/, tests/ and packages/, so a
     fresh repository with a single top-level module was detected as "no
@@ -1124,7 +1124,7 @@ class SingleModuleProjectTests(unittest.TestCase):
         commands = {name: phase["command"] for name, phase in profile["phases"].items()}
         for name, command in commands.items():
             self.assertNotIn("REPLACE_WITH_", command, f"{name} is still a placeholder")
-        # The exact broken value Zeren saw in the generated profile.
+        # The exact broken value LegacyPilot saw in the generated profile.
         self.assertNotEqual(commands["static"], "REPLACE_WITH_STATIC_COMMAND")
         self.assertNotEqual(commands["tests"], "REPLACE_WITH_TEST_COMMAND")
         self.assertIn("python", commands["static"])
@@ -1216,7 +1216,7 @@ class MakeTargetMustActuallyRunTests(unittest.TestCase):
 
 
 class BootstrapRootPointerTests(unittest.TestCase):
-    """Zeren P0-A: bootstrap left the consumer with no root/ and no way to get it.
+    """LegacyPilot P0-A: bootstrap left the consumer with no root/ and no way to get it.
 
     The fix points at the shipped scaffold instead of generating trust: the
     root of trust is per deployment (ADR 0007), so only templates are copied.
@@ -1553,7 +1553,7 @@ class GitIgnoredProbeTests(unittest.TestCase):
 class DryRunWithoutRemoteTests(unittest.TestCase):
     """A ``git init`` tree with no remote can still preview its bootstrap.
 
-    Zeren's end-to-end probe hit this first: the very first command a new
+    LegacyPilot's end-to-end probe hit this first: the very first command a new
     adopter runs, ``ch bootstrap --dry-run``, failed with ``cannot infer --repo:
     no git remote``. A dry run writes nothing and calls nothing, so an
     unresolvable repo must degrade to a visible warning. A real run keeps the

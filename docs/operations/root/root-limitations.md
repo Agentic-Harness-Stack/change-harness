@@ -7,7 +7,7 @@ Status: current v0.1 limitation; owner-only recovery.
 - There is no managed root custody and no automatic recovery path.
 - A lost root requires re-onboarding under a new deployment root; do not treat an
   establishment record as authority in v0.1.
-- No establishment or pin-line record is audited in v0.1. The former Zeren
+- No establishment or pin-line record is audited in v0.1. The former LegacyPilot
   records were removed and the audited sets are empty; the rescue code remains
   shipped but is quarantined, not an accepted authority path.
 

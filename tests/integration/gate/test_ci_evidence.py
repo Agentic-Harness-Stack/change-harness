@@ -627,7 +627,7 @@ class DepsDirTests(unittest.TestCase):
 class TestOutputDiagnosticsTests(unittest.TestCase):
     """A FAIL must leave the test output where a person can read it.
 
-    Zeren #271/#292: the raw evidence recorded ``Ran 1131 tests`` with no
+    LegacyPilot #271/#292: the raw evidence recorded ``Ran 1131 tests`` with no
     result line and exit 1, and the captured output was dropped, so neither
     the artifact nor the job log could tell a crash from a lost summary line.
     The tail goes to stderr (the job log) and the full output to --test-log;

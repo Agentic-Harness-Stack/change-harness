@@ -42,7 +42,7 @@ def a_record(**overrides: object) -> dict:
     record = {
         "schema": pin_lines.PIN_LINE_SCHEMA,
         "slug": "agentic-harness-stack__zeren",
-        "deployment": "Agentic-Harness-Stack/Zeren",
+        "deployment": "Agentic-Harness-Stack/LegacyPilot",
         "from": FROM,
         "to": TO,
         "reason": "root-establishment-attested",
@@ -57,7 +57,7 @@ def _errors(record: object) -> list[str]:
     return pin_lines.record_errors(
         record,
         slug="agentic-harness-stack__zeren",
-        deployment="Agentic-Harness-Stack/Zeren",
+        deployment="Agentic-Harness-Stack/LegacyPilot",
         audited_refs=AUDITED_REFS,
         audited_establishment=AUDITED_EST,
     )
@@ -228,7 +228,7 @@ class NoEstablishmentTests(unittest.TestCase):
                 errors = pin_lines.cannot_construct_errors(
                     record, has_establishment_record=False,
                     slug="agentic-harness-stack__zeren",
-                    deployment="Agentic-Harness-Stack/Zeren",
+                    deployment="Agentic-Harness-Stack/LegacyPilot",
                 )
                 self.assertTrue(errors, "a reason admitted with no establishment record")
 
@@ -237,7 +237,7 @@ class NoEstablishmentTests(unittest.TestCase):
         errors = pin_lines.cannot_construct_errors(
             record, has_establishment_record=True,
             slug="agentic-harness-stack__zeren",
-            deployment="Agentic-Harness-Stack/Zeren",
+            deployment="Agentic-Harness-Stack/LegacyPilot",
         )
         self.assertTrue(any("not audited" in e for e in errors), errors)
 
@@ -251,7 +251,7 @@ class ReasonEnumTests(unittest.TestCase):
                 errors = pin_lines.cannot_construct_errors(
                     record, has_establishment_record=True,
                     slug="agentic-harness-stack__zeren",
-                    deployment="Agentic-Harness-Stack/Zeren",
+                    deployment="Agentic-Harness-Stack/LegacyPilot",
                 )
                 self.assertFalse(any("no implementation" in e for e in errors), errors)
 

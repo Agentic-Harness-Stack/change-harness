@@ -37,7 +37,7 @@ revocation into a usable successor root.
 
 ### This is not hypothetical
 
-Zeren is in exactly this state today. `root/trustees.yaml` pins
+LegacyPilot is in exactly this state today. `root/trustees.yaml` pins
 `11:c9:af:83:da:22:29:54:85:05:36:45:89:42:05:04:79:4d:5c:ea:a6:00:ca:a2:d0:1f:a6:d5:b5:2f:ac:8d`;
 `root/trustees.public.pem` matches it; the committed
 `root/lightweight-policy.bundle` verifies against that public key, so all of
@@ -47,7 +47,7 @@ private half does not exist: a full scan of the host found 35 private keys and
 introduced the identity (`149278234`, 2026-11-26) added the public files
 without ever running a ceremony.
 
-Every open Zeren pull request that touches C0 is therefore permanently
+Every open LegacyPilot pull request that touches C0 is therefore permanently
 blocked, and the harness reports it as `C0 change requires root approval`,
 which is true but describes a state the deployment cannot act on.
 
@@ -187,7 +187,7 @@ written, and no later record can retroactively establish that nothing happened
 then.
 
 This is not hypothetical, and the deployed example is worth stating precisely
-because the loose version of it is wrong. Zeren's root is declared, its public
+because the loose version of it is wrong. LegacyPilot's root is declared, its public
 key is present, and its policy carries a real sigstore seal - all three name
 `11:c9:af:83...`, so the root is not a placeholder. What cannot be established
 is whether that key ever *signed an approval*. Its ledger starts at seq 1 on

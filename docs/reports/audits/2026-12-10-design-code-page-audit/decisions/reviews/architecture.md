@@ -38,7 +38,7 @@ Status vocabulary used in the page-impact lists:
 | D4 | **defer** | required — C0/root/ADR status/custody | blocked-decision | Keep C0 per-change root-only; the grant engine is not safe to wire and the root lifecycle is unready. |
 | D5 | **defer** promotion; adopt quarantine | required — custody/ADR status/live authority | blocked-decision | Quarantine the experimental service; no production publisher/merger, custody, tenancy, or HA claim. |
 | D6 | **defer** portfolio | required only for ADR status/C0/root/custody/live authority | review-recommended / blocked-decision | Defer the 29 targets; allow only named-owner first slices. The target set would freeze schemas before the core authority objects settle. |
-| D7 | **adopt** status truth | required — default-seat/live-adoption policy; ADR 0007 amendment if any | blocked-decision | Zeren/doc-harness are active in different classes; WorkBuddy is community-only, not a default seat; status pages must be dated snapshots. |
+| D7 | **adopt** status truth | required — default-seat/live-adoption policy; ADR 0007 amendment if any | blocked-decision | LegacyPilot/doc-harness are active in different classes; WorkBuddy is community-only, not a default seat; status pages must be dated snapshots. |
 | D8 | **adopt** fail-closed guard; **redesign** `--force` preservation | required — C0 policy paths and `--force`/`--out` semantics | blocked-decision | Guard `--out`; refuse unexpressible fields rather than silently preserving an old file as a hidden second input. |
 
 ---
@@ -522,7 +522,7 @@ cross-object churn and permanent surface area that the project cannot retire.
 
 ### Recommendation
 
-Recommendation value: **adopt**. **Adopt** the status-truth correction: Zeren
+Recommendation value: **adopt**. **Adopt** the status-truth correction: LegacyPilot
 and doc-harness are active adopters in different classes, not historical
 references; WorkBuddy is a community example, not a default review seat; status
 pages must be dated snapshots that cite live rulesets. Owner sign-off is
@@ -533,7 +533,7 @@ required for the adoption classification and default-seat policy.
 1. Define "active adopter" precisely: a live ruleset requires
    `change-harness/verdict`, a successful post-update merge exists, and the
    deployment has an owner-supported configuration. Distinguish enforce from
-   shadow: Zeren is active enforce/R0; doc-harness is active shadow/R1, not an
+   shadow: LegacyPilot is active enforce/R0; doc-harness is active shadow/R1, not an
    enforce cutover.
 2. Remove WorkBuddy as a default seat from `root/authority.yaml` and the
    roadmap/status text; fix the `check_trust_policy.py` pin comment and links.
@@ -560,7 +560,7 @@ decisions. Doc-only freshness/date fixes may proceed without owner sign-off.
 | Page | Status | Disposition |
 |---|---|---|
 | `docs/program-status.md` | blocked-decision | Adoption classification and refreshed metrics; cite live rulesets. |
-| `docs/roadmap.md` | blocked-decision | Redesign around the current v0.1 and final-state tracks; remove the stale Zeren/doc-harness cutover. |
+| `docs/roadmap.md` | blocked-decision | Redesign around the current v0.1 and final-state tracks; remove the stale LegacyPilot/doc-harness cutover. |
 | `docs/status.md` | review-recommended | Keep historical; freeze/date and remove update instructions. |
 | `docs/adr/0007-root-is-per-deployment.md` | blocked-decision | Refresh context/seat names; owner decides marker/doctor behavior. |
 | `docs/design/hosts/host-adapters.md` | review-recommended | Correct current/target labels; no new authority claim. |
@@ -568,7 +568,7 @@ decisions. Doc-only freshness/date fixes may proceed without owner sign-off.
 
 ### Strongest reason against adoption
 
-"Adoption" is live external state with no stable definition. Zeren's ruleset
+"Adoption" is live external state with no stable definition. LegacyPilot's ruleset
 changed during the audit and no post-update merge was observed; declaring an
 active adopter without a strict criterion and dated evidence overclaims. Status
 pages that are hand-maintained will go stale immediately. The fix is a

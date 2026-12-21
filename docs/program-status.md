@@ -102,7 +102,7 @@ Percentages are weighted against the target architecture, not the preview.
 | Verification framework | 15% | 78% | cadence/profile/execution/artifact digest, merge-tree prediction, structured hidden-test results; no merge_group scheduler |
 | Provider neutrality | 15% | 50% | ForgePort + GitHub/GitLab adapters; no Gerrit/integration |
 | Secrets/root governance | 15% | 40% | environment secrets done; ADR 0007 root-per-deployment, consumer scaffold, doctor identity checks; live signed registry open |
-| Pilot/adoption | 5% | 25% | Zeren is live enforce/R0 with a required verdict; doc-harness is shadow/R1; WorkBuddy is community-only; neither is L5. |
+| Pilot/adoption | 5% | 25% | LegacyPilot is live enforce/R0 with a required verdict; doc-harness is shadow/R1; WorkBuddy is community-only; neither is L5. |
 | Operations/observability | 5% | 25% | `ch why` / `ch observe` read-only audit; no dashboard/cost |
 | Prior art / standards adoption | 5% | 60% | ADR + in-toto/DSSE/identity/merge-queue/parity, artifact schemas, machine-validated upstream pins |
 
@@ -144,7 +144,7 @@ Closed by evidence this cycle: D-03, D-04, D-09, D-11, D-16, D-17, D-18.
 4. Independent hidden-test oracle outside the head process (D-15).
 5. `merge_group` candidate queue, auto-revert path, signed receipts (D-06).
 6. Layer/packaging/README restructure (D-12); custody outside this account (D-13).
-7. Zeren is live enforce/R0 with a required verdict; doc-harness is shadow/R1; run the remaining doc-harness R1 canary and do not describe either as L5.
+7. LegacyPilot is live enforce/R0 with a required verdict; doc-harness is shadow/R1; run the remaining doc-harness R1 canary and do not describe either as L5.
 
 ## Closed by decision
 

@@ -22,7 +22,7 @@ from change_harness.verification.keyless import (
 )
 
 IDENTITY = (
-    "https://github.com/zeren-org/Zeren/.github/workflows/review.yml@refs/heads/main"
+    "https://github.com/zeren-org/LegacyPilot/.github/workflows/review.yml@refs/heads/main"
 )
 ISSUER = "https://token.actions.githubusercontent.com"
 FIXTURE = TESTS_ROOT / "fixtures" / "keyless"
@@ -121,7 +121,7 @@ def make_attestation(**overrides: object) -> keyless.Attestation:
     values: dict[str, object] = {
         "attestation_id": "att-1",
         "change_id": "42",
-        "repo": "github:zeren-org/Zeren",
+        "repo": "github:zeren-org/LegacyPilot",
         "base_sha": "a" * 40,
         "head_sha": "b" * 40,
         "seat": "reviewer-1",

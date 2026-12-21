@@ -50,7 +50,7 @@ def a_record(digest_hint: str = "") -> dict:
     return {
         "schema": "change-harness/pin-line/v0.1",
         "slug": "agentic-harness-stack__zeren",
-        "deployment": "Agentic-Harness-Stack/Zeren",
+        "deployment": "Agentic-Harness-Stack/LegacyPilot",
         "from": FROM,
         "to": TO,
         "reason": "root-establishment-attested",
@@ -69,7 +69,7 @@ class PinLineGateTests(unittest.TestCase):
     def _put_record(self, record: dict) -> str:
         directory = self.root / "establishments"
         directory.mkdir(parents=True, exist_ok=True)
-        path = directory / "Agentic-Harness-Stack__Zeren.pin.json"
+        path = directory / "Agentic-Harness-Stack__LegacyPilot.pin.json"
         path.write_text(json.dumps(record, indent=2), encoding="utf-8")
         return self.module.pin_lines_mod.sha256_digest(path.read_bytes())
 

@@ -29,7 +29,7 @@ fourth credential - a *record outside the pull request*. `ROOT_NEVER_HELD`
 proves non-use from absence; `ROOT_ESTABLISHMENT_ATTESTED` admits a key that
 signed and is gone, on a record this repository reviewed.)
 
-Zeren is in recovery. The next adopter will be in genesis. Fixing only the
+LegacyPilot is in recovery. The next adopter will be in genesis. Fixing only the
 second publishes a tool that every newcomer hits, in the same way, on their
 first pull request.
 
@@ -46,7 +46,7 @@ So C0 protects one property: **the decision boundary cannot be rewritten by
 the party it constrains.** The root signature is the mechanism; the property
 is the thing that matters.
 
-The property is not broken by Zeren's situation. No agent authorized anything.
+The property is not broken by LegacyPilot's situation. No agent authorized anything.
 The C0 checks fired and failed closed. What broke is operability, and it broke
 because the mechanism's premise — *a root key exists and the operator holds it*
 — was false from the first commit.
@@ -81,7 +81,7 @@ There are two layouts, and the anchor has to work for both. `gates.lock` is
 **not** universal: `load_live_bindings_lightweight` in
 `src/change_harness/verify.py` documents that "the lightweight layout has no
 gates.lock and no standalone revocation list: the signed policy is the single
-trust anchor." Zeren is lightweight, so a `gates.lock`-only rule would classify
+trust anchor." LegacyPilot is lightweight, so a `gates.lock`-only rule would classify
 it as tampering and make its position worse than it is today.
 
 So the anchor is the **signed policy**, whichever file that is, because both
@@ -113,7 +113,7 @@ Verified in real trees at the time of writing:
 
 ```text
 change-harness (full)         gates.lock pins c6:6f:23:29..., == trustees.yaml
-Zeren (lightweight)           no gates.lock; trust anchor is lightweight-policy.json
+LegacyPilot (lightweight)           no gates.lock; trust anchor is lightweight-policy.json
                               whose root_fingerprint is a9:9e:86:3d... (with the new
                               root) or 11:c9:af:83... (on main today)
 ```
@@ -225,7 +225,7 @@ between base and head.
 ```
 
 Step 7a and 7b are checks the harness does not currently perform anywhere,
-which is how Zeren shipped an identity that passed every gate while being
+which is how LegacyPilot shipped an identity that passed every gate while being
 unable to sign anything. They belong here because this is where a root is
 introduced, and they cost nothing to add.
 
@@ -299,7 +299,7 @@ Real trees, same classifier:
 
 ```text
 change-harness @ origin/main   full layout, anchor c6:6f:23:29...  -> RECOVERY
-Zeren @ origin/main            lightweight, anchor 11:c9:af:83...  -> RECOVERY
+LegacyPilot @ origin/main            lightweight, anchor 11:c9:af:83...  -> RECOVERY
 ```
 
 ## What this deliberately does not do

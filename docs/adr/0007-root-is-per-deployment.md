@@ -11,13 +11,13 @@ Accepted. Applies to `root/`, to the CI paths that read it, and to how consuming
 
 ## Context
 
-Change Harness is delivered as an engineering artifact: code, schemas, policies, ceremony scripts, validators, and documentation. Consuming projects such as Zeren and doc-harness adopt it to gate their own repositories.
+Change Harness is delivered as an engineering artifact: code, schemas, policies, ceremony scripts, validators, and documentation. Consuming projects such as LegacyPilot and doc-harness adopt it to gate their own repositories.
 
 The repository also ships a live root. That root is correct for this repository and wrong for every consumer:
 
 | Fact | Where |
 |---|---|
-| Adjudicator App `5871655` and merger App `5875157`, installed on `Agentic-Harness-Stack/change-harness`, `Agentic-Harness-Stack/Zeren`, and `Agentic-Harness-Stack/doc-harness` | `root/apps.yaml:3-4`, `root/apps.yaml:15-17`, `root/apps.yaml:22-23`, `root/apps.yaml:35-37` |
+| Adjudicator App `5871655` and merger App `5875157`, installed on `Agentic-Harness-Stack/change-harness`, `Agentic-Harness-Stack/LegacyPilot`, and `Agentic-Harness-Stack/doc-harness` | `root/apps.yaml:3-4`, `root/apps.yaml:15-17`, `root/apps.yaml:22-23`, `root/apps.yaml:35-37` |
 | One solo trustee `ralf003`, key `root-2026-01`, with a specific fingerprint | `root/trustees.yaml:5`, `root/trustees.yaml:7-9` |
 | Trust anchors signed by that root key | `root/trust-policy.json`, `root/trust-policy.bundle` |
 | Gate pins computed over this repository's own gate scripts and workflows | `root/gates.lock:17`, `root/gates.lock:34-35` |
@@ -37,7 +37,7 @@ The underlying mistake is category confusion. A root key, a trustee list, a gate
 
 ## Implementation status (2026-12-11)
 
-- `root/apps.yaml` names only the reference repository; Zeren/doc-harness
+- `root/apps.yaml` names only the reference repository; LegacyPilot/doc-harness
   installation entries were removed. WorkBuddy is a community example, not a
   default consumer seat.
 - Managed App HSM/KMS custody remains ADR 0044 target, not current.

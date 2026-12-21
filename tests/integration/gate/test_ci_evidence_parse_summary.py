@@ -58,7 +58,7 @@ class ParseTestsSummaryTests(unittest.TestCase):
 
     def test_failed_line_with_skips_is_a_failure_not_an_abort(self) -> None:
         # Python 3.12 lists every non-empty category on the FAILED line, skips
-        # first. Zeren #271: a real failure with 25 skips was filed as
+        # first. LegacyPilot #271: a real failure with 25 skips was filed as
         # `summary_seen: false` - "aborted after Ran 1131 tests" - because the
         # grammar knew only failures= and errors=.
         output = "Ran 104 tests in 0.6s\n\nFAILED (skipped=25, errors=62)\n"

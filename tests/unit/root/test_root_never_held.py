@@ -299,7 +299,7 @@ class ClassificationTests(_NeverHeldCase):
     # -- the incoming seal -------------------------------------------------
 
     def test_the_incoming_seal_must_verify(self) -> None:
-        """Installing a root nobody proved they hold is how Zeren got here."""
+        """Installing a root nobody proved they hold is how LegacyPilot got here."""
 
         base, head, changed = self.copies()
         wrong = lambda path: token_verifier(b"somebody else's policy")  # noqa: E731
@@ -898,7 +898,7 @@ class HistoryWalkTests(_NeverHeldCase):
     # -- a pinned public key is a declaration, not a signature (#623) ------
 
     def test_a_pinned_public_key_under_root_does_not_refuse(self) -> None:
-        """Zeren's shape: a key pinned beside the policy is declaration material.
+        """LegacyPilot's shape: a key pinned beside the policy is declaration material.
 
         The walk's G3 branch refuses any under-root file that is not a
         declaration it recognises, because it cannot prove such a file does not

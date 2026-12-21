@@ -4,13 +4,13 @@
 ``report.json`` was not a success. ``trusted_evidence.py`` writes
 ``--out-report`` only when it rejects, so on success there is no report and
 ``jq`` printed nothing: every accepted change landed in ``0:*`` and was
-refused ("evidence script succeeded but the report is not a success"). Zeren
+refused ("evidence script succeeded but the report is not a success"). LegacyPilot
 #271 measured it at change-harness 7b27f62 (verdict run 47039011450): raw
 evidence PASS, trusted tests 1131/1131, hidden tests 9/9, then this refusal.
 
 The rejection path used to exit 0, so the *next* step signed a file a rejection
 never produces and died with "open ...: no such file or directory" - the real
-reason never reached the PR (#612, Zeren #291). The gate now exits 1 and names
+reason never reached the PR (#612, LegacyPilot #291). The gate now exits 1 and names
 ``report.json``'s errors; a separate always-run step publishes the report that
 the failing run still has on disk. The two rejection cases below encode the new
 contract: a reason on stderr, and no claim of success.

@@ -381,7 +381,7 @@
       "title": "This repository carries no consumer's name",
       "status": "Rejected",
       "implementation": "none",
-      "note": "Rejected as written by ADR 0040; root/apps.yaml and establishments/ name Zeren/doc-harness.",
+      "note": "Rejected as written by ADR 0040; root/apps.yaml and establishments/ name LegacyPilot/doc-harness.",
       "amended_by": [
         "0040"
       ]

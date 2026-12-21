@@ -106,7 +106,7 @@ environment: admission
 - `apps.adjudicator`、`apps.merger`：各自的 `app_id`、`installation_id`
 - `evidence.public_key`、`evidence.digest`、`permit.public_key`、`permit.digest`
 
-任何身份字段的变更都需要 root 重新签名，这是比「不签名 lock + 交叉验证」更强而非更弱的控制，同时信任链少一个中间层。移除 `gate_scripts_digest`、`gate_workflows_digest`、`schemas/*`、`verifier_digest`：这些机制在 change-harness 仓库侧由其自身的 `gates.lock` 保护。当前 Zeren `root/gates.lock` 是完整自托管模板（含 `REPLACE_WITH_*` 占位），在切换点删除并由轻量权威文档取代。
+任何身份字段的变更都需要 root 重新签名，这是比「不签名 lock + 交叉验证」更强而非更弱的控制，同时信任链少一个中间层。移除 `gate_scripts_digest`、`gate_workflows_digest`、`schemas/*`、`verifier_digest`：这些机制在 change-harness 仓库侧由其自身的 `gates.lock` 保护。当前 LegacyPilot `root/gates.lock` 是完整自托管模板（含 `REPLACE_WITH_*` 占位），在切换点删除并由轻量权威文档取代。
 
 ### D5 新增轻量信任校验，替代 check_trust_policy
 
@@ -191,4 +191,4 @@ jobs:
 2. doctor 增加 `--root-dir`，使消费者树本地校验指向正确 root（任务 #31）。
 3. 确定并实现轻量权威文档 schema 与轻量信任校验（任务 #33，对应 D4、D5）。
 4. 实现 `change-harness-enforce.yml` 与 preflight evidence 扩展，补单元测试，走 root 自举合并（D1–D3、D6）。
-5. 受控切换：替换 Zeren 薄 caller 与轻量权威文档、删除旧 review-gate、ruleset required check 切换、建 ledger 分支，docs-only canary 验证 R0 自动合并并确认 ledger CONSUMED/MERGED（任务 #34，对应 D7）。
+5. 受控切换：替换 LegacyPilot 薄 caller 与轻量权威文档、删除旧 review-gate、ruleset required check 切换、建 ledger 分支，docs-only canary 验证 R0 自动合并并确认 ledger CONSUMED/MERGED（任务 #34，对应 D7）。

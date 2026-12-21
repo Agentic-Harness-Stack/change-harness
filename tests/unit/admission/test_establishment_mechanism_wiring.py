@@ -47,7 +47,7 @@ def _namespace(**over: object) -> argparse.Namespace:
         head_tree=None,
         establishment_owner=None,
         cosign="cosign",
-        repository="Zeren/Zeren",
+        repository="LegacyPilot/LegacyPilot",
         establishment_deployment="zeren",
         mechanism_dir=Path("/tmp/action"),
     )
@@ -78,7 +78,7 @@ class MechanismWiringTests(unittest.TestCase):
 
     def test_repository_and_deployment_are_passed_through(self) -> None:
         inputs = _inputs()
-        self.assertEqual(inputs["establishment_repository"], "Zeren/Zeren")
+        self.assertEqual(inputs["establishment_repository"], "LegacyPilot/LegacyPilot")
         self.assertEqual(inputs["establishment_deployment"], "zeren")
 
     def test_a_namespace_without_the_new_options_still_works(self) -> None:

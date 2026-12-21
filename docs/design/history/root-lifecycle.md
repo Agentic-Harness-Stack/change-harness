@@ -16,7 +16,7 @@ Baseline: `8868809` (2026-12-05 07:46 +0800)
 多个阶段，而每个阶段的**同一个操作**含义不同——同样是"提交一份新根"，在未激活
 的部署里是初始化，在已激活的部署里是换根，在私钥泄露的部署里是应急撤销。
 
-**用一套规则去判所有阶段，就会出现"某个阶段没有出口"的情况。** 今天 Zeren
+**用一套规则去判所有阶段，就会出现"某个阶段没有出口"的情况。** 今天 LegacyPilot
 撞上的正是这个：它有 `root/` 文件（不是 genesis），却签不出旧根签名（不是
 recovery），于是两条路都走不通。
 
@@ -151,7 +151,7 @@ root-approval.json
 ② 再改写方 gate/github/merge_pr.mjs:434-447
    R0/R1 记 null，不是省略 —— 空值必须显式
 ③ check_ledger_text 不加必填校验
-   旧事件（ch 50 条 / Zeren 36 条）缺字段 => 读作 null（未记录）
+   旧事件（ch 50 条 / LegacyPilot 36 条）缺字段 => 读作 null（未记录）
    ≠ "未使用"（见区分铁律）
 ④ prev 是整行 sha256（ledger.py:255），加字段不影响链
    LEGACY_MAX_SEQ=6 的钉前缀按行号，也不受影响
@@ -174,7 +174,7 @@ root-approval.json
 
 ### 存量事件回填不了 —— 这一步的边界要说清楚
 
-对现有 86 条事件（change-harness 50 + Zeren 36），**无法回填 `root_key_id`**：
+对现有 86 条事件（change-harness 50 + LegacyPilot 36），**无法回填 `root_key_id`**：
 
 ```
 审批产物 7 天后删除（retention-days: 7）

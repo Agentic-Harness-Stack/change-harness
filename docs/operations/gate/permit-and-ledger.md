@@ -164,7 +164,7 @@ forge merged. Both go on the `MERGED` event: `scripts/check_ledger.py --repo`
 ties every `MERGED` event to its commit through `head_sha`, and a single-parent
 commit can only be tied by naming the style. An event written without them
 passes the file-only chain check and fails the anchored one (the first write of
-Zeren's nine recorded bypasses, seq 17–34, was exactly that). The
+LegacyPilot's nine recorded bypasses, seq 17–34, was exactly that). The
 coverage report then counts that merge as recorded while the permit id keeps it
 distinguishable from a gate decision.
 
