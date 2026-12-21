@@ -2486,11 +2486,13 @@ def code_pr_admission_status(root: Path, repo: str) -> dict[str, Any]:
     r2 = report.get("r2") if isinstance(report, dict) else None
     r1_ok = isinstance(r1, dict) and r1.get("status") == "pass"
     r2_ok = isinstance(r2, dict) and r2.get("status") == "pass"
+    r1_pr = r1.get("pr") if isinstance(r1, dict) else None
+    r2_pr = r2.get("pr") if isinstance(r2, dict) else None
     ready = r1_ok and r2_ok
     if ready and isinstance(r1, dict) and isinstance(r2, dict):
         label = "R1 / R2 全自动合库已实测可用"
         detail = (
-            f"R1 tests PR #{r1.get('pr')} 与 R2 source PR #{r2.get('pr')} 都已通过双席 reviewer "
+            f"R1 tests PR #{r1_pr} 与 R2 source PR #{r2_pr} 都已通过双席 reviewer "
             "签名 attestation、admission gate 与 Merger 自动合并。"
             "个人仓库未启用 GitHub merge queue；规则集已要求 PR 分支在合并前保持最新。"
             + (

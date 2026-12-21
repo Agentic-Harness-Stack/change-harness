@@ -175,8 +175,16 @@ def _positive_int(value: Any) -> int | None:
         return value if value > 0 else None
     if isinstance(value, str):
         text = value.strip()
-        if text.isdigit() and int(text) > 0:
-            return int(text)
+        # str.isdigit() accepts non-decimal numerals (e.g. "²", "③") that
+        # int() rejects with ValueError. isdecimal() filters those out, and a
+        # bounded try/except also contains Python 3.11+'s integer-string
+        # conversion limit, so malformed identity data never crashes parsing.
+        if text.isdecimal():
+            try:
+                parsed = int(text)
+            except ValueError:
+                return None
+            return parsed if parsed > 0 else None
     return None
 
 
@@ -603,17 +611,25 @@ class GitHubCheckRunObserver:
                         f"not the required App {required_app}"
                     )
                     continue
-                if (
-                    required_installation is not None
-                    and record.installation_id is not None
-                    and record.installation_id != required_installation
-                ):
-                    name_reasons.append(
-                        f"check run {name!r} belongs to installation "
-                        f"{record.installation_id}, not the required installation "
-                        f"{required_installation}"
-                    )
-                    continue
+                if required_installation is not None:
+                    if record.installation_id is None:
+                        # A configured installation binding is a floor, not an
+                        # optional hint. Mirroring adjudicator_identity_errors
+                        # (verification/verify.py), a missing installation must
+                        # fail closed with a named reason; only a present and
+                        # matching id may count as observed evidence.
+                        name_reasons.append(
+                            f"check run {name!r} has no App installation identity; "
+                            f"the configured installation {required_installation} is required"
+                        )
+                        continue
+                    if record.installation_id != required_installation:
+                        name_reasons.append(
+                            f"check run {name!r} belongs to installation "
+                            f"{record.installation_id}, not the required installation "
+                            f"{required_installation}"
+                        )
+                        continue
                 if record.head_sha is None:
                     name_reasons.append(
                         f"check run {name!r} is missing its head SHA"

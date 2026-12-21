@@ -209,6 +209,61 @@ class GitHubCheckRunObserverTests(unittest.TestCase):
         self.assertEqual(result.evidence_obs, "mismatch")
         self.assertTrue(any("installation" in reason for reason in result.reasons))
 
+    def test_nondecimal_digit_strings_do_not_crash_identity_parsing(self) -> None:
+        # str.isdigit() is True for superscripts/circled digits, but int()
+        # raises ValueError on them. These must be rejected, not raised.
+        for value in ("²", "③", "Ⅷ"):
+            with self.subTest(value=value):
+                transport = FakeTransport(
+                    response_with(check_run(app_id=value))  # type: ignore[arg-type]
+                )
+                result = self.observe(transport)
+                self.assertEqual(result.status, "mismatch")
+                self.assertEqual(result.evidence_obs, "mismatch")
+
+    def test_oversized_decimal_identity_does_not_crash_observation(self) -> None:
+        # Python 3.11+ caps int(str) at 4300 digits; a malformed App id must be
+        # rejected as a mismatch, not raised out of observe().
+        huge = FakeTransport(
+            response_with(check_run(app_id="9" * 5000))  # type: ignore[arg-type]
+        )
+        result = self.observe(huge)
+        self.assertEqual(result.status, "mismatch")
+        self.assertEqual(result.evidence_obs, "mismatch")
+
+    def test_missing_installation_is_mismatch_when_binding_requires_one(self) -> None:
+        # A configured installation id is a floor: a check run that omits it
+        # must fail closed rather than being accepted as observed evidence.
+        # ADR 0050 decision 1 and verify.adjudicator_identity_errors agree.
+        missing = FakeTransport(
+            response_with(check_run(app_id=15368, installation_id=None))
+        )
+        result = self.observe(
+            missing, expected_app_id=15368, expected_installation_id=42
+        )
+        self.assertEqual(result.status, "mismatch")
+        self.assertEqual(result.evidence_obs, "mismatch")
+        self.assertEqual(result.observed_check_names, ())
+        self.assertTrue(
+            any("installation identity" in reason for reason in result.reasons)
+        )
+
+    def test_missing_adjudicator_installation_is_mismatch_for_gate_check(self) -> None:
+        missing = FakeTransport(
+            response_with(check_run(name=GATE_CHECK, app_id=111, installation_id=None))
+        )
+        result = self.observe(
+            missing,
+            expected=[GATE_CHECK],
+            adjudicator_app_id=111,
+            adjudicator_installation_id=222,
+        )
+        self.assertEqual(result.status, "mismatch")
+        self.assertEqual(result.evidence_obs, "mismatch")
+        self.assertTrue(
+            any("installation identity" in reason for reason in result.reasons)
+        )
+
     def test_adjudicator_app_identity_is_required_for_gate_check(self) -> None:
         wrong_app = FakeTransport(
             response_with(check_run(name=GATE_CHECK, app_id=999))
