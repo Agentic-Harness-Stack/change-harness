@@ -172,6 +172,13 @@ authority and does not make the canonical C0-C/C0-S migration live.
 
 This section is deliberately explicit; it is not the normative target.
 
+- **Minimal profile routing (ADR 0053):** the shipped self-policy sets
+  `c0_profile: minimal`. In that profile the trusted verifier still checks the
+  full evidence/permit subject but does not require a root-approval artifact;
+  `verdict.yml` skips the root-approval upload only for this profile. Human
+  approval outside agent scope and the required `change-harness/verdict` check
+  remain protected-branch/ruleset controls and are not yet live. The threshold
+  profile retains the root/seat approval path and remains optional/non-live.
 - `policies/change-harness.policy.json` currently classifies exactly
   `root/**`, `spec/**`, and `.github/workflows/**` as C0, with
   `default_risk: C0`.

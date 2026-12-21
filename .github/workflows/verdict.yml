@@ -441,6 +441,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          C0_PROFILE=$(python3 -c 'import json; print(json.load(open("policies/change-harness.policy.json")).get("c0_profile", "threshold"))')
+          if [ "$C0_PROFILE" = "minimal" ]; then
+            echo "c0_profile=minimal: human review is enforced on the protected branch; no root-approval upload required"
+            exit 0
+          fi
           python3 - <<'PY'
           import json
           import os
@@ -477,7 +482,7 @@ jobs:
           PY
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         id: root-approval-artifact
-        if: needs.test.outputs.risk == 'C0'
+        if: needs.test.outputs.risk == 'C0' && steps.upload-run.outputs.run-id != ''
         continue-on-error: true
         with:
           name: root-approval
@@ -831,47 +836,53 @@ jobs:
           # the verifier never reads an approval it does not need.
           ROOT_APPROVAL_ARGS=()
           if [ "${RISK:-}" = "C0" ]; then
-            APPROVAL_DIR="${ROOT_APPROVAL_DIR:-$RUNNER_TEMP/root-approval}"
-            # The base tree must be a real checkout so the digests are
-            # recomputed from it, not from the PR tree the approval covers.
-            git worktree add --detach "$RUNNER_TEMP/base-tree" "$BASE" >/dev/null
-            # A rename only reports the new name and keeps the old one in
-            # `previous_filename`; both sides must reach the C0 recomputation or
-            # a C0 file could be moved out of the C0 set without touching it.
-            # NUL-separated so a path with a newline survives intact.
-            : > "$RUNNER_TEMP/c0-paths.txt"
-            jq -r '.files[] | .path, (.previous_filename // empty)' \
-              "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
-              > "$RUNNER_TEMP/c0-paths.txt"
-            while IFS= read -r -d '' CHANGE_PATH; do
-              ROOT_APPROVAL_ARGS+=(--root-approval-paths "$CHANGE_PATH")
-            done < <(tr '\n' '\0' < "$RUNNER_TEMP/c0-paths.txt")
-            # The root public-key digest is pinned at root.public_key_digest under
-            # the `root:` section. Read ONLY that block: `schemas.public-key` is
-            # an unrelated JSON-schema digest that a segment-blind `/^  public-key:/`
-            # match would pick up first, silently feeding the wrong digest to C0
-            # verification and turning every root approval red. Scope to `root:`.
-            ROOT_PUBLIC_KEY_DIGEST=$(awk '
-              /^[^[:space:]]/ { in_root = ($0 ~ /^root:/) }
-              in_root && /^[[:space:]]+public_key_digest:/ {
-                sub(/^[[:space:]]+public_key_digest:[[:space:]]*/, "");
-                gsub(/[[:space:]]+$/, "");
-                print; exit
-              }
-            ' root/gates.lock)
-            if [ -z "$ROOT_PUBLIC_KEY_DIGEST" ]; then
-              echo "root/gates.lock has no root.public_key_digest; refusing to verify a C0 root approval" >&2
-              exit 1
+            C0_PROFILE=$(python3 -c 'import json; print(json.load(open("policies/change-harness.policy.json")).get("c0_profile", "threshold"))')
+            if [ "$C0_PROFILE" = "minimal" ]; then
+              echo "c0_profile=minimal: protected-branch human review is the C0 approval path; trusted verdict verifies evidence/permit only"
+              ROOT_APPROVAL_ARGS+=(--root-approval-policy policies/change-harness.policy.json)
+            else
+              APPROVAL_DIR="${ROOT_APPROVAL_DIR:-$RUNNER_TEMP/root-approval}"
+              # The base tree must be a real checkout so the digests are
+              # recomputed from it, not from the PR tree the approval covers.
+              git worktree add --detach "$RUNNER_TEMP/base-tree" "$BASE" >/dev/null
+              # A rename only reports the new name and keeps the old one in
+              # `previous_filename`; both sides must reach the C0 recomputation or
+              # a C0 file could be moved out of the C0 set without touching it.
+              # NUL-separated so a path with a newline survives intact.
+              : > "$RUNNER_TEMP/c0-paths.txt"
+              jq -r '.files[] | .path, (.previous_filename // empty)' \
+                "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
+                > "$RUNNER_TEMP/c0-paths.txt"
+              while IFS= read -r -d '' CHANGE_PATH; do
+                ROOT_APPROVAL_ARGS+=(--root-approval-paths "$CHANGE_PATH")
+              done < <(tr '\n' '\0' < "$RUNNER_TEMP/c0-paths.txt")
+              # The root public-key digest is pinned at root.public_key_digest under
+              # the `root:` section. Read ONLY that block: `schemas.public-key` is
+              # an unrelated JSON-schema digest that a segment-blind `/^  public-key:/`
+              # match would pick up first, silently feeding the wrong digest to C0
+              # verification and turning every root approval red. Scope to `root:`.
+              ROOT_PUBLIC_KEY_DIGEST=$(awk '
+                /^[^[:space:]]/ { in_root = ($0 ~ /^root:/) }
+                in_root && /^[[:space:]]+public_key_digest:/ {
+                  sub(/^[[:space:]]+public_key_digest:[[:space:]]*/, "");
+                  gsub(/[[:space:]]+$/, "");
+                  print; exit
+                }
+              ' root/gates.lock)
+              if [ -z "$ROOT_PUBLIC_KEY_DIGEST" ]; then
+                echo "root/gates.lock has no root.public_key_digest; refusing to verify a C0 root approval" >&2
+                exit 1
+              fi
+              ROOT_APPROVAL_ARGS+=(
+                --root-approval "$APPROVAL_DIR/root-approval.json"
+                --root-approval-bundle "$APPROVAL_DIR/root-approval.json.bundle"
+                --base-tree "$RUNNER_TEMP/base-tree"
+                --root-key-id "$ROOT_KEY_ID"
+                --root-public-key root/trustees.public.pem
+                --root-public-key-digest "$ROOT_PUBLIC_KEY_DIGEST"
+                --root-approval-pr "$PR"
+              )
             fi
-            ROOT_APPROVAL_ARGS+=(
-              --root-approval "$APPROVAL_DIR/root-approval.json"
-              --root-approval-bundle "$APPROVAL_DIR/root-approval.json.bundle"
-              --base-tree "$RUNNER_TEMP/base-tree"
-              --root-key-id "$ROOT_KEY_ID"
-              --root-public-key root/trustees.public.pem
-              --root-public-key-digest "$ROOT_PUBLIC_KEY_DIGEST"
-              --root-approval-pr "$PR"
-            )
           fi
           if [ -f "$RUNNER_TEMP/report.json" ]; then
             exit 0

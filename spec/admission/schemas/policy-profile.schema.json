@@ -52,6 +52,7 @@
         {"$ref": "#/$defs/pathList"}
       ]
     },
+    "c0_profile": {"enum": ["minimal", "threshold"]},
     "c0_approval": {
       "type": "object",
       "additionalProperties": false,
