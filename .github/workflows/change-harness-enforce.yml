@@ -1090,16 +1090,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RISK: ${{ needs.test.outputs.risk }}
           RISK_POLICY: ${{ inputs.risk_policy }}
+          ADJUDICATOR_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
+          ADJUDICATOR_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
         run: |
           set -euo pipefail
           POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/universal.policy.json)}"
           REPORT_ARGS=()
+          IDENTITY_ARGS=()
           # Declared for every risk: an empty array expands to nothing, so an
           # R0/C0 run passes no admission flag at all. Declaring it only in the
           # R1+ arm left the trusted_evidence call referencing an unset array
           # (`set -u` aborts), and a pre-declared empty string passed
           # `--admission-inputs ""`, which is a path, not "absent".
           ADMISSION_ARGS=()
+          if [ -n "${ADJUDICATOR_APP_ID:-}" ]; then
+            IDENTITY_ARGS+=(--app-id "$ADJUDICATOR_APP_ID")
+          fi
+          if [ -n "${ADJUDICATOR_INSTALLATION_ID:-}" ]; then
+            IDENTITY_ARGS+=(--installation-id "$ADJUDICATOR_INSTALLATION_ID")
+          fi
           # The harness checkout this workflow already made. The identical
           # scripts run here, so the verdict and the evidence agree byte for
           # byte instead of being rebuilt from a second source.
@@ -1165,6 +1174,7 @@ jobs:
             "${ADMISSION_ARGS[@]}" \
             --out-evidence "$RUNNER_TEMP/evidence.json" \
             --out-report "$RUNNER_TEMP/report.json" \
+            "${IDENTITY_ARGS[@]}" \
             "${REPORT_ARGS[@]}"
           evidence_status=$?
           set -e
