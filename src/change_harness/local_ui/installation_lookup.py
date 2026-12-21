@@ -20,6 +20,8 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from ..hosts.github_identity import InstallationAccess
+
 API_BASE = "https://api.github.com"
 _HTTP = Callable[[str, str, Mapping[str, str], bytes | None], tuple[int, Any]]
 
@@ -120,6 +122,104 @@ def _api_headers(auth: str) -> dict[str, str]:
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "change-harness-local-console",
     }
+
+
+def inspect_installation(
+    app_id: str,
+    private_key_pem: str,
+    installation_id: str,
+    *,
+    http: _HTTP | None = None,
+    jwt: str | None = None,
+    now: float | None = None,
+) -> InstallationAccess:
+    """Read installation permissions and repository access as the App.
+
+    The caller already holds the App private key; this helper only performs
+    read-only GitHub API calls and returns non-secret installation metadata.
+    """
+
+    if not isinstance(app_id, str) or not app_id.isdigit():
+        raise InstallationLookupError(
+            "ui.identity.invalid_app_id", "App ID must be numeric"
+        )
+    if not isinstance(installation_id, str) or not installation_id.isdigit():
+        raise InstallationLookupError(
+            "ui.identity.invalid_installation", "installation ID must be numeric"
+        )
+    request = http or _urllib_http
+    token = jwt or _app_jwt(app_id, private_key_pem, now=now)
+    status, installation = request(
+        "GET",
+        f"{API_BASE}/app/installations/{installation_id}",
+        _api_headers(token),
+        None,
+    )
+    if status != 200 or not isinstance(installation, Mapping):
+        raise InstallationLookupError(
+            "ui.identity.inspect_failed",
+            "GitHub did not return installation details",
+        )
+    if str(installation.get("app_id")) != str(app_id):
+        raise InstallationLookupError(
+            "ui.identity.inspect_failed",
+            "installation belongs to another App",
+        )
+    permissions = installation.get("permissions")
+    if not isinstance(permissions, Mapping):
+        raise InstallationLookupError(
+            "ui.identity.inspect_failed",
+            "GitHub installation has no permissions map",
+        )
+    repository_selection = installation.get("repository_selection")
+    if repository_selection is not None and not isinstance(repository_selection, str):
+        repository_selection = None
+    repositories: list[str] = []
+    expires_at: str | None = None
+    status, token_payload = request(
+        "POST",
+        f"{API_BASE}/app/installations/{installation_id}/access_tokens",
+        _api_headers(token),
+        b"{}",
+    )
+    if status not in {200, 201} or not isinstance(token_payload, Mapping):
+        raise InstallationLookupError(
+            "ui.identity.inspect_failed",
+            "GitHub did not issue an installation token for inspection",
+        )
+    installation_token = token_payload.get("token")
+    if not isinstance(installation_token, str) or not installation_token:
+        raise InstallationLookupError(
+            "ui.identity.inspect_failed",
+            "GitHub returned an empty installation token",
+        )
+    expires_value = token_payload.get("expires_at")
+    if isinstance(expires_value, str):
+        expires_at = expires_value
+    status, repo_payload = request(
+        "GET",
+        f"{API_BASE}/installation/repositories?per_page=100",
+        _api_headers(installation_token),
+        None,
+    )
+    if status == 200 and isinstance(repo_payload, Mapping):
+        for item in repo_payload.get("repositories") or []:
+            if isinstance(item, Mapping):
+                name = item.get("full_name")
+                if isinstance(name, str) and name:
+                    repositories.append(name)
+    try:
+        return InstallationAccess(
+            permissions=permissions,
+            repository_selection=repository_selection,
+            repositories=tuple(repositories),
+            expires_at=expires_at,
+        )
+    except ValueError as exc:
+        raise InstallationLookupError(
+            "ui.identity.inspect_failed",
+            "GitHub returned permissions that could not be parsed",
+        ) from exc
 
 
 def find_installation(

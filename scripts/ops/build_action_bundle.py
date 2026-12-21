@@ -382,12 +382,13 @@ def _collect_candidates(source: Path) -> dict[str, Path]:
             raise BundleError(f"source path is a symlink: {WORKFLOW_DIR.as_posix()}")
         if not workflows.is_dir():
             raise BundleError(f"source path is not a directory: {WORKFLOW_DIR.as_posix()}")
-        for path in sorted(workflows.glob(WORKFLOW_GLOB)):
-            relative = path.relative_to(source).as_posix()
-            if path.is_symlink():
-                raise BundleError(f"source tree contains a symlink: {relative}")
-            if path.is_file() and not _excluded_file(path.name, relative):
-                candidates[relative] = path
+        for pattern in (WORKFLOW_GLOB, "base-ref.yml"):
+            for path in sorted(workflows.glob(pattern)):
+                relative = path.relative_to(source).as_posix()
+                if path.is_symlink():
+                    raise BundleError(f"source tree contains a symlink: {relative}")
+                if path.is_file() and not _excluded_file(path.name, relative):
+                    candidates[relative] = path
 
     for relative_dir in RECURSIVE_DIRS:
         for path, relative in _walk_tree(source, relative_dir):
@@ -499,6 +500,33 @@ def _install_bundle(staged: Path, output: Path) -> None:
     shutil.rmtree(backup, ignore_errors=True)
 
 
+AUDITED_SOURCE_REFS = (
+    "4e1536cb0d0875b5a6c50c3033e0bb836817bd68",
+    "3462ecf7c885e8f30d70aded6c70d455ac2ad2e2",
+    "260fe9effa16346061df520c8f0eff14bcfc5a04",
+)
+
+
+def _audited_reuse_refs(source: Path, source_commit: str) -> list[str]:
+    """Audited source commits that are ancestors of the packaged source."""
+
+    audited: list[str] = []
+    for ref in AUDITED_SOURCE_REFS:
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(source), "merge-base", "--is-ancestor", ref, source_commit],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode == 0:
+            audited.append(ref)
+    return audited
+
+
 def stage_bundle(
     source: Path,
     output: Path,
@@ -546,6 +574,7 @@ def stage_bundle(
             "schema": MANIFEST_SCHEMA,
             "source_commit": commit,
             "source_dirty": source_dirty,
+            "audited_reuse_refs": _audited_reuse_refs(source, commit),
             "file_count": len(files),
             "files": files,
         }
@@ -553,6 +582,7 @@ def stage_bundle(
             "schema": payload["schema"],
             "source_commit": payload["source_commit"],
             "source_dirty": payload["source_dirty"],
+            "audited_reuse_refs": payload["audited_reuse_refs"],
             "generated_at": generated,
             "file_count": payload["file_count"],
             "files": payload["files"],

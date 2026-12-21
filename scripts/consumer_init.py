@@ -1573,12 +1573,14 @@ def render_verdict_workflow(
         f"      source_paths: {_yaml_scalar(source_paths)}",
         f"      python_extras: {_yaml_scalar(python_extras)}",
         f"      external_tests: {_yaml_scalar(external_tests)}",
+        "      test_mode: profile",
         *(
             [f"      risk_policy: {_yaml_scalar(args.risk_policy)}"]
             if args.risk_policy
             else []
         ),
         *_mechanism_secret_lines(args),
+        "    secrets: inherit",
         *_quorum_caller_comment(),
         "",
         "  root-approval-upload:",
@@ -1590,6 +1592,7 @@ def render_verdict_workflow(
         "      root_approval_b64: ${{ inputs.root_approval_b64 }}",
         "      root_approval_bundle_b64: ${{ inputs.root_approval_bundle_b64 }}",
         *_mechanism_secret_lines(args),
+        "    secrets: inherit",
     ]
     return "\n".join(lines) + "\n"
 

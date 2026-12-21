@@ -38,7 +38,9 @@ fixture 仓库与临时 workspace registry，只用于观察布局与真实文�
 - 以上属于实现缺陷，验收时应作为阻断项修复；本文只描述正确设计。
 
 **非目标**：不设计 metrics 仪表盘、常驻三栏、远程 GitHub 状态、App/secret/root
-的执行按钮，也不设计移动端专属导航。控制台不读 GitHub token、不联网、不执行合并。
+的直接值输入或编辑，也不设计移动端专属导航。控制台只在后端执行只读保护观察
+（`POST .../actions/protection/refresh`）并把结果写入本地快照；不向浏览器返回 token，
+不执行 App 创建、规则集写入、合并等敏感动作。
 
 ---
 
@@ -283,6 +285,10 @@ checks；CI 验证只读取 `GET /api/v1/repos/{id}/ci-guidance`，不写仓库�
 
 1. Page head：`接入` / `接入这个仓库` / `一次只展开当前阶段；敏感操作只在终端执行。`
 2. Repo head + 状态徽章 + classification 徽章。
+2b. `接入进度` 面板（`[data-testid="setup-progress"]`）：标题、`done / total` 进度条、
+   分项计数（已完成 / 已配置，待保护检查 / 还需要你操作 / 受阻 / 待开始），以及
+   唯一“下一步”摘要。面板由 `setup.progress` 驱动，必须放在 stepper 之前；
+   `已配置，待确认` 不能被描述为已验证或已受保护。
 3. 安全边界 notice（info）：明确 UI 可写/不可写。
 4. `已有配置`（可选）：复用 / 需修复 / 需人工。
 5. `保护分支`（准备阶段可写时）：唯一“保护分支（base branch）”输入；预填配置/检测/default；可选候选区只显示同一个值。
@@ -311,8 +317,9 @@ Setup 的非身份阶段主行动是**当前 phase 的当前 task 动作**，同
 | 当前任务 | 动作 | 类型 |
 |---|---|---|
 | 写入本地脚手架 / 确认验证命令 | 预览并写入 | UI 写（scaffold） |
-| environment / root / rules / canary | 打开文档 或 复制命令 | handoff |
-| 保护快照 | 复制检查命令（`ch protection refresh`） | handoff（secondary recheck） |
+| 已配置、等待保护检查确认（apps / environment / root / snapshot） | 运行保护检查 | UI 观察（`POST .../actions/protection/refresh`） |
+| reviewer 测试 | 复制 reviewer 验证命令 + “我已执行，重新检查” | handoff |
+| rules / canary 等尚未一键化的步骤 | 打开文档 或 复制命令 | handoff |
 | 已完成任务 | `已完成` 徽章（无按钮） | 只读 |
 
 其余 task 动作降级为 `btn-ghost`；同一 phase 不得出现两个 primary。实现中若
@@ -489,6 +496,9 @@ GitHub 路径限制与事实：
 | `identity` | object | `setup-identity/v0.1`：`host`, `host_capabilities`, `apps[]`, `apps_status`, `environment`, `reviewers`, `order`, `refresh_command`, `protected:false`；由 setup 数据驱动向导，JS 不解析文件 |
 | `identity.apps[]` | array[2] | `role`, `status`, `local_status`, `provisioner_status`, `slug`, `app_id`, `installation_id`, `permissions`, `host_permissions`, `next_action`, `blockers`, `guidance`, `secret_refs`, `secret_handoff`；无 secret 值 |
 | `identity.environment` | object | `id/name=admission`, `status`, `deployment_branch=main`, `admin_bypass=must_be_disabled`, `secret_names[10]`, `checklist[]`, `next_action`, `sync`（不透明 `change-harness/environment-sync-status/v0.1`：本地映射/缺失/最近审计状态；无 secret 值，且始终 `verified/protected=false`） |
+| `progress` | object | `{counts:{total,done,pending_verification,needs_operator,blocked,todo,doing},configured,remaining,label,summary,current_phase,next_step}`；`next_step` 取最早未完成 phase 内的优先任务（blocked → doing → needs_operator → pending_verification → todo） |
+| `phases[].task_progress` | object | 每个 phase 的 `total/done/pending_verification/needs_operator/blocked/todo/doing` 计数；stepper 用其显示 `done/total 已完成` |
+| `POST .../actions/protection/refresh` | object | 同源 Origin + JSON object body；后端只读观察本机与 GitHub 状态并写本地保护快照，返回 `{schema:"change-harness/ui-protection-refresh/v0.1",ok,protection,snapshot,generated_at}`；不返回 token/secret，不修改仓库、App 或规则集 |
 | `identity.reviewers` | object | `assurance`, `reviewer_count`, `required_seats`（triple 3 / dual 2）, `dual_supported:true`, `single_supported:false`, `c0_blocked`, `c0_requires_triple:true`, `limitation`, `seats[]`（public_key_state、valid、状态/测试反馈）, `next_action` |
 | `protection` | object | `protection/v0.1` |
 | `refresh_command` | string | `ch protection refresh` |
@@ -509,7 +519,7 @@ L12）；端点缺失或字段不全时显示“CI 验证指引暂不可用”�
 不阻断主流程，也不新增受保护分支输入。
 
 Task 形状：`{id,title,why,status,action:{kind,label,command?,docs?,action?},detail}`；
-`kind` ∈ `none/docs/terminal/local`。
+`kind` ∈ `none/docs/terminal/local/refresh`；`pending_verification` 任务携带 `refresh` 动作，前端显示“运行保护检查”/“重新检查”而非终端命令。
 
 `GET /repos/{id}/r3` → R3 预检；`GET /repos/{id}/adoption` → 采纳计划。二者都是可选
 端点，失败时降级为卡片内 notice，不阻断 Setup 主体。

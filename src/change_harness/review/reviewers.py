@@ -1390,7 +1390,7 @@ RUNNER_PROVIDERS = ("http-json", "workbuddy", "workbuddy-code-cli", "kilo-cloud"
 RUNNER_SIGNING_BACKENDS = ("auto", "node", "cosign")
 WORKBUDDY_CODE_CLI_PACKAGE = "@tencent-ai/codebuddy-code"
 WORKBUDDY_CODE_CLI_VERSION = "2.191.3"
-WORKBUDDY_CODE_ALLOWED_TOOLS = "Read,Grep,Glob"
+WORKBUDDY_CODE_ALLOWED_TOOLS = "Read,Grep,Glob,StructuredOutput"
 WORKBUDDY_CODE_DISALLOWED_TOOLS = (
     "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Agent"
 )
@@ -1749,6 +1749,28 @@ def _runner_strict_json(
         )
     except ValueError as exc:
         raise error(f"{name} is not strict JSON: {exc}") from exc
+
+
+def _runner_unwrap_json_fence(text: str) -> str:
+    """Remove one surrounding Markdown code fence around a JSON reply.
+
+    Providers occasionally wrap a valid JSON object in a single ```json fence.
+    This unwraps only an exact outer fence; any prose or extra content still
+    fails the strict JSON parser.
+    """
+
+    stripped = text.strip()
+    if not stripped.startswith("```") or not stripped.endswith("```"):
+        return stripped
+    lines = stripped.splitlines()
+    if len(lines) < 3:
+        return stripped
+    if not lines[-1].strip() == "```":
+        return stripped
+    opening = lines[0].strip()
+    if opening not in {"```", "```json", "```JSON"}:
+        return stripped
+    return "\n".join(lines[1:-1]).strip()
 
 
 def _runner_secret_values(env: Mapping[str, str]) -> list[str]:
@@ -2984,14 +3006,30 @@ class WorkBuddyCodeCliReviewerProvider:
                 f"WorkBuddy Code CLI failed (exit {completed.returncode}){suffix}",
                 retryable=False,
             )
-        wrapper = _runner_strict_json(
+        document = _runner_strict_json(
             completed.stdout or "",
             name="WorkBuddy Code CLI response",
             error=RunnerOutputError,
         )
-        if not isinstance(wrapper, dict):
+        if isinstance(document, list):
+            final = [
+                item
+                for item in document
+                if isinstance(item, Mapping) and item.get("type") == "result"
+            ]
+            if not final:
+                raise RunnerOutputError(
+                    "WorkBuddy Code CLI response has no final result event"
+                )
+            result = final[-1]
+            if not isinstance(result, Mapping):
+                raise RunnerOutputError(
+                    "WorkBuddy Code CLI final result must be a JSON object"
+                )
+            return self._extract_result(result)
+        if not isinstance(document, dict):
             raise RunnerOutputError("WorkBuddy Code CLI response must be a JSON object")
-        return self._extract_result(wrapper)
+        return self._extract_result(document)
 
 
 class KiloCloudReviewerProvider:
@@ -3081,7 +3119,9 @@ class KiloCloudReviewerProvider:
         if not isinstance(content, str) or not content.strip():
             raise RunnerOutputError("Kilo Cloud response message is empty")
         document = _runner_strict_json(
-            content.strip(), name="Kilo Cloud reviewer message", error=RunnerOutputError
+            _runner_unwrap_json_fence(content),
+            name="Kilo Cloud reviewer message",
+            error=RunnerOutputError,
         )
         if not isinstance(document, dict):
             raise RunnerOutputError("Kilo Cloud reviewer message must be a JSON object")
@@ -3165,7 +3205,7 @@ class KiloCloudReviewerProvider:
                             "Kilo Cloud completed result has no assistant text"
                         )
                     document = _runner_strict_json(
-                        assistant["text"].strip(),
+                        _runner_unwrap_json_fence(assistant["text"]),
                         name="Kilo Cloud reviewer message",
                         error=RunnerOutputError,
                     )

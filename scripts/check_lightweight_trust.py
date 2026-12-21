@@ -200,6 +200,31 @@ def _git_search_roots() -> list[Path]:
     return roots
 
 
+def _package_audited_reuse_refs() -> set[str]:
+    """Audited source refs recorded by the public distribution package builder.
+
+    Distribution repositories carry a fresh history that does not contain the
+    private source ancestry. The package manifest records which compiled-in
+    audited source commits are ancestors of the packaged source commit; the
+    manifest and this checker travel together in the pinned package commit.
+    """
+
+    manifest_path = Path(__file__).resolve().parents[1] / "distribution-manifest.json"
+    try:
+        document = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(document, dict):
+        return set()
+    refs = document.get("audited_reuse_refs")
+    if not isinstance(refs, list):
+        return set()
+    return {
+        item for item in refs
+        if isinstance(item, str) and item in AUDITED_REUSE_REFS
+    }
+
+
 def _is_ancestor(
     ancestor: str,
     descendant: str,
@@ -533,17 +558,23 @@ def evaluate_policy(
         )
     else:
         ancestry = _git_ancestry(str(declared_ref), workflow_sha, repo_dir=repo_dir)
-        checks["reuse-sha"] = ancestry == ANCESTRY_YES
-        if ancestry == ANCESTRY_NO:
-            reuse_errors.append(
-                f"reuse.ref {declared_ref} is not an ancestor of workflow sha {workflow_sha}"
-            )
-        elif ancestry == ANCESTRY_UNKNOWN:
-            reuse_errors.append(
-                f"cannot prove ancestry: git could not answer whether {declared_ref} "
-                f"is an ancestor of workflow sha {workflow_sha} "
-                "(run against a full clone, e.g. pass --git-dir)"
-            )
+        package_ancestry = (
+            declared_ref in _package_audited_reuse_refs()
+            if isinstance(declared_ref, str)
+            else False
+        )
+        checks["reuse-sha"] = ancestry == ANCESTRY_YES or package_ancestry
+        if not checks["reuse-sha"]:
+            if ancestry == ANCESTRY_NO:
+                reuse_errors.append(
+                    f"reuse.ref {declared_ref} is not an ancestor of workflow sha {workflow_sha}"
+                )
+            else:
+                reuse_errors.append(
+                    f"cannot prove ancestry: git could not answer whether {declared_ref} "
+                    f"is an ancestor of workflow sha {workflow_sha} "
+                    "(run against a full clone, e.g. pass --git-dir)"
+                )
 
     apps = document.get("apps", {})
     checks["adjudicator-app"] = (

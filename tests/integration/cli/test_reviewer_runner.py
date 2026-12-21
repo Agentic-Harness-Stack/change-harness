@@ -819,7 +819,7 @@ print(json.dumps({
             reviewers.WORKBUDDY_CODE_ALLOWED_TOOLS,
         )
         allowed = argv[argv.index("--allowedTools") + 1].split(",")
-        self.assertEqual(allowed, ["Read", "Grep", "Glob"])
+        self.assertEqual(allowed, ["Read", "Grep", "Glob", "StructuredOutput"])
         for forbidden in ("Bash", "Edit", "Write", "WebFetch", "WebSearch"):
             self.assertNotIn(forbidden, allowed)
         disallowed = argv[argv.index("--disallowedTools") + 1].split(",")

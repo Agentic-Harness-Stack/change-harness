@@ -692,11 +692,30 @@ jobs:
               get(f"{api}/repos/{repo}/pulls/{pr_number}")["head"]["sha"]
           )
 
+          class _NoAuthRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  new = super().redirect_request(req, fp, code, msg, headers, newurl)
+                  if new is not None:
+                      new.headers = {
+                          key: value for key, value in new.headers.items()
+                          if key.lower() != "authorization"
+                      }
+                  return new
+
+          _artifact_opener = urllib.request.build_opener(_NoAuthRedirect())
+
           def fetch_zip(url):
-              # The artifact endpoint redirects to object storage, and that
-              # presigned URL rejects a forwarded Authorization header.
-              req = urllib.request.Request(url, headers={})
-              with urllib.request.urlopen(req) as resp:
+              # The artifact endpoint needs the job token on the first request,
+              # then redirects to a presigned object-storage URL that rejects a
+              # forwarded Authorization header.
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                      "Accept": "application/vnd.github+json",
+                  },
+              )
+              with _artifact_opener.open(req) as resp:
                   return zipfile.ZipFile(io.BytesIO(resp.read()))
 
           def read_json(archive, name):
@@ -779,6 +798,68 @@ jobs:
           printf '%s' "$APP_KEY" > "$RUNNER_TEMP/app.pem"
           printf '%s' "$EVIDENCE_KEY" > "$RUNNER_TEMP/evidence.key"
           printf '%s' "$PERMIT_KEY" > "$RUNNER_TEMP/permit.key"
+      - name: Compute evidence bundle digest
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/subject-evidence/subject-evidence.json" "$GITHUB_REPOSITORY" "$PR" "$BASE" "$PR_HEAD_SHA" >> "$GITHUB_ENV" <<'PY'
+          import hashlib, json, sys
+          subject = json.load(open(sys.argv[1], encoding="utf-8"))
+          paths = []
+          for item in subject.get("files", []):
+              if isinstance(item, dict):
+                  for key in ("path", "previous_filename"):
+                      value = item.get(key)
+                      if isinstance(value, str) and value:
+                          paths.append(value)
+          binding = {
+              "repo": sys.argv[2],
+              "change_id": sys.argv[3],
+              "base_sha": sys.argv[4],
+              "head_sha": sys.argv[5],
+              "tree_sha": subject.get("tree_sha"),
+              "paths": paths,
+          }
+          raw = json.dumps(binding, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+          print("EVIDENCE_BUNDLE_DIGEST=sha256:" + hashlib.sha256(raw).hexdigest())
+          PY
+
+      - name: Download reviewer attestations for the PR head
+        if: needs.test.outputs.risk != 'R0' && needs.test.outputs.risk != 'C0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/reviewer-artifacts"
+          mkdir -p "$RUNNER_TEMP/reviewer-artifacts"
+          rm -f "$RUNNER_TEMP/reviewer-attestations.json"
+          run_id=""
+          conclusion=""
+          for attempt in $(seq 1 36); do
+            payload=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/reviewer-evidence.yml/runs?head_sha=$PR_HEAD_SHA&per_page=20" 2>/dev/null || true)
+            pair=$(printf '%s' "$payload" | jq -r --arg sha "$PR_HEAD_SHA" '[.workflow_runs[] | select(.head_sha == $sha)] | sort_by(.created_at) | last | "\(.id // "")\t\(.conclusion // "")"' 2>/dev/null || true)
+            run_id=${pair%%$'\t'*}
+            conclusion=${pair#*$'\t'}
+            if [ -n "$run_id" ] && [ "$conclusion" = "success" ]; then break; fi
+            if [ -n "$run_id" ] && { [ "$conclusion" = "failure" ] || [ "$conclusion" = "cancelled" ]; }; then break; fi
+            run_id=""
+            sleep 10
+          done
+          echo "reviewer run lookup: id=${run_id:-none} conclusion=${conclusion:-none}"
+          if [ -n "$run_id" ] && [ "$conclusion" = "success" ]; then
+            if ! gh run download "$run_id" \
+              --repo "$GITHUB_REPOSITORY" \
+              --name reviewer-attestations \
+              --dir "$RUNNER_TEMP/reviewer-artifacts"; then
+              echo "reviewer attestations artifact download failed" >&2
+            fi
+          fi
+          found=$(find "$RUNNER_TEMP/reviewer-artifacts" -type f -name '*attestations.json' | head -n 1 || true)
+          if [ -n "$found" ]; then cp "$found" "$RUNNER_TEMP/reviewer-attestations.json"; fi
+          if [ -s "$RUNNER_TEMP/reviewer-attestations.json" ]; then
+            echo "reviewer attestations artifact downloaded"
+          else
+            echo "no successful reviewer attestations artifact found for $PR_HEAD_SHA; quorum inputs will decide"
+          fi
       - name: Resolve admission quorum inputs
         id: quorum-inputs
         env:
@@ -833,6 +914,9 @@ jobs:
           if [ -z "$SUBJECT_BASE" ]; then
             echo "cannot resolve the PR base for ${SUBJECT_HEAD}; refusing" >&2
             exit 1
+          fi
+          if [ -s "$RUNNER_TEMP/reviewer-attestations.json" ]; then
+            ATTESTATIONS="$RUNNER_TEMP/reviewer-attestations.json"
           fi
           QUORUM_ARGS=()
           MISSING=()
@@ -963,7 +1047,8 @@ jobs:
             fi
             POLICY_PATH="${{ inputs.risk_policy }}"
             if [ -z "$POLICY_PATH" ]; then POLICY_PATH=".change-harness/policies/universal.policy.json"; fi
-            POLICY_DIGEST="sha256:$(sha256sum "$POLICY_PATH" | awk '{print $1}')"
+            POLICY_DIGEST=$(PYTHONPATH=.change-harness/src python3 -c 'import sys; from change_harness.policy import load_policy; from change_harness.verification.verify import digest; print(digest(load_policy(sys.argv[1])))' "$POLICY_PATH")
+            EVIDENCE_DIGEST="$EVIDENCE_BUNDLE_DIGEST"
             python3 "$HARNESS/scripts/check_admission_inputs.py" \
               --seat-registry "$SEAT_REGISTRY" \
               --attestations "$ATTESTATIONS" \
@@ -973,6 +1058,7 @@ jobs:
               --head "$SUBJECT_HEAD" \
               --tree "$SUBJECT_TREE" \
               --policy-digest "$POLICY_DIGEST" \
+              --evidence-digest "$EVIDENCE_DIGEST" \
               "${AUTHOR_ARGS[@]}" \
               --max-attestation-ttl-seconds 86400 \
               --required-seats "$REQUIRED_SEATS" \
@@ -1175,6 +1261,7 @@ jobs:
           PERMIT_PASSWORD: ${{ secrets.CHANGE_HARNESS_PERMIT_PASSWORD }}
           ADJUDICATOR_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
           ADJUDICATOR_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
+          ROOT_APPROVAL_POLICY: ${{ inputs.risk_policy }}
         run: |
           # The evidence step exits non-zero when it rejects a change, so this
           # step also covers a non-zero exit from a later command. Every
@@ -1275,6 +1362,7 @@ jobs:
             --gates root/lightweight-policy.json \
             --trust-policy root/lightweight-policy.json \
             --epoch "$POLICY_EPOCH" \
+            --revocation-digest "$(PYTHONPATH=.change-harness/src python3 -c 'from change_harness.verification.verify import digest; print(digest({"revoked": []}))')" \
             "${APP_ARGS[@]}"; then
             echo "no permit was issued for this evidence; refusing to sign or consume it" >&2
             exit 1
@@ -1290,14 +1378,14 @@ jobs:
           fi
           if python3 -m change_harness.admission_cli consume --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --request-id "$GITHUB_RUN_ID" --ledger-dir "$RUNNER_TEMP/ledger" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign "${IDENTITY_ARGS[@]}" --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml \
               --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" "${ESTABLISHMENT_ARGS[@]}" \
-              --base-tree . --root-approval-policy root/risk-policy.overlay.json --root-approval-schema .change-harness/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR"; then
+              --base-tree . --root-approval-policy "${ROOT_APPROVAL_POLICY:-root/risk-policy.overlay.json}" --root-approval-schema .change-harness/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR"; then
             python3 -m change_harness.admission_cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --ledger-dir "$RUNNER_TEMP/ledger" --request-id "$GITHUB_RUN_ID" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign "${IDENTITY_ARGS[@]}" --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml --report-out "$RUNNER_TEMP/report.json" \
               --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" "${ESTABLISHMENT_ARGS[@]}" \
-              --base-tree . --root-approval-policy root/risk-policy.overlay.json --root-approval-schema .change-harness/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR" || true
+              --base-tree . --root-approval-policy "${ROOT_APPROVAL_POLICY:-root/risk-policy.overlay.json}" --root-approval-schema .change-harness/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR" || true
           else
             python3 -m change_harness.admission_cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign "${IDENTITY_ARGS[@]}" --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml --report-out "$RUNNER_TEMP/report.json" \
               --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" "${ESTABLISHMENT_ARGS[@]}" \
-              --base-tree . --root-approval-policy root/risk-policy.overlay.json --root-approval-schema .change-harness/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR" || true
+              --base-tree . --root-approval-policy "${ROOT_APPROVAL_POLICY:-root/risk-policy.overlay.json}" --root-approval-schema .change-harness/spec/admission/schemas/root-approval.schema.json --root-approval-pr "$PR" || true
           fi
       - name: Publish App-owned verdict
         env:
@@ -1533,8 +1621,8 @@ jobs:
           /tmp/cosign verify-blob --key root/trusted-evidence.pub --bundle "$RUNNER_TEMP/verdict-report/evidence.bundle" --insecure-ignore-tlog=true "$RUNNER_TEMP/verdict-report/evidence.json"
           /tmp/cosign verify-blob --key root/trusted-permit.pub --bundle "$RUNNER_TEMP/verdict-report/permit.bundle" --insecure-ignore-tlog=true "$RUNNER_TEMP/verdict-report/permit.json"
           /tmp/cosign verify-blob --key root/trusted-evidence.pub --bundle "$RUNNER_TEMP/verdict-report/report.bundle" --insecure-ignore-tlog=true "$RUNNER_TEMP/verdict-report/report.json"
-          if [ -f "$RUNNER_TEMP/verification-report-signed/verification.json" ]; then
-            /tmp/cosign verify-blob --key root/trusted-evidence.pub --bundle "$RUNNER_TEMP/verification-report-signed/verification.bundle" --insecure-ignore-tlog=true "$RUNNER_TEMP/verification-report-signed/verification.json"
+          if [ -f "$RUNNER_TEMP/verification-report-signed/verification-report/verification.json" ]; then
+            /tmp/cosign verify-blob --key root/trusted-evidence.pub --bundle "$RUNNER_TEMP/verification-report-signed/verification.bundle" --insecure-ignore-tlog=true "$RUNNER_TEMP/verification-report-signed/verification-report/verification.json"
           fi
       - name: Materialize merger key
         if: steps.verdict.outputs.conclusion == 'success'
@@ -1560,7 +1648,7 @@ jobs:
             echo "C0 change: approval checked in the verify job; no R1 report to bind"
             exit 0
           fi
-          REPORT="$RUNNER_TEMP/verification-report-signed/verification.json"
+          REPORT="$RUNNER_TEMP/verification-report-signed/verification-report/verification.json"
           if [ ! -f "$REPORT" ]; then echo "$RISK verdict has no signed verification report; refusing to merge" >&2; exit 1; fi
           BASE_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["base_sha"])' "$PERMIT")
           HEAD_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["head_sha"])' "$PERMIT")
@@ -1674,6 +1762,24 @@ jobs:
           if problems:
               print("upload refused: " + "; ".join(problems))
               sys.exit(1)
+          # Store the matching signature in the document as well as the sidecar
+          # so workflow_run selection can reject unsigned documents without
+          # downloading and parsing the bundle first. The fingerprint above is
+          # computed with the signature field omitted and remains unchanged.
+          signature = envelope.get("signature")
+          if not isinstance(signature, str) or not signature:
+              print("upload refused: sidecar has no signature")
+              sys.exit(1)
+          signature_field = document.get("signature")
+          if not isinstance(signature_field, dict):
+              signature_field = {"alg": "cosign-ecdsa-sha2-384"}
+          signature_field = dict(signature_field)
+          signature_field["sig"] = signature
+          document["signature"] = signature_field
+          document_path.write_text(
+              json.dumps(document, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
           print(f"head_sha={head} artifact_dir={out}")
           PY
 

@@ -14,8 +14,10 @@ import hmac
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -26,11 +28,13 @@ from .. import __version__
 from ..cli import adoption as adoption_module
 from ..hosts import consumer_config, protection as protection_module
 from ..cli import onboard as onboard_module
+from ..cli import protection as protection_cli
 from ..review import r3 as r3_module
-from ..review import reviewer_onboarding
+from ..review import reviewer_onboarding, reviewer_testing
 from .. import setup as _core
 from ..hosts.environment_sync import (
     ADMISSION_SECRET_NAMES,
+    DEFAULT_PROVIDER_SECRET_REFERENCES,
     ENVIRONMENT_SYNC_STATUS_SCHEMA,
 )
 from ..hosts.gerrit_identity import GERRIT_CAPABILITIES, GERRIT_ROLE_CONTRACTS
@@ -2412,6 +2416,8 @@ def _phase(identifier: str, title: str, tasks: list[dict[str, Any]]) -> dict[str
         status = "blocked"
     elif any(status in {"todo", "needs_operator", "doing"} for status in statuses):
         status = "doing"
+    elif any(status == "pending_verification" for status in statuses):
+        status = "pending_verification"
     else:
         status = "todo"
     current = next((task for task in tasks if task["status"] != "done"), None)
@@ -2421,12 +2427,246 @@ def _phase(identifier: str, title: str, tasks: list[dict[str, Any]]) -> dict[str
         "status": status,
         "tasks": tasks,
         "current_task": current["id"] if current else None,
+        "task_progress": _task_progress(tasks),
+    }
+
+
+def _task_progress(tasks: list[dict[str, Any]]) -> dict[str, int]:
+    counts = {
+        "total": len(tasks),
+        "done": 0,
+        "pending_verification": 0,
+        "needs_operator": 0,
+        "blocked": 0,
+        "todo": 0,
+        "doing": 0,
+    }
+    for task in tasks:
+        key = str(task.get("status") or "todo")
+        if key == "done":
+            counts["done"] += 1
+        elif key == "pending_verification":
+            counts["pending_verification"] += 1
+        elif key == "blocked":
+            counts["blocked"] += 1
+        elif key == "needs_operator":
+            counts["needs_operator"] += 1
+        elif key == "doing":
+            counts["doing"] += 1
+        else:
+            counts["todo"] += 1
+    return counts
+
+
+def _phase_task_action_priority(task: Mapping[str, Any]) -> int:
+    status = str(task.get("status") or "todo")
+    if status == "blocked":
+        return 0
+    if status == "doing":
+        return 1
+    if status == "needs_operator":
+        return 2
+    if status == "pending_verification":
+        return 3
+    if status == "todo":
+        return 4
+    return 5
+
+
+def code_pr_admission_status(root: Path, repo: str) -> dict[str, Any]:
+    """Read the R1/R2 canary evidence that proves routine code PRs are usable."""
+
+    try:
+        from ..hosts.protection import repo_key, state_root
+        path = state_root() / "repos" / repo_key(root, repo) / "canary.json"
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        report = {}
+    r1 = report.get("r1") if isinstance(report, dict) else None
+    r2 = report.get("r2") if isinstance(report, dict) else None
+    r1_ok = isinstance(r1, dict) and r1.get("status") == "pass"
+    r2_ok = isinstance(r2, dict) and r2.get("status") == "pass"
+    ready = r1_ok and r2_ok
+    if ready:
+        label = "R1 / R2 全自动合库已实测可用"
+        detail = (
+            f"R1 tests PR #{r1.get('pr')} 与 R2 source PR #{r2.get('pr')} 都已通过双席 reviewer "
+            "签名 attestation、admission gate 与 Merger 自动合并。"
+            "个人仓库未启用 GitHub merge queue；规则集已要求 PR 分支在合并前保持最新。"
+            + (
+                f" C0 Root approval 成功路径也已验证（PR #{report.get('c0_approved', {}).get('pr')} 已合并）。"
+                if isinstance(report.get("c0_approved"), dict)
+                and report["c0_approved"].get("status") == "pass"
+                else ""
+            )
+        )
+    else:
+        missing = []
+        if not r1_ok:
+            missing.append("R1")
+        if not r2_ok:
+            missing.append("R2")
+        label = "R1 / R2 自动合库待验证"
+        detail = (
+            f"尚未取得真实 {' / '.join(missing)} canary 通过记录；普通代码 PR 仍需等待完成。"
+        )
+    return {
+        "status": "ready" if ready else "pending",
+        "label": label,
+        "detail": detail,
+        "r1": r1 if isinstance(r1, dict) else None,
+        "r2": r2 if isinstance(r2, dict) else None,
+    }
+
+
+def _setup_progress(
+    phases: list[dict[str, Any]], current: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Summarise setup for the page header: counts, message and one next action.
+
+    The page must answer “where am I and what should I do next?” without asking
+    the user to inspect terminal commands or infer whether local files count as
+    verified. ``pending_verification`` is a first-class state: configuration is
+    present locally but a fresh protection snapshot has not confirmed it.
+    """
+
+    counts = {
+        "total": 0,
+        "done": 0,
+        "pending_verification": 0,
+        "needs_operator": 0,
+        "automation_pending": 0,
+        "blocked": 0,
+        "todo": 0,
+        "doing": 0,
+    }
+    selected_phase: dict[str, Any] | None = None
+    selected_task: dict[str, Any] | None = None
+    for phase in phases:
+        incomplete: list[tuple[int, dict[str, Any]]] = []
+        for index, task in enumerate(phase.get("tasks", [])):
+            key = str(task.get("status") or "todo")
+            action = task.get("action") or {}
+            if (
+                key == "needs_operator"
+                and isinstance(action, Mapping)
+                and action.get("kind") == "automation_pending"
+            ):
+                key = "automation_pending"
+            counts["total"] += 1
+            if key in counts:
+                counts[key] += 1
+            else:
+                counts["todo"] += 1
+            if key != "done":
+                incomplete.append((index, task))
+        # Next action belongs to the earliest phase that still has work. Inside
+        # that phase, actionable/blocked tasks win over tasks that only await a
+        # protection refresh, while the authored order breaks ties.
+        if incomplete and selected_phase is None:
+            selected_phase = phase
+            selected_task = min(
+                incomplete,
+                key=lambda item: (_phase_task_action_priority(item[1]), item[0]),
+            )[1]
+    next_step: dict[str, Any] | None = None
+    if selected_task is not None and selected_phase is not None:
+        next_step = {
+            "phase_id": selected_phase.get("id"),
+            "task_id": selected_task.get("id"),
+            "title": selected_task.get("title"),
+            "why": selected_task.get("why"),
+            "detail": selected_task.get("detail"),
+            "status": selected_task.get("status"),
+            "action": selected_task.get("action"),
+        }
+    configured = (
+        counts["done"] + counts["pending_verification"] + counts["needs_operator"]
+        + counts["blocked"] + counts["doing"]
+    )
+    action_remaining = (
+        counts["needs_operator"] + counts["automation_pending"]
+        + counts["blocked"] + counts["doing"] + counts["todo"]
+    )
+    if counts["total"] and counts["done"] == counts["total"]:
+        headline = "接入步骤已全部完成"
+        summary = "所有步骤都已由保护快照确认；请查看保护详情和证据。"
+    elif counts["pending_verification"] and not action_remaining:
+        headline = "本地配置已写入，等待保护检查确认"
+        summary = (
+            f"已完成 {counts['done']} / {counts['total']} 项；"
+            f"其余 {counts['pending_verification']} 项在本地已就绪，"
+            "运行保护检查后才能确认并推进到“已受保护”。"
+        )
+    elif counts["pending_verification"]:
+        headline = "接入尚未完成"
+        summary = (
+            f"已完成 {counts['done']} / {counts['total']} 项；其中 "
+            f"{counts['pending_verification']} 项已配置、等待保护检查确认，"
+            f"{action_remaining} 项还需要处理。"
+        )
+    else:
+        headline = "接入尚未完成"
+        parts = [f"已完成 {counts['done']} / {counts['total']} 项"]
+        details: list[str] = []
+        if counts["needs_operator"]:
+            details.append(f"{counts['needs_operator']} 项需要你操作")
+        if counts["automation_pending"]:
+            details.append(f"{counts['automation_pending']} 项等待工具自动验证")
+        if counts["blocked"]:
+            details.append(f"{counts['blocked']} 项受阻")
+        if counts["todo"] or counts["doing"]:
+            details.append(f"{counts['todo'] + counts['doing']} 项待开始")
+        summary = "；".join(parts + details) + "。"
+    return {
+        "counts": counts,
+        "configured": configured,
+        "remaining": counts["total"] - counts["done"],
+        "label": headline,
+        "summary": summary,
+        "current_phase": current.get("id") if current else None,
+        "next_step": next_step,
     }
 
 
 def build_protection(entry: workspace_module.RepoEntry) -> dict[str, Any]:
     _context, document = _protection_context(entry)
     return document
+
+
+class ProtectionRefreshError(ValueError):
+    """A safe, browser-facing protection refresh failure."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def refresh_protection_action(entry: workspace_module.RepoEntry) -> dict[str, Any]:
+    """Run the local protection observation and return the refreshed view.
+
+    This writes only the bounded local observation snapshot outside the
+    repository. It never returns tokens or secret values and never claims that
+    a failed or skipped check passed.
+    """
+
+    try:
+        result = protection_cli.refresh(entry.path, entry.full_name)
+    except Exception as exc:  # noqa: BLE001 - safe action boundary
+        detail = str(exc).strip().splitlines()[0][:240] if str(exc).strip() else exc.__class__.__name__
+        raise ProtectionRefreshError(
+            "ui.protection.refresh_failed",
+            f"保护检查未能完成：{detail}",
+        ) from exc
+    document = build_protection(entry)
+    return {
+        "schema": "change-harness/ui-protection-refresh/v0.1",
+        "ok": True,
+        "protection": document,
+        "snapshot": result.get("snapshot") or document.get("snapshot"),
+        "generated_at": _now(),
+    }
 
 
 def _overview_next_action(
@@ -2453,6 +2693,23 @@ def _overview_next_action(
             "kind": "navigate",
         }
     if current_phase == "verify":
+        progress = setup.get("progress")
+        next_step = progress.get("next_step") if isinstance(progress, Mapping) else None
+        if isinstance(next_step, Mapping):
+            action = next_step.get("action")
+            action_kind = str(action.get("kind") or "") if isinstance(action, Mapping) else ""
+            task_status = str(next_step.get("status") or "")
+            if task_status == "blocked" or action_kind == "automation_pending":
+                return {
+                    "label": f"当前受阻：{next_step.get('title') or '启用 required check'}",
+                    "detail": str(
+                        next_step.get("detail")
+                        or "验证阶段存在工具侧/授权阻塞，当前无需你在页面操作。"
+                    ),
+                    "button_label": "查看阻塞详情",
+                    "target": "setup",
+                    "kind": "inspect",
+                }
         return {
             "label": "下一步：完成验证与保护检查",
             "detail": "启用 required check、运行正/反 canary，并生成新的保护快照。",
@@ -2794,32 +3051,52 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
 def _reviewer_task(row: Mapping[str, Any]) -> dict[str, Any]:
     state = str(row.get("state") or "identity_pending")
     seat = str(row.get("seat") or "reviewer")
-    if state == "ready":
+    if state in {"ready", "canary_pending"}:
         status = "done"
         action = {"kind": "none", "label": "已完成"}
+    elif state == "test_pending":
+        status = "needs_operator"
+        action = {
+            "kind": "reviewer_verify",
+            "label": "运行 reviewer 验证",
+            "seat": seat,
+            "note": "会真实调用已配置的 Kilo/WorkBuddy provider 并写入本地 reviewer 自测状态；不是最终准入证据。",
+        }
+    elif state == "identity_pending":
+        status = "needs_operator"
+        action = {
+            "kind": "docs",
+            "label": "打开 reviewer 文档",
+            "docs": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/r1/reviewer-runner.md",
+        }
     elif state in {"blocked", "test_failed", "canary_failed"}:
         status = "blocked"
         action = {
-            "kind": "terminal",
-            "label": "复制检查命令",
-            "command": f"ch reviewer test --seat {seat}",
+            "kind": "reviewer_verify",
+            "label": "重试 reviewer 验证",
+            "seat": seat,
+            "note": "会真实调用已配置的 provider；失败时保留错误并等待修复后重试。",
         }
     else:
         status = "needs_operator"
-        command = row.get("next_action") or "ch reviewer status"
-        action = (
-            {
-                "kind": "docs",
-                "label": "打开 reviewer 文档",
-                "docs": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/r1/reviewer-runner.md",
-            }
-            if state == "identity_pending"
-            else {"kind": "terminal", "label": "复制命令", "command": str(command)}
-        )
-    detail = f"{state}"
+        action = {
+            "kind": "automation_pending",
+            "label": "等待 reviewer runner 结果",
+            "note": "当前无需你手工操作。",
+        }
+    state_detail = {
+        "test_pending": "待验证：点击“运行 reviewer 验证”会真实调用已配置的 provider 并签名本地自测结果。",
+        "identity_pending": "待登记：还缺少 reviewer 公钥或计划。",
+        "blocked": "受阻：reviewer 配置存在阻塞，请查看错误后重试。",
+        "test_failed": "测试失败：reviewer runner 输出未通过校验，点击“运行 reviewer 验证”重试。",
+        "canary_failed": "验证失败：canary 结果未通过，等待工具侧重跑。",
+        "canary_pending": "已完成：reviewer 自测通过；live canary 待验证阶段执行。",
+        "ready": "已完成：reviewer 测试已通过。",
+    }.get(state, f"当前状态：{state}")
+    detail = state_detail
     errors = row.get("errors") or []
     if errors:
-        detail += "：" + "; ".join(str(item) for item in errors)
+        detail += " " + "; ".join(str(item) for item in errors)
     return _phase_task(
         f"reviewer_{seat}",
         str(row.get("label") or REVIEWER_SEAT_TITLES.get(seat, seat)),
@@ -2845,6 +3122,195 @@ class SetupActionError(ValueError):
         self.message = message
         self.written = tuple(written or ())
         self.partial_write = written is not None
+
+
+REVIEWER_SELF_TEST_PROVIDERS = {
+    "kilo-cloud": "CHANGE_HARNESS_KILO_API_KEY",
+    "workbuddy-code-cli": "CHANGE_HARNESS_WORKBUDDY_API_KEY",
+}
+
+
+class ReviewerVerifyError(ValueError):
+    """A safe, browser-facing reviewer self-test failure."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def run_reviewer_self_test(
+    entry: workspace_module.RepoEntry,
+    *,
+    seat: str,
+    secret_store: Any,
+    reviewer_keys: Any,
+    identity_secret_store: Any | None = None,
+    timeout: float = 180.0,
+) -> dict[str, Any]:
+    """Run one real provider fixture test for a reviewer seat.
+
+    Credentials are read from local secret stores and injected only into the
+    child environment. The response omits command stdout/stderr, secret values,
+    and private key material; only verification checks and redacted errors are
+    returned.
+    """
+
+    root = Path(entry.path).resolve()
+    plan_path = root / ".change-harness" / "reviewer-plan.json"
+    if not plan_path.is_file():
+        raise ReviewerVerifyError(
+            "ui.reviewer.plan_missing",
+            "reviewer 计划不存在，请先完成 reviewer 布置并写入计划。",
+        )
+    try:
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ReviewerVerifyError(
+            "ui.reviewer.plan_invalid", "reviewer 计划无法读取，已失败关闭。"
+        ) from None
+    seats = plan.get("seats") if isinstance(plan, Mapping) else None
+    if not isinstance(seats, list):
+        raise ReviewerVerifyError("ui.reviewer.plan_invalid", "reviewer 计划缺少 seats。")
+    seat_doc = next(
+        (
+            item
+            for item in seats
+            if isinstance(item, Mapping) and str(item.get("seat") or "") == seat
+        ),
+        None,
+    )
+    if seat_doc is None:
+        raise ReviewerVerifyError("ui.reviewer.seat_missing", "该 reviewer 席位不在计划中。")
+    provider = str(seat_doc.get("provider") or "").strip()
+    provider_env = REVIEWER_SELF_TEST_PROVIDERS.get(provider)
+    if provider_env is None:
+        raise ReviewerVerifyError(
+            "ui.reviewer.provider_unsupported",
+            "该 reviewer provider 暂不支持在 UI 内自测。",
+        )
+    cosign = shutil.which("cosign") or shutil.which(
+        os.environ.get("CHANGE_HARNESS_COSIGN", "")
+    )
+    if cosign is None:
+        raise ReviewerVerifyError(
+            "ui.reviewer.cosign_missing",
+            "未找到 cosign，无法验证 reviewer 签名；请先安装 cosign。",
+        )
+    try:
+        key_ref = reviewer_keys.reference_for(entry.repo_id, seat)
+        private_key = secret_store.read(key_ref)
+    except Exception:  # noqa: BLE001 - do not leak key metadata
+        raise ReviewerVerifyError(
+            "ui.reviewer.key_missing",
+            "该席位缺少本机 reviewer 私钥；请先在 reviewer 布置步骤生成密钥。",
+        ) from None
+    if not isinstance(private_key, str) or not private_key.strip():
+        raise ReviewerVerifyError(
+            "ui.reviewer.key_missing", "该席位缺少本机 reviewer 私钥。"
+        )
+    provider_store = identity_secret_store or secret_store
+    provider_ref = DEFAULT_PROVIDER_SECRET_REFERENCES.get(provider_env)
+    if provider_ref is None:
+        raise ReviewerVerifyError(
+            "ui.reviewer.provider_unsupported", "provider 密钥配置不受支持。"
+        )
+    try:
+        api_key = provider_store.read(provider_ref)
+    except Exception:  # noqa: BLE001
+        raise ReviewerVerifyError(
+            "ui.reviewer.provider_key_missing",
+            "缺少该 reviewer provider 的 API key；请先保存 API key。",
+        ) from None
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise ReviewerVerifyError(
+            "ui.reviewer.provider_key_missing",
+            "缺少该 reviewer provider 的 API key。",
+        )
+    node = shutil.which("node")
+    signing_backend = "node" if node is not None else "cosign"
+    command_parts = [
+        shlex.quote(sys.executable),
+        "-m",
+        "change_harness.cli",
+        "reviewer",
+        "run",
+        "--root",
+        shlex.quote(str(root)),
+        "--seat",
+        shlex.quote(seat),
+        "--provider",
+        shlex.quote(provider),
+        "--diff",
+        '"$CH_REVIEW_DIFF"',
+        "--output-dir",
+        '"$CH_REVIEW_OUTPUT_DIR"',
+        "--cosign",
+        shlex.quote(cosign),
+        "--timeout",
+        str(int(timeout)),
+        "--signing-backend",
+        signing_backend,
+    ]
+    environment: dict[str, str] = {
+        "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
+        f"CHANGE_HARNESS_REVIEWER_{seat.upper()}_PRIVATE_KEY": str(private_key),
+        provider_env: str(api_key),
+    }
+    if provider == "workbuddy-code-cli":
+        codebuddy = os.environ.get("CHANGE_HARNESS_WORKBUDDY_CODE_COMMAND", "").strip()
+        if not codebuddy:
+            codebuddy = shutil.which("codebuddy") or shutil.which("cbc") or ""
+        if not codebuddy:
+            raise ReviewerVerifyError(
+                "ui.reviewer.workbuddy_cli_missing",
+                "未找到 WorkBuddy Code CLI；请先安装 @tencent-ai/codebuddy-code@2.191.3。",
+            )
+        command_parts.extend(["--workbuddy-code-command", shlex.quote(codebuddy)])
+        environment.setdefault("CODEBUDDY_INTERNET_ENVIRONMENT", "internal")
+    command = " ".join(command_parts)
+    secrets_to_redact = [str(api_key), str(private_key)]
+    try:
+        result = reviewer_testing.run_fixture_test(
+            root,
+            seat=seat,
+            command=command,
+            timeout=timeout,
+            cosign=cosign,
+            environment=environment,
+        )
+    except Exception as exc:  # noqa: BLE001 - browser-facing safe boundary
+        detail = (
+            str(exc).strip().splitlines()[0][:240]
+            if str(exc).strip()
+            else exc.__class__.__name__
+        )
+        raise ReviewerVerifyError(
+            "ui.reviewer.verify_failed",
+            f"reviewer 验证未能完成：{detail}",
+        ) from exc
+
+    def safe(text: object) -> str:
+        value = str(text)
+        for secret_value in secrets_to_redact:
+            if secret_value:
+                value = value.replace(secret_value, "***")
+        return value[:300]
+
+    errors = [safe(item) for item in (result.get("errors") or [])[:8]]
+    warnings = [safe(item) for item in (result.get("warnings") or [])[:8]]
+    return {
+        "schema": "change-harness/ui-reviewer-verify/v0.1",
+        "ok": bool(result.get("ok")),
+        "test_only": True,
+        "seat": seat,
+        "key_id": result.get("key_id"),
+        "checks": dict(result.get("checks") or {}),
+        "errors": errors,
+        "warnings": warnings,
+        "state_path": result.get("state_path"),
+        "generated_at": _now(),
+    }
 
 
 def _setup_plan_defaults(context: UiContext) -> dict[str, Any]:
@@ -3589,16 +4055,18 @@ def build_setup(
         command: str | None = None,
         docs: str | None = None,
         local_present: bool = False,
+        pending_detail: str | None = None,
     ) -> dict[str, Any]:
         status = _check_status(checks, check_id)
         task_status = "done" if status == "pass" else "blocked" if status == "fail" else "needs_operator"
         if status == "pass":
             action = {"kind": "none", "label": "已完成"}
         elif status == "skip" and local_present:
+            task_status = "pending_verification"
             action = {
-                "kind": "terminal",
+                "kind": "refresh",
                 "label": "运行保护检查",
-                "command": "ch protection refresh",
+                "action": "refresh",
             }
         elif docs:
             action = {"kind": "docs", "label": "打开文档", "docs": docs}
@@ -3607,12 +4075,10 @@ def build_setup(
         else:
             action = {"kind": "terminal", "label": "复制检查命令", "command": "ch protection refresh"}
         detail = (checks.get(check_id) or {}).get("detail", "")
-        if not detail and local_present:
-            detail = (
-                "本地配置存在，但远程环境尚未在保护快照中验证。"
-                if check_id == "environment"
-                else "本地文件已存在，但尚未在保护快照中验证。"
-            )
+        if status == "skip" and local_present:
+            detail = pending_detail or "本地配置已写入，等待保护检查确认。"
+        elif status == "pass" and not detail:
+            detail = "保护检查已确认。"
         return _phase_task(identifier, title, why, task_status, action, detail=detail)
 
     prepare_tasks = [
@@ -3650,14 +4116,16 @@ def build_setup(
             "apps",
             docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/github-app-setup.md",
             local_present=apps_count >= 2,
+            pending_detail="两个 App 已登记；等待保护检查确认安装与权限。",
         ),
         check_task(
             "environment",
             "创建 admission 环境与密钥",
-            "环境限制保护分支，且管理员不能绕过；密钥值只在终端处理。",
+            "环境限制保护分支，且管理员不能绕过；密钥只在本机凭据存储与 GitHub environment 中处理。",
             "environment",
             docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/bootstrap.md",
             local_present=setup_ready,
+            pending_detail="admission 配置与密钥已同步；等待保护检查确认远程环境和密钥名称。",
         ),
     ]
     reviewers = _reviewer_summary(context)
@@ -3694,43 +4162,65 @@ def build_setup(
         check_task(
             "root",
             "完成 root 签名与验证",
-            "root 私钥只在离线 ceremony 中使用；UI 只读验证结果。",
+            "Root 策略与签名文件已生成；等待保护检查确认签名、指纹与有效期。",
             "root",
             docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/consumer-root.md",
             local_present=policy_exists,
+            pending_detail="Root 策略与签名文件已存在；等待保护检查确认签名与指纹。",
         ),
     ]
+    rules_task = check_task(
+        "rules",
+        "启用 required check",
+        "ruleset 必须要求 change-harness/verdict，且不能破坏已有保护。",
+        "rules",
+        command="ch consumer-apply apply",
+    )
+    if rules_task["status"] == "blocked":
+        rules_task["action"] = {
+            "kind": "automation_pending",
+            "label": "等待规则集授权",
+            "note": "规则集应用需要可校验 App 安装并具备仓库管理权限的授权；当前无需你复制命令或手工执行。",
+        }
+        rules_task["detail"] = (
+            "规则集尚未启用或无法校验：需要可校验 GitHub App 安装且具备仓库管理权限的授权；"
+            "当前无需你复制命令或手工操作。"
+        )
+    canary_positive = check_task(
+        "canary_positive",
+        "正 canary 合并",
+        "docs-only PR 必须由 merger 合并并写入 ledger。",
+        "canary_positive",
+        docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/pilot.md",
+    )
+    canary_negative = check_task(
+        "canary_negative",
+        "反 canary 拒绝",
+        "C0 路径必须被拒绝；只有正例不算验证。",
+        "canary_negative",
+        docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/pilot.md",
+    )
+    for canary_task in (canary_positive, canary_negative):
+        if canary_task["status"] != "done":
+            canary_task["action"] = {
+                "kind": "automation_pending",
+                "label": "等待真实 PR 验证",
+                "note": "正/反 canary 需要真实 PR 与 CI 运行；当前工具尚未完成自动执行，无需你打开文档或手工操作。",
+            }
+            canary_task["detail"] = "尚未运行正/反 canary 验证；需要真实 PR 与 CI 保护链路执行。"
     verify_tasks = [
-        check_task(
-            "rules",
-            "启用 required check",
-            "ruleset 必须要求 change-harness/verdict，且不能破坏已有保护。",
-            "rules",
-            command="ch consumer-apply apply",
-        ),
-        check_task(
-            "canary_positive",
-            "正 canary 合并",
-            "docs-only PR 必须由 merger 合并并写入 ledger。",
-            "canary_positive",
-            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/pilot.md",
-        ),
-        check_task(
-            "canary_negative",
-            "反 canary 拒绝",
-            "C0 路径必须被拒绝；只有正例不算验证。",
-            "canary_negative",
-            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/pilot.md",
-        ),
+        rules_task,
+        canary_positive,
+        canary_negative,
         _phase_task(
             "refresh",
             "生成保护快照",
-            "运行保护检查，写入带时间和 digest 的本地快照；UI 只读。",
+            "运行只读保护检查，写入带时间和 digest 的本地快照；不会修改仓库或规则集。",
             "done" if protection.get("fresh") and protection["state"] == protection_module.STATE_PROTECTED else "needs_operator",
             {
-                "kind": "terminal",
-                "label": "复制检查命令",
-                "command": "ch protection refresh",
+                "kind": "refresh",
+                "label": "运行保护检查",
+                "action": "refresh",
             },
             detail="快照缺失或过期时不会显示“已受保护”。",
         ),
@@ -3750,21 +4240,18 @@ def build_setup(
                 phase["status"] = "todo"
         current = phases[current_index]
     if setup_ready and protection.get("display_state") == protection_module.STATE_PENDING_VERIFICATION:
-        for phase in phases[:3]:
-            if phase["status"] not in {"done", "blocked"}:
-                phase["status"] = "pending_verification"
-        earlier_done = all(phase["status"] == "done" for phase in phases[:3])
-        if earlier_done:
-            current = phases[3]
-            current["status"] = "doing"
-        else:
-            current = next((phase for phase in phases if phase["status"] != "done"), phases[0])
+        # Do not overwrite per-task evidence states here. A phase whose only
+        # remaining tasks are locally configured keeps pending_verification;
+        # a phase with an actual unfinished action stays doing/blocked so the
+        # next action remains visible.
+        current = next((phase for phase in phases if phase["status"] != "done"), phases[0])
     classification = onboard_document.get("classification", "unknown")
     setup_allowed = (
         classification != "self-hosted"
         and not onboard_document.get("refused")
         and _setup_is_consumer(context)
     )
+    progress = _setup_progress(phases, current)
     return {
         "schema": "change-harness/setup/v0.1",
         "repo": entry.to_document(redact_path=True),
@@ -3772,6 +4259,8 @@ def build_setup(
         "phases": phases,
         "current_phase": current["id"] if current else None,
         "current_task": current["current_task"] if current else None,
+        "progress": progress,
+        "code_pr_admission": code_pr_admission_status(Path(entry.path), entry.full_name),
         "reconcile": {
             "reuse": [
                 label

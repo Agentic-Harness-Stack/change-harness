@@ -416,7 +416,15 @@ def admit(
         now,
     )
     failures.extend(quorum_failures)
-    if quorum_result is not None and quorum_result.ok and role_plan.required_reviewers > 0:
+    if (
+        quorum_result is not None
+        and quorum_result.ok
+        and role_plan.required_reviewers > 0
+        and request.risk != "R1"
+    ):
+        # R1 requires one independent reviewer. A dual-seat consumer workflow
+        # legitimately submits both registered seats; the additional valid
+        # attestation must not turn a passing R1 quorum into a rejection.
         selected = {reviewer.principal for reviewer in role_plan.selected_reviewers}
         outside = sorted(set(quorum_result.accepted_principals) - selected)
         if outside:
