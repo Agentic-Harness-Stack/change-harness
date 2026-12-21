@@ -26,15 +26,19 @@ Native tokens are active in the `light` theme / `core` set:
 - 3 spacing tokens (`page`, `section`, `gap`).
 
 The file contains 8 native components with variants and 33 individual
-1440×1024 page frames, in addition to the page-level reference boards. The latest six frames capture the current identity wizard, reviewer onboarding,
-the folded Prepare/Identity step states, the config-repair surface, CI binding/observation, dual-seat deployment, environment sync, Remote Setup/Trust, the collapsed-shell state, the protected Overview, the Remote login/auth boundary, the Remote 503 error state, the Remote 403 tenant-denied state, the Remote 401 expired-session state, the Local Help page, the unconfigured Overview state, the Repositories list, the Detection screen, the Evidence drawer state, the Setup progress summary, and Remote Audit/Publication frames. Three review comments record the multi-role signoff on `02 Shell`,
-`06 Handoff`, and the setup-form delta. The imported/reference boards are retained as visual
-references; they are not a substitute for the native components and frames.
+1440×1024 page frames, in addition to the page-level reference boards. The
+frames cover the Local and Remote shells, Overview (configured, protected,
+unconfigured), Setup progress, setup form/preview/written states, identity
+wizard and reviewer onboarding, Repositories, Detection, Evidence drawer,
+Local Help, config repair, CI binding, dual-seat deployment, environment sync,
+Remote Setup/Trust/Audit/Publication, collapsed shell, and Remote auth/error
+states (401/403/503). Three review comments record the multi-role signoff on
+`02 Shell`, `06 Handoff`, and the setup-form delta. The imported/reference boards
+are retained as visual references; they are not a substitute for the native
+components and frames.
 
-What remains is prototype connectors and the target frames that are not yet
-split out individually (shell variants, the protected Overview, remote Setup,
-and auth/error). The native component library, thirty-three primary frames, and
-owner signoff are complete.
+Prototype connectors on the flow boards remain the only open Penpot item.
+The native component library, 33 primary frames, and owner signoff are complete.
 
 The clickable HTML prototype remains the higher-fidelity interaction reference.
 
@@ -55,7 +59,7 @@ Pages:
 
 ## Frames
 
-Nine individual 1440×1024 page frames now exist:
+The 33 individual 1440×1024 page frames include the original nine base frames:
 
 | Frame | Size | Fidelity |
 |---|---|---|
@@ -69,9 +73,9 @@ Nine individual 1440×1024 page frames now exist:
 | `Setup/Preview` | 1440×1024 | high (preview drawer) |
 | `Setup/Written` | 1440×1024 | high (post-write next actions) |
 
-The remaining target frames — shell variants, `Overview/Local/Protected`,
-`Setup/Remote/Read-only`, and `Login` / `403` / `Expired` — are described by the
-page specifications but are not yet split into individual frames. Use 8px grids
+Additional frames now cover `Overview/Local/Protected`, `Overview/Unconfigured`,
+`Setup/Remote`, collapsed shell, Remote auth/error, and the onboarding/CI/
+deployment/audit states. Use 8px grids
 and the token values in [product-design-system.md](product-design-system.md).
 Build components on `01 Components`; pages instance them, never detach.
 
