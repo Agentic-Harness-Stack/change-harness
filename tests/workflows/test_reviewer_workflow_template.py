@@ -126,6 +126,12 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
         for seat in SEATS:
             self.assertIn(f"name: reviewer-evidence-{seat}", self.text)
 
+    def test_runner_uses_bounded_retries_and_per_attempt_timeout(self) -> None:
+        self.assertEqual(self.text.count("--timeout 540"), len(SEATS))
+        self.assertEqual(self.text.count("--attempt-timeout 180"), len(SEATS))
+        self.assertEqual(self.text.count("--retries 2"), len(SEATS))
+        self.assertEqual(self.text.count("            --retry-delay 5"), len(SEATS))
+
     def test_environment_secret_references(self) -> None:
         self.assertIn("environment: reviewer-attestations", self.text)
         for seat in SEATS:

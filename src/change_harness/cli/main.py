@@ -2489,6 +2489,12 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
         help="overall provider timeout in seconds (default: 180)",
     )
     run_parser.add_argument(
+        "--attempt-timeout",
+        type=float,
+        default=None,
+        help="per-attempt provider timeout in seconds (default: timeout / (retries + 1))",
+    )
+    run_parser.add_argument(
         "--retries",
         type=int,
         default=None,

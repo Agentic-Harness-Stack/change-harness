@@ -396,7 +396,8 @@ from the trusted base checkout's `root/seat-roster.json` via `--root`.
 | `CH_REVIEW_FINDINGS` / `--findings` | Normalized findings path (default `<output-dir>/findings.json`). |
 | `CH_REVIEW_ATTESTATION` / `--attestation` | Signed review path (default `<output-dir>/attestation.json`). |
 | `--timeout` / `CH_REVIEW_TIMEOUT_SECONDS` | Overall provider deadline in seconds (default 180, maximum 600). |
-| `--retries` / `CH_REVIEW_RETRIES` | Bounded retries for retryable transport failures (0-5, default 1). |
+| `--attempt-timeout` / `CH_REVIEW_ATTEMPT_TIMEOUT_SECONDS` | Per-attempt provider deadline in seconds; defaults to `timeout / (retries + 1)` when retries are enabled. |
+| `--retries` / `CH_REVIEW_RETRIES` | Bounded retries for retryable transport, timeout and invalid-output failures (0-5, default 1). |
 | `--signing-backend` | `auto`, `node`, or `cosign`; `auto` prefers cosign when installed, otherwise Node.js. |
 
 Credentials are read only from environment variables or secret files; they are

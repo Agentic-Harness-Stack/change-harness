@@ -1556,11 +1556,13 @@ class RunnerProviderError(ReviewerRunnerError):
 class RunnerTimeout(ReviewerRunnerError):
     code = "REV-TIMEOUT"
     exit_code = 5
+    retryable = True
 
 
 class RunnerOutputError(ReviewerRunnerError):
     code = "REV-OUTPUT-INVALID"
     exit_code = 4
+    retryable = True
 
 
 class RunnerBindingError(ReviewerRunnerError):
@@ -2034,6 +2036,7 @@ class ResolvedReviewerRun:
     kilo_cloud_command: str | None = None
     workbuddy_bridge: Path | None = None
     workbuddy_code_command: str | None = None
+    attempt_timeout: float | None = None
 
 
 def _runner_load_public_key(
@@ -2446,6 +2449,18 @@ def resolve_reviewer_run(
         raise RunnerConfigError(
             f"retry delay must be between 0 and {MAX_RUNNER_RETRY_DELAY_SECONDS:g}s"
         )
+    attempt_timeout_arg = getattr(args, "attempt_timeout", None)
+    attempt_timeout: float | None = None
+    if attempt_timeout_arg is not None:
+        attempt_timeout = _runner_parse_timeout(attempt_timeout_arg)
+    else:
+        env_attempt = environment.get("CH_REVIEW_ATTEMPT_TIMEOUT_SECONDS")
+        if env_attempt is not None and env_attempt.strip():
+            attempt_timeout = _runner_parse_timeout(
+                _runner_env_float(environment, "CH_REVIEW_ATTEMPT_TIMEOUT_SECONDS", timeout)
+            )
+    if attempt_timeout is not None and attempt_timeout > timeout:
+        raise RunnerConfigError("attempt timeout must not exceed timeout")
     ttl_arg = getattr(args, "expires_minutes", None)
     ttl_minutes = (
         int(ttl_arg)
@@ -2535,6 +2550,7 @@ def resolve_reviewer_run(
         kilo_cloud_command=kilo_cloud_command,
         workbuddy_bridge=workbuddy_bridge,
         workbuddy_code_command=workbuddy_code_command,
+        attempt_timeout=attempt_timeout,
     )
 
 
@@ -4017,14 +4033,20 @@ def run_reviewer_seat(
 
         deadline = clock() + timeout_value
         attempts = int(retries) + 1
+        per_attempt = resolved.attempt_timeout
+        if per_attempt is None and attempts > 1:
+            per_attempt = max(0.001, timeout_value / attempts)
         attempt = 0
         response: dict[str, Any] | None = None
         while True:
             remaining = deadline - clock()
             if remaining <= 0:
                 raise RunnerTimeout("reviewer provider timed out")
+            provider_timeout = (
+                remaining if per_attempt is None else min(remaining, per_attempt)
+            )
             try:
-                response = provider_adapter.complete(request, metadata, remaining)
+                response = provider_adapter.complete(request, metadata, provider_timeout)
                 break
             except ReviewerRunnerError as exc:
                 if exc.retryable and attempt + 1 < attempts:

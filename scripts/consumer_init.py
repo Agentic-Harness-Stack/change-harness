@@ -1524,7 +1524,7 @@ def render_verdict_workflow(
         "",
         "on:",
         "  workflow_run:",
-        '    workflows: ["change-harness-pr"]',
+        '    workflows: ["change-harness-pr", "reviewer-evidence"]',
         "    types: [completed]",
         "",
         "  # ADR 0013 §6 upload half, caller form. A reusable workflow cannot itself",
