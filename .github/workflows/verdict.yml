@@ -77,7 +77,7 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.pull_requests[0].number != ''
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-latest"]' || vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     permissions:
       contents: read
       actions: read
@@ -131,7 +131,7 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.pull_requests[0].number != ''
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-latest"]' || vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     outputs:
       risk: ${{ steps.verify_inputs.outputs.risk }}
       tree: ${{ steps.verify_inputs.outputs.tree }}
@@ -325,7 +325,7 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.pull_requests[0].number != ''
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-latest"]' || vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     environment: admission
     outputs:
       pr: ${{ steps.pr.outputs.pr }}
@@ -965,7 +965,7 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.pull_requests[0].number != ''
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-latest"]' || vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     environment: admission
     permissions:
       contents: read
@@ -1088,7 +1088,7 @@ jobs:
   # producing a half-artifact that reads later as "approval missing".
   root-approval-upload:
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-latest"]' || vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     permissions:
       contents: read
     steps:

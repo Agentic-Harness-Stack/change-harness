@@ -25,11 +25,17 @@ permissions:
 
 jobs:
   coverage:
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-latest"]' || vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: ./.github/actions/select-ecs-python
+      - name: Select Python 3.12+ on ECS
+        if: vars.CI_RUNNER_LABELS != '' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)
+        uses: ./.github/actions/select-ecs-python
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == '' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)
+        with:
+          python-version: "3.12"
       - name: Install coverage dependencies
         run: |
           set -euo pipefail
