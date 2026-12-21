@@ -221,6 +221,16 @@ class GitHubCheckRunObserverTests(unittest.TestCase):
                 self.assertEqual(result.status, "mismatch")
                 self.assertEqual(result.evidence_obs, "mismatch")
 
+    def test_oversized_decimal_identity_does_not_crash_observation(self) -> None:
+        # Python 3.11+ caps int(str) at 4300 digits; a malformed App id must be
+        # rejected as a mismatch, not raised out of observe().
+        huge = FakeTransport(
+            response_with(check_run(app_id="9" * 5000))  # type: ignore[arg-type]
+        )
+        result = self.observe(huge)
+        self.assertEqual(result.status, "mismatch")
+        self.assertEqual(result.evidence_obs, "mismatch")
+
     def test_missing_installation_is_mismatch_when_binding_requires_one(self) -> None:
         # A configured installation id is a floor: a check run that omits it
         # must fail closed rather than being accepted as observed evidence.

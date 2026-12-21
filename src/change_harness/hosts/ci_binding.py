@@ -176,10 +176,14 @@ def _positive_int(value: Any) -> int | None:
     if isinstance(value, str):
         text = value.strip()
         # str.isdigit() accepts non-decimal numerals (e.g. "²", "③") that
-        # int() rejects with ValueError. isdecimal() is the exact predicate
-        # for strings int(base=10) can parse, so validate before converting.
+        # int() rejects with ValueError. isdecimal() filters those out, and a
+        # bounded try/except also contains Python 3.11+'s integer-string
+        # conversion limit, so malformed identity data never crashes parsing.
         if text.isdecimal():
-            parsed = int(text)
+            try:
+                parsed = int(text)
+            except ValueError:
+                return None
             return parsed if parsed > 0 else None
     return None
 
