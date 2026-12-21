@@ -14,7 +14,7 @@ followed by implementation verification:
   environment-sync, self-hosted 1, root/verify Overview 2.
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
 - Latest main UI sync: Local UI 339 passed on `fd06bc6a`; later main changes
-  are backend/workflow fixes (#1196–#1205).
+  are backend/workflow/security fixes through `2d600d2e`.
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
   the credential callout to the Identity step, removed duplicate checkout
@@ -24,6 +24,10 @@ followed by implementation verification:
   pill from the headline, known publication reasons and `shadow` mode are
   localized, and help copy is Chinese-first. Remote production browser 16
   passed; control-plane web 81 and Remote sanitization 10 passed.
+- Latest main CI (run `50759414683`, `55887379`): `ui-browser` completed
+  success (Chromium production suite); `ui-cross-browser` remains skipped on
+  ECS. `test-311`/`node-gate` failures were runner checkout proxy/dumb-http
+  infrastructure errors, not UI failures.
 
 No claim of user research unless real users participate. If three internal
 participants are available, run a moderated 15-minute walkthrough.
