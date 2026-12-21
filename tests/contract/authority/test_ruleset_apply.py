@@ -585,5 +585,42 @@ class RulesetApplyTests(unittest.TestCase):
         )
 
 
+class NonAsciiDigitIdTests(unittest.TestCase):
+    """Identity ids must be ASCII decimal; non-ASCII digits fail closed."""
+
+    def setUp(self) -> None:
+        self.apply = load_tool("ruleset_apply_for_digit_test", APPLY_TOOL)
+
+    def error_codes(self, error: Any) -> set[str]:
+        self.assertIsInstance(error, self.apply.ApplyError)
+        return {
+            error.code,
+            *(
+                token.split(":", 1)[0].strip()
+                for token in str(error).split(";")
+                if token.strip()
+            ),
+        }
+
+    def test_expected_app_rejects_non_ascii_digits_without_crashing(self) -> None:
+        for bad in ("²", "１", "١٢", "app/１", "app/²"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(self.apply.ApplyError) as caught:
+                    self.apply._normalize_expected_app(bad)
+                self.assertIn("INVALID_EXPECTED_APP", self.error_codes(caught.exception))
+
+    def test_ruleset_id_rejects_non_ascii_digits_without_coercing(self) -> None:
+        for bad in ("²", "１", "١٢"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(self.apply.ApplyError) as caught:
+                    self.apply._ruleset_id({"id": bad})
+                self.assertIn("INVALID_RULESET_ID", self.error_codes(caught.exception))
+
+    def test_ascii_numeric_ids_keep_their_behavior(self) -> None:
+        app = self.apply._normalize_expected_app("app/42")
+        self.assertEqual(app.app_id, 42)
+        self.assertEqual(self.apply._ruleset_id({"id": "42"}), 42)
+
+
 if __name__ == "__main__":
     unittest.main()

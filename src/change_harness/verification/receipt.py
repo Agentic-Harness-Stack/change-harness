@@ -452,7 +452,13 @@ def _validated_ledger_event(
     if isinstance(pr, bool) or not isinstance(pr, int) or pr < 1:
         raise ValueError("ledger_event pr must be a positive integer")
     change_id = str(permit["change_id"])
-    if change_id.isdigit() and int(change_id) != pr:
+    # str.isdigit() accepts non-ASCII digits (e.g. '²', '１') that int() either
+    # coerces to a different number or rejects with ValueError. A numeric change
+    # id is only comparable to pr when it is ASCII decimal; a non-ASCII digit
+    # string is refused here (fail closed) rather than crashing or mis-binding.
+    if change_id.isdigit() and (
+        not change_id.isascii() or int(change_id) != pr
+    ):
         raise ValueError("ledger_event pr does not match the permit change id")
     consumed_seq = event.get("consumed_seq")
     if (
@@ -572,7 +578,12 @@ def binding_errors(
                 if receipt.get("pr") != pr:
                     errors.append("receipt pr does not match the ledger event")
                 change_id = str(receipt.get("change_id", ""))
-                if change_id.isdigit() and int(change_id) != pr:
+                # A numeric change id is only comparable to pr when it is ASCII
+                # decimal. Non-ASCII digits ('１' -> 1, '²' -> ValueError) are
+                # refused as a binding error instead of crashing or mis-binding.
+                if change_id.isdigit() and (
+                    not change_id.isascii() or int(change_id) != pr
+                ):
                     errors.append(
                         "receipt change_id does not match the ledger event pr"
                     )
