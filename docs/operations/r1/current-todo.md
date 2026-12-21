@@ -45,6 +45,9 @@ Related: [R1 plan](../root/r1-design-partner-plan.md),
 
 ### Infrastructure
 
+- admission environment doctor passes read-only (2026-12-21): all 10 required
+  environment secret names are present, deployment branch policy is exactly
+  `main`, and no repository-level copies exist;
 - ECS CI is operational on `ecs-anolis-1/2/3`; required checks passed on ECS
   (`run 49956444437`);
 - earlier `actions/checkout` GitHub timeouts are resolved/monitor-only now;
