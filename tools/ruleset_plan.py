@@ -41,7 +41,13 @@ from typing import Any
 
 VERDICT_CHECK = "change-harness/verdict"
 ROOT_APPROVAL_CHECK = "change-harness/root-approval"
+ROOT_APPROVAL_ALIASES = frozenset((ROOT_APPROVAL_CHECK, "root-approval"))
+THRESHOLD_PROFILE = "threshold"
+MINIMAL_PROFILE = "minimal"
+PROFILES = (THRESHOLD_PROFILE, MINIMAL_PROFILE)
 MANDATORY_CHECKS = (VERDICT_CHECK, ROOT_APPROVAL_CHECK)
+MINIMAL_MANDATORY_CHECKS = (VERDICT_CHECK,)
+MINIMAL_REVIEW_COUNT = 1
 DEFAULT_RULESET_NAME = "main protection"
 DEFAULT_BRANCH = "~DEFAULT_BRANCH"
 
@@ -70,8 +76,10 @@ SPEC_KEYS = frozenset(
         "bypass_actors",
         "merge_queue",
         "name",
+        "profile",
         "remove_bypass_actors",
         "required_apps",
+        "required_approving_review_count",
         "required_checks",
         "strict",
     }
@@ -147,16 +155,47 @@ def _app_binding(value: Any, label: str) -> int:
     return _app_id(value, label)
 
 
-def _normalize_checks(required_checks: Iterable[str]) -> tuple[str, ...]:
+def _profile(value: Any) -> str:
+    profile = _text(value, "profile")
+    if profile not in PROFILES:
+        raise PlanError(
+            f"profile must be one of: {', '.join(PROFILES)}", "INVALID_PROFILE"
+        )
+    return profile
+
+
+def _review_count(profile: str, value: Any) -> int:
+    if value is None:
+        return MINIMAL_REVIEW_COUNT if profile == MINIMAL_PROFILE else 0
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise PlanError(
+            "required_approving_review_count must be a non-negative integer",
+            "INVALID_REVIEW_COUNT",
+        )
+    if profile == MINIMAL_PROFILE and value < MINIMAL_REVIEW_COUNT:
+        raise PlanError(
+            "minimal profile requires at least one required approving review",
+            "MISSING_HUMAN_REVIEW",
+        )
+    return value
+
+
+def _normalize_checks(required_checks: Iterable[str], profile: str) -> tuple[str, ...]:
     if isinstance(required_checks, (str, bytes, Mapping)) or not isinstance(
         required_checks, Iterable
     ):
         raise PlanError(
             "required_checks must be an iterable of check names", "INVALID_CHECKS"
         )
-    names = set(MANDATORY_CHECKS)
+    mandatory = (
+        MINIMAL_MANDATORY_CHECKS if profile == MINIMAL_PROFILE else MANDATORY_CHECKS
+    )
+    names = set(mandatory)
     for index, value in enumerate(required_checks):
-        names.add(_text(value, f"required_checks[{index}]"))
+        name = _text(value, f"required_checks[{index}]")
+        if profile == MINIMAL_PROFILE and name in ROOT_APPROVAL_ALIASES:
+            continue
+        names.add(name)
     return tuple(sorted(names))
 
 
@@ -330,7 +369,9 @@ def _rule(plan: Mapping[str, Any], rule_type: str) -> Mapping[str, Any] | None:
     return None
 
 
-def _validate_structure(plan: Mapping[str, Any], require_merge_queue: bool) -> None:
+def _validate_structure(
+    plan: Mapping[str, Any], require_merge_queue: bool, profile: str = THRESHOLD_PROFILE
+) -> None:
     status = _rule(plan, "required_status_checks")
     if status is None:
         raise PlanError(
@@ -369,8 +410,21 @@ def _validate_structure(plan: Mapping[str, Any], require_merge_queue: bool) -> N
                 "INVALID_MERGE_QUEUE_RULE",
             )
 
-    if _rule(plan, "pull_request") is None:
+    pull_request = _rule(plan, "pull_request")
+    if pull_request is None:
         raise PlanError("plan has no pull_request rule", "MISSING_PULL_REQUEST_RULE")
+    if profile == MINIMAL_PROFILE:
+        pull_parameters = pull_request.get("parameters")
+        count = (
+            pull_parameters.get("required_approving_review_count")
+            if isinstance(pull_parameters, Mapping)
+            else None
+        )
+        if type(count) is not int or count < MINIMAL_REVIEW_COUNT:
+            raise PlanError(
+                "minimal profile requires at least one required approving review",
+                "MISSING_HUMAN_REVIEW",
+            )
     if _rule(plan, "required_linear_history") is None:
         raise PlanError(
             "plan has no required_linear_history rule",
@@ -405,8 +459,9 @@ def validate_ruleset_plan(
     expected_apps: Mapping[str, Any] | None = None,
     require_merge_queue: bool = True,
     branch: str | None = None,
+    profile: str = THRESHOLD_PROFILE,
 ) -> None:
-    """Fail closed unless ``plan`` passes the audit and the #672 requirements."""
+    """Fail closed unless ``plan`` passes the audit and the selected profile."""
 
     if not isinstance(plan, Mapping):
         raise PlanError("plan must be a JSON object", "MALFORMED_PLAN")
@@ -417,9 +472,17 @@ def validate_ruleset_plan(
     except audit.AuditError as exc:
         raise PlanError(str(exc), exc.code) from None
 
-    expected = set(MANDATORY_CHECKS)
+    profile = _profile(profile)
+    expected = set(
+        MINIMAL_MANDATORY_CHECKS
+        if profile == MINIMAL_PROFILE
+        else MANDATORY_CHECKS
+    )
     for index, value in enumerate(expected_checks):
-        expected.add(_text(value, f"expected_checks[{index}]"))
+        name = _text(value, f"expected_checks[{index}]")
+        if profile == MINIMAL_PROFILE and name in ROOT_APPROVAL_ALIASES:
+            continue
+        expected.add(name)
     bindings = _normalize_apps(expected_apps, frozenset(expected))
 
     findings = list(audit.audit(snapshot, tuple(sorted(expected)), None))
@@ -438,7 +501,7 @@ def validate_ruleset_plan(
         detail = "; ".join(f"{finding.code}: {finding.message}" for finding in ordered)
         raise PlanError(detail, ordered[0].code)
 
-    _validate_structure(plan, require_merge_queue)
+    _validate_structure(plan, require_merge_queue, profile)
     if branch is not None:
         _validate_target(plan, branch)
 
@@ -453,7 +516,11 @@ def _plan_payload(
     name: str = DEFAULT_RULESET_NAME,
     branch: str = DEFAULT_BRANCH,
     bypass_actors: Sequence[Mapping[str, Any]] = (),
+    profile: str = THRESHOLD_PROFILE,
+    required_approving_review_count: int | None = None,
 ) -> tuple[dict[str, Any], tuple[str, ...], dict[str, int]]:
+    profile = _profile(profile)
+    review_count = _review_count(profile, required_approving_review_count)
     _boolean(remove_bypass_actors, "remove_bypass_actors")
     _boolean(merge_queue, "merge_queue")
     _boolean(strict, "strict")
@@ -462,7 +529,7 @@ def _plan_payload(
     ):
         raise PlanError("bypass_actors must be a sequence", "INVALID_BYPASS_ACTORS")
 
-    checks = _normalize_checks(required_checks)
+    checks = _normalize_checks(required_checks, profile)
     bindings = _normalize_apps(required_apps, frozenset(checks))
     ruleset_name = _text(name, "name")
     ref = _branch_ref(branch)
@@ -475,7 +542,10 @@ def _plan_payload(
         _status_rule(checks, bindings, strict),
         {
             "type": "pull_request",
-            "parameters": dict(PULL_REQUEST_PARAMETERS),
+            "parameters": {
+                **PULL_REQUEST_PARAMETERS,
+                "required_approving_review_count": review_count,
+            },
         },
         {"type": "required_linear_history"},
         {"type": "non_fast_forward"},
@@ -511,6 +581,8 @@ def build_ruleset_plan(
     name: str = DEFAULT_RULESET_NAME,
     branch: str = DEFAULT_BRANCH,
     bypass_actors: Sequence[Mapping[str, Any]] = (),
+    profile: str = THRESHOLD_PROFILE,
+    required_approving_review_count: int | None = None,
 ) -> dict[str, Any]:
     """Build a GitHub ruleset payload and validate it before returning it."""
 
@@ -523,6 +595,8 @@ def build_ruleset_plan(
         name=name,
         branch=branch,
         bypass_actors=bypass_actors,
+        profile=profile,
+        required_approving_review_count=required_approving_review_count,
     )
     validate_ruleset_plan(
         plan,
@@ -530,6 +604,7 @@ def build_ruleset_plan(
         expected_apps=bindings,
         require_merge_queue=True,
         branch=_branch_ref(branch),
+        profile=profile,
     )
     return plan
 
@@ -575,6 +650,20 @@ def _from_ruleset(document: Mapping[str, Any]) -> dict[str, Any]:
     except audit.AuditError as exc:
         raise PlanError(str(exc), exc.code) from None
     name = document.get("name")
+    review_count = 0
+    for rule in document.get("rules", []) if isinstance(document.get("rules"), list) else []:
+        if isinstance(rule, Mapping) and rule.get("type") == "pull_request":
+            params = rule.get("parameters")
+            if isinstance(params, Mapping) and type(params.get("required_approving_review_count")) is int:
+                review_count = params["required_approving_review_count"]
+    root_present = any(
+        check.name in ROOT_APPROVAL_ALIASES for check in snapshot.checks
+    )
+    profile = (
+        MINIMAL_PROFILE
+        if review_count >= MINIMAL_REVIEW_COUNT and not root_present
+        else THRESHOLD_PROFILE
+    )
     return {
         "required_checks": [check.name for check in snapshot.checks],
         "required_apps": {
@@ -588,6 +677,8 @@ def _from_ruleset(document: Mapping[str, Any]) -> dict[str, Any]:
         "bypass_actors": [dict(actor) for actor in snapshot.bypass_actors],
         "name": name if isinstance(name, str) and name.strip() else DEFAULT_RULESET_NAME,
         "branch": _snapshot_branch(document),
+        "profile": profile,
+        "required_approving_review_count": review_count,
     }
 
 
@@ -621,6 +712,10 @@ def _from_spec(document: Mapping[str, Any]) -> dict[str, Any]:
         "bypass_actors": list(bypass),
         "name": document.get("name", DEFAULT_RULESET_NAME),
         "branch": document.get("branch", DEFAULT_BRANCH),
+        "profile": document.get("profile", THRESHOLD_PROFILE),
+        "required_approving_review_count": document.get(
+            "required_approving_review_count"
+        ),
     }
 
 
@@ -632,7 +727,9 @@ def _plan_input(document: Any) -> dict[str, Any]:
     return _from_spec(document)
 
 
-def plan_from_document(document: Any, *, validate: bool = True) -> dict[str, Any]:
+def plan_from_document(
+    document: Any, *, validate: bool = True, profile: str | None = None
+) -> dict[str, Any]:
     """Build a plan payload from a plan spec or an exported ruleset snapshot.
 
     ``validate=False`` is for offline diff review of a deliberately unsafe
@@ -641,6 +738,7 @@ def plan_from_document(document: Any, *, validate: bool = True) -> dict[str, Any
     """
 
     values = _plan_input(document)
+    selected_profile = profile if profile is not None else values.get("profile", THRESHOLD_PROFILE)
     plan, checks, bindings = _plan_payload(
         required_checks=values["required_checks"],
         required_apps=values["required_apps"],
@@ -650,6 +748,10 @@ def plan_from_document(document: Any, *, validate: bool = True) -> dict[str, Any
         name=values["name"],
         branch=values["branch"],
         bypass_actors=values["bypass_actors"],
+        profile=selected_profile,
+        required_approving_review_count=values.get(
+            "required_approving_review_count"
+        ),
     )
     if validate:
         validate_ruleset_plan(
@@ -658,6 +760,7 @@ def plan_from_document(document: Any, *, validate: bool = True) -> dict[str, Any
             expected_apps=bindings,
             require_merge_queue=True,
             branch=_branch_ref(values["branch"]),
+            profile=selected_profile,
         )
     return plan
 
@@ -708,6 +811,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="disable strict status checks; the plan then fails closed",
     )
+    parser.add_argument(
+        "--profile",
+        choices=PROFILES,
+        help="C0 profile: minimal (verdict + >=1 human approval, no root-approval) "
+        "or threshold (verdict + root-approval); defaults to input or threshold",
+    )
+    parser.add_argument(
+        "--required-approving-review-count",
+        type=int,
+        help="required human approvals; minimal profile requires at least 1",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -741,6 +855,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             name=args.name if args.name is not None else values.get("name", DEFAULT_RULESET_NAME),
             branch=args.branch if args.branch is not None else values.get("branch", DEFAULT_BRANCH),
             bypass_actors=values.get("bypass_actors", []),
+            profile=args.profile if args.profile is not None else values.get("profile", THRESHOLD_PROFILE),
+            required_approving_review_count=(
+                args.required_approving_review_count
+                if args.required_approving_review_count is not None
+                else values.get("required_approving_review_count")
+            ),
         )
     except PlanError as exc:
         sys.stderr.write(f"ruleset plan: FAIL ({exc.code}): {exc}\n")

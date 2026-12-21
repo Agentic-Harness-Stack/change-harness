@@ -65,6 +65,8 @@ PACKAGE_SCHEMA = "change-harness/ruleset-review-package/v0.1"
 APPLY_SCHEMA = "change-harness/ruleset-apply-result/v0.1"
 VERDICT_CHECK = "change-harness/verdict"
 ROOT_APPROVAL_CHECK = "change-harness/root-approval"
+MINIMAL_PROFILE = "minimal"
+THRESHOLD_PROFILE = "threshold"
 ROOT_APPROVAL_CHECKS = (ROOT_APPROVAL_CHECK, "root-approval")
 PLAN_SPEC_KEYS = frozenset(
     {
@@ -343,21 +345,71 @@ def _target_changed(
     return not (current_refs | desired_refs) & flexible
 
 
+def _desired_profile(desired_snapshot: Any, desired_body: Mapping[str, Any]) -> tuple[str, str | None]:
+    desired_by_name = {check.name: check for check in desired_snapshot.checks}
+    root_name = next(
+        (name for name in ROOT_APPROVAL_CHECKS if name in desired_by_name), None
+    )
+    if root_name is not None:
+        return THRESHOLD_PROFILE, root_name
+    pull = _rule(desired_body, "pull_request")
+    params = pull.get("parameters") if pull is not None else None
+    if isinstance(params, Mapping) and "required_approving_review_count" in params:
+        return MINIMAL_PROFILE, None
+    return THRESHOLD_PROFILE, None
+
+
 def _binding_findings(
     desired_snapshot: Any,
     current_snapshot: Any,
     override: Any,
+    *,
+    profile: str = THRESHOLD_PROFILE,
+    root_name: str | None = None,
 ) -> tuple[Any, str | None, list[dict[str, str]]]:
     audit = _audit_module()
     desired_by_name = {check.name: check for check in desired_snapshot.checks}
     current_by_name = {check.name: check for check in current_snapshot.checks}
-    root_name = next(
-        (name for name in ROOT_APPROVAL_CHECKS if name in desired_by_name), None
-    )
     verdict = desired_by_name.get(VERDICT_CHECK)
-    root = desired_by_name.get(root_name) if root_name is not None else None
     findings: list[dict[str, str]] = []
-    if verdict is None or root is None:
+    if verdict is None:
+        return override, root_name, findings
+    if profile == MINIMAL_PROFILE:
+        if verdict.app_id is None:
+            findings.append(
+                {
+                    "code": "APP_BINDING_MISSING",
+                    "message": f"required check '{VERDICT_CHECK}' has no app binding",
+                }
+            )
+        binding = override
+        if binding is None and verdict.app_id is not None:
+            observed_name = verdict.app_name or verdict.app_slug
+            if observed_name is None:
+                current_verdict = current_by_name.get(VERDICT_CHECK)
+                if current_verdict is not None:
+                    observed_name = current_verdict.app_name or current_verdict.app_slug
+            binding = audit.ExpectedApp(
+                name=str(observed_name or "change-harness-adjudicator"),
+                app_id=verdict.app_id,
+            )
+        current_verdict = current_by_name.get(VERDICT_CHECK)
+        if current_verdict is not None and current_verdict.app_id is not None:
+            if verdict.app_id is None or verdict.app_id != current_verdict.app_id:
+                observed = (
+                    "missing" if verdict.app_id is None else str(verdict.app_id)
+                )
+                findings.append(
+                    {
+                        "code": "APP_BINDING_MISMATCH",
+                        "message": f"required check '{VERDICT_CHECK}' would "
+                        f"change its App binding from {current_verdict.app_id} to "
+                        f"{observed}",
+                    }
+                )
+        return binding, None, findings
+    root = desired_by_name.get(root_name) if root_name is not None else None
+    if root is None:
         return override, root_name, findings
 
     if verdict.app_id is None:
@@ -531,8 +583,13 @@ def check_ruleset_change(
     desired_body = _writable_body(desired_document, "desired")
 
     override = _normalize_expected_app(expected_app)
+    profile, root_name = _desired_profile(desired_snapshot, desired_body)
     binding, root_name, binding_findings = _binding_findings(
-        desired_snapshot, current_snapshot, override
+        desired_snapshot,
+        current_snapshot,
+        override,
+        profile=profile,
+        root_name=root_name,
     )
 
     diff = _diff_module()
@@ -551,7 +608,12 @@ def check_ruleset_change(
         raise ApplyError(f"ruleset diff: {exc}", exc.code) from None
 
     audit = _audit_module()
-    expected_checks = (root_name,) if root_name is not None else (ROOT_APPROVAL_CHECK,)
+    if profile == MINIMAL_PROFILE:
+        expected_checks = (VERDICT_CHECK,)
+    else:
+        expected_checks = (
+            (root_name,) if root_name is not None else (ROOT_APPROVAL_CHECK,)
+        )
     audit_report = audit.audit_document(desired_body, expected_checks, binding)
 
     plan = _plan_module()
@@ -567,6 +629,7 @@ def check_ruleset_change(
             expected_checks=expected_checks,
             expected_apps=expected_apps,
             require_merge_queue=True,
+            profile=profile,
         )
     except plan.PlanError as exc:
         plan_findings.append({"code": exc.code, "message": str(exc)})
