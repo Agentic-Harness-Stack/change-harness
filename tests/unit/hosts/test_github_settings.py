@@ -70,7 +70,7 @@ def status_rule(contexts: list[str], app_id: int = 123) -> dict:
     return {
         "type": "required_status_checks",
         "parameters": {
-            "strict_required_status_checks_policy": False,
+            "strict_required_status_checks_policy": True,
             "required_status_checks": entries,
         },
     }
@@ -395,7 +395,7 @@ class AppBindingTests(SettingsTestBase):
                     {
                         "type": "required_status_checks",
                         "parameters": {
-                            "strict_required_status_checks_policy": False,
+                            "strict_required_status_checks_policy": True,
                             "required_status_checks": [{"context": REQUIRED_CHECK}],
                         },
                     },
@@ -421,7 +421,7 @@ class AppBindingTests(SettingsTestBase):
                     {
                         "type": "required_status_checks",
                         "parameters": {
-                            "strict_required_status_checks_policy": False,
+                            "strict_required_status_checks_policy": True,
                             "required_status_checks": [{"context": REQUIRED_CHECK}],
                         },
                     },
@@ -441,7 +441,7 @@ class AppBindingTests(SettingsTestBase):
             {
                 "type": "required_status_checks",
                 "parameters": {
-                    "strict_required_status_checks_policy": False,
+                    "strict_required_status_checks_policy": True,
                     "required_status_checks": [
                         {"context": "quality (3.12)", "integration_id": 15368},
                         {"context": REQUIRED_CHECK},

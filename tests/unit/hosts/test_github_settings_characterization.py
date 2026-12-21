@@ -69,7 +69,7 @@ def status_rule(contexts: list[str], app_id: int = 123) -> dict:
     return {
         "type": "required_status_checks",
         "parameters": {
-            "strict_required_status_checks_policy": False,
+            "strict_required_status_checks_policy": True,
             "required_status_checks": entries,
         },
     }

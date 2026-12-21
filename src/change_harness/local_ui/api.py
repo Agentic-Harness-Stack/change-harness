@@ -2487,7 +2487,7 @@ def code_pr_admission_status(root: Path, repo: str) -> dict[str, Any]:
     r1_ok = isinstance(r1, dict) and r1.get("status") == "pass"
     r2_ok = isinstance(r2, dict) and r2.get("status") == "pass"
     ready = r1_ok and r2_ok
-    if ready:
+    if ready and isinstance(r1, dict) and isinstance(r2, dict):
         label = "R1 / R2 全自动合库已实测可用"
         detail = (
             f"R1 tests PR #{r1.get('pr')} 与 R2 source PR #{r2.get('pr')} 都已通过双席 reviewer "

@@ -510,6 +510,8 @@ AUDITED_SOURCE_REFS = (
 def _audited_reuse_refs(source: Path, source_commit: str) -> list[str]:
     """Audited source commits that are ancestors of the packaged source."""
 
+    if not isinstance(source_commit, str) or not source_commit:
+        return []
     audited: list[str] = []
     for ref in AUDITED_SOURCE_REFS:
         try:

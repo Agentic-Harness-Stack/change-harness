@@ -102,7 +102,7 @@ jobs:
       - name: Checkout change-harness
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: ${{ steps.harness-repo.outputs.owner }}/${{ steps.harness-repo.outputs.name }}
+          repository: ${{ job.workflow_repository }}
           ref: ${{ inputs.harness-ref }}
           path: .change-harness
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
