@@ -568,6 +568,22 @@ class RulesetApplyTests(unittest.TestCase):
             report["errors"],
         )
 
+    def test_minimal_profile_may_omit_merge_queue(self) -> None:
+        current = risky_current()
+        desired = self.plan.build_ruleset_plan(
+            required_checks=["test"],
+            required_apps={VERDICT: ADJUDICATOR},
+            remove_bypass_actors=True,
+            profile="minimal",
+            merge_queue=False,
+        )
+        report = self.apply.check_ruleset_change(current, desired)
+        self.assertTrue(report["ok"], report)
+        self.assertNotIn(
+            "merge_queue",
+            {rule["type"] for rule in report["request"]["body"]["rules"]},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

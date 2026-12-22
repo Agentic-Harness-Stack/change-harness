@@ -491,6 +491,7 @@ def _binding_findings(
 def _structural_findings(
     current_body: Mapping[str, Any],
     desired_body: Mapping[str, Any],
+    profile: str = THRESHOLD_PROFILE,
 ) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
 
@@ -529,7 +530,7 @@ def _structural_findings(
                 "message": "strict required status checks must be enabled",
             }
         )
-    if _rule(desired_body, "merge_queue") is None:
+    if profile != MINIMAL_PROFILE and _rule(desired_body, "merge_queue") is None:
         findings.append(
             {
                 "code": "MISSING_MERGE_QUEUE_RULE",
@@ -631,7 +632,7 @@ def check_ruleset_change(
             desired_body,
             expected_checks=expected_checks,
             expected_apps=expected_apps,
-            require_merge_queue=True,
+            require_merge_queue=profile != MINIMAL_PROFILE,
             profile=profile,
         )
     except plan.PlanError as exc:
@@ -640,7 +641,7 @@ def check_ruleset_change(
     findings: list[dict[str, str]] = []
     findings.extend(dict(finding) for finding in diff_report.get("unsafe", []))
     findings.extend(binding_findings)
-    findings.extend(_structural_findings(current_body, desired_body))
+    findings.extend(_structural_findings(current_body, desired_body, profile))
     findings.extend(finding.as_dict() for finding in audit_report.errors)
     findings.extend(plan_findings)
     errors = _dedupe_sorted(findings)
