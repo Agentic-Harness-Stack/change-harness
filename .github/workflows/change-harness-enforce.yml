@@ -413,10 +413,12 @@ jobs:
           export HARNESS_KEY="$KEY"
           tar -czf - .change-harness-runtime | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:HARNESS_KEY -out "$RUNNER_TEMP/change-harness-source.tar.gz.enc"
       - name: Store the ephemeral harness decryption key
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          path: ${{ runner.temp }}/harness-key
-          key: harness-source-key-${{ github.run_id }}-${{ github.run_attempt }}
+          name: harness-key
+          path: ${{ runner.temp }}/harness-key/key
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: subject-evidence
@@ -454,11 +456,10 @@ jobs:
           name: change-harness-source
           path: ${{ runner.temp }}/harness-source
       - name: Restore the ephemeral harness decryption key
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          name: harness-key
           path: ${{ runner.temp }}/harness-key
-          key: harness-source-key-${{ github.run_id }}-${{ github.run_attempt }}
-          fail-on-cache-miss: true
       - name: Extract the pinned harness checkout (credential-free)
         run: |
           set -euo pipefail
