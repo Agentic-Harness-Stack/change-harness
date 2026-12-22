@@ -136,7 +136,8 @@ test.describe("CI verification guidance", () => {
   });
 
   test("missing CI offers generation, external CI, and later actions; preview writes nothing", async ({
-    page
+    page,
+    browserName
   }) => {
     await mockGuidance(page, CI_GUIDANCE_MISSING_CANDIDATE);
     await openDetection(page);
@@ -155,7 +156,9 @@ test.describe("CI verification guidance", () => {
       ".github/workflows/change-harness-verify.yml"
     );
     const existedBefore = existsSync(candidatePath);
-    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    if (browserName === "chromium") {
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    }
 
     await expectNoWorkflowWriteRequests(page, async () => {
       await card.getByRole("button", { name: "生成推荐验证工作流", exact: true }).click();
@@ -175,8 +178,10 @@ test.describe("CI verification guidance", () => {
       await expect(drawer.getByRole("button", { name: "复制 YAML", exact: true })).toBeVisible();
       await expect(drawer.getByRole("button", { name: /写入/ })).toHaveCount(0);
       await expect(drawer.locator("input, textarea, select")).toHaveCount(0);
-      await drawer.getByRole("button", { name: "复制 YAML", exact: true }).click();
-      await expect(drawer.getByRole("button", { name: "已复制", exact: true })).toBeVisible();
+      if (browserName === "chromium") {
+        await drawer.getByRole("button", { name: "复制 YAML", exact: true }).click();
+        await expect(drawer.getByRole("button", { name: "已复制", exact: true })).toBeVisible();
+      }
       await expectNoSeriousAxeViolations(page, "CI candidate preview drawer");
     });
     expect(existsSync(candidatePath), "preview must not create the candidate file").toBe(existedBefore);

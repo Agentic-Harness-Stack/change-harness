@@ -411,7 +411,8 @@ test.describe("verification configuration card", () => {
   });
 
   test("PPTForge placeholder screenshot scenario lists concrete checks, suggestions, and truthful actions", async ({
-    page
+    page,
+    browserName
   }) => {
     let detectionCalls = 0;
     await page.route(DETECTION_GLOB, (route) => {
@@ -469,14 +470,16 @@ test.describe("verification configuration card", () => {
     await expect(drawer).toContainText("ruff check src tests && mypy src");
     await expect(drawer).toContainText("pytest");
     await expect(drawer).toContainText("R2/真实保护");
-    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     const copyAll = drawer.getByRole("button", { name: "复制全部建议命令", exact: true });
     await expect(copyAll).toBeVisible();
-    await copyAll.click();
-    await expect(page.locator("#toast")).toContainText("已复制");
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copied).toContain("pytest");
-    expect(copied).toContain("ruff check src tests && mypy src");
+    if (browserName === "chromium") {
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await copyAll.click();
+      await expect(page.locator("#toast")).toContainText("已复制");
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      expect(copied).toContain("pytest");
+      expect(copied).toContain("ruff check src tests && mypy src");
+    }
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
 

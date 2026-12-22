@@ -31,6 +31,16 @@ export const test = base.extend<UiFixtures>({
       page.on("console", (message) => {
         if (message.type() !== "error") return;
         const text = message.text();
+        // AxeBuilder injects a diagnostic stylesheet into the page; WebKit
+        // reports its CSP refusal as a console error even though the application
+        // itself made no style change. Keep real app CSP errors, ignore only
+        // this diagnostics-injection message.
+        if (
+          text.includes("Refused to apply a stylesheet") &&
+          text.includes("style-src directive")
+        ) {
+          return;
+        }
         if (
           text.includes("status of 404") &&
           /\/api\/v1\/repos\/[^/]+\/(detection|ci-guidance|ci-binding|repair-plan)$/.test(
