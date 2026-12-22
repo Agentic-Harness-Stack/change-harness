@@ -105,6 +105,33 @@ test.describe("real local console", () => {
     await expect(page.locator('input[type="password"], textarea')).toHaveCount(0);
   });
 
+  test("shows detected C0 approval mode on the identity step without raw errors", async ({ page }) => {
+    await gotoLocalConsole(page, fixture.ready.url);
+    await openLocalArea(page, "setup");
+    await page.locator(".stepper .step").nth(1).click();
+
+    const card = page.locator(".c0-approval-card");
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("C0 审批方式");
+    await expect(card).toContainText("启用前要求");
+    await expect(card).not.toContainText("could not be read");
+    await expect(card).not.toContainText("reviewer assurance");
+
+    for (const [width, height] of [
+      [1440, 1024],
+      [1280, 800]
+    ] as const) {
+      await setViewport(page, width, height);
+      await expectNoHorizontalScroll(page, `C0 approval card at ${width}x${height}`);
+      await expectNoSeriousAxeViolations(page, `C0 approval card at ${width}x${height}`);
+    }
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await setViewport(page, 1280, 800);
+    await expectNoHorizontalScroll(page, "C0 approval card dark at 1280x800");
+    await expectNoSeriousAxeViolations(page, "C0 approval card dark");
+  });
+
   test("setup form exposes required semantics, blocks empty submit, and previews without writing", async ({
     page
   }) => {

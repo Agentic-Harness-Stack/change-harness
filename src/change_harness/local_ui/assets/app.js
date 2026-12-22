@@ -10023,8 +10023,12 @@
     const summary = String(document.summary || "");
     const requirements = array(document.requirements);
     const blockers = array(document.blockers);
-    const tone = state === "blocked" ? "danger" : state === "needs_verification" ? "warn" : "info";
-    const badgeText = state === "blocked" ? "受阻" : state === "needs_verification" ? "待验证" : "待确认";
+    const stateMeta = {
+      blocked: { label: "受阻", tone: "danger" },
+      needs_verification: { label: "待验证", tone: "warn" },
+      needs_operator: { label: "待操作", tone: "warn" },
+    };
+    const meta = stateMeta[state] || { label: "状态未知", tone: "skip" };
     return el(
       "section",
       { class: "section panel c0-approval-card", dataset: { mode, state } },
@@ -10034,17 +10038,17 @@
         el(
           "div",
           {},
-          el("span", { class: "eyebrow", text: "已检测的审批方式" }),
+          el("span", { class: "eyebrow", text: "已检测" }),
           el("h3", { text: "C0 审批方式" }),
-          el("p", { text: `${label}${summary ? " · " + summary : ""}` })
+          el("p", { text: `${label}${summary ? "：" + summary : ""}` })
         ),
-        badge(badgeText, tone)
+        badge(meta.label, meta.tone)
       ),
       requirements.length
         ? el(
             "div",
             {},
-            el("p", { class: "small", text: "使用要求：" }),
+            el("p", { class: "small", text: "启用前要求：" }),
             el(
               "ul",
               { class: "steps" },
@@ -10053,7 +10057,7 @@
           )
         : null,
       blockers.length
-        ? notice("当前阻塞", blockers.join("；"), "warn")
+        ? notice("当前阻塞", blockers.join("；"), state === "blocked" ? "danger" : "warn")
         : null
     );
   }

@@ -4066,8 +4066,8 @@ def _c0_approval_summary(
                     if isinstance(value, int) and not isinstance(value, bool):
                         threshold = value
                         break
-        except (OSError, ValueError, consumer_config.ConsumerConfigError) as exc:
-            parse_error = f"root/trustees.yaml could not be read: {exc}"
+        except (OSError, ValueError, consumer_config.ConsumerConfigError):
+            parse_error = "无法读取 root/trustees.yaml，请检查文件格式后重新检查"
     detected_multi = len(trustees) >= 3 and (threshold or 0) >= 2
     multi = policy_profile == "multi-custodian" if policy_profile else detected_multi
     mode = "multi-custodian" if multi else "single-owner"
@@ -4080,33 +4080,33 @@ def _c0_approval_summary(
     elif multi:
         state = "needs_verification"
         summary = (
-            f"检测到 {len(trustees)} 位 root trustee，阈值为 {threshold}；"
-            "C0 需要达到阈值的 root 签名与独立 security seat。"
+            f"检测到 {len(trustees)} 位 Root 托管人，审批阈值为 {threshold}；"
+            "C0 需要达到阈值的 Root 签名与独立安全席位复核。"
         )
         requirements = [
-            "完成 root ceremony 与独立 custodian/security seat 校验",
-            "在独立性与指纹验证完成前保持 non-live",
+            "完成 Root 授权仪式，并校验独立托管人与安全席位",
+            "完成独立性与指纹验证前不启用正式保护",
         ]
-        blockers = ["root ceremony / 独立性验证尚未通过"]
+        blockers = ["Root 授权仪式与独立性验证尚未通过"]
     else:
         state = "needs_operator"
         summary = (
-            "检测到单 owner/单 root 配置；C0 需要 owner 本人在 agent 凭据之外确认，"
-            "agent 必须使用独立 GitHub 身份，不能与 owner 共用审批凭据。"
+            "检测到单所有者/单 Root 配置；C0 需要仓库所有者在 Agent 凭据之外确认，"
+            "且 Agent 必须使用独立 GitHub 身份，不能与所有者共用审批凭据。"
         )
         requirements = [
-            "agent 使用独立 GitHub App/账号创建 PR",
-            "owner 在 agent 凭据之外完成 C0 人工确认",
+            "Agent 使用独立 GitHub App 或账号创建 PR",
+            "仓库所有者在 Agent 凭据之外完成 C0 人工确认",
         ]
-        blockers = ["尚未验证 agent 与 owner 的身份隔离"]
+        blockers = ["尚未验证 Agent 与所有者的身份隔离"]
     if policy_profile == "multi-custodian" and not detected_multi:
         state = "blocked"
-        blockers.insert(0, "policy 选择 multi-custodian，但 root/trustees.yaml 不满足 >=3 trustee/阈值>=2")
+        blockers.insert(0, "当前 policy 要求多托管人审批，但 root/trustees.yaml 不满足至少 3 位托管人、阈值至少 2 的条件")
     if policy_profile == "single-owner" and detected_multi:
-        blockers.append("检测到多 custodian root 配置但 policy 为 single-owner，请确认配置")
+        blockers.append("检测到多托管人 Root 配置，但 policy 为单所有者审批；请确认配置")
     if reviewers.get("c0_blocked"):
         state = "blocked"
-        blockers.insert(0, "reviewer assurance dual 会阻止 C0")
+        blockers.insert(0, "当前为双席（dual）评审，会阻止 C0；请切换到三席（triple）评审")
     return {
         "schema": schema,
         "mode": mode,
