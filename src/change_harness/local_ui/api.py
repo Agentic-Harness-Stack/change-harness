@@ -48,7 +48,7 @@ from ..hosts.identity import role_profile
 from ..hosts.reviewer_providers import public_provider_presets
 from ..setup import PLAN_SCHEMA, SETUP_SCHEMA, SetupError
 from ..cli.audit import AuditError, observe_repo
-from ..policy import PolicyError
+from ..policy import PolicyError, normalize_c0_profile
 from . import ci_binding as ci_binding_module
 from . import ci_guidance as ci_guidance_module
 from . import detection as detection_module
@@ -4037,6 +4037,23 @@ def _c0_approval_summary(
     trustees: list[Mapping[str, Any]] = []
     threshold: int | None = None
     parse_error: str | None = None
+    policy_profile: str | None = None
+    policy_source: str | None = None
+    for relative in ("policies/consumer.policy.json", "policies/change-harness.policy.json"):
+        candidate = context.root / relative
+        if not candidate.is_file() or candidate.is_symlink():
+            continue
+        try:
+            from ..policy import load_policy
+
+            loaded = load_policy(candidate)
+            raw_profile = loaded.get("c0_profile")
+            if raw_profile is not None:
+                policy_profile = normalize_c0_profile(raw_profile)
+                policy_source = relative
+                break
+        except (OSError, ValueError, PolicyError):
+            continue
     if path.is_file() and not path.is_symlink():
         try:
             raw = consumer_config.parse_yaml(path.read_text(encoding="utf-8-sig"))
@@ -4051,7 +4068,8 @@ def _c0_approval_summary(
                         break
         except (OSError, ValueError, consumer_config.ConsumerConfigError) as exc:
             parse_error = f"root/trustees.yaml could not be read: {exc}"
-    multi = len(trustees) >= 3 and (threshold or 0) >= 2
+    detected_multi = len(trustees) >= 3 and (threshold or 0) >= 2
+    multi = policy_profile == "multi-custodian" if policy_profile else detected_multi
     mode = "multi-custodian" if multi else "single-owner"
     label = "多托管人阈值审批" if multi else "单所有者审批"
     if parse_error is not None:
@@ -4081,6 +4099,11 @@ def _c0_approval_summary(
             "owner 在 agent 凭据之外完成 C0 人工确认",
         ]
         blockers = ["尚未验证 agent 与 owner 的身份隔离"]
+    if policy_profile == "multi-custodian" and not detected_multi:
+        state = "blocked"
+        blockers.insert(0, "policy 选择 multi-custodian，但 root/trustees.yaml 不满足 >=3 trustee/阈值>=2")
+    if policy_profile == "single-owner" and detected_multi:
+        blockers.append("检测到多 custodian root 配置但 policy 为 single-owner，请确认配置")
     if reviewers.get("c0_blocked"):
         state = "blocked"
         blockers.insert(0, "reviewer assurance dual 会阻止 C0")
@@ -4091,6 +4114,8 @@ def _c0_approval_summary(
         "state": state,
         "live": False,
         "source": "root/trustees.yaml" if path.is_file() else None,
+        "policy_source": policy_source,
+        "detected_multi": detected_multi,
         "trustees": len(trustees),
         "threshold": threshold,
         "summary": summary,
