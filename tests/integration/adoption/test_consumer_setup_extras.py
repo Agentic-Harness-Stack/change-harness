@@ -88,6 +88,41 @@ class ConsumerSetupExtrasTests(unittest.TestCase):
         self.assertEqual(parsed.distribution_ref, "a" * 40)
         self.assertTrue(parsed.public_action)
 
+    def test_trusted_runner_parser_and_ch_forwarding(self) -> None:
+        module = load_consumer_init()
+        parsed = module.build_parser().parse_args(
+            ["--trusted-runner", "self-hosted:trusted"]
+        )
+        self.assertEqual(parsed.trusted_runner, "self-hosted:trusted")
+        self.assertIsNone(module.build_parser().parse_args([]).trusted_runner)
+        from change_harness import cli
+
+        args = SimpleNamespace(
+            repo="owner/repo",
+            mode="shadow",
+            layout=None,
+            autonomy="R0",
+            author=None,
+            reviewers=None,
+            profile=None,
+            root_mode=None,
+            app_mode=None,
+            runner="self-hosted:gpu",
+            trusted_runner="self-hosted:trusted",
+            ref=None,
+            distribution_repo=None,
+            distribution_ref=None,
+            public_action=False,
+            dry_run=False,
+            force=False,
+        )
+        argv = cli._bootstrap_argv(args)
+        self.assertIn("--trusted-runner", argv)
+        self.assertIn("self-hosted:trusted", argv)
+        parser = cli.build_parser()
+        parsed_cli = parser.parse_args(["bootstrap", *argv])
+        self.assertEqual(parsed_cli.trusted_runner, "self-hosted:trusted")
+
     def test_ch_bootstrap_forwards_distribution_flags(self) -> None:
         from change_harness import cli
 
