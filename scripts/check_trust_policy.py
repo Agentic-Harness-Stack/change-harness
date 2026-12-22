@@ -101,6 +101,7 @@ GATE_SCRIPT_FILES = (
     "scripts/policy_report.py",
     "scripts/run_profile.py",
     "scripts/trusted_evidence.py",
+    "scripts/single_owner_approval.py",
     "scripts/verification_report.py",
     "scripts/trusted_tests.py",
     "scripts/merge_group_check.py",
