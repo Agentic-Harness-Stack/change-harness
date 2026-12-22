@@ -100,6 +100,7 @@ GATE_SCRIPT_FILES = (
     "scripts/permit_issue.py",
     "scripts/policy_report.py",
     "scripts/run_profile.py",
+    "scripts/ops/branch_hygiene.py",
     "scripts/trusted_evidence.py",
     "scripts/verification_report.py",
     "scripts/trusted_tests.py",
@@ -398,6 +399,7 @@ GATE_UNPINNED_DEV = (
 GATE_WORKFLOW_FILES = (
     ".github/workflows/artifact-freeze.yml",
     ".github/workflows/base-ref.yml",
+    ".github/workflows/branch-hygiene.yml",
     ".github/workflows/change-harness-merge-group.yml",
     ".github/workflows/change-harness-pr.yml",
     ".github/workflows/change-harness-verify.yml",
