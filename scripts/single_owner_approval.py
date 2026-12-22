@@ -15,21 +15,44 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from change_harness.hosts.consumer_config import parse_yaml
-
 
 def human_trustees(path: Path) -> set[str]:
-    raw = parse_yaml(path.read_text(encoding="utf-8-sig"))
-    trustees = raw.get("trustees") if isinstance(raw, dict) else None
-    if not isinstance(trustees, list):
-        return set()
+    """Read the small trustees YAML shape without importing admission modules."""
+
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    trustees: list[dict[str, str]] = []
+    current: dict[str, str] | None = None
+    in_trustees = False
+    for raw in lines:
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if not in_trustees:
+            if stripped == "trustees:":
+                in_trustees = True
+            continue
+        if indent == 0 and not stripped.startswith("-"):
+            break
+        if stripped.startswith("- "):
+            if current is not None:
+                trustees.append(current)
+            current = {}
+            rest = stripped[2:].strip()
+            if ":" in rest:
+                key, value = rest.split(":", 1)
+                current[key.strip()] = value.strip().strip("\"'")
+            continue
+        if current is not None and ":" in stripped:
+            key, value = stripped.split(":", 1)
+            current[key.strip()] = value.strip().strip("\"'")
+    if current is not None:
+        trustees.append(current)
     result: set[str] = set()
     for item in trustees:
-        if not isinstance(item, dict):
+        if item.get("kind", "human").strip().lower() != "human":
             continue
-        if str(item.get("kind", "human")).strip().lower() != "human":
-            continue
-        ident = str(item.get("id", "")).strip()
+        ident = item.get("id", "").strip()
         if ident:
             result.add(ident)
     return result
