@@ -872,7 +872,7 @@ export function verifySignedAuthorization({
   };
 }
 
-async function ensureArchiveHeadTag(prNumber, headSha) {
+async function ensureArchiveHeadTag({ apiBase, repo, headers, prNumber, headSha }) {
   const tagName = `archive/pr-${prNumber}-head`;
   const create = await fetch(`${apiBase}/repos/${repo}/git/refs`, {
     method: "POST",
@@ -1182,7 +1182,7 @@ async function main() {
   });
   verdictCheckRunId = verdict.id;
 
-  await ensureArchiveHeadTag(pr, head);
+  await ensureArchiveHeadTag({ apiBase, repo, headers, prNumber: pr, headSha: head });
   const lease = await appendLedgerEvent("LEASE_ACQUIRED", {
     state: "LEASE_ACQUIRED",
     lease_owner: process.env.GH_LEDGER_LEASE_OWNER || `gh-run-${process.env.GITHUB_RUN_ID || process.pid}`,
