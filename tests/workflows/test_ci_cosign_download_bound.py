@@ -244,8 +244,9 @@ class TheGuardCanFailTests(unittest.TestCase):
 
     def _mutated(self, old: str, new: str) -> str:
         text = CI.read_text(encoding="utf-8")
-        self.assertIn(old, text)
-        return text.replace(old, new, 1)
+        job = job_block(text)
+        self.assertIn(old, job)
+        return text.replace(job, job.replace(old, new, 1), 1)
 
     def test_a_bare_curl_turns_the_guard_red(self) -> None:
         text = self._mutated("--connect-timeout 10 --max-time 120 \\", "")
@@ -333,9 +334,10 @@ class TheGuardIsNotFragileTests(unittest.TestCase):
 
 def _mutant_red(old: str, new: str) -> int:
     text = CI.read_text(encoding="utf-8")
-    if old not in text:
-        raise AssertionError("mutation anchor not found: " + old)
-    return _red_count(text.replace(old, new, 1))
+    job = job_block(text)
+    if old not in job:
+        raise AssertionError("mutation anchor not found in ceremony-dryrun: " + old)
+    return _red_count(text.replace(job, job.replace(old, new, 1), 1))
 
 
 def _disabled_step_red(text: str) -> int:
