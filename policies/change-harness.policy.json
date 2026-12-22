@@ -219,7 +219,7 @@
     "docs/roadmap.md",
     "docs/status.md"
   ],
-  "c0_profile": "minimal",
+  "c0_profile": "single-owner",
   "c0_approval": {
     "root_threshold": 2,
     "seat_threshold": 2

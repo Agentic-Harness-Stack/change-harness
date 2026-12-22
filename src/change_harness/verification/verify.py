@@ -1722,16 +1722,18 @@ def verify_documents(
             if isinstance(profile_policy, dict)
             else None
         )
-        if profile == "minimal":
-            # ADR 0053: the minimal single-owner profile relies on the
-            # protected branch, required trusted verdict, human approval outside
-            # the agent's approval scope, and no bypass. The trusted verdict
-            # still checks the full evidence/permit subject; root-signed C0
-            # approval is a threshold-profile requirement only.
+        raw_profile = profile
+        aliases = {"minimal": "single-owner", "threshold": "multi-custodian"}
+        profile = aliases.get(profile, profile) if isinstance(profile, str) else profile
+        if profile == "single-owner":
+            # ADR 0053: the single-owner profile relies on protected-branch
+            # human approval outside the agent's approval scope, required
+            # trusted verdict, and no bypass. Root-signed C0 approval is a
+            # multi-custodian requirement only.
             pass
-        elif profile not in (None, "threshold"):
+        elif profile not in (None, "multi-custodian"):
             errors.append(C0_APPROVAL_ERROR)
-            errors.append(f"unknown C0 profile: {profile!r}")
+            errors.append(f"unknown C0 profile: {raw_profile!r}")
         else:
             errors.extend(_c0_threshold_approval_errors(
                 bundle,
