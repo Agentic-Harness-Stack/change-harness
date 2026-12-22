@@ -945,6 +945,87 @@ else:
             )
         self.assertEqual(raised.exception.code, "REV-RUNNER-MISSING")
 
+    def test_workbuddy_code_cli_ndjson_and_bounded_redacted_diagnostics(self) -> None:
+        mode_path = self.tmp / "codebuddy-mode.txt"
+        fake_cli = self.tmp / "codebuddy-stream"
+        fake_cli.write_text(
+            """#!/usr/bin/env python3
+import json
+import sys
+from pathlib import Path
+
+if "--version" in sys.argv:
+    print("0.0.0-test")
+    raise SystemExit(0)
+sys.stdin.read()
+mode = Path(__MODE_PATH__).read_text(encoding="utf-8").strip()
+if mode == "ndjson":
+    print("banner: starting")
+    print(json.dumps({"type": "assistant", "message": "working"}))
+    print(json.dumps({
+        "type": "result",
+        "subtype": "success",
+        "structured_output": {"verdict": "APPROVE", "findings": []},
+    }))
+elif mode == "bad":
+    print("not-json " + __SECRET__ + " " + "x" * 600)
+    print("stderr " + __SECRET__, file=sys.stderr)
+    raise SystemExit(0)
+elif mode == "empty":
+    raise SystemExit(0)
+else:
+    raise SystemExit(2)
+""".replace("__MODE_PATH__", json.dumps(str(mode_path))).replace("__SECRET__", json.dumps(WORKBUDDY_KEY)),
+            encoding="utf-8",
+        )
+        fake_cli.chmod(0o755)
+        env = self.runner_env(CHANGE_HARNESS_WORKBUDDY_API_KEY=WORKBUDDY_KEY)
+        mode_path.write_text("ndjson", encoding="utf-8")
+        summary = reviewers.run_reviewer_command(
+            self.runner_args(
+                provider="workbuddy-code-cli",
+                workbuddy_code_command=str(fake_cli),
+                output_dir=self.tmp / "codebuddy-ndjson-output",
+            ),
+            env=env,
+        )
+        self.assertTrue(summary["ok"])
+        self.assertEqual(summary["verdict"], "APPROVE")
+
+        mode_path.write_text("bad", encoding="utf-8")
+        with self.assertRaises(reviewers.RunnerOutputError) as raised:
+            reviewers.run_reviewer_command(
+                self.runner_args(
+                    provider="workbuddy-code-cli",
+                    workbuddy_code_command=str(fake_cli),
+                    output_dir=self.tmp / "codebuddy-bad-diag-output",
+                ),
+                env=env,
+            )
+        message = str(raised.exception)
+        self.assertEqual(raised.exception.code, "REV-OUTPUT-INVALID")
+        self.assertIn("exit_code=0", message)
+        self.assertIn("cli_version='0.0.0-test'", message)
+        self.assertIn("stdout_excerpt=", message)
+        self.assertIn("stderr_excerpt=", message)
+        self.assertIn("not-json", message)
+        self.assertNotIn(WORKBUDDY_KEY, message)
+        self.assertNotIn("x" * 300, message)
+        self.assertLess(len(message), 1800)
+
+        mode_path.write_text("empty", encoding="utf-8")
+        with self.assertRaises(reviewers.RunnerOutputError) as raised:
+            reviewers.run_reviewer_command(
+                self.runner_args(
+                    provider="workbuddy-code-cli",
+                    workbuddy_code_command=str(fake_cli),
+                    output_dir=self.tmp / "codebuddy-empty-output",
+                ),
+                env=env,
+            )
+        self.assertIn("WorkBuddy Code CLI response is empty", str(raised.exception))
+        self.assertIn("stdout_excerpt=''", str(raised.exception))
+
     def test_workbuddy_code_cli_personal_headless_mode(self) -> None:
         log_path = self.tmp / "codebuddy-log.json"
         fail_marker = self.tmp / "codebuddy-fail"

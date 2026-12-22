@@ -1816,7 +1816,7 @@ def _runner_redact(text: object, secrets: Iterable[str]) -> str:
     return result
 
 
-def _kilo_diagnostic_excerpt(
+def _runner_diagnostic_excerpt(
     text: str,
     secrets: Iterable[str],
     max_chars: int = MAX_KILO_DIAGNOSTIC_EXCERPT_CHARS,
@@ -3065,30 +3065,116 @@ class WorkBuddyCodeCliReviewerProvider:
                 f"WorkBuddy Code CLI failed (exit {completed.returncode}){suffix}",
                 retryable=False,
             )
-        document = _runner_strict_json(
-            completed.stdout or "",
-            name="WorkBuddy Code CLI response",
-            error=RunnerOutputError,
-        )
-        if isinstance(document, list):
-            final = [
-                item
-                for item in document
-                if isinstance(item, Mapping) and item.get("type") == "result"
+        stdout = completed.stdout or ""
+        secrets = [*self.secrets, self.api_key]
+        try:
+            document = self._parse_output(stdout, secrets)
+            if isinstance(document, list):
+                final = [
+                    item
+                    for item in document
+                    if isinstance(item, Mapping) and item.get("type") == "result"
+                ]
+                if not final:
+                    raise RunnerOutputError(
+                        "WorkBuddy Code CLI response has no final result event"
+                    )
+                result = final[-1]
+                if not isinstance(result, Mapping):
+                    raise RunnerOutputError(
+                        "WorkBuddy Code CLI final result must be a JSON object"
+                    )
+                return self._extract_result(result)
+            if not isinstance(document, dict):
+                raise RunnerOutputError(
+                    "WorkBuddy Code CLI response must be a JSON object"
+                )
+            return self._extract_result(document)
+        except RunnerOutputError as exc:
+            context = self._output_error_context(completed, stdout, secrets)
+            raise RunnerOutputError(f"{exc}; {context}") from exc
+
+    @staticmethod
+    def _parse_output(stdout: str, secrets: Iterable[str]) -> Any:
+        if not stdout.strip():
+            raise RunnerOutputError("WorkBuddy Code CLI response is empty")
+        try:
+            return _runner_strict_json(
+                stdout,
+                name="WorkBuddy Code CLI response",
+                error=RunnerOutputError,
+            )
+        except RunnerOutputError:
+            stream = WorkBuddyCodeCliReviewerProvider._parse_result_stream(stdout)
+            if stream is not None:
+                return stream
+            raise
+
+    @staticmethod
+    def _parse_result_stream(stdout: str) -> dict[str, Any] | None:
+        lines = [line.strip() for line in stdout.splitlines() if line.strip()]
+        last_result: dict[str, Any] | None = None
+        last_object: dict[str, Any] | None = None
+        for line in lines:
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            candidates = parsed if isinstance(parsed, list) else [parsed]
+            for item in candidates:
+                if not isinstance(item, Mapping):
+                    continue
+                if item.get("type") == "result":
+                    last_result = dict(item)
+                if not isinstance(parsed, list):
+                    last_object = dict(item)
+        if last_result is not None:
+            return last_result
+        if last_object is not None and last_object.get("type") in (None, "result"):
+            return last_object
+        return None
+
+    @staticmethod
+    def _cli_version(command: str, env: Mapping[str, str], secrets: Iterable[str]) -> str:
+        try:
+            completed = subprocess.run(
+                [command, "--version"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=3,
+                check=False,
+                env=dict(env),
+            )
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        if completed.returncode != 0:
+            return ""
+        first = (completed.stdout or completed.stderr or "").strip().splitlines()
+        if not first:
+            return ""
+        text = _runner_redact(first[0], secrets).strip()
+        return text[:120]
+
+    def _output_error_context(
+        self,
+        completed: subprocess.CompletedProcess[str],
+        stdout: str,
+        secrets: Iterable[str],
+    ) -> str:
+        secret_list = list(secrets)
+        parts = [f"exit_code={completed.returncode}"]
+        version = self._cli_version(self.command, self._child_env(), secret_list)
+        if version:
+            parts.append(f"cli_version={version!r}")
+        parts.extend(
+            [
+                f"stdout_excerpt={_runner_diagnostic_excerpt(stdout, secret_list)!r}",
+                f"stderr_excerpt={_runner_diagnostic_excerpt(completed.stderr or '', secret_list)!r}",
             ]
-            if not final:
-                raise RunnerOutputError(
-                    "WorkBuddy Code CLI response has no final result event"
-                )
-            result = final[-1]
-            if not isinstance(result, Mapping):
-                raise RunnerOutputError(
-                    "WorkBuddy Code CLI final result must be a JSON object"
-                )
-            return self._extract_result(result)
-        if not isinstance(document, dict):
-            raise RunnerOutputError("WorkBuddy Code CLI response must be a JSON object")
-        return self._extract_result(document)
+        )
+        return ", ".join(parts)
 
 
 class KiloCloudReviewerProvider:
@@ -3192,7 +3278,7 @@ class KiloCloudReviewerProvider:
             raw_text = json.dumps(
                 raw_content, ensure_ascii=False, sort_keys=True, default=str
             )
-            excerpt = _kilo_diagnostic_excerpt(raw_text, secrets)
+            excerpt = _runner_diagnostic_excerpt(raw_text, secrets)
             raise RunnerOutputError(
                 f"Kilo Cloud response message is empty; {diagnostics}; "
                 f"excerpt={excerpt!r}"
@@ -3204,12 +3290,12 @@ class KiloCloudReviewerProvider:
                 error=RunnerOutputError,
             )
         except RunnerOutputError as exc:
-            excerpt = _kilo_diagnostic_excerpt(content, secrets)
+            excerpt = _runner_diagnostic_excerpt(content, secrets)
             raise RunnerOutputError(
                 f"{exc}; {diagnostics}; excerpt={excerpt!r}"
             ) from exc
         if not isinstance(document, dict):
-            excerpt = _kilo_diagnostic_excerpt(content, secrets)
+            excerpt = _runner_diagnostic_excerpt(content, secrets)
             raise RunnerOutputError(
                 f"Kilo Cloud reviewer message must be a JSON object; "
                 f"{diagnostics}; excerpt={excerpt!r}"
