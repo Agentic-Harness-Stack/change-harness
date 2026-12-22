@@ -461,7 +461,7 @@ material before anything is written.
 - **`kilo-cloud`**: calls the documented Kilo Gateway OpenAI-compatible chat
   completions API (`POST https://ai-gateway.kilo.ai/api/v1/chat/completions`,
   `Authorization: Bearer $CHANGE_HARNESS_KILO_API_KEY`, model default
-  `anthropic/claude-sonnet-4.5`, override with `CHANGE_HARNESS_KILO_MODEL` or
+  `deepseek/deepseek-v4.1-flash-1214`, override with `CHANGE_HARNESS_KILO_MODEL` or
   `--model`; URL override with `CHANGE_HARNESS_KILO_API_URL`). It sends a
   stateless review prompt with the diff marked as untrusted input and parses
   the assistant message as strict JSON. Missing credentials, unavailable

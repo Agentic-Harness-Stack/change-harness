@@ -800,6 +800,88 @@ output.write_text(json.dumps(document))
         self.assertNotIn(KILO_KEY, str(raised.exception))
         self.assertFalse((self.tmp / "kilo-bad-output" / "findings.json").exists())
 
+    def test_kilo_cloud_gateway_default_model_is_deepseek_v41_flash_1214(self) -> None:
+        def responder(_call: int, raw: bytes) -> tuple[int, dict[str, Any]]:
+            body = json.loads(raw)
+            self.assertEqual(body["model"], "deepseek/deepseek-v4.1-flash-1214")
+            content = json.dumps(result_document())
+            return 200, {"choices": [{"message": {"content": content}}]}
+
+        with http_server(responder) as (port, _requests):
+            env = self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY)
+            args = self.runner_args(
+                provider="kilo-cloud",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                output_dir=self.tmp / "kilo-default-output",
+            )
+            summary = reviewers.run_reviewer_command(args, env=env)
+        self.assertTrue(summary["ok"])
+        self.assertEqual(summary["verdict"], "APPROVE")
+        self.assertEqual(summary["findings_count"], 0)
+
+    def test_kilo_cloud_invalid_json_error_is_bounded_redacted_and_diagnostic(self) -> None:
+        long_tail = "x" * 600
+
+        def responder(_call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
+            return 200, {
+                "id": "resp_bad_json",
+                "model": "anthropic/claude-sonnet-4.5",
+                "choices": [
+                    {
+                        "finish_reason": "length",
+                        "message": {
+                            "content": (
+                                "not strict JSON " + KILO_KEY + " " + long_tail
+                            )
+                        },
+                    }
+                ],
+            }
+
+        with http_server(responder) as (port, _requests):
+            args = self.runner_args(
+                provider="kilo-cloud",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                output_dir=self.tmp / "kilo-diagnostics-output",
+            )
+            with self.assertRaises(reviewers.RunnerOutputError) as raised:
+                reviewers.run_reviewer_command(
+                    args, env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY)
+                )
+        message = str(raised.exception)
+        self.assertEqual(raised.exception.code, "REV-OUTPUT-INVALID")
+        self.assertIn("response_id='resp_bad_json'", message)
+        self.assertIn("model='anthropic/claude-sonnet-4.5'", message)
+        self.assertIn("finish_reason='length'", message)
+        self.assertIn("excerpt=", message)
+        self.assertIn("not strict JSON", message)
+        self.assertNotIn(KILO_KEY, message)
+        self.assertNotIn("x" * 300, message)
+        self.assertLess(len(message), 1500)
+
+    def test_kilo_cloud_missing_choices_diagnostic_has_metadata(self) -> None:
+        def responder(_call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
+            return 200, {
+                "id": "resp_no_choices",
+                "model": "deepseek/deepseek-v4.1-flash-1214",
+                "choices": [],
+            }
+
+        with http_server(responder) as (port, _requests):
+            args = self.runner_args(
+                provider="kilo-cloud",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                output_dir=self.tmp / "kilo-no-choices-output",
+            )
+            with self.assertRaises(reviewers.RunnerOutputError) as raised:
+                reviewers.run_reviewer_command(
+                    args, env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY)
+                )
+        message = str(raised.exception)
+        self.assertIn("Kilo Cloud response has no choices", message)
+        self.assertIn("response_id='resp_no_choices'", message)
+        self.assertIn("model='deepseek/deepseek-v4.1-flash-1214'", message)
+
     def test_kilo_cloud_cli_mode_invocation_and_missing_command(self) -> None:
         log_path = self.tmp / "kilo-log.json"
         fake_kilo = self.tmp / "kilo"
@@ -862,6 +944,87 @@ else:
                 env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY),
             )
         self.assertEqual(raised.exception.code, "REV-RUNNER-MISSING")
+
+    def test_workbuddy_code_cli_ndjson_and_bounded_redacted_diagnostics(self) -> None:
+        mode_path = self.tmp / "codebuddy-mode.txt"
+        fake_cli = self.tmp / "codebuddy-stream"
+        fake_cli.write_text(
+            """#!/usr/bin/env python3
+import json
+import sys
+from pathlib import Path
+
+if "--version" in sys.argv:
+    print("0.0.0-test")
+    raise SystemExit(0)
+sys.stdin.read()
+mode = Path(__MODE_PATH__).read_text(encoding="utf-8").strip()
+if mode == "ndjson":
+    print("banner: starting")
+    print(json.dumps({"type": "assistant", "message": "working"}))
+    print(json.dumps({
+        "type": "result",
+        "subtype": "success",
+        "structured_output": {"verdict": "APPROVE", "findings": []},
+    }))
+elif mode == "bad":
+    print("not-json " + __SECRET__ + " " + "x" * 600)
+    print("stderr " + __SECRET__, file=sys.stderr)
+    raise SystemExit(0)
+elif mode == "empty":
+    raise SystemExit(0)
+else:
+    raise SystemExit(2)
+""".replace("__MODE_PATH__", json.dumps(str(mode_path))).replace("__SECRET__", json.dumps(WORKBUDDY_KEY)),
+            encoding="utf-8",
+        )
+        fake_cli.chmod(0o755)
+        env = self.runner_env(CHANGE_HARNESS_WORKBUDDY_API_KEY=WORKBUDDY_KEY)
+        mode_path.write_text("ndjson", encoding="utf-8")
+        summary = reviewers.run_reviewer_command(
+            self.runner_args(
+                provider="workbuddy-code-cli",
+                workbuddy_code_command=str(fake_cli),
+                output_dir=self.tmp / "codebuddy-ndjson-output",
+            ),
+            env=env,
+        )
+        self.assertTrue(summary["ok"])
+        self.assertEqual(summary["verdict"], "APPROVE")
+
+        mode_path.write_text("bad", encoding="utf-8")
+        with self.assertRaises(reviewers.RunnerOutputError) as raised:
+            reviewers.run_reviewer_command(
+                self.runner_args(
+                    provider="workbuddy-code-cli",
+                    workbuddy_code_command=str(fake_cli),
+                    output_dir=self.tmp / "codebuddy-bad-diag-output",
+                ),
+                env=env,
+            )
+        message = str(raised.exception)
+        self.assertEqual(raised.exception.code, "REV-OUTPUT-INVALID")
+        self.assertIn("exit_code=0", message)
+        self.assertIn("cli_version='0.0.0-test'", message)
+        self.assertIn("stdout_excerpt=", message)
+        self.assertIn("stderr_excerpt=", message)
+        self.assertIn("not-json", message)
+        self.assertNotIn(WORKBUDDY_KEY, message)
+        self.assertNotIn("x" * 300, message)
+        self.assertLess(len(message), 1800)
+
+        mode_path.write_text("empty", encoding="utf-8")
+        with self.assertRaises(reviewers.RunnerOutputError) as raised:
+            reviewers.run_reviewer_command(
+                self.runner_args(
+                    provider="workbuddy-code-cli",
+                    workbuddy_code_command=str(fake_cli),
+                    output_dir=self.tmp / "codebuddy-empty-output",
+                ),
+                env=env,
+            )
+        self.assertIn("WorkBuddy Code CLI response is empty", str(raised.exception))
+        self.assertIn("stdout_excerpt=''", str(raised.exception))
 
     def test_workbuddy_code_cli_personal_headless_mode(self) -> None:
         log_path = self.tmp / "codebuddy-log.json"
