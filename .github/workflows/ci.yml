@@ -67,6 +67,14 @@ jobs:
           # test_root_policy_tier_characterization treat the tree as dirty.
           rm -rf change_harness.egg-info src/change_harness.egg-info
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Install pinned cosign for reviewer helper tests
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 10 --max-time 120 -o "$RUNNER_TEMP/bin/cosign" https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  $RUNNER_TEMP/bin/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/cosign"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: PR fast suite
         if: github.event_name == 'pull_request'
         run: |
