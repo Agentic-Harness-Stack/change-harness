@@ -308,6 +308,7 @@ jobs:
       tree: ${{ steps.verify_inputs.outputs.tree }}
     permissions:
       contents: read
+      actions: write
     env:
       ONBOARD_APP_ID: ${{ secrets.onboard_app_id }}
       ONBOARD_APP_PRIVATE_KEY: ${{ secrets.onboard_app_private_key }}
