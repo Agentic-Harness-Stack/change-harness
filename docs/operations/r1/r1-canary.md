@@ -388,6 +388,46 @@ path must decide whether to pin it in `GATE_SCRIPT_FILES` and regenerate
 list or any root artifact. Until that pin decision lands, treat the doctor as a
 read-only readiness aid, not a gate script.
 
+## Self-hosted reviewer evidence and quorum diagnostics
+
+Self-hosted change-harness PRs at R1/R2/R3 use two workflows:
+
+- `.github/workflows/reviewer-evidence.yml` checks out the **PR base** as the
+  trusted consumer, runs the registered reviewer seats against the PR diff,
+  signs per-seat attestations, and uploads `reviewer-evidence-<seat>` artifacts.
+  Draft PRs and fork PRs do not receive reviewer environment secrets.
+- `.github/workflows/verdict.yml` downloads those artifacts for the exact PR
+  head through the shared `scripts/ops/collect_reviewer_attestations.py` helper
+  before resolving admission quorum inputs. The per-PR artifact path overrides
+  the static `CHANGE_HARNESS_ATTESTATIONS` fallback; missing/wrong-head/failed
+  reviewer runs fail closed. Reusable `change-harness-enforce.yml` uses the same
+  helper for consumer deployments.
+
+Bootstrap is a one-time root/owner operation:
+
+1. Create per-seat cosign keypairs; commit only `keys/<key_id>.pub`.
+2. Produce the roster/seat-registry candidate, root-sign it offline, and commit
+   `root/seat-registry.json`, `root/seat-registry.json.bundle`,
+   `root/quorum-policy.json`, and the public keys via a C0/root-approved change.
+3. Set repository Actions variables (GitHub Settings -> Secrets and variables ->
+   Actions -> Variables, or `gh variable set`):
+   `CHANGE_HARNESS_SEAT_REGISTRY`, `..._BUNDLE`, `..._PUBLIC_KEY`,
+   `CHANGE_HARNESS_QUORUM_POLICY`, `CHANGE_HARNESS_ATTESTATION_KEYS_DIR`,
+   `CHANGE_HARNESS_REQUIRED_SEATS` (integer matching policy). Leave
+   `CHANGE_HARNESS_ATTESTATIONS` unset unless a legacy static fallback is
+   intentionally needed; per-PR artifacts take precedence.
+4. Validate before pushing an R2/R3 PR:
+
+```bash
+ch quorum check --root . --json
+ch quorum check --root . --github --repo Agentic-Harness-Stack/change-harness
+```
+
+The read-only local UI also exposes the same diagnostic at
+`GET /api/v1/repos/{id}/quorum-status` (repository files only; use the CLI
+with `--github` to include repository variables). The tooling never reads the
+offline root private key and never signs or writes GitHub variables.
+
 ## Related
 
 - [doc-harness R0 quickstart](../start/doc-harness-quickstart.md)

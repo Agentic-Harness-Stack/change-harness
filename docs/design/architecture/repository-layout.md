@@ -117,6 +117,7 @@ the only `workflow_run` workflow and is triggered by a completed
 | `release.yml` | `push(tags v*)` | No | Builds and publishes wheels, container image, Windows ZIP, and Linux deb/rpm from one tag; attaches checksums, SBOM, and signatures |
 | `evidence.yml` | `pull_request` | No | Builds the raw evidence artifact consumed by `verdict.yml` |
 | `policy-shadow.yml` | `pull_request` | No | Advisory policy shadow / parity comparison |
+| `reviewer-evidence.yml` | `pull_request` (same-repo, non-draft) | No | Runs registered reviewer seats against the PR diff as data, signs per-seat attestations, and uploads `reviewer-evidence-<seat>` artifacts for `verdict.yml` |
 | `verdict.yml` | `workflow_run` (`evidence` completed) | Publishes `change-harness/verdict` | Privileged adjudication: `inspect` -> `test` -> `verify` -> `merge`; publishes the check via `gate/github/check_run.mjs` |
 | `base-ref.yml` | `workflow_call` | No | Harness-owned trusted base-ref reusable workflow; consumer caller pins a full SHA and the result remains advisory |
 | `change-harness-pr.yml` | `workflow_call` | No | Reusable preflight for consumer PRs |

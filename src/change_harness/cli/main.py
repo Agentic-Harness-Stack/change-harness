@@ -2161,6 +2161,71 @@ def _add_settings_parsers(sub: argparse._SubParsersAction) -> None:
     add_settings_parser("apply", "apply GitHub settings explicitly and idempotently")
 
 
+def _add_quorum_parser(sub: argparse._SubParsersAction) -> None:
+    quorum = sub.add_parser(
+        "quorum",
+        help="read-only validation of self-hosted reviewer quorum configuration",
+    )
+    commands = quorum.add_subparsers(dest="quorum_command", required=True)
+    check = commands.add_parser(
+        "check",
+        help="validate seat registry, quorum policy, agent keys, and repository variables",
+    )
+    check.add_argument("--root", type=Path, default=Path("."), help="repository checkout root")
+    check.add_argument(
+        "--var",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="repository variable value (repeatable); overrides --github values",
+    )
+    check.add_argument("--github", action="store_true", help="read repository variables via gh (read-only)")
+    check.add_argument("--repo", default=None, help="owner/name required with --github")
+    check.add_argument("--cosign", default=os.environ.get("COSIGN", "cosign"))
+    check.add_argument("--skip-signature-check", action="store_true")
+    check.add_argument("--json", action="store_true")
+
+
+def _run_quorum_check(args: argparse.Namespace) -> int:
+    from change_harness.local_ui.quorum_config import (
+        inspect_quorum_config,
+        read_github_variables,
+        render_human,
+    )
+
+    variables: dict[str, str] = {}
+    try:
+        if args.github:
+            if not args.repo:
+                print("ch quorum check: error: --github requires --repo owner/name", file=sys.stderr)
+                return 2
+            variables.update(read_github_variables(args.repo))
+        for item in args.var:
+            if "=" not in item:
+                print(f"ch quorum check: error: --var must be NAME=VALUE, got {item!r}", file=sys.stderr)
+                return 2
+            name, value = item.split("=", 1)
+            if not name:
+                print("ch quorum check: error: --var name is empty", file=sys.stderr)
+                return 2
+            variables[name] = value
+    except RuntimeError as exc:
+        print(f"ch quorum check: error: {exc}", file=sys.stderr)
+        return 2
+    document = inspect_quorum_config(
+        args.root,
+        variables,
+        cosign=args.cosign,
+        verify_signatures=not args.skip_signature_check,
+        repo=args.repo,
+    )
+    if args.json:
+        print(json.dumps(document, indent=2, sort_keys=True))
+    else:
+        print(render_human(document))
+    return 0 if document.get("ok") else 1
+
+
 def _add_doctor_parser(sub: argparse._SubParsersAction) -> None:
     doctor = sub.add_parser("doctor", help="read-only readiness check")
     doctor.add_argument(
@@ -3340,6 +3405,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_bootstrap_parser(sub)
     _add_settings_parsers(sub)
     _add_doctor_parser(sub)
+    _add_quorum_parser(sub)
     _add_reviewer_parser(sub)
     _add_onboard_parser(sub)
     _add_ui_parser(sub)
@@ -4639,6 +4705,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "doctor":
         return _run_doctor(args)
+
+    if args.command == "quorum":
+        if args.quorum_command == "check":
+            return _run_quorum_check(args)
+        return 2
 
     if args.command == "reviewer":
         return _run_reviewer(args)
