@@ -81,7 +81,7 @@ truth.
 - Production browser gates cover Chromium plus Firefox/WebKit over a TLS
   fixture; see [validation.md](validation.md).
 - Token parity is guarded by `tests/contract/ui/test_design_tokens.py`.
-- Penpot has native tokens, 8 components with variants, 33 primary frames, and
+- Penpot has native tokens, 8 components with variants, 34 primary frames, and
   multi-role signoff.
 - v0.3.2 is a published preview, not a true release; PyPI publish is skipped.
 - Still external: real GitHub OAuth/HTTPS/TLS deployment, real-user research,
@@ -103,7 +103,7 @@ The approved primary tool is Penpot Cloud. The editable Penpot Cloud file
 exists (created 2026-12-11, `Change Harness UI v2 — Product System`). It is
 private to the signed-in owner; the file URL is recorded in the team workspace,
 not in this public document. The file now contains 10 color, 4 font-size, 3
-radius, and 3 spacing native tokens, 8 native components with variants, 33
+radius, and 3 spacing native tokens, 8 native components with variants, 34
 individual 1440×1024 page frames, and 3 review comments. This checkout contains
 the Penpot-ready specification and a clickable reference prototype. See
 [penpot.md](penpot.md) for the exact file structure, current contents, and the
