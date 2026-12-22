@@ -122,12 +122,14 @@ jobs:
           PIP="$RUNNER_TEMP/pip-venv/bin/python -m pip"
           $PIP install --quiet --upgrade pip
           $PIP install --quiet --target "$DEPS_DIR" -e "$RUNNER_TEMP/base-tests"
-          # The base may predate the extra this change needs; that bootstrap is
-          # the only thing the head declaration is allowed to contribute.
-          $PIP install --quiet --target "$DEPS_DIR" -e ".[test]"
-          # Fail loudly here, not as `skipped: 27` in an artifact nobody reads.
-          PYTHONPATH="$DEPS_DIR" python3 -c "import nacl" \
-            || { echo "PyNaCl is not importable from $DEPS_DIR" >&2; exit 1; }
+          # `-e` takes a path, not `path[extra]`: pip parses `-e ".[test]"` as
+          # a file name and silently installs without the extra. Install the
+          # extra as a non-editable requirement so PyYAML/ruff/mypy actually
+          # land in DEPS_DIR.
+          $PIP install --quiet --target "$DEPS_DIR" ".[test]"
+          # Fail loudly here, not as `skipped: 3` in an artifact nobody reads.
+          PYTHONPATH="$DEPS_DIR" python3 -c "import nacl, yaml" \
+            || { echo "PyNaCl/PyYAML is not importable from $DEPS_DIR" >&2; exit 1; }
 
       - name: Install pinned cosign for reviewer helper tests
         run: |
