@@ -172,8 +172,9 @@ authority and does not make the canonical C0-C/C0-S migration live.
 
 This section is deliberately explicit; it is not the normative target.
 
-- **Minimal profile routing (ADR 0053):** the shipped self-policy sets
-  `c0_profile: minimal`. In that profile the trusted verifier still checks the
+- **Single-owner profile routing (ADR 0053):** the shipped self-policy sets
+  `c0_profile: single-owner` (legacy input alias `minimal`; canonical names are
+  `single-owner` and `multi-custodian`). In that profile the trusted verifier still checks the
   full evidence/permit subject but does not require a root-approval artifact;
   `verdict.yml` skips the root-approval upload only for this profile. Human
   approval outside agent scope and the required `change-harness/verdict` check
