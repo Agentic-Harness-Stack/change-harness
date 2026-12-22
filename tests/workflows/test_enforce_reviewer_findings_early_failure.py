@@ -16,7 +16,8 @@ class EnforceReviewerFindingsEarlyFailureTests(unittest.TestCase):
         )
 
     def test_downloads_per_seat_artifacts_and_collects_findings(self) -> None:
-        self.assertIn('gh run download "$run_id"', self.workflow)
+        self.assertIn(".change-harness-runtime/scripts/ops/collect_reviewer_attestations.py", self.workflow)
+        self.assertIn("--allow-missing", self.workflow)
         self.assertNotIn("--name reviewer-attestations", self.workflow)
         self.assertIn("reviewer-findings.json", self.workflow)
         self.assertIn("reviewer attestations collected", self.workflow)

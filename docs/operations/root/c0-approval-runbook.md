@@ -557,3 +557,50 @@ the single-owner approval path and evidence dependency chain were being brought 
 This record documents historical bootstrap exceptions; it is not a standing bypass.
 New changes must use the configured single-owner root-approval path or the configured
 R2/R3 reviewer / multi-custodian path, with the live ruleset active and no bypass.
+
+## Issue closure evidence contract
+
+An issue is a problem statement, not a branch-lifecycle record. Closing it is a
+separate evidence checkpoint from merging a fix:
+
+1. **PRs cite `Refs #N`, not `Fixes #N`, when post-merge or live verification is
+   required.** GitHub auto-closes on `Fixes/Closes/Resolves` at merge time; that
+   is only acceptable when the PR checks themselves prove every acceptance
+   criterion and no deployment/live behavior remains.
+2. **Before closing, post a verification comment** containing:
+   - linked PR(s) and main commit SHA(s);
+   - test commands and results (unit/contract/workflow);
+   - live or main-built evidence (run URL, artifact/image digest, manual
+     verification record) where the issue depends on deployed behavior;
+   - residual risks or explicitly out-of-scope follow-ups.
+3. **Close manually** with `gh issue close <N> --reason completed` only after
+   the evidence above is present and the acceptance criteria are met. Use
+   `not planned` only for duplicate/invalid/out-of-scope decisions with a
+   written reason.
+4. **Partial fixes keep the issue open** and state the exact remaining blocker
+   and principal (owner/root/reviewer/deployment). Do not close on a merged PR
+   alone, green unit tests alone, or a pre-release artifact.
+5. **For issue templates/PR descriptions**: describe the verification that
+   will be recorded; do not use auto-closing keywords for live-dependent work.
+
+## Exception record: temporary main ruleset disable (2026-12-22)
+
+Two R2 fix PRs (#1248 and #1241) were merged after review/owner decision while
+the self-hosted R2/R3 quorum variables were not yet configured:
+
+- **Actor/date:** `ralf003`, 2026-12-22 (UTC).
+- **Temporary action:** main ruleset `27826412` was set to `enforcement:
+  disabled` only around the squash merges, then restored to `active`.
+- **Invariant check:** after restore, `name`, `target`, `enforcement`,
+  `conditions`, `rules`, and `bypass_actors` matched the saved pre-change
+  ruleset JSON; `bypass_actors` remained `[]` and required checks unchanged.
+- **Merge commits:** #1248 -> `4edf3307`; #1241 -> `c82f6228`.
+- **Reason:** self-hosted `verdict.yml` lacked per-PR reviewer-attestation
+  collection and the repository had no signed seat registry/quorum variables;
+  R2 PRs could not obtain the required `change-harness/verdict` check.
+- **Risk/exception owner:** repository owner; recorded here as a one-time
+  temporary exception, NOT precedent for routine admin bypass.
+- **Follow-up requirement:** implement the self-hosted reviewer-evidence ->
+  verdict artifact chain and quorum configuration diagnostics; verify R2/R3 PRs
+  pass with the active ruleset before any further code release. Keep merged
+  issues open until their post-merge/live verification is recorded.

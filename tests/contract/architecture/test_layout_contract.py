@@ -212,6 +212,7 @@ class LayoutContractTests(unittest.TestCase):
             "change-harness-verify.yml": "workflow_call",
             "ci.yml": "pull_request",
             "evidence.yml": "pull_request",
+            "reviewer-evidence.yml": "pull_request",
             "policy-shadow.yml": "pull_request",
             "scorecard.yml": "schedule",
             "upstream-watch.yml": "schedule",

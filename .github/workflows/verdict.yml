@@ -506,6 +506,25 @@ jobs:
           printf '%s' "$EVIDENCE_KEY" > "$RUNNER_TEMP/evidence.key"
           printf '%s' "$PERMIT_KEY" > "$RUNNER_TEMP/permit.key"
 
+      - name: Download reviewer attestations for the PR head
+        if: needs.test.outputs.risk == 'R1' || needs.test.outputs.risk == 'R2' || needs.test.outputs.risk == 'R3'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/reviewer-artifacts"
+          mkdir -p "$RUNNER_TEMP/reviewer-artifacts"
+          rm -f "$RUNNER_TEMP/reviewer-attestations.json" "$RUNNER_TEMP/reviewer-findings.json"
+          python3 scripts/ops/collect_reviewer_attestations.py \
+            --repo "${{ github.repository }}" \
+            --head-sha "$PR_HEAD_SHA" \
+            --out-dir "$RUNNER_TEMP/reviewer-artifacts" \
+            --attestations-out "$RUNNER_TEMP/reviewer-attestations.json" \
+            --findings-out "$RUNNER_TEMP/reviewer-findings.json" \
+            --wait-attempts 60 \
+            --wait-seconds 10
+          echo "reviewer attestations collected: $(jq 'length' "$RUNNER_TEMP/reviewer-attestations.json")"
+
       - name: Resolve admission quorum inputs
         id: quorum-inputs
         env:
@@ -561,6 +580,9 @@ jobs:
           if [ -z "$SUBJECT_BASE" ]; then
             echo "cannot resolve the PR base for ${SUBJECT_HEAD}; refusing" >&2
             exit 1
+          fi
+          if [ -s "$RUNNER_TEMP/reviewer-attestations.json" ]; then
+            ATTESTATIONS="$RUNNER_TEMP/reviewer-attestations.json"
           fi
           QUORUM_ARGS=()
           MISSING=()

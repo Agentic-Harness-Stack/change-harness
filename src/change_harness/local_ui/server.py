@@ -33,6 +33,7 @@ import hmac
 import json
 import re
 import secrets
+import shutil
 import sys
 import threading
 import webbrowser
@@ -43,6 +44,7 @@ from typing import Any, cast
 from urllib.parse import parse_qsl, urlsplit
 
 from ..custody import root_approval_flow as root_flow
+from .quorum_config import inspect_quorum_config
 from ..hosts.environment_sync import EnvironmentSyncError
 from .repo_source import RepoSourceError, materialize_repo_source, parse_repo_source
 from .detection import build_detection
@@ -180,6 +182,9 @@ ADMISSION_ROUTE = re.compile(
 )
 ROOT_APPROVALS_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/root-approvals$"
+)
+QUORUM_STATUS_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/quorum-status$"
 )
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -418,6 +423,22 @@ class UiServer(ThreadingHTTPServer):
     def root_approvals(self, entry: RepoEntry) -> dict[str, Any]:
         return build_root_approvals(entry, forge=self.root_forge)
 
+    def quorum_status(self, entry: RepoEntry) -> dict[str, Any]:
+        cosign = shutil.which("cosign")
+        document = inspect_quorum_config(
+            Path(str(entry.path)),
+            {},
+            cosign=cosign or "cosign",
+            verify_signatures=cosign is not None,
+            repo=str(getattr(entry, "full_name", "") or ""),
+        )
+        document["note"] = (
+            "Local UI checks repository files using default variable paths; run "
+            "`ch quorum check --github --repo owner/name` to validate GitHub "
+            "repository variables and refresh signatures."
+        )
+        return document
+
     def _legacy_context(self) -> UiContext:
         entry = self.workspace.active()
         if entry is not None:
@@ -565,6 +586,16 @@ class UiHandler(BaseHTTPRequestHandler):
             if entry is None:
                 return self._error("ui.repo.not_found", "no such repo in the workspace"), HTTPStatus.NOT_FOUND
             return self.ui_server.root_approvals(entry), HTTPStatus.OK
+        quorum_status = QUORUM_STATUS_ROUTE.fullmatch(path)
+        if quorum_status is not None:
+            repo_id = quorum_status.group(1)
+            try:
+                entry = self.ui_server.workspace.get(repo_id)
+            except WorkspaceError:
+                entry = None
+            if entry is None:
+                return self._error("ui.repo.not_found", "no such repo in the workspace"), HTTPStatus.NOT_FOUND
+            return self.ui_server.quorum_status(entry), HTTPStatus.OK
         match = REPO_ROUTE.fullmatch(path)
         if match is None:
             return self._error("ui.route.not_found", path), HTTPStatus.NOT_FOUND
