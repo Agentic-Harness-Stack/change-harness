@@ -1439,7 +1439,7 @@ MAX_RUNNER_FIX_CHARS = 4000
 DEFAULT_RUNNER_TTL_MINUTES = 120
 MAX_RUNNER_TTL_MINUTES = 1440
 DEFAULT_KILO_API_URL = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
-DEFAULT_KILO_MODEL = "anthropic/claude-sonnet-4.5"
+DEFAULT_KILO_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 RUNNER_WORKBUDDY_BRIDGE_RELATIVE = (
     Path("examples") / "community" / "workbuddy" / "workbuddy_bridge.py"
 )

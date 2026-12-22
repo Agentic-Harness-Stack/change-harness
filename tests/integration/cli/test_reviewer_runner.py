@@ -800,6 +800,25 @@ output.write_text(json.dumps(document))
         self.assertNotIn(KILO_KEY, str(raised.exception))
         self.assertFalse((self.tmp / "kilo-bad-output" / "findings.json").exists())
 
+    def test_kilo_cloud_gateway_default_model_is_deepseek_v41_flash_1214(self) -> None:
+        def responder(_call: int, raw: bytes) -> tuple[int, dict[str, Any]]:
+            body = json.loads(raw)
+            self.assertEqual(body["model"], "deepseek/deepseek-v4.1-flash-1214")
+            content = json.dumps(result_document())
+            return 200, {"choices": [{"message": {"content": content}}]}
+
+        with http_server(responder) as (port, _requests):
+            env = self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY)
+            args = self.runner_args(
+                provider="kilo-cloud",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                output_dir=self.tmp / "kilo-default-output",
+            )
+            summary = reviewers.run_reviewer_command(args, env=env)
+        self.assertTrue(summary["ok"])
+        self.assertEqual(summary["verdict"], "APPROVE")
+        self.assertEqual(summary["findings_count"], 0)
+
     def test_kilo_cloud_cli_mode_invocation_and_missing_command(self) -> None:
         log_path = self.tmp / "kilo-log.json"
         fake_kilo = self.tmp / "kilo"
