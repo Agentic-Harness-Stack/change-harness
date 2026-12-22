@@ -42,7 +42,7 @@ class TrustedRunnerSplitTests(unittest.TestCase):
     def test_test_job_stays_on_untrusted_runner_without_secrets(self) -> None:
         block = job_block(self.text, "test")
         self.assertIn("runs-on: ${{ fromJSON(inputs.runner) }}", block)
-        self.assertIn("needs: classify", block)
+        self.assertIn("needs: [draft, classify]", block)
         self.assertIn("risk: ${{ needs.classify.outputs.risk }}", block)
         self.assertIn("tree: ${{ needs.classify.outputs.tree }}", block)
         for forbidden in (
@@ -84,7 +84,7 @@ class TrustedRunnerSplitTests(unittest.TestCase):
         self.assertNotIn("needs.test.outputs.tree", self.text)
         self.assertNotIn("needs.inspect.outputs", self.text)
         block = job_block(self.text, "verify")
-        self.assertIn("needs: [inspect, classify, test]", block)
+        self.assertIn("needs: [draft, inspect, classify, test]", block)
         self.assertIn("needs.classify.outputs.risk", block)
         self.assertIn("trusted recomputed risk", block)
         self.assertIn("trusted recomputed tree", block)

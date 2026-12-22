@@ -14,7 +14,9 @@ followed by implementation verification:
   environment-sync, self-hosted 1, root/verify Overview 2.
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
 - Latest main UI sync: Local UI 339, production Chromium 100, control-plane
-  web 81, and Remote sanitization 10 passed on `18d50f8c`.
+  web 81, and Remote sanitization 10 passed on `18d50f8c`; latest main CI
+  run `50993132701` (`5ded7b8c`) passed all jobs including `ui-browser` and
+  `ui-cross-browser`.
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
   the credential callout to the Identity step, removed duplicate checkout
@@ -24,6 +26,10 @@ followed by implementation verification:
   leakage, mapped `needs_operator` to a warning “待操作” state, localized
   approval/requirement copy, and added 1280/1440 light/dark browser + axe
   coverage.
+- 2026-12-22 PR browser gate: `ui_scope` marks UI-touching pull requests
+  (Local UI, Remote UI, UI tests/contracts, or `ci.yml`) and runs the Chromium
+  production suite on them; main pushes retain Chromium and cross-browser
+  coverage, while non-UI PRs skip the browser job.
 - 2026-12-21 Remote UI state audit: protection hero now separates the status
   pill from the headline, known publication reasons and `shadow` mode are
   localized, and help copy is Chinese-first. Remote production browser 16
