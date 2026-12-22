@@ -10,8 +10,9 @@ Playwright + axe-core harness for three surfaces:
 
 This directory is self-contained. CI runs all three suites from the
 `ui-browser` job in `.github/workflows/ci.yml` (Node 24.13.1, Python 3.12,
-Chromium with system dependencies). That job is deliberately **not** a required
-check. The suites do not modify production UI, remote OAuth, release
+Chromium with system dependencies). It runs on every main push and on pull
+requests touching Local UI, Remote UI, UI tests/contracts, or `ci.yml` (scoped
+by `ui_scope`). The suites do not modify production UI, remote OAuth, release
 automation, tags, PyPI, or other workflows.
 
 ## Setup

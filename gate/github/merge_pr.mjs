@@ -467,9 +467,14 @@ export function parseArgs(argv, env = process.env) {
     const candidate = args[index + 1];
     return candidate === undefined || candidate.startsWith("--") ? null : candidate;
   };
+  const prRaw = value("--pr");
+  const prNumber = prRaw !== null && /^[0-9]+$/.test(prRaw) && Number(prRaw) > 0
+    ? Number(prRaw)
+    : null;
   const options = {
     repo: value("--repo"),
-    pr: value("--pr"),
+    pr: prNumber,
+    prRaw,
     reportPath: value("--report"),
     permitPath: value("--permit"),
     candidateCheckPath: value("--candidate-check") ?? value("--candidate-report"),
@@ -500,10 +505,12 @@ export function parseArgs(argv, env = process.env) {
     dryRun: args.includes("--dry-run"),
     strategy: resolveStrategy({ args, env }),
   };
-  if (!options.repo || !options.pr || !options.reportPath || !options.permitPath) {
+  if (!options.repo || options.prRaw === null || !options.reportPath || !options.permitPath) {
     refuse("--repo, --pr, --report, --permit are required");
   }
-  return options;
+  if (options.pr === null) refuse("--pr must be a positive integer");
+  const { prRaw: _prRaw, ...normalized } = options;
+  return normalized;
 }
 
 export function assertDirectMergeAllowed(strategy) {
@@ -863,6 +870,26 @@ export function verifySignedAuthorization({
   };
 }
 
+async function ensureArchiveHeadTag(prNumber, headSha) {
+  const tagName = `archive/pr-${prNumber}-head`;
+  const create = await fetch(`${apiBase}/repos/${repo}/git/refs`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ ref: `refs/tags/${tagName}`, sha: headSha }),
+  });
+  if (create.ok) return;
+  if (create.status === 422) {
+    const existing = await fetch(`${apiBase}/repos/${repo}/git/ref/tags/${tagName}`, { headers });
+    if (!existing.ok) refuse(`archive head tag check failed: ${existing.status}`);
+    const ref = await existing.json();
+    if (ref?.object?.sha !== headSha) {
+      refuse(`archive head tag ${tagName} points at a different commit`);
+    }
+    return;
+  }
+  refuse(`archive head tag creation failed: ${create.status}`);
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const {
@@ -1153,6 +1180,7 @@ async function main() {
   });
   verdictCheckRunId = verdict.id;
 
+  await ensureArchiveHeadTag(pr, head);
   const lease = await appendLedgerEvent("LEASE_ACQUIRED", {
     state: "LEASE_ACQUIRED",
     lease_owner: process.env.GH_LEDGER_LEASE_OWNER || `gh-run-${process.env.GITHUB_RUN_ID || process.pid}`,

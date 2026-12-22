@@ -245,13 +245,39 @@ jobs:
         working-directory: gate/github
         run: npm test
 
+  ui_scope:
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-latest"]' || vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
+    outputs:
+      ui: ${{ steps.diff.outputs.ui }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Detect UI changes
+        id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          ui=true
+          if changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" 2>/dev/null); then
+            ui=false
+            if printf '%s\n' "$changed" | grep -Eq '^(src/change_harness/local_ui/|services/control-plane/src/control_plane/remote_ui/|tests/ui/|tests/contract/ui/|\.github/workflows/ci\.yml$)'; then
+              ui=true
+            fi
+          fi
+          echo "ui=$ui" >> "$GITHUB_OUTPUT"
+
   ui-browser:
-    if: github.event_name == 'push'
+    needs: ui_scope
+    if: ${{ always() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.ui_scope.outputs.ui == 'true')) }}
     # Playwright + axe harness for the UI v2 static prototype and the real
     # local (`ch ui`) and Remote UI (`services/control-plane`) production
-    # surfaces. It is a separate job and deliberately not a required check: a
-    # browser or accessibility regression fails visibly without widening the
-    # required set. The prototype is static; the production specs start the
+    # surfaces. It runs on every main push and on pull requests that touch UI
+    # code, UI tests, UI contracts, or this workflow; non-UI pull requests skip
+    # it via ui_scope. The prototype is static; the production specs start the
     # real Python servers on loopback against temporary fixtures. No release
     # or publish path is involved.
     timeout-minutes: 30
