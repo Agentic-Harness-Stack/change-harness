@@ -1422,15 +1422,17 @@ def hero(
     reason: str,
     actions: str,
     meta: str = "",
+    headline: str = "",
 ) -> str:
     """Render the protective-state hero (status, reason, actions)."""
 
     meta_html = f'<span class="context-meta">{esc(meta)}</span>' if meta else ""
+    title = headline or label
     return (
         '<section class="status-hero">'
         f'<div class="status-line">{status_pill(label, value)}'
         f"{meta_html}</div>"
-        f"<h2>{esc(label)}</h2>"
+        f"<h2>{esc(title)}</h2>"
         f"<p>{esc(reason)}</p>"
         f'<div class="actions">{actions}</div>'
         "</section>"

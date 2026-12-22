@@ -44,7 +44,8 @@ class C0ApprovalSummaryTests(unittest.TestCase):
         self.assertEqual(summary["threshold"], 2)
         self.assertEqual(summary["state"], "needs_verification")
         self.assertFalse(summary["live"])
-        self.assertIn("non-live", " ".join(summary["requirements"]))
+        self.assertIn("不启用正式保护", " ".join(summary["requirements"]))
+        self.assertNotIn("non-live", " ".join(summary["requirements"]))
 
     def test_missing_root_defaults_to_single_owner_blocker(self) -> None:
         summary = self._summary(None)
@@ -72,7 +73,7 @@ class C0ApprovalSummaryTests(unittest.TestCase):
         self.assertEqual(summary["mode"], "single-owner")
         self.assertEqual(summary["policy_source"], "policies/consumer.policy.json")
         self.assertTrue(summary["detected_multi"])
-        self.assertIn("多 custodian", " ".join(summary["blockers"]))
+        self.assertIn("多托管人", " ".join(summary["blockers"]))
 
     def test_multi_custodian_policy_with_non_independent_root_blocks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -97,7 +98,23 @@ class C0ApprovalSummaryTests(unittest.TestCase):
     def test_dual_assurance_marks_c0_blocked(self) -> None:
         summary = self._summary(None, c0_blocked=True)
         self.assertEqual(summary["state"], "blocked")
-        self.assertIn("reviewer assurance dual", " ".join(summary["blockers"]))
+        self.assertIn("双席（dual）评审", " ".join(summary["blockers"]))
+
+    def test_malformed_trustees_never_echo_raw_error_or_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "root").mkdir()
+            (root / "root" / "trustees.yaml").write_text("trustees: [unterminated\n", encoding="utf-8")
+            context = UiContext(root=root, repo="local/test", config=None)
+            summary = _c0_approval_summary(context, {"c0_blocked": False, "assurance": "triple"})
+            rendered = " ".join(
+                [summary["summary"], *summary["requirements"], *summary["blockers"]]
+            )
+        self.assertEqual(summary["state"], "blocked")
+        self.assertIn("无法读取 root/trustees.yaml", rendered)
+        self.assertNotIn(tmp, rendered)
+        self.assertNotIn("could not be read", rendered)
+        self.assertNotIn("Traceback", rendered)
 
 
 if __name__ == "__main__":

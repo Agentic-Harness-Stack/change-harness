@@ -1142,7 +1142,12 @@
       "div",
       { class: "repo-head" },
       el("h2", { text: repo.full_name }),
-      el("span", { class: "repo-meta", text: `本地检出：${repo.display_name}${repo.display_path ? ` · ${repo.display_path}` : ""}` }),
+      el("span", {
+        class: "repo-meta",
+        text: `本地检出：${repo.display_name}${
+          repo.display_path && repo.display_path !== repo.display_name ? ` · ${repo.display_path}` : ""
+        }`,
+      }),
       repo.remote_url
         ? el("a", {
             class: "repo-link",
@@ -1508,13 +1513,7 @@
             "下一步",
             [
               el("h3", { text: "查看实例运维" }),
-              el("p", { text: "实例级就绪与安全状态在实例运维页查看。" }),
-              el("button", {
-                class: "btn btn-primary full",
-                type: "button",
-                text: "查看实例运维",
-                onclick: () => navigate(`#/r/${repo.repo_id}/operations`),
-              }),
+              el("p", { text: "实例级就绪与安全状态在实例运维页查看；主操作见概览顶部。" }),
             ],
             { accent: true }
           ),
@@ -1528,12 +1527,11 @@
             primary.kind === "inspect" ? "当前阻塞" : "下一步",
             [
               el("h3", { text: primary.label || "继续接入" }),
-              el("p", { text: primary.detail || "完成当前步骤后重新检查保护状态。" }),
-              el("button", {
-                class: primary.kind === "inspect" ? "btn btn-ghost full" : "btn btn-primary full",
-                type: "button",
-                text: primary.button_label || primary.label || "继续接入",
-                onclick: () => navigatePrimary(repo.repo_id, primary),
+              el("p", {
+                text:
+                  primary.detail ||
+                  document.next_action_detail ||
+                  "完成当前步骤后重新检查保护状态。",
               }),
             ],
             { accent: primary.kind !== "inspect" }
@@ -2224,6 +2222,47 @@
     };
   }
 
+  function verificationReasonSegments(reason) {
+    const raw = typeof reason === "string" ? reason.trim() : "";
+    if (!raw) return [];
+    const labels = [];
+    const add = (label) => {
+      if (label && !labels.includes(label)) labels.push(label);
+    };
+    for (const segment of raw.split(/\s*;\s*/)) {
+      const value = segment.trim();
+      if (!value) continue;
+      const lower = value.toLowerCase();
+      if (lower.includes("placeholder") || lower.includes("replace_with")) {
+        add("验证命令仍是模板占位");
+      } else if (lower.includes("test command")) {
+        add("未检测到测试命令");
+      } else if (lower.includes("static command") || lower.includes("static phase")) {
+        add("未检测到静态检查命令");
+      } else if (lower.includes("build command")) {
+        add("未检测到构建命令");
+      } else if (lower.includes("language")) {
+        add("未识别项目语言");
+      } else if (
+        lower.includes("runtime") ||
+        lower.includes("python version") ||
+        lower.includes("version not found")
+      ) {
+        add("未检测到运行时版本");
+      } else if (lower.includes("ci_workflows") || lower.includes("ci workflow")) {
+        add("CI 工作流要求未完成");
+      } else if (hasCjk(value) && !unsafeDiagnostic(value)) {
+        add(value);
+      }
+    }
+    return labels;
+  }
+
+  function verificationReasonText(reason, fallback = "") {
+    const labels = verificationReasonSegments(reason);
+    return labels.length ? labels.join("；") : fallback;
+  }
+
   function verificationReadiness(verification) {
     if (!verification || typeof verification.ready !== "boolean") {
       return { label: "要求状态未声明", tone: "skip", detail: null };
@@ -2232,8 +2271,14 @@
       typeof verification.reason === "string" && verification.reason.trim()
         ? verification.reason.trim()
         : null;
-    if (verification.ready) return { label: "验证要求已就绪", tone: "ok", detail: reason };
-    return { label: "验证要求未就绪", tone: "warn", detail: reason || "未提供原因" };
+    if (verification.ready) {
+      return { label: "验证要求已就绪", tone: "ok", detail: verificationReasonText(reason) || null };
+    }
+    return {
+      label: "验证要求未就绪",
+      tone: "warn",
+      detail: verificationReasonText(reason, reason ? "请查看检测说明" : "未提供原因"),
+    };
   }
 
   function verificationState(document, verification, runner, configuration) {
@@ -2325,7 +2370,9 @@
       if (matrix.length) items.push(["CI 矩阵", matrix.join("、")]);
       const checks = verificationChecks(verification.ci_checks);
       if (checks.length) items.push(["CI 检查", checks.join("、")]);
-      if (verification.reason) items.push(["检测说明", String(verification.reason)]);
+      if (verification.reason) {
+        items.push(["检测说明", verificationReasonText(verification.reason, "请查看检测结果")]);
+      }
     }
     if (runner.reason) items.push(["执行环境说明", runner.reason]);
     const selector = runner.selector.map(verificationSelectorText).filter(Boolean);
@@ -10070,8 +10117,12 @@
     const summary = String(document.summary || "");
     const requirements = array(document.requirements);
     const blockers = array(document.blockers);
-    const tone = state === "blocked" ? "danger" : state === "needs_verification" ? "warn" : "info";
-    const badgeText = state === "blocked" ? "受阻" : state === "needs_verification" ? "待验证" : "待确认";
+    const stateMeta = {
+      blocked: { label: "受阻", tone: "danger" },
+      needs_verification: { label: "待验证", tone: "warn" },
+      needs_operator: { label: "待操作", tone: "warn" },
+    };
+    const meta = stateMeta[state] || { label: "状态未知", tone: "skip" };
     return el(
       "section",
       { class: "section panel c0-approval-card", dataset: { mode, state } },
@@ -10081,17 +10132,17 @@
         el(
           "div",
           {},
-          el("span", { class: "eyebrow", text: "已检测的审批方式" }),
+          el("span", { class: "eyebrow", text: "已检测" }),
           el("h3", { text: "C0 审批方式" }),
-          el("p", { text: `${label}${summary ? " · " + summary : ""}` })
+          el("p", { text: `${label}${summary ? "：" + summary : ""}` })
         ),
-        badge(badgeText, tone)
+        badge(meta.label, meta.tone)
       ),
       requirements.length
         ? el(
             "div",
             {},
-            el("p", { class: "small", text: "使用要求：" }),
+            el("p", { class: "small", text: "启用前要求：" }),
             el(
               "ul",
               { class: "steps" },
@@ -10100,7 +10151,7 @@
           )
         : null,
       blockers.length
-        ? notice("当前阻塞", blockers.join("；"), "warn")
+        ? notice("当前阻塞", blockers.join("；"), state === "blocked" ? "danger" : "warn")
         : null
     );
   }
@@ -10258,12 +10309,14 @@
         ),
         phaseBadge(selected.status)
       ),
-      el(
-        "div",
-        { class: "callout" },
-        el("strong", { text: "页面只接收云 API key，并只提交到本机凭据存储。" }),
-        " App 私钥、reviewer 私钥、Root 密钥和密码不会进入页面；需要外部授权的步骤会在“下一步”中明确标出。"
-      ),
+      selected.id === "identity" && !setupReadOnly
+        ? el(
+            "div",
+            { class: "callout" },
+            el("strong", { text: "页面只接收云 API key，并只提交到本机凭据存储。" }),
+            " App 私钥、reviewer 私钥、Root 密钥和密码不会进入页面；需要外部授权的步骤会在“下一步”中明确标出。"
+          )
+        : null,
       setupReadOnly ? null : nextActionPanel,
       selected.id === "prepare" &&
       !setupReadOnly &&

@@ -7,14 +7,31 @@ followed by implementation verification:
 
 - Local UI integration: 339 tests.
 - Remote web/sanitization: 91 tests.
-- Production browser/axe: Chromium **99 passed** on the #1191 onboarding
-  baseline; Firefox/WebKit 86 over a local TLS fixture (skipped on ECS runners
-  until a non-ECS runner is available).
+- Production browser/axe: Chromium **100 passed** with the 2026-12-22 UI state
+  audit coverage; Firefox/WebKit 86 over a local TLS fixture (skipped on ECS
+  runners until a non-ECS runner is available).
 - Focused UI regressions: identity-wizard 6, reviewer-onboarding 3,
   environment-sync, self-hosted 1, root/verify Overview 2.
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
-- Latest main UI sync: Local UI 339 passed on `fd06bc6a`; later main changes
-  are backend/workflow fixes (#1196–#1205).
+- Latest main UI sync: Local UI 339, production Chromium 100, control-plane
+  web 81, and Remote sanitization 10 passed on `18d50f8c`.
+- 2026-12-21 UI state audit: removed the duplicate Overview primary action,
+  replaced the technical trust summary with user-facing trust readiness, moved
+  the credential callout to the Identity step, removed duplicate checkout
+  labels, and localized raw verification reasons. Local UI 339 and production
+  Chromium 100 pass.
+- 2026-12-22 C0 approval audit: fixed the Setup approval card's raw-error/path
+  leakage, mapped `needs_operator` to a warning “待操作” state, localized
+  approval/requirement copy, and added 1280/1440 light/dark browser + axe
+  coverage.
+- 2026-12-21 Remote UI state audit: protection hero now separates the status
+  pill from the headline, known publication reasons and `shadow` mode are
+  localized, and help copy is Chinese-first. Remote production browser 16
+  passed; control-plane web 81 and Remote sanitization 10 passed.
+- Latest main CI (run `50759414683`, `55887379`): `ui-browser` completed
+  success (Chromium production suite); `ui-cross-browser` remains skipped on
+  ECS. `test-311`/`node-gate` failures were runner checkout proxy/dumb-http
+  infrastructure errors, not UI failures.
 
 No claim of user research unless real users participate. If three internal
 participants are available, run a moderated 15-minute walkthrough.
