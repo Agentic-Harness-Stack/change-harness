@@ -33,6 +33,7 @@ class SelfHostedReviewerWorkflowTests(unittest.TestCase):
         self.assertIn("github.event.pull_request.draft == false", self.text)
         self.assertIn("github.event.pull_request.head.repo.fork == false", self.text)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", self.text)
+        self.assertIn("vars.CHANGE_HARNESS_SEAT_REGISTRY != ''", self.text)
         if self.yaml is not None:
             on_section = self.yaml.get("on", self.yaml.get(True))
             self.assertEqual(set(on_section), {"pull_request"})
