@@ -475,8 +475,8 @@ SecretStore, never in the repository/browser/logs). For a remote runner /
 vendor-managed provider, use the invite/join flow where the remote side
 generates the key and returns only the public key; paste or load only a public
 key as a fallback. Preview, then confirm. Human/import seats are never created
-automatically in dual mode. C0 still requires 3 seats plus root, so C0 stays
-blocked under dual.
+automatically in dual mode. C0 still requires 3 reviewer seats plus the
+configured C0 approval path; under dual assurance C0 stays blocked.
 
 {seat_notes}
 
@@ -578,8 +578,13 @@ def build_setup(
             ),
             "adjudicator/merger App installation",
             "root signature on registry and grant",
-            "ruleset apply with root C0 approval and the verdict bound to the "
-            "adjudicator App integration_id",
+            (
+                "ruleset apply with single-owner review and the verdict bound to "
+                "the adjudicator App integration_id"
+                if _c0_profile(plan) == "single-owner"
+                else "ruleset apply with root C0 approval and the verdict bound to "
+                "the adjudicator App integration_id"
+            ),
         ],
     }
 
