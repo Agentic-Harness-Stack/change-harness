@@ -119,11 +119,14 @@ def _positive_int(value: Any) -> int | None:
         return value if value > 0 else None
     if isinstance(value, str):
         text = value.strip()
-        # str.isdigit() accepts non-decimal numerals (e.g. "²", "③") that
-        # int() rejects with ValueError. isdecimal() filters those out, and a
-        # bounded try/except also contains Python 3.11+'s integer-string
-        # conversion limit, so malformed identity data never crashes parsing.
-        if text.isdecimal():
+        # Non-ASCII decimal digits (Arabic-Indic "١٢٣", fullwidth "１５３６８")
+        # satisfy isdigit()/isdecimal() and are silently coerced by int(), so
+        # a malformed identity string could bind the wrong App. Only ASCII
+        # decimals are valid GitHub ids; non-decimal numerals (e.g. "²", "③")
+        # are excluded too, and the bounded try/except contains Python 3.11+'s
+        # integer-string conversion limit. Malformed input never crashes or
+        # coerces.
+        if text.isascii() and text.isdecimal():
             try:
                 parsed = int(text)
             except ValueError:
@@ -348,11 +351,20 @@ def _parse_apps(path: Path) -> list[dict[str, Any]]:
         key, _, value = line.partition(":")
         key = key.strip()
         value = value.strip().strip("\"'")
-        if key in {"app_id", "installation_id", "role", "slug"}:
-            if key in {"app_id", "installation_id"} and value.isdigit():
-                current[key] = int(value)
+        if key in {"app_id", "installation_id"}:
+            # Match _positive_int: only ASCII decimals are ids. Non-ASCII
+            # digits would either crash int() ("²") or be coerced to a
+            # different id ("١٢٣" -> 123); keep the raw text so downstream
+            # validation fails closed instead.
+            if value.isascii() and value.isdecimal():
+                try:
+                    current[key] = int(value)
+                except ValueError:
+                    current[key] = value
             else:
                 current[key] = value
+        elif key in {"role", "slug"}:
+            current[key] = value
     if current is not None:
         apps.append(current)
     return apps

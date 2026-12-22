@@ -175,11 +175,14 @@ def _positive_int(value: Any) -> int | None:
         return value if value > 0 else None
     if isinstance(value, str):
         text = value.strip()
-        # str.isdigit() accepts non-decimal numerals (e.g. "²", "③") that
-        # int() rejects with ValueError. isdecimal() filters those out, and a
-        # bounded try/except also contains Python 3.11+'s integer-string
-        # conversion limit, so malformed identity data never crashes parsing.
-        if text.isdecimal():
+        # Non-ASCII decimal digits (Arabic-Indic "١٢٣", fullwidth "１５３６８")
+        # satisfy isdigit()/isdecimal() and are silently coerced by int(), so
+        # a malformed identity string could bind the wrong App. Only ASCII
+        # decimals are valid GitHub ids; non-decimal numerals (e.g. "²", "③")
+        # are excluded too, and the bounded try/except contains Python 3.11+'s
+        # integer-string conversion limit. Malformed input never crashes or
+        # coerces.
+        if text.isascii() and text.isdecimal():
             try:
                 parsed = int(text)
             except ValueError:
