@@ -397,7 +397,7 @@ from the trusted base checkout's `root/seat-roster.json` via `--root`.
 | `CH_REVIEW_ATTESTATION` / `--attestation` | Signed review path (default `<output-dir>/attestation.json`). |
 | `--timeout` / `CH_REVIEW_TIMEOUT_SECONDS` | Overall provider deadline in seconds (default 180, maximum 600). |
 | `--attempt-timeout` / `CH_REVIEW_ATTEMPT_TIMEOUT_SECONDS` | Per-attempt provider deadline in seconds; defaults to `timeout / (retries + 1)` when retries are enabled. |
-| `--retries` / `CH_REVIEW_RETRIES` | Bounded retries for retryable transport, timeout and invalid-output failures (0-5, default 1). |
+| `--retries` / `CH_REVIEW_RETRIES` | Bounded retries for retryable transport, timeout and invalid-output failures (0-5, default 1). Binding mismatches and secret material are rejected immediately without retry. |
 | `--signing-backend` | `auto`, `node`, or `cosign`; `auto` prefers cosign when installed, otherwise Node.js. |
 
 Credentials are read only from environment variables or secret files; they are
@@ -587,7 +587,7 @@ environment secrets are `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY`,
 | `signed registry present` | The candidate path is already root-signed. Root must promote a new candidate through the offline ceremony; the wizard will not overwrite it. |
 | `REV-RUNNER-MISSING` / exit `2` | Missing seat metadata, request/diff, provider URL, or credential environment variable; no provider call was accepted as evidence. |
 | `REV-COMMAND-FAILED` / exit `3` | Provider transport, HTTP status, or CLI failure; retryable 429/5xx failures are bounded by `--retries` and `--timeout`. |
-| `REV-OUTPUT-INVALID` / `REV-BINDING-MISMATCH` / exit `4` | Provider returned non-strict JSON, invalid findings/verdict, a mismatched repo/base/head/tree binding, or secret material. |
+| `REV-OUTPUT-INVALID` / `REV-BINDING-MISMATCH` / exit `4` | Provider returned non-strict JSON, invalid findings/verdict, a mismatched repo/base/head/tree binding, or secret material. Retryable invalid output is retried up to `--retries`; binding mismatches and secret material fail immediately. |
 | `REV-KEY-MISSING` / `REV-KEY-MISMATCH` / `REV-ATTESTATION-BAD` / exit `2` or `4` | Reviewer private key/password missing, key does not match the public key/key_id, or DSSE signing failed. |
 | `REV-TIMEOUT` / exit `5` | Overall provider deadline elapsed; no signed evidence is written. |
 

@@ -1564,6 +1564,10 @@ class RunnerOutputError(ReviewerRunnerError):
     exit_code = 4
     retryable = True
 
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+
 
 class RunnerBindingError(ReviewerRunnerError):
     code = "REV-BINDING-MISMATCH"
@@ -3453,7 +3457,9 @@ def normalize_runner_findings(
     except (TypeError, ValueError):
         raise RunnerOutputError("reviewer result is not JSON-serializable") from None
     if _runner_contains_secret(serialized, secrets):
-        raise RunnerOutputError("reviewer result contains secret material")
+        raise RunnerOutputError(
+            "reviewer result contains secret material", retryable=False
+        )
     schema = document.get("schema")
     if schema is not None and schema != RUNNER_RESULT_SCHEMA:
         raise RunnerOutputError(f"reviewer result schema must be {RUNNER_RESULT_SCHEMA}")
@@ -3932,6 +3938,7 @@ def run_reviewer_seat(
     findings_path: Path | str | None = None,
     attestation_path: Path | str | None = None,
     timeout: float = DEFAULT_RUNNER_TIMEOUT_SECONDS,
+    attempt_timeout: float | None = None,
     retries: int = DEFAULT_RUNNER_RETRIES,
     retry_delay: float = DEFAULT_RUNNER_RETRY_DELAY_SECONDS,
     signing_backend: str = "auto",
@@ -3963,6 +3970,13 @@ def run_reviewer_seat(
                 f"provider must be one of: {', '.join(RUNNER_PROVIDERS)}"
             )
         timeout_value = _runner_parse_timeout(timeout)
+        attempt_timeout_value = (
+            _runner_parse_timeout(attempt_timeout)
+            if attempt_timeout is not None
+            else None
+        )
+        if attempt_timeout_value is not None and attempt_timeout_value > timeout_value:
+            raise RunnerConfigError("attempt timeout must not exceed timeout")
         if not 0 <= retries <= MAX_RUNNER_RETRIES:
             raise RunnerConfigError(
                 f"retries must be between 0 and {MAX_RUNNER_RETRIES}"
@@ -4005,6 +4019,7 @@ def run_reviewer_seat(
             env=environment,
             timeout=timeout_value,
             retries=int(retries),
+            attempt_timeout=attempt_timeout_value,
             retry_delay=float(retry_delay),
             signing_backend=signing_backend.lower(),
             cosign=cosign,
@@ -4038,6 +4053,7 @@ def run_reviewer_seat(
             per_attempt = max(0.001, timeout_value / attempts)
         attempt = 0
         response: dict[str, Any] | None = None
+        result_document: dict[str, Any] | None = None
         while True:
             remaining = deadline - clock()
             if remaining <= 0:
@@ -4047,6 +4063,11 @@ def run_reviewer_seat(
             )
             try:
                 response = provider_adapter.complete(request, metadata, provider_timeout)
+                if response is None:
+                    raise RunnerProviderError("reviewer provider returned no response")
+                result_document = normalize_runner_findings(
+                    response, request, secrets=secrets
+                )
                 break
             except ReviewerRunnerError as exc:
                 if exc.retryable and attempt + 1 < attempts:
@@ -4058,9 +4079,8 @@ def run_reviewer_seat(
                         attempt += 1
                         continue
                 raise
-        if response is None:
+        if result_document is None:
             raise RunnerProviderError("reviewer provider returned no response")
-        result_document = normalize_runner_findings(response, request, secrets=secrets)
         verdict = str(result_document["verdict"])
         remaining_signing = deadline - clock()
         if remaining_signing <= 0:
@@ -4151,6 +4171,7 @@ def run_reviewer_command(
         findings_path=resolved.findings_path,
         attestation_path=resolved.attestation_path,
         timeout=resolved.timeout,
+        attempt_timeout=resolved.attempt_timeout,
         retries=resolved.retries,
         retry_delay=resolved.retry_delay,
         signing_backend=resolved.signing_backend,
