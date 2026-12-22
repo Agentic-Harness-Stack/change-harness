@@ -9968,6 +9968,49 @@
     );
   }
 
+  function c0ApprovalCard(document) {
+    if (!document || typeof document !== "object") return null;
+    const mode = String(document.mode || "");
+    const state = String(document.state || "");
+    const label = String(document.label || "C0 审批");
+    const summary = String(document.summary || "");
+    const requirements = array(document.requirements);
+    const blockers = array(document.blockers);
+    const tone = state === "blocked" ? "danger" : state === "needs_verification" ? "warn" : "info";
+    const badgeText = state === "blocked" ? "受阻" : state === "needs_verification" ? "待验证" : "待确认";
+    return el(
+      "section",
+      { class: "section panel c0-approval-card", dataset: { mode, state } },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el(
+          "div",
+          {},
+          el("span", { class: "eyebrow", text: "已检测的审批方式" }),
+          el("h3", { text: "C0 审批方式" }),
+          el("p", { text: `${label}${summary ? " · " + summary : ""}` })
+        ),
+        badge(badgeText, tone)
+      ),
+      requirements.length
+        ? el(
+            "div",
+            {},
+            el("p", { class: "small", text: "使用要求：" }),
+            el(
+              "ul",
+              { class: "steps" },
+              ...requirements.map((item) => el("li", {}, el("span", { text: String(item) })))
+            )
+          )
+        : null,
+      blockers.length
+        ? notice("当前阻塞", blockers.join("；"), "warn")
+        : null
+    );
+  }
+
   function renderSetup(document, adoption = state.setupAdoption) {
     const view = $("view");
     clear(view);
@@ -10154,7 +10197,7 @@
             " 本实例不执行消费者接入；身份创建、环境同步、CI 绑定和配置修复在维护者实例上不可用。"
           )
         : selected.id === "identity"
-          ? identityWizard(document)
+          ? el("div", {}, c0ApprovalCard(document.c0_approval), identityWizard(document))
           : el(
               "div",
               {},

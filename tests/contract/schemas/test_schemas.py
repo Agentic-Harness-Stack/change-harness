@@ -557,6 +557,10 @@ class PolicyProfileSchemaTests(unittest.TestCase):
                 encoding="utf-8-sig"
             )
         )
+        document["c0_profile"] = "single-owner"
+        assert_valid("policy-profile.schema.json", document)
+        document["c0_profile"] = "multi-custodian"
+        assert_valid("policy-profile.schema.json", document)
         document["c0_profile"] = "minimal"
         assert_valid("policy-profile.schema.json", document)
         document["c0_profile"] = "threshold"

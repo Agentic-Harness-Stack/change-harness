@@ -624,6 +624,27 @@ def _merge_policy(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, An
     return merged
 
 
+C0_PROFILES = ("single-owner", "multi-custodian")
+C0_PROFILE_ALIASES = {
+    "minimal": "single-owner",
+    "threshold": "multi-custodian",
+}
+
+
+def normalize_c0_profile(value: Any) -> str:
+    """Return the canonical C0 approval profile name; legacy names are aliases."""
+
+    if not isinstance(value, str) or not value.strip():
+        raise PolicyError("policy field c0_profile must be a non-empty string")
+    profile = C0_PROFILE_ALIASES.get(value, value)
+    if profile not in C0_PROFILES:
+        raise PolicyError(
+            "policy field c0_profile must be one of: "
+            f"{', '.join(C0_PROFILES)} (legacy aliases: minimal, threshold)"
+        )
+    return profile
+
+
 def load_policy(path: Path | str, _seen: frozenset[Path] | None = None) -> dict[str, Any]:
     resolved = Path(path).resolve()
     seen = _seen or frozenset()
@@ -694,6 +715,9 @@ def load_policy(path: Path | str, _seen: frozenset[Path] | None = None) -> dict[
         raise PolicyError(
             "policy field c0_delegation is forbidden; use per-change c0_approval"
         )
+
+    if "c0_profile" in policy:
+        policy["c0_profile"] = normalize_c0_profile(policy.get("c0_profile"))
 
     if "c0_approval" in policy:
         config = policy.get("c0_approval")

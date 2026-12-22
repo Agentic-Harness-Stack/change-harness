@@ -449,9 +449,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          C0_PROFILE=$(python3 -c 'import json; print(json.load(open("policies/change-harness.policy.json")).get("c0_profile", "threshold"))')
-          if [ "$C0_PROFILE" = "minimal" ]; then
-            echo "c0_profile=minimal: human review is enforced on the protected branch; no root-approval upload required"
+          C0_PROFILE=$(python3 -c 'import json; p=json.load(open("policies/change-harness.policy.json")).get("c0_profile", "multi-custodian"); print({"minimal":"single-owner","threshold":"multi-custodian"}.get(p,p))')
+          if [ "$C0_PROFILE" = "single-owner" ]; then
+            echo "c0_profile=single-owner: human review is enforced on the protected branch; no root-approval upload required"
             exit 0
           fi
           python3 - <<'PY'
@@ -855,9 +855,9 @@ jobs:
           # the verifier never reads an approval it does not need.
           ROOT_APPROVAL_ARGS=()
           if [ "${RISK:-}" = "C0" ]; then
-            C0_PROFILE=$(python3 -c 'import json; print(json.load(open("policies/change-harness.policy.json")).get("c0_profile", "threshold"))')
-            if [ "$C0_PROFILE" = "minimal" ]; then
-              echo "c0_profile=minimal: protected-branch human review is the C0 approval path; trusted verdict verifies evidence/permit only"
+            C0_PROFILE=$(python3 -c 'import json; p=json.load(open("policies/change-harness.policy.json")).get("c0_profile", "multi-custodian"); print({"minimal":"single-owner","threshold":"multi-custodian"}.get(p,p))')
+            if [ "$C0_PROFILE" = "single-owner" ]; then
+              echo "c0_profile=single-owner: protected-branch human review is the C0 approval path; trusted verdict verifies evidence/permit only"
               ROOT_APPROVAL_ARGS+=(--root-approval-policy policies/change-harness.policy.json)
             else
               APPROVAL_DIR="${ROOT_APPROVAL_DIR:-$RUNNER_TEMP/root-approval}"

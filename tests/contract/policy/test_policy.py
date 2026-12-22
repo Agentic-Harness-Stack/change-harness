@@ -387,6 +387,17 @@ class PolicyTests(unittest.TestCase):
                 else:
                     self.assertEqual(result["risk"], "C0")
 
+    def test_c0_profile_names_are_canonicalized_with_legacy_aliases(self) -> None:
+        from change_harness.policy import normalize_c0_profile
+
+        self.assertEqual(
+            load_policy(CHANGE_POLICY).get("c0_profile"), "single-owner"
+        )
+        self.assertEqual(normalize_c0_profile("minimal"), "single-owner")
+        self.assertEqual(normalize_c0_profile("threshold"), "multi-custodian")
+        self.assertEqual(normalize_c0_profile("single-owner"), "single-owner")
+        self.assertEqual(normalize_c0_profile("multi-custodian"), "multi-custodian")
+
     def test_target_c0_approval_is_enabled_without_delegation(self) -> None:
         policy = load_policy(CHANGE_POLICY)
         self.assertEqual(
