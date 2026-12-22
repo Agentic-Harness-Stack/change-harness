@@ -351,8 +351,183 @@ def _runner_labels(value: str) -> list[str]:
     return [value]
 
 
+def _runner_input_from_labels(labels: Sequence[str]) -> str:
+    # Single-quoted YAML scalar: double any apostrophe the JSON text carries so
+    # a self-hosted label cannot terminate the scalar early.
+    encoded = json.dumps(list(labels)).replace("'", "''")
+    return "'" + encoded + "'"
+
+
 def _runner_input(value: str) -> str:
-    return "'" + json.dumps(_runner_labels(value)) + "'"
+    return _runner_input_from_labels(_runner_labels(value))
+
+
+def _strip_yaml_comment(value: str) -> str:
+    in_single = False
+    in_double = False
+    escaped = False
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if in_double:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_double = False
+        elif in_single:
+            if ch == "'":
+                if i + 1 < len(value) and value[i + 1] == "'":
+                    i += 2
+                    continue
+                in_single = False
+        elif ch == "'":
+            in_single = True
+        elif ch == '"':
+            in_double = True
+        elif ch == "#" and (i == 0 or value[i - 1].isspace()):
+            return value[:i].rstrip()
+        i += 1
+    return value.rstrip()
+
+
+def _parse_runner_scalar(raw: str) -> list[str] | None:
+    text = _strip_yaml_comment(raw).strip()
+    if not text:
+        return None
+    if text.startswith("'") and text.endswith("'") and len(text) >= 2:
+        inner = text[1:-1].replace("''", "'")
+    elif text.startswith('"') and text.endswith('"') and len(text) >= 2:
+        try:
+            inner = json.loads(text)
+        except ValueError:
+            return None
+    else:
+        inner = text
+    try:
+        labels = json.loads(inner)
+    except ValueError:
+        return None
+    if isinstance(labels, list) and labels and all(isinstance(item, str) and item for item in labels):
+        return labels
+    return None
+
+
+def _runner_value_from_labels(labels: Sequence[str] | None) -> str:
+    if not labels:
+        return ""
+    if list(labels) == ["ubuntu-latest"]:
+        return "github-hosted"
+    if len(labels) == 2 and labels[0] == "self-hosted":
+        return "self-hosted:" + labels[1]
+    return json.dumps(list(labels))
+
+
+def _parse_caller_jobs(text: str) -> dict[str, dict[str, str]]:
+    jobs: dict[str, dict[str, str]] = {}
+    in_jobs = False
+    current: str | None = None
+    in_with = False
+    for raw in text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        stripped = _strip_yaml_comment(raw).strip()
+        if not stripped:
+            continue
+        if not in_jobs:
+            if indent == 0 and stripped == "jobs:":
+                in_jobs = True
+            continue
+        if indent == 0:
+            break
+        if indent == 2 and stripped.endswith(":") and not stripped.startswith("-"):
+            current = stripped[:-1].strip()
+            jobs[current] = {}
+            in_with = False
+            continue
+        if current is None:
+            continue
+        if indent == 4:
+            in_with = stripped == "with:"
+            continue
+        if in_with and indent == 6 and ":" in stripped:
+            key, value = stripped.split(":", 1)
+            key = key.strip()
+            if key and not key.startswith("#"):
+                jobs[current][key] = value.strip()
+    return jobs
+
+
+def _job_runner_labels(
+    job: dict[str, str] | None,
+    key: str,
+    *,
+    strict: bool,
+    job_name: str = "change-harness-enforce",
+) -> list[str] | None:
+    if not isinstance(job, dict) or key not in job:
+        return None
+    raw = job[key]
+    value = _strip_yaml_comment(raw).strip()
+    if not value or value in ("''", '""'):
+        return None
+    labels = _parse_runner_scalar(value)
+    if labels:
+        return labels
+    if strict:
+        raise BootstrapError(
+            f"the existing {job_name} job has an invalid {key} selector; "
+            "fix it or pass --trusted-runner same/--trusted-runner ... to replace it"
+        )
+    return None
+
+
+def _existing_caller_jobs(root: Path) -> dict[str, dict[str, str]]:
+    return _parse_caller_jobs(_read_text(root / VERDICT_WORKFLOW))
+
+
+def _existing_trusted_runner(root: Path, *, strict: bool = True) -> list[str] | None:
+    jobs = _existing_caller_jobs(root)
+    return _job_runner_labels(
+        jobs.get("change-harness-enforce"), "trusted_runner", strict=strict
+    )
+
+
+def _existing_upload_selection(
+    root: Path, *, strict: bool
+) -> tuple[list[str] | None, list[str] | None]:
+    jobs = _existing_caller_jobs(root)
+    upload = jobs.get("root-approval-upload")
+    if not isinstance(upload, dict):
+        return None, None
+    return (
+        _job_runner_labels(upload, "runner", strict=strict, job_name="root-approval-upload"),
+        _job_runner_labels(
+            upload, "trusted_runner", strict=strict, job_name="root-approval-upload"
+        ),
+    )
+
+
+def _resolve_trusted_runner(root: Path, raw: Any) -> list[str] | None:
+    if raw is None:
+        return _existing_trusted_runner(root, strict=True)
+    value = str(raw).strip()
+    if not value:
+        raise BootstrapError(
+            "--trusted-runner must not be empty; pass --trusted-runner same to "
+            "explicitly fall back to --runner"
+        )
+    if value == "same":
+        return None
+    if value == "github-hosted":
+        return ["ubuntu-latest"]
+    if SELF_HOSTED_RE.fullmatch(value):
+        return ["self-hosted", value.split(":", 1)[1]]
+    raise BootstrapError(
+        "--trusted-runner must be github-hosted, self-hosted:LABEL, or same"
+    )
 
 
 def _read_text(path: Path) -> str:
@@ -1517,6 +1692,20 @@ def render_verdict_workflow(
         _merge_external_tests(profile_external_tests, args.external_tests)
     )
     enforce_ref = f"{_distribution_repo(args)}/.github/workflows/change-harness-enforce.yml@{_distribution_ref(args)}"
+    trusted_labels = getattr(args, "trusted_runner_labels", None)
+    if trusted_labels is None and getattr(args, "trusted_runner", ""):
+        trusted_labels = _runner_labels(args.trusted_runner)
+    upload_runner_labels = getattr(args, "upload_runner_labels", None)
+    upload_trusted_labels = getattr(args, "upload_trusted_runner_labels", None)
+    if (
+        not hasattr(args, "upload_trusted_runner_labels")
+        and upload_trusted_labels is None
+        and getattr(args, "trusted_runner", "")
+    ):
+        # Direct renderer callers (tests) that only set trusted_runner pass it
+        # to both jobs; bootstrap sets upload_* explicitly.
+        upload_runner_labels = _runner_labels(args.runner)
+        upload_trusted_labels = trusted_labels
     lines = [
         "# Generated by scripts/consumer_init.py. Thin caller only: no gate logic lives here.",
         "# uses: is pinned to the audited change-harness ref selected by --ref.",
@@ -1570,6 +1759,11 @@ def render_verdict_workflow(
         f"      autonomy: {_yaml_scalar(args.autonomy)}",
         f"      profile: {_yaml_scalar(profile_rel)}",
         f"      runner: {_runner_input(args.runner)}",
+        *(
+            [f"      trusted_runner: {_runner_input_from_labels(trusted_labels)}"]
+            if trusted_labels
+            else []
+        ),
         f"      source_paths: {_yaml_scalar(source_paths)}",
         f"      python_extras: {_yaml_scalar(python_extras)}",
         f"      external_tests: {_yaml_scalar(external_tests)}",
@@ -1587,6 +1781,16 @@ def render_verdict_workflow(
         "    if: github.event_name == 'workflow_dispatch'",
         f"    uses: {enforce_ref}",
         "    with:",
+        *(
+            [f"      runner: {_runner_input_from_labels(upload_runner_labels)}"]
+            if upload_runner_labels
+            else []
+        ),
+        *(
+            [f"      trusted_runner: {_runner_input_from_labels(upload_trusted_labels)}"]
+            if upload_trusted_labels
+            else []
+        ),
         "      root_approval_upload: true",
         "      upload_pr: ${{ inputs.pr }}",
         "      root_approval_b64: ${{ inputs.root_approval_b64 }}",
@@ -2163,12 +2367,46 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     if not root.is_dir():
         raise BootstrapError(f"working directory is not a directory: {root}")
     repo, repo_source, author, reviewers, runner, repo_warning = _validate_args(args, root)
+    raw_trusted = getattr(args, "trusted_runner", None)
+    # Read the existing selector leniently so an explicit replacement or
+    # `--trusted-runner same` can recover from a malformed caller.
+    existing_trusted = _existing_trusted_runner(root, strict=False)
+    existing_upload_runner, existing_upload_trusted = _existing_upload_selection(
+        root, strict=raw_trusted is None
+    )
+    trusted_labels = _resolve_trusted_runner(root, raw_trusted)
     ref, ref_source = _resolve_ref(root, getattr(args, "ref", None))
+    trusted_explicit = raw_trusted is not None and str(raw_trusted).strip() not in ("", "same")
+    distribution_ref_explicit = bool(getattr(args, "distribution_ref", None))
+    if (
+        trusted_explicit
+        and ref_source in ("config", "env")
+        and not existing_trusted
+        and not distribution_ref_explicit
+    ):
+        raise BootstrapError(
+            "--trusted-runner requires an explicit --ref or --distribution-ref pinned "
+            "to a change-harness commit that includes trusted_runner; the preserved "
+            f"ref {ref!r} may predate it"
+        )
+    if raw_trusted is None:
+        upload_runner_labels = existing_upload_runner
+        upload_trusted_labels = existing_upload_trusted
+    elif str(raw_trusted).strip() == "same":
+        upload_runner_labels = None
+        upload_trusted_labels = None
+    else:
+        upload_runner_labels = _runner_labels(runner)
+        upload_trusted_labels = trusted_labels
     args.repo = repo
     args.repo_source = repo_source
     args.author = author
     args.reviewers = reviewers
     args.runner = runner
+    args.trusted_runner_labels = trusted_labels
+    args.trusted_runner = _runner_value_from_labels(trusted_labels)
+    args.upload_runner_labels = upload_runner_labels
+    args.upload_trusted_runner_labels = upload_trusted_labels
     args.ref = ref
     args.ref_source = ref_source
 
@@ -2305,6 +2543,7 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         "author": author,
         "reviewers": list(reviewers),
         "runner": runner,
+        "trusted_runner": args.trusted_runner,
         "profile": profile_rel,
         "resolved": {
             "root": root_mode,
@@ -2386,6 +2625,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--runner",
         default="github-hosted",
         help="github-hosted (default) or self-hosted:LABEL",
+    )
+    parser.add_argument(
+        "--trusted-runner",
+        default=None,
+        help=(
+            "optional github-hosted or self-hosted:LABEL for trusted inspect/verify/merge jobs; "
+            "omit to preserve an existing selection, or pass same to explicitly fall back to --runner"
+        ),
     )
     parser.add_argument(
         "--python-extras",

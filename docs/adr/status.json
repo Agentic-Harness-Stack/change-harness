@@ -617,6 +617,15 @@
       "implementation": "none",
       "note": "Accepted 2026-12-20: minimal single-owner C0 profile is the current default (protected branch, required trusted verdict, human approval outside agent scope, no bypass); 2-of-3 root/ceremony/seat registry require real independent custody and remain optional/non-live otherwise.",
       "scope": "current"
+    },
+    {
+      "file": "0054-trusted-self-hosted-runner.md",
+      "id": "0054",
+      "title": "Trusted admission gate can use an isolated self-hosted runner selected separately from untrusted CI",
+      "status": "Proposed",
+      "implementation": "partial",
+      "note": "Optional trusted_runner input split in change-harness-enforce, consumer_init --trusted-runner rendering, doctor runner-split check, and ECS shared-host prohibition retained; gate-independent bootstrap, release templates and UI onboarding checks follow.",
+      "scope": "current"
     }
   ],
   "scope_values": [

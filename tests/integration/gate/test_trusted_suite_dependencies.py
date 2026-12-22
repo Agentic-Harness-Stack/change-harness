@@ -59,6 +59,16 @@ class TestExtraTests(unittest.TestCase):
             "cases without it, and a skipped suite is treated as unevaluable",
         )
 
+    def test_extra_declares_cryptography(self):
+        extras = _load_pyproject()["project"]["optional-dependencies"]
+        requirements = [item.split(";")[0].strip() for item in extras["test"]]
+        names = [re.split(r"[<>=!~\[ ]", item, maxsplit=1)[0].lower() for item in requirements]
+        self.assertIn(
+            "cryptography",
+            names,
+            "`test` extra must install cryptography: tests/unit/services/test_service_signer.py skips 11 cases without it",
+        )
+
     def test_runtime_dependencies_stay_empty(self):
         # The signer must not become a runtime dependency of the package.
         project = _load_pyproject()["project"]

@@ -112,7 +112,10 @@ class MemberShapeTests(unittest.TestCase):
     def test_slug_is_the_file_stem(self) -> None:
         directory = REPO_ROOT / records_mod.RECORD_ROOT
         if not directory.is_dir():
-            self.skipTest("no establishments/ directory yet")
+            # ADR 0040 removed establishments/ and quarantined the audited set;
+            # that empty state is a verified invariant, not a skip.
+            self.assertEqual(sorted(records_mod.AUDITED_ESTABLISHMENT_REFS), [])
+            return
         for path in sorted(_record_files(directory)):
             record = json.loads(path.read_text(encoding="utf-8-sig"))
             with self.subTest(path=path.name):

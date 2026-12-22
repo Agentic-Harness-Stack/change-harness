@@ -107,4 +107,4 @@ radius, and 3 spacing native tokens, 8 native components with variants, 33
 individual 1440×1024 page frames, and 3 review comments. This checkout contains
 the Penpot-ready specification and a clickable reference prototype. See
 [penpot.md](penpot.md) for the exact file structure, current contents, and the
-remaining frame/connector/sign-off work.
+remaining connector work.
