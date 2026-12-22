@@ -4256,8 +4256,8 @@ def auto_configure_local_reviewers(
 
 
 SETTINGS_ACTION_SCHEMA = "change-harness/ui-settings-action/v0.1"
-PUBLIC_DISTRIBUTION_REPO = "Agentic-Harness-Stack/change-harness-dist"
-PUBLIC_DISTRIBUTION_REF = "587db4e57f293f669cc7dd29594d248c0114bc6f"
+PUBLIC_DISTRIBUTION_REPO = "Agentic-Harness-Stack/change-harness"
+PUBLIC_DISTRIBUTION_REF = "71c70ebe1b0ec68aab19f420e24cb671b63a3824"
 
 
 PUBLIC_DISTRIBUTION_AUDITED_REFS = frozenset(
