@@ -381,7 +381,7 @@ test("parses required arguments and dry-run", () => {
     {},
   );
   assert.equal(options.repo, REPO);
-  assert.equal(options.pr, PR);
+  assert.equal(options.pr, Number(PR));
   assert.equal(options.reportPath, "report.json");
   assert.equal(options.permitPath, "permit.json");
   assert.equal(options.dryRun, true);
@@ -390,6 +390,17 @@ test("parses required arguments and dry-run", () => {
 
 test("missing required arguments fail closed", () => {
   expectRefusal(() => parseArgs([], {}), /--repo, --pr, --report, --permit are required/);
+});
+
+test("non-integer PR numbers fail closed", () => {
+  expectRefusal(
+    () => parseArgs(["--repo", REPO, "--pr", "abc", "--report", "report.json", "--permit", "permit.json"], {}),
+    /--pr must be a positive integer/,
+  );
+  expectRefusal(
+    () => parseArgs(["--repo", REPO, "--pr", "0", "--report", "report.json", "--permit", "permit.json"], {}),
+    /--pr must be a positive integer/,
+  );
 });
 
 test("CLI refuses a direct merge under --require-merge-queue", () => {
