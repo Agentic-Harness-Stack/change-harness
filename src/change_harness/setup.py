@@ -376,7 +376,6 @@ def _ruleset(plan: Mapping[str, Any]) -> dict[str, Any]:
     checks = _required_checks(plan)
     branch = _branch(plan)
     app_id = _adjudicator_app_id(plan)
-    single_owner = _c0_profile(plan) == "single-owner"
     entries: list[dict[str, Any]] = []
     for check in checks:
         entry: dict[str, Any] = {"context": check}
