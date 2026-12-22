@@ -41,6 +41,16 @@ export const test = base.extend<UiFixtures>({
         ) {
           return;
         }
+        // Fixture teardown can leave a poller in flight after the local server
+        // has stopped; those network transport errors are test shutdown noise,
+        // not UI console errors. Explicit transport-error tests still assert
+        // their own state in the page.
+        if (
+          text.includes("Failed to load resource") &&
+          /net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET|SOCKET_NOT_CONNECTED)/.test(text)
+        ) {
+          return;
+        }
         if (
           text.includes("status of 404") &&
           /\/api\/v1\/repos\/[^/]+\/(detection|ci-guidance|ci-binding|repair-plan)$/.test(
