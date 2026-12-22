@@ -732,15 +732,8 @@ function defaultBundlePath(payloadPath) {
 }
 
 function readLockedDigest(names) {
-  const locks = ["root/gates.lock", ".change-harness-runtime/root/gates.lock"];
-  for (const lock of locks) {
-    if (!fs.existsSync(lock)) continue;
-    const text = fs.readFileSync(lock, "utf8");
-    for (const name of names) {
-      const match = new RegExp(`^\\s*${name}:\\s*(\\S+)\\s*$`, "m").exec(text);
-      if (match) return match[1];
-    }
-  }
+  // Consumer lightweight policy is the identity anchor; use it before any
+  // harness-side gates.lock (which records the harness pin, not the consumer).
   for (const policyPath of [
     "root/lightweight-policy.json",
     ".change-harness-runtime/root/lightweight-policy.json",
@@ -755,6 +748,15 @@ function readLockedDigest(names) {
       }
     } catch {
       // A malformed policy is not a usable pin; the caller still fails closed.
+    }
+  }
+  const locks = ["root/gates.lock", ".change-harness-runtime/root/gates.lock"];
+  for (const lock of locks) {
+    if (!fs.existsSync(lock)) continue;
+    const text = fs.readFileSync(lock, "utf8");
+    for (const name of names) {
+      const match = new RegExp(`^\\s*${name}:\\s*(\\S+)\\s*$`, "m").exec(text);
+      if (match) return match[1];
     }
   }
   return null;
