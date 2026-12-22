@@ -1,7 +1,7 @@
 replicaCount: 1
 
 image:
-  repository: ghcr.io/agentic-harness-stack/change-harness-control-plane
+  repository: ghcr.io/agentic-harness-stack/change-harness
   tag: ""
   # Pin the release image by digest. When set, tag must stay empty and the
   # Deployment and migration Job run repository@digest.

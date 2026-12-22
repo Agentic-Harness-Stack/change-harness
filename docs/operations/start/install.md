@@ -357,18 +357,13 @@ If you only want to see what the tool does before changing a repository, run
 
 ## One-image build: core CLI plus control plane
 
-`deploy/control-plane/Dockerfile` builds a single image that contains the `ch`
-CLI from the core wheel and the optional `control_plane` service from the
-separate `change-harness-control-plane` distribution. The image installs both
-packages into one virtual environment; the core wheel stays CLI-only. Both
-packages share one version and one image manifest. Build it from the repository
-root with an explicit tag:
+`deploy/control-plane/Dockerfile` builds the single published image that contains the `ch` CLI from the core wheel, the public consumer bundle at `/change-harness`, the deployment role services, and the optional `control_plane` service from the separate `change-harness-control-plane` distribution. The image installs the packages into one virtual environment; the core wheel stays CLI-only. All distributions share one version and one image manifest. The published package is `ghcr.io/agentic-harness-stack/change-harness`, pinned by digest. Build it from the repository root with an explicit tag:
 
 ```bash
 make control-plane-image
 # Equivalent direct build:
 docker build -f deploy/control-plane/Dockerfile \
-  -t change-harness-control-plane:0.3.2 .
+  -t change-harness:0.3.2 .
 ```
 
 Override the tag with `make control-plane-image CONTROL_PLANE_IMAGE=<tag>`.
@@ -376,18 +371,18 @@ The image starts the standalone `change-harness-control-plane` entrypoint on
 `0.0.0.0:8765` by default; run a CLI command by overriding the command:
 
 ```bash
-docker run --rm change-harness-control-plane:0.3.2 ch --help
+docker run --rm change-harness:0.3.2 ch --help
 docker run --rm -p 8765:8765 \
   -e CHANGE_HARNESS_PROVIDERS=github \
   -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
   -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
-  change-harness-control-plane:0.3.2
+  change-harness:0.3.2
 ```
 
 The image runs as non-root UID 10001, copies no secret or private key, and keeps
 its bundled docs read-only. Pass credentials at run time only.
 `.github/workflows/container-smoke.yml` builds and probes the image on PRs and
-main; the digest, SBOM, vulnerability scan, and signature remain open. See
+main; tag releases attach the digest, SBOM, vulnerability scan, and signature evidence. See
 [deploy/control-plane/README.md](../../../deploy/control-plane/README.md) for the
 remaining steps.
 

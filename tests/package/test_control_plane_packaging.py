@@ -117,6 +117,25 @@ class DockerfileTests(unittest.TestCase):
         self.assertNotIn("\npip install", self.text)
         self.assertNotIn(" && pip install", self.text)
 
+    def test_ships_public_consumer_bundle_and_deploy_docs(self) -> None:
+        for needle in (
+            "COPY pyproject.toml README.md LICENSE SECURITY.md /change-harness/",
+            ".github/workflows/change-harness-verdict.yml",
+            "root/trustees.example.yaml",
+            "COPY gate /change-harness/gate",
+            "COPY scripts /change-harness/scripts",
+            "COPY src /change-harness/src",
+            "COPY deploy/README.md /change-harness/DEPLOY.md",
+            "COPY deploy/README.md ./DEPLOY.md",
+            "COPY deploy/control-plane/README.md ./deploy/control-plane/README.md",
+            'org.opencontainers.image.source="https://github.com/Agentic-Harness-Stack/change-harness"',
+            "./services/signer ./services/publisher ./services/merger",
+            "build_action_bundle.py",
+            "ARG SOURCE_COMMIT=",
+            "AUDITED_REUSE_REFS",
+        ):
+            self.assertIn(needle, self.text)
+
     def test_root_metadata_is_cli_only_and_service_owns_the_extra(self) -> None:
         root = tomllib.loads(read(REPO / "pyproject.toml"))
         self.assertNotIn("server", root["project"]["optional-dependencies"])
@@ -331,6 +350,15 @@ class ContainerWorkflowTests(unittest.TestCase):
         self.assertIn("http://127.0.0.1:8765/healthz", self.text)
         self.assertIn("docker rm -f", self.text)
 
+    def test_smokes_the_unified_bundle_docs_and_entrypoints(self) -> None:
+        for needle in (
+            "test -f /change-harness/DEPLOY.md",
+            "test -f /opt/change-harness/deploy/control-plane/README.md",
+            "change-harness-signer change-harness-publisher change-harness-merger",
+            "unified consumer bundle and deployment docs present",
+        ):
+            self.assertIn(needle, self.text)
+
     def test_checks_the_image_for_private_key_material(self) -> None:
         self.assertIn("No App, root, or reviewer private keys in the image", self.text)
         self.assertIn("PRIVATE KEY", self.text)
@@ -460,6 +488,15 @@ class ReleaseWorkflowTests(unittest.TestCase):
         ):
             self.assertIn(needle, self.text)
         self.assertIn("gh release upload", self.text)
+
+    def test_publishes_the_single_unified_ghcr_package(self) -> None:
+        self.assertIn('echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/change-harness" >> "$GITHUB_ENV"', self.text)
+        self.assertIn("cp README.md release-assets/README.md", self.text)
+        self.assertIn("cp deploy/README.md release-assets/DEPLOY.md", self.text)
+        self.assertIn("cp deploy/control-plane/README.md release-assets/DEPLOY.control-plane.md", self.text)
+        self.assertIn("fetch-depth: 0", self.text)
+        self.assertIn("build_action_bundle.py --print-audited-refs --source .", self.text)
+        self.assertIn('--build-arg SOURCE_COMMIT="$source_commit"', self.text)
 
     def test_packages_the_one_chart_with_the_image_digest(self) -> None:
         for needle in (

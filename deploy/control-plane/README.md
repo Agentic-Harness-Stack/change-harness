@@ -1,11 +1,20 @@
-# Core CLI + control plane image
+# Unified Change Harness image (CLI, public bundle, control plane)
 
-`deploy/control-plane/Dockerfile` builds one image that contains the Change
-Harness core CLI (`ch`) and the optional `control_plane` service. The core wheel
-stays CLI-only; the image installs the separate
-`change-harness-control-plane` distribution (with its `server` extra) into the
-same virtual environment. Both packages share one product version and one
-image manifest.
+`deploy/control-plane/Dockerfile` builds the single published Change Harness
+image. It contains the Change Harness core CLI (`ch`), the public consumer
+tool bundle at `/change-harness`, the deployment role services
+(`change-harness-signer`, `change-harness-publisher`, `change-harness-merger`),
+and the optional `control_plane` service. The core wheel stays CLI-only; the
+image installs the separate `change-harness-control-plane` distribution (with
+its `server` extra) and the role distributions into the same virtual
+environment. All distributions share one product version and one image
+manifest.
+
+The published package is
+`ghcr.io/agentic-harness-stack/change-harness`, pinned by immutable digest.
+Consumer workflows copy `/change-harness/.` from the image; remote deployments
+use the default control-plane entrypoint. The image also bundles `README.md`,
+`DEPLOY.md`, and `deploy/*/README.md` read-only under `/opt/change-harness`.
 
 This is a packaging target only. It does not grant the control plane authority.
 The image starts the standalone `change-harness-control-plane` entrypoint on
@@ -21,17 +30,17 @@ make control-plane-image
 ```
 
 The Makefile target uses the explicit `CONTROL_PLANE_IMAGE` tag, which defaults
-to `change-harness-control-plane:0.1.0.dev0`. Override it when needed:
+to `change-harness:0.1.0.dev0`. Override it when needed:
 
 ```bash
-make control-plane-image CONTROL_PLANE_IMAGE=registry.example/change-harness-control-plane:2026-12-09
+make control-plane-image CONTROL_PLANE_IMAGE=registry.example/change-harness:2026-12-09
 ```
 
 The equivalent direct build is:
 
 ```bash
 docker build -f deploy/control-plane/Dockerfile \
-  -t change-harness-control-plane:0.1.0.dev0 .
+  -t change-harness:0.1.0.dev0 .
 ```
 
 A service-only build context is not supported: the image needs the root
@@ -44,8 +53,8 @@ The image's default command is the standalone control-plane entrypoint. Run a
 CLI command by overriding it:
 
 ```bash
-docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help
-docker run --rm change-harness-control-plane:0.1.0.dev0 ch version
+docker run --rm change-harness:0.1.0.dev0 ch --help
+docker run --rm change-harness:0.1.0.dev0 ch version
 ```
 
 ## Preflight
@@ -57,7 +66,7 @@ docker run --rm \
   -e CHANGE_HARNESS_PROVIDERS=github \
   -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
   -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
-  change-harness-control-plane:0.1.0.dev0 ch server --check
+  change-harness:0.1.0.dev0 ch server --check
 ```
 
 The command prints a JSON summary (`providers`, `check_name`,
@@ -76,7 +85,7 @@ docker run --rm -p 8765:8765 \
   -e CHANGE_HARNESS_PROVIDERS=github \
   -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
   -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
-  change-harness-control-plane:0.1.0.dev0
+  change-harness:0.1.0.dev0
 ```
 
 Without `CHANGE_HARNESS_PROVIDERS`, GitHub and GitLab are enabled from their
@@ -124,7 +133,7 @@ the backup.
 
 ```bash
 python3 deploy/control-plane/drill/control_plane_upgrade_drill.py \
-  --runtime image --image change-harness-control-plane:local
+  --runtime image --image change-harness:local
 ```
 
 The drill uses an image that already exists in the local Docker daemon; it

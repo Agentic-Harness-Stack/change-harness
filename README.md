@@ -62,7 +62,7 @@ Separation of duties is central: the identity that issues a verdict cannot merge
 
 ## Quickstart
 
-The project is currently pre-release and not yet published to a public package registry, so run it from source. It depends only on the Python 3.12 standard library, with no third-party runtime dependencies.
+The project is currently pre-release. The Python packages are not yet published to PyPI, so run them from source. The single public container image is published as `ghcr.io/agentic-harness-stack/change-harness` and pinned by digest; it contains the CLI, the consumer workflow bundle, role services, and the optional control plane. See [deployment profiles](deploy/README.md). The core CLI depends only on the Python 3.12 standard library, with no third-party runtime dependencies.
 
 ```bash
 git clone https://github.com/Agentic-Harness-Stack/change-harness.git

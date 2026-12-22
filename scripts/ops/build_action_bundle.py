@@ -482,6 +482,76 @@ def manifest_digest(payload: Mapping[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(canonical).hexdigest()
 
 
+def _parse_audited_reuse_refs(value: str) -> list[str]:
+    refs = [part for part in re.split(r"[\s,]+", value.strip()) if part]
+    unknown = sorted(set(refs) - set(AUDITED_SOURCE_REFS))
+    if unknown:
+        raise BundleError(f"not an audited reuse ref: {', '.join(unknown)}")
+    return sorted(set(refs))
+
+
+def write_staged_bundle_manifest(
+    bundle_dir: Path,
+    *,
+    source_commit: str,
+    audited_reuse_refs: str = "",
+    source_dirty: bool = False,
+    generated_at: str | None = None,
+) -> dict[str, Any]:
+    """Write ``distribution-manifest.json`` for a pre-staged public bundle."""
+
+    bundle = Path(bundle_dir)
+    if not bundle.is_dir():
+        raise BundleError(f"bundle directory does not exist: {bundle}")
+    commit = source_commit.strip()
+    if not COMMIT_RE.fullmatch(commit):
+        raise BundleError("--bundle-source-commit must be a full Git commit SHA")
+    refs = _parse_audited_reuse_refs(audited_reuse_refs)
+    files: list[dict[str, Any]] = []
+    for path in sorted(bundle.rglob("*")):
+        if not path.is_file() or path.name == MANIFEST_NAME:
+            continue
+        relative = path.relative_to(bundle).as_posix()
+        data = path.read_bytes()
+        files.append(
+            {
+                "path": relative,
+                "sha256": "sha256:" + hashlib.sha256(data).hexdigest(),
+                "bytes": len(data),
+            }
+        )
+    generated = _resolve_generated_at(generated_at)
+    payload = {
+        "schema": MANIFEST_SCHEMA,
+        "source_commit": commit,
+        "source_dirty": source_dirty,
+        "audited_reuse_refs": refs,
+        "file_count": len(files),
+        "files": files,
+    }
+    manifest = {
+        "schema": payload["schema"],
+        "source_commit": payload["source_commit"],
+        "source_dirty": payload["source_dirty"],
+        "audited_reuse_refs": payload["audited_reuse_refs"],
+        "generated_at": generated,
+        "file_count": payload["file_count"],
+        "files": payload["files"],
+        "manifest_digest": manifest_digest(payload),
+    }
+    (bundle / MANIFEST_NAME).write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+    return manifest
+
+
+def print_audited_reuse_refs(source: Path) -> list[str]:
+    """Print audited source refs that are ancestors of ``source`` HEAD."""
+
+    commit = _relative_source_commit(Path(source))
+    return _audited_reuse_refs(Path(source), commit or "")
+
+
 def _install_bundle(staged: Path, output: Path) -> None:
     if not output.exists():
         os.replace(staged, output)
@@ -615,7 +685,7 @@ def _parser() -> argparse.ArgumentParser:
         default=Path(__file__).resolve().parents[2],
         help="checkout to stage from (default: this script's repository)",
     )
-    parser.add_argument("--out", type=Path, required=True, help="new output directory")
+    parser.add_argument("--out", type=Path, help="new output directory")
     parser.add_argument(
         "--force",
         action="store_true",
@@ -637,27 +707,72 @@ def _parser() -> argparse.ArgumentParser:
         default=None,
         help="override the source commit recorded in the manifest",
     )
+    parser.add_argument(
+        "--print-audited-refs",
+        action="store_true",
+        help="print audited source refs that are ancestors of --source HEAD",
+    )
+    parser.add_argument(
+        "--bundle-dir",
+        type=Path,
+        default=None,
+        help="write distribution-manifest.json for an already-staged public bundle",
+    )
+    parser.add_argument(
+        "--bundle-source-commit",
+        default=None,
+        help="source commit recorded by --bundle-dir",
+    )
+    parser.add_argument(
+        "--bundle-audited-refs",
+        default="",
+        help="space- or comma-separated audited refs recorded by --bundle-dir",
+    )
+    parser.add_argument(
+        "--bundle-source-dirty",
+        action="store_true",
+        help="record source_dirty=true for --bundle-dir",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     try:
-        manifest = stage_bundle(
-            args.source,
-            args.out,
-            force=args.force,
-            max_file_size=args.max_file_size,
-            generated_at=args.generated_at,
-            source_commit=args.source_commit,
-        )
+        if args.print_audited_refs:
+            print(" ".join(print_audited_reuse_refs(args.source)))
+            return 0
+        if args.bundle_dir is not None:
+            if not args.bundle_source_commit:
+                parser.error("--bundle-source-commit is required with --bundle-dir")
+            manifest = write_staged_bundle_manifest(
+                args.bundle_dir,
+                source_commit=args.bundle_source_commit,
+                audited_reuse_refs=args.bundle_audited_refs,
+                source_dirty=args.bundle_source_dirty,
+                generated_at=args.generated_at,
+            )
+            out = str(args.bundle_dir)
+        else:
+            if args.out is None:
+                parser.error("--out is required")
+            manifest = stage_bundle(
+                args.source,
+                args.out,
+                force=args.force,
+                max_file_size=args.max_file_size,
+                generated_at=args.generated_at,
+                source_commit=args.source_commit,
+            )
+            out = str(args.out)
     except BundleError as exc:
         print(f"build-action-bundle: {exc}", file=sys.stderr)
         return 2
     print(
         json.dumps(
             {
-                "out": str(args.out),
+                "out": out,
                 "file_count": manifest["file_count"],
                 "manifest_digest": manifest["manifest_digest"],
                 "source_commit": manifest["source_commit"],

@@ -2,6 +2,13 @@
 
 `deploy/` holds deployment assets, not gate authority.
 
+The single published container package is
+`ghcr.io/agentic-harness-stack/change-harness`. It is the consumer tool image
+and the optional control-plane/role image at the same version and digest; the
+image bundles this file as `DEPLOY.md` and the profile READMEs under
+`/opt/change-harness/deploy/` plus the public consumer tree at
+`/change-harness`.
+
 ## Deployment profiles
 
 | Profile | Who | Artifact | Infrastructure | Verify | Rollback |
@@ -11,7 +18,7 @@
 | Local console | adopter / operator | `ch` and `ch ui` from the installed wheel | workstation with a checkout; loopback only | `ch version`; `ch ui`; `ch doctor` | stop the process; remove the local workspace registry |
 | GitHub Action (default) | repository owner | reusable workflow pinned to a SHA plus the GitHub App | none; GitHub-hosted runners | required check plus a canary PR | remove the caller workflow; revoke the App |
 | Self-hosted runner | platform team | `deploy/systemd/github-actions-runner.service` plus `scripts/install_ecs_runner.py` | Linux systemd host; keyless, ephemeral | dry-run with a pinned archive digest; `systemctl status`; label smoke | stop/disable the unit; remove the runner |
-| Control plane | platform team | `deploy/control-plane/Dockerfile` image plus `compose.yaml` or `deploy/systemd/change-harness-control-plane.service` | Linux container or systemd host behind TLS ingress; one instance until shared state exists | `ch server --check`; `/healthz`; Remote UI login drill | redeploy the previous image digest; restore the SQLite/audit backup |
+| Control plane (unified published image) | platform team | `ghcr.io/agentic-harness-stack/change-harness` (built from `deploy/control-plane/Dockerfile`, containing `ch`, `/change-harness` consumer bundle, role services and optional control plane) plus `compose.yaml` or `deploy/systemd/change-harness-control-plane.service` | Linux container or systemd host behind TLS ingress; one instance until shared state exists | `ch server --check`; `/healthz`; Remote UI login drill | redeploy the previous image digest; restore the SQLite/audit backup |
 | Signer | platform team | [deploy/signer](signer/README.md): image, compose profile, systemd unit | Linux; mounted App private key; self-hosted/private experimental only (Managed HSM/KMS not implemented) | `change-harness-signer --check`; `/healthz`; control-plane installation-token fetch | stop the service; remove the mounted key; no state to restore |
 | Offline / air-gapped | regulated organization | [offline bundle](offline/README.md): wheels, server extras, policies, host templates, optional image tar | internal registry; no internet access | `sha256sum -c MANIFEST.sha256`; `pip install --no-index`; `ch server --check` | rebuild the bundle from the previous signed release |
 

@@ -60,7 +60,12 @@ promotion-check:
 	$(PYTHON) scripts/check_plan.py
 
 control-plane-image:
-	docker build -f deploy/control-plane/Dockerfile -t "$(CONTROL_PLANE_IMAGE)" .
+	@source_commit="$$(git rev-parse HEAD 2>/dev/null || printf '0000000000000000000000000000000000000000')"; \
+	audited_refs="$$($(PYTHON) scripts/ops/build_action_bundle.py --print-audited-refs --source . 2>/dev/null || true)"; \
+	docker build -f deploy/control-plane/Dockerfile \
+		--build-arg SOURCE_COMMIT="$$source_commit" \
+		--build-arg AUDITED_REUSE_REFS="$$audited_refs" \
+		-t "$(CONTROL_PLANE_IMAGE)" .
 
 artifact-freeze:
 	$(PYTHON) tools/artifact_freeze.py build --root . --output dist/freeze/v0.2 --release v0.2

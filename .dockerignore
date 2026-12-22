@@ -1,13 +1,13 @@
 .git
-.github
 .kilo
 .venv
 venv
 build
 dist
 *.egg-info
-__pycache__
-*.py[cod]
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
 .pytest_cache
 .mypy_cache
 .ruff_cache

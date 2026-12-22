@@ -22,7 +22,7 @@ Record what is running and make a recoverable copy:
 ```bash
 cd deploy/control-plane
 docker compose ps
-docker image inspect change-harness-control-plane:local \
+docker image inspect change-harness:local \
   --format '{{index .RepoDigests 0}}' || true
 
 install -d -m 0700 backup
@@ -88,7 +88,7 @@ drill.
 
 ```bash
 python3 deploy/control-plane/drill/control_plane_upgrade_drill.py \
-  --runtime image --image change-harness-control-plane:local
+  --runtime image --image change-harness:local
 ```
 
 The report is JSON on stdout. Exit status 0 means every check passed.
@@ -103,7 +103,7 @@ Image mode:
 
 - Docker CLI and a reachable daemon.
 - The image tag already exists locally. The default is
-  `change-harness-control-plane:local` (or `$CONTROL_PLANE_IMAGE`); build it
+  `change-harness:local` (or `$CONTROL_PLANE_IMAGE`); build it
   with `make control-plane-image` or pass `--image`.
 - A writable temporary directory. The compose plugin, registry access, TLS,
   and a reverse proxy are not required. The drill does not start the compose
