@@ -50,12 +50,21 @@ class CiGateInvariantTests(unittest.TestCase):
             "test",
             "test-311",
             "ledger-integrity",
+            "ui_scope",
             "ui-browser",
         ):
             with self.subTest(job=name):
                 self.assertIn(name, self.jobs)
                 self.assertNotIn("continue-on-error", self.jobs[name])
                 self.assertIn(FORK_AWARE_RUNS_ON, self.jobs[name])
+
+    def test_ui_browser_runs_on_ui_scoped_pull_requests(self) -> None:
+        scope = self.jobs["ui_scope"]
+        self.assertIn("if: github.event_name == 'pull_request'", scope)
+        self.assertIn("outputs:\n      ui: ${{ steps.diff.outputs.ui }}", scope)
+        self.assertIn('echo "ui=$ui" >> "$GITHUB_OUTPUT"', scope)
+        self.assertIn("needs: ui_scope", self.jobs["ui-browser"])
+        self.assertIn("needs.ui_scope.outputs.ui == 'true'", self.jobs["ui-browser"])
 
 
 if __name__ == "__main__":
