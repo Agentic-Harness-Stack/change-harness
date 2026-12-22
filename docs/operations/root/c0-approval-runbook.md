@@ -537,3 +537,23 @@ selected in deployment configuration.
 - [ ] `ch ui` displays detected C0 approval mode, blockers, and requirements.
 - [ ] Merged/closed PR branches disappear; stale branch sweep reports zero
   unintended leftovers.
+
+## Reference deployment bootstrap record (2026-12-22)
+
+The self-hosted reference deployment required one controlled bootstrap period while
+the single-owner approval path and evidence dependency chain were being brought up:
+
+- Early C0 PRs (`#1214`, `#1226`, and later blocked batches) were merged only after
+  local checks while the main ruleset enforcement was temporarily relaxed; the active
+  ruleset with required checks and `bypass_actors=[]` was restored after each batch.
+- Evidence workflow dependency fixes (`#1253`, `#1255`, `#1256`, `#1257`) restored
+  zero-skip raw evidence; the first R0 automatic merge verification was `#1243`.
+- The ledger writer fix (`#1258`) records integer PR numbers and archives the squash
+  head under `archive/pr-<n>-head`; later auto-merges should keep the ledger anchored
+  without manual repair.
+- Remaining open PRs (`#1220`, `#1207`, `#1249`, `#1254`) were resolved/rebased and
+  merged during the bootstrap window; open PR queue reached zero on 2026-12-22.
+
+This record documents historical bootstrap exceptions; it is not a standing bypass.
+New changes must use the configured single-owner root-approval path or the configured
+R2/R3 reviewer / multi-custodian path, with the live ruleset active and no bypass.
