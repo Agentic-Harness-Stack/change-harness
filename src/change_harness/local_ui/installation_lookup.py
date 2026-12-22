@@ -26,6 +26,32 @@ API_BASE = "https://api.github.com"
 _HTTP = Callable[[str, str, Mapping[str, str], bytes | None], tuple[int, Any]]
 
 
+def ascii_id_int(value: Any) -> int | None:
+    """Parse an App/installation id, failing closed on non-ASCII digits.
+
+    ``str.isdigit()`` is true for non-ASCII decimal digits (superscript ``²``,
+    Arabic-Indic ``١٢``, fullwidth ``１``). ``int()`` either rejects those with
+    ``ValueError`` or silently coerces them to a different ASCII number, so a
+    caller that checks ``isdigit()`` before ``int()`` can crash on malformed
+    identity input or bind the wrong id. Only ASCII decimal digits are valid
+    GitHub ids; everything else is refused as ``None`` rather than coerced.
+    The length guard keeps CPython's 4300-digit ``int()`` limit from escaping
+    as an exception on oversized input.
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or not text.isascii() or not text.isdigit():
+        return None
+    if len(text) > 4300:
+        return None
+    return int(text)
+
+
 class InstallationLookupError(ValueError):
     """Safe failure while reconciling a GitHub App installation."""
 
@@ -139,11 +165,11 @@ def inspect_installation(
     read-only GitHub API calls and returns non-secret installation metadata.
     """
 
-    if not isinstance(app_id, str) or not app_id.isdigit():
+    if ascii_id_int(app_id) is None:
         raise InstallationLookupError(
             "ui.identity.invalid_app_id", "App ID must be numeric"
         )
-    if not isinstance(installation_id, str) or not installation_id.isdigit():
+    if ascii_id_int(installation_id) is None:
         raise InstallationLookupError(
             "ui.identity.invalid_installation", "installation ID must be numeric"
         )
@@ -237,7 +263,7 @@ def find_installation(
     read-only GitHub API calls and returns a numeric id.
     """
 
-    if not isinstance(app_id, str) or not app_id.isdigit():
+    if ascii_id_int(app_id) is None:
         raise InstallationLookupError(
             "ui.identity.invalid_app_id", "App ID must be numeric"
         )
@@ -298,4 +324,4 @@ def find_installation(
     )
 
 
-__all__ = ["InstallationLookupError", "find_installation"]
+__all__ = ["InstallationLookupError", "ascii_id_int", "find_installation", "inspect_installation"]
