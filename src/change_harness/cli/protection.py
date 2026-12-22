@@ -117,7 +117,17 @@ def _apps(root: Path) -> list[dict[str, Any]]:
         key = key.strip()
         value = value.strip().strip('"')
         if key in {"app_id", "installation_id", "role", "key_rotated_at"}:
-            current[key] = int(value) if key in {"app_id", "installation_id"} and value.isdigit() else value
+            # isdigit() accepts non-ASCII digits: int('²') raises and int('１')
+            # coerces to 1. Only ASCII decimal ids are converted; a non-ASCII
+            # value stays a string so downstream validation refuses it.
+            if (
+                key in {"app_id", "installation_id"}
+                and value.isascii()
+                and value.isdigit()
+            ):
+                current[key] = int(value)
+            else:
+                current[key] = value
     if current is not None:
         apps.append(current)
     return apps

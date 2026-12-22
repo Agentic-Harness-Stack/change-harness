@@ -270,7 +270,14 @@ def _normalize_expected_app(value: Any) -> Any:
         name, separator, identifier = value.rpartition("/")
         if not separator:
             name, identifier = "app", value
-        if not name or not identifier.isdigit() or int(identifier) <= 0:
+        # isdigit() accepts non-ASCII digits ('²' raises in int(), '１' coerces
+        # to 1). Only ASCII decimal ids are valid; refuse the rest fail closed.
+        if (
+            not name
+            or not identifier.isascii()
+            or not identifier.isdigit()
+            or int(identifier) <= 0
+        ):
             raise ApplyError(
                 "expected app must be NAME/ID with a positive integer id",
                 "INVALID_EXPECTED_APP",
@@ -286,7 +293,10 @@ def _ruleset_id(document: Mapping[str, Any]) -> int | None:
     value = document.get("id")
     if value is None:
         return None
-    if isinstance(value, str) and value.isdigit():
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        # Only ASCII decimal strings are valid ids; non-ASCII digits such as
+        # '１' would be coerced by int() and '²' would raise. Leave them as-is
+        # so the type check below refuses them fail closed.
         value = int(value)
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ApplyError(

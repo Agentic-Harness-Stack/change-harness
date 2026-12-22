@@ -838,5 +838,103 @@ class FixtureTests(unittest.TestCase):
         )
 
 
+class NonAsciiDigitChangeIdTests(unittest.TestCase):
+    """A numeric change id built from non-ASCII digits must fail closed.
+
+    str.isdigit() accepts '²', '③', '１', '١٢' but int() either raises
+    ('²') or coerces to a different number ('１' -> 1). A ledger binding must
+    refuse such an id cleanly instead of crashing or silently binding to a
+    different PR number.
+    """
+
+    NON_ASCII_DIGITS = ("²", "③", "１", "١٢")
+
+    def setUp(self) -> None:
+        self.permit = valid_permit(
+            head_tree_sha="e" * 40,
+            result_tree_sha=C,
+            consumption_slot="slot-1",
+            policy_digest="sha256:" + "1" * 64,
+        )
+
+    def event(self, pr: int = 7) -> dict:
+        return {
+            "schema": "change-harness/ledger-event/v0.1",
+            "seq": 2,
+            "prev": "sha256:" + "2" * 64,
+            "type": "MERGED",
+            "state": "MERGED",
+            "repo": "Agentic-Harness-Stack/change-harness",
+            "pr": pr,
+            "permit_id": "permit_1",
+            "permit_digest": receipt_module.digest(self.permit),
+            "consumption_slot": "slot-1",
+            "base_sha": A,
+            "head_sha": B,
+            "result_tree_sha": C,
+            "merge_commit_sha": C,
+            "consumed_seq": 1,
+            "merge_style": "squash",
+            "at": "2026-11-30T00:00:00Z",
+        }
+
+    def build(self) -> dict:
+        return receipt_module.build_receipt(
+            self.permit,
+            merge_commit_sha=C,
+            landed_tree_sha=C,
+            permit_bundle_digest="sha256:" + "d" * 64,
+            ledger_event=self.event(pr=7),
+        )
+
+    def test_build_refuses_non_ascii_digit_change_id_without_crashing(self) -> None:
+        for change_id in self.NON_ASCII_DIGITS:
+            with self.subTest(change_id=change_id):
+                permit = dict(self.permit)
+                permit["change_id"] = change_id
+                with self.assertRaises(ValueError) as caught:
+                    receipt_module.build_receipt(
+                        permit,
+                        merge_commit_sha=C,
+                        landed_tree_sha=C,
+                        permit_bundle_digest="sha256:" + "d" * 64,
+                        ledger_event=self.event(pr=7),
+                    )
+                self.assertEqual(
+                    str(caught.exception),
+                    "ledger_event pr does not match the permit change id",
+                )
+
+    def test_binding_errors_flag_non_ascii_digit_change_id_without_crashing(self) -> None:
+        built = self.build()
+        for change_id in self.NON_ASCII_DIGITS:
+            with self.subTest(change_id=change_id):
+                receipt = dict(built)
+                receipt["change_id"] = change_id
+                errors = receipt_module.binding_errors(
+                    receipt, ledger_event=self.event(pr=7)
+                )
+                self.assertIn(
+                    "receipt change_id does not match the ledger event pr", errors
+                )
+
+    def test_ascii_numeric_and_symbolic_ids_keep_their_behavior(self) -> None:
+        built = self.build()
+        self.assertEqual(
+            receipt_module.binding_errors(built, ledger_event=self.event(pr=7)), []
+        )
+        # A symbolic id is not a number; the numeric guard never fires for it.
+        receipt = dict(built)
+        receipt["change_id"] = "chg_1"
+        self.assertNotIn(
+            "receipt change_id does not match the ledger event pr",
+            receipt_module.binding_errors(
+                receipt,
+                permit=self.permit,
+                ledger_event=self.event(pr=7),
+            ),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
