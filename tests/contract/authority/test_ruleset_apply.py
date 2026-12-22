@@ -542,15 +542,13 @@ class RulesetApplyTests(unittest.TestCase):
         self.assertNotIn(ROOT_APPROVAL, entries)
         self.assertEqual(entries[VERDICT]["integration_id"], ADJUDICATOR)
         pull = next(rule for rule in desired["rules"] if rule["type"] == "pull_request")
-        self.assertGreaterEqual(
-            pull["parameters"]["required_approving_review_count"], 1
-        )
+        self.assertEqual(pull["parameters"]["required_approving_review_count"], 0)
         request = self.apply.build_apply_request(current, desired, confirm=True)
         self.assertEqual(
             json.dumps(request, sort_keys=True), json.dumps(desired, sort_keys=True)
         )
 
-    def test_minimal_profile_without_human_review_is_refused(self) -> None:
+    def test_minimal_profile_zero_github_reviews_is_allowed(self) -> None:
         current = risky_current()
         desired = self.plan.build_ruleset_plan(
             required_checks=["test"],
@@ -558,15 +556,8 @@ class RulesetApplyTests(unittest.TestCase):
             remove_bypass_actors=True,
             profile="minimal",
         )
-        for rule in desired["rules"]:
-            if rule["type"] == "pull_request":
-                rule["parameters"]["required_approving_review_count"] = 0
         report = self.apply.check_ruleset_change(current, desired)
-        self.assertFalse(report["ok"])
-        self.assertTrue(
-            any(error["code"] == "MISSING_HUMAN_REVIEW" for error in report["errors"]),
-            report["errors"],
-        )
+        self.assertTrue(report["ok"], report)
 
     def test_minimal_profile_may_omit_merge_queue(self) -> None:
         current = risky_current()

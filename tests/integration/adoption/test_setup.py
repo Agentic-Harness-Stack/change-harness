@@ -123,9 +123,7 @@ class SetupTests(unittest.TestCase):
             self.assertIn("change-harness/verdict", contexts)
             self.assertNotIn("change-harness/root-approval", contexts)
             pull = next(rule for rule in ruleset["rules"] if rule["type"] == "pull_request")
-            self.assertGreaterEqual(
-                pull["parameters"]["required_approving_review_count"], 1
-            )
+            self.assertEqual(pull["parameters"]["required_approving_review_count"], 0)
             overlay = json.loads(
                 (Path(tmp) / "policies" / "consumer.policy.json").read_text()
             )

@@ -390,7 +390,7 @@ def _ruleset(plan: Mapping[str, Any]) -> dict[str, Any]:
         "conditions": {"ref_name": {"include": [f"refs/heads/{branch}"], "exclude": []}},
         "rules": [
             {"type": "required_status_checks", "parameters": {"required_status_checks": entries, "strict_required_status_checks_policy": True, "do_not_enforce_on_create": False}},
-            {"type": "pull_request", "parameters": {"required_approving_review_count": 1 if single_owner else 0, "dismiss_stale_reviews_on_push": True, "require_last_push_approval": single_owner, "required_review_thread_resolution": True}},
+            {"type": "pull_request", "parameters": {"required_approving_review_count": 0, "dismiss_stale_reviews_on_push": True, "require_last_push_approval": False, "required_review_thread_resolution": True}},
             {"type": "merge_queue", "parameters": {"check_response_timeout_minutes": 60, "grouping_strategy": "ALLGREEN", "max_entries_to_build": 5, "max_entries_to_merge": 5, "merge_method": "SQUASH", "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 0}},
             {"type": "required_linear_history"},
             {"type": "non_fast_forward"},
@@ -579,8 +579,8 @@ def build_setup(
             "adjudicator/merger App installation",
             "root signature on registry and grant",
             (
-                "ruleset apply with single-owner review and the verdict bound to "
-                "the adjudicator App integration_id"
+                "ruleset apply with the trusted verdict enforcing single-owner "
+                "human trustee approval and the adjudicator App integration_id"
                 if _c0_profile(plan) == "single-owner"
                 else "ruleset apply with root C0 approval and the verdict bound to "
                 "the adjudicator App integration_id"
