@@ -174,6 +174,51 @@ class C0ApprovalTests(unittest.TestCase):
         bundle, permit, document, envelope = make_c0_case()
         self.assertEqual(c0_errors(bundle, permit, document, envelope), [])
 
+    def test_single_owner_uses_root_approval_even_when_threshold_policy_present(self) -> None:
+        policy = load_policy(REPO_ROOT / "policies/change-harness.policy.json")
+        self.assertEqual(policy.get("c0_profile"), "single-owner")
+        self.assertIn("c0_approval", policy)
+        bundle = make_bundle()
+        bundle["policy"]["risk_class"] = "C0"
+        authority = add_complete_admission(bundle)
+        permit = make_permit(bundle)
+        permit["risk_class"] = "C0"
+        permit["authority_set_hash"] = authority
+        paths = ["root/trustees.yaml", "docs/a.md"]
+        document, envelope = make_c0_pair(permit=permit, policy=policy, paths=paths)
+        errors = verify_documents(
+            bundle,
+            permit,
+            now=NOW,
+            root_approval=document,
+            root_approval_bundle=envelope,
+            root_cosign_verifier=_good_signer,
+            root_key_id=KEY_ID,
+            root_approval_paths=paths,
+            root_approval_schema=_schema(),
+            root_approval_policy=policy,
+            root_approval_epoch=1,
+        )
+        self.assertEqual(errors, [])
+
+    def test_single_owner_missing_root_approval_fails_closed(self) -> None:
+        policy = load_policy(REPO_ROOT / "policies/change-harness.policy.json")
+        bundle = make_bundle()
+        bundle["policy"]["risk_class"] = "C0"
+        authority = add_complete_admission(bundle)
+        permit = make_permit(bundle)
+        permit["risk_class"] = "C0"
+        permit["authority_set_hash"] = authority
+        errors = verify_documents(
+            bundle,
+            permit,
+            now=NOW,
+            root_approval_policy=policy,
+            root_approval_paths=["root/trustees.yaml"],
+        )
+        self.assertIn(C0_APPROVAL_ERROR, errors)
+        self.assertTrue(any("root-approval document is required" in e for e in errors))
+
     def test_c0_document_without_bundle_fails(self) -> None:
         """Vector 1: the pair is atomic (ADR 0013 §7)."""
 

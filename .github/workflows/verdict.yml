@@ -450,10 +450,7 @@ jobs:
         run: |
           set -euo pipefail
           C0_PROFILE=$(python3 -c 'import json; p=json.load(open("policies/change-harness.policy.json")).get("c0_profile", "multi-custodian"); print({"minimal":"single-owner","threshold":"multi-custodian"}.get(p,p))')
-          if [ "$C0_PROFILE" = "single-owner" ]; then
-            echo "c0_profile=single-owner: trusted verdict enforces human trustee approval; no root-approval upload required"
-            exit 0
-          fi
+          echo "c0_profile=$C0_PROFILE: resolving root-approval artifact upload run"
           python3 - <<'PY'
           import json
           import os
@@ -735,7 +732,6 @@ jobs:
           set -euo pipefail
           REPORT_ARGS=()
           IDENTITY_ARGS=()
-          SINGLE_OWNER_ARGS=()
           # Declared for every risk: an empty array expands to nothing, so an
           # R0/C0 run passes no admission flag at all. Declaring it only in the
           # R1+ arm left the trusted_evidence call referencing an unset array
@@ -812,21 +808,6 @@ jobs:
               exit 1
               ;;
           esac
-          if [ "${RISK:-}" = "C0" ]; then
-            C0_PROFILE=$(python3 -c 'import json; p=json.load(open("policies/change-harness.policy.json")).get("c0_profile", "multi-custodian"); print({"minimal":"single-owner","threshold":"multi-custodian"}.get(p,p))')
-            if [ "$C0_PROFILE" = "single-owner" ]; then
-              AUTHOR_LOGIN=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .user.login) || {
-                echo "cannot resolve PR author for single-owner approval check; refusing" >&2
-                exit 1
-              }
-              gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" > "$RUNNER_TEMP/reviews.json"
-              if PYTHONPATH=src python3 scripts/single_owner_approval.py --trustees root/trustees.yaml --reviews "$RUNNER_TEMP/reviews.json" --author "$AUTHOR_LOGIN"; then
-                SINGLE_OWNER_ARGS+=(--single-owner-approval-required --single-owner-approved)
-              else
-                SINGLE_OWNER_ARGS+=(--single-owner-approval-required)
-              fi
-            fi
-          fi
           PYTHONPATH=src python3 scripts/trusted_evidence.py \
             --raw "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" \
             --subject-evidence "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
@@ -842,7 +823,7 @@ jobs:
             --out-report "$RUNNER_TEMP/report.json" \
             "${IDENTITY_ARGS[@]}" \
             "${REPORT_ARGS[@]}" \
-            "${SINGLE_OWNER_ARGS[@]}" || true
+            || true
           echo "ROOT_KEY_ID=$ROOT_KEY_ID" >> "$GITHUB_ENV"
           if [ -d "$RUNNER_TEMP/root-approval" ]; then
             # The binding file is read beside the pair; refuse loudly when the
@@ -874,11 +855,8 @@ jobs:
           ROOT_APPROVAL_ARGS=()
           if [ "${RISK:-}" = "C0" ]; then
             C0_PROFILE=$(python3 -c 'import json; p=json.load(open("policies/change-harness.policy.json")).get("c0_profile", "multi-custodian"); print({"minimal":"single-owner","threshold":"multi-custodian"}.get(p,p))')
-            if [ "$C0_PROFILE" = "single-owner" ]; then
-              echo "c0_profile=single-owner: trusted verdict enforces human trustee approval; root-approval artifact not required"
-              ROOT_APPROVAL_ARGS+=(--root-approval-policy policies/change-harness.policy.json)
-            else
-              APPROVAL_DIR="${ROOT_APPROVAL_DIR:-$RUNNER_TEMP/root-approval}"
+            echo "c0_profile=$C0_PROFILE: verifying root-approval artifact"
+            APPROVAL_DIR="${ROOT_APPROVAL_DIR:-$RUNNER_TEMP/root-approval}"
               # The base tree must be a real checkout so the digests are
               # recomputed from it, not from the PR tree the approval covers.
               git worktree add --detach "$RUNNER_TEMP/base-tree" "$BASE" >/dev/null
@@ -919,7 +897,6 @@ jobs:
                 --root-public-key-digest "$ROOT_PUBLIC_KEY_DIGEST"
                 --root-approval-pr "$PR"
               )
-            fi
           fi
           if [ -f "$RUNNER_TEMP/report.json" ]; then
             exit 0
