@@ -105,6 +105,7 @@ from .api import (
     reviewer_preview_plan,
     run_reviewer_self_test,
     setup_preview_plan,
+    start_canary_run_action,
     verify_preview_token,
     write_repair_config_action,
     write_reviewer_action,
@@ -133,6 +134,9 @@ PROVIDER_CREDENTIALS_NESTED_ROUTE = re.compile(
 )
 PROTECTION_REFRESH_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/protection/refresh$"
+)
+CANARY_RUN_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/canary/run$"
 )
 REVIEWER_VERIFY_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/reviewers/verify$"
@@ -598,6 +602,10 @@ class UiHandler(BaseHTTPRequestHandler):
         if protection_refresh is not None:
             self._post_protection_refresh(protection_refresh.group(1))
             return
+        canary_run = CANARY_RUN_ROUTE.fullmatch(path)
+        if canary_run is not None:
+            self._post_canary_run(canary_run.group(1))
+            return
         root_resign = ROOT_POLICY_RESIGN_ROUTE.fullmatch(path)
         if root_resign is not None:
             self._post_root_policy_resign(root_resign.group(1))
@@ -688,6 +696,48 @@ class UiHandler(BaseHTTPRequestHandler):
                     "ui.identity.recover_failed",
                     "could not recover committed App registrations",
                 ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
+    def _post_canary_run(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or body:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.canary.invalid",
+                    "canary run accepts only an empty JSON object",
+                ),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        context = build_context(Path(entry.path), entry.full_name)
+        try:
+            document = start_canary_run_action(context)
+        except SetupActionError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - never echo token material
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.canary.start_failed", "无法启动 canary 验证。"),
             )
             return
         self._send_json(HTTPStatus.OK, document)

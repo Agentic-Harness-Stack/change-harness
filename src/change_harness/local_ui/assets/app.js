@@ -4833,6 +4833,14 @@
         onclick: (event) => verifyReviewer(repoId, action.seat, event.currentTarget),
       });
     }
+    if (action.kind === "canary_run") {
+      return el("button", {
+        class: "btn btn-primary btn-small",
+        type: "button",
+        text: action.label || "运行正/反 canary 验证",
+        onclick: (event) => runCanaries(repoId, event.currentTarget, action.label),
+      });
+    }
     if (action.kind === "automation_pending") {
       return badge("等待自动验证", "warn");
     }
@@ -10424,6 +10432,21 @@
           applySettingsAction(repoId, event.currentTarget, action.label)
         );
         nextChildren.push(applyButton);
+      } else if (action.kind === "canary_run") {
+        const canaryButton = el("button", {
+          class: "btn btn-primary",
+          type: "button",
+          text: action.label || "运行正/反 canary 验证",
+        });
+        canaryButton.addEventListener("click", (event) =>
+          runCanaries(repoId, event.currentTarget, action.label)
+        );
+        nextChildren.push(canaryButton);
+        if (action.note) {
+          nextChildren.push(
+            el("p", { class: "muted small setup-next-note", text: action.note })
+          );
+        }
       } else if (action.kind === "automation_pending") {
         nextChildren.push(
           el("p", { class: "muted small setup-next-note", text: action.note || "此步骤等待工具侧自动执行，无需你手工操作。" })
@@ -12308,6 +12331,35 @@
       await loadWorkspace();
     } catch (error) {
       setFatalFromError(error, "无法读取仓库");
+    }
+  }
+
+  async function runCanaries(repoId, button = null, label = null) {
+    const original = label || (button ? button.textContent : null);
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在创建 canary PR 并启动验证…";
+    }
+    try {
+      const result = await apiRequest(`/api/v1/repos/${repoId}/actions/canary/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      toast(
+        result && result.status === "running"
+          ? "正/反 canary 已在后台运行；完成后点击“重新检查”刷新保护状态。"
+          : "canary 验证已启动"
+      );
+      closeDrawer();
+      state.setupStep = null;
+      await refreshCurrent();
+    } catch (error) {
+      toast(`canary 启动失败：${error instanceof Error ? error.message : String(error)}`);
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
     }
   }
 

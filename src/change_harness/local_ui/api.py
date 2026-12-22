@@ -54,6 +54,7 @@ from . import ci_binding as ci_binding_module
 from . import ci_guidance as ci_guidance_module
 from . import detection as detection_module
 from . import workspace as workspace_module
+from .canary_runner import CanaryRunError, read_canary_run, start_canary_run
 from .identity_provisioner import host_for_entry
 
 STATUS_SCHEMA = "change-harness/ui-status/v0.1"
@@ -2717,6 +2718,15 @@ def refresh_protection_action(entry: workspace_module.RepoEntry) -> dict[str, An
         "snapshot": result.get("snapshot") or document.get("snapshot"),
         "generated_at": _now(),
     }
+
+
+def start_canary_run_action(context: UiContext) -> dict[str, Any]:
+    """Start the background positive/negative canary runner for one repository."""
+
+    try:
+        return start_canary_run(context.root, context.repo)
+    except CanaryRunError as exc:
+        raise SetupActionError("ui.canary.start_failed", str(exc)) from exc
 
 
 def _overview_next_action(
@@ -5441,14 +5451,39 @@ def build_setup(
         "canary_negative",
         docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/pilot.md",
     )
+    canary_run = read_canary_run(context.root, context.repo)
+    canary_run_status = str((canary_run or {}).get("status") or "")
+    canary_run_step = str((canary_run or {}).get("step") or "")
     for canary_task in (canary_positive, canary_negative):
         if canary_task["status"] != "done":
-            canary_task["action"] = {
-                "kind": "automation_pending",
-                "label": "等待真实 PR 验证",
-                "note": "正/反 canary 需要真实 PR 与 CI 运行；当前工具尚未完成自动执行，无需你打开文档或手工操作。",
-            }
-            canary_task["detail"] = "尚未运行正/反 canary 验证；需要真实 PR 与 CI 保护链路执行。"
+            if canary_run_status == "running":
+                canary_task["action"] = {
+                    "kind": "automation_pending",
+                    "label": "正/反 canary 正在运行",
+                    "note": "后台正在创建真实正/反 canary PR 并等待 CI/verdict；完成后点击“重新检查”刷新保护状态。",
+                }
+                canary_task["detail"] = f"正/反 canary 运行中（步骤：{canary_run_step or 'starting'}）。"
+            elif canary_run_status == "failed":
+                canary_task["action"] = {
+                    "kind": "canary_run",
+                    "label": "重新运行正/反 canary 验证（推荐）",
+                    "note": "上次 canary 运行失败；可从 UI 重新运行并查看结果。",
+                }
+                canary_task["detail"] = f"上次 canary 运行失败：{str((canary_run or {}).get('error') or '未知错误')}"
+            elif canary_run_status == "passed":
+                canary_task["action"] = {
+                    "kind": "refresh",
+                    "label": "重新检查保护状态",
+                    "action": "refresh",
+                }
+                canary_task["detail"] = "canary 报告已生成；运行保护检查后刷新受保护状态。"
+            else:
+                canary_task["action"] = {
+                    "kind": "canary_run",
+                    "label": "运行正/反 canary 验证（推荐）",
+                    "note": "将自动创建真实 docs-only 正向 PR 与 C0 负向 PR，等待 CI/verdict 后写入 canary 报告。",
+                }
+                canary_task["detail"] = "尚未运行正/反 canary 验证；可由工具自动执行真实 PR 验证。"
     verify_tasks = [
         root_policy_task,
         rules_task,
