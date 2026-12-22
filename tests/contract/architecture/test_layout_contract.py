@@ -204,6 +204,7 @@ class LayoutContractTests(unittest.TestCase):
         expected = {
             "artifact-freeze.yml": "workflow_dispatch",
             "base-ref.yml": "workflow_call",
+            "branch-hygiene.yml": "pull_request",
             "change-harness-enforce.yml": "workflow_call",
             "change-harness-merge-group.yml": "merge_group",
             "change-harness-pr.yml": "workflow_call",
