@@ -1368,6 +1368,7 @@ def _c0_threshold_approval_errors(
     root_public_key: Path | None,
     live_bindings: dict[str, Any] | None,
     current: datetime,
+    single_owner: bool = False,
 ) -> list[str]:
     errors: list[str] = []
     # root signature: it is the change that installs the key. It is admitted
@@ -1433,10 +1434,13 @@ def _c0_threshold_approval_errors(
             root_approval_pr=root_approval_pr,
             root_approval_artifact_pr=root_approval_artifact_pr,
             revoked_key_ids=(live_bindings or {}).get("revoked_key_ids", ()),
+            allow_single_owner=single_owner,
         )
-        if root_approval is not None:
+        if root_approval is not None or single_owner:
             # Supplied and not admitted by the establishment path: final.
-            # A grant must never rescue a failed root signature.
+            # A grant must never rescue a failed root signature. The
+            # single-owner profile has no per-change C0Approval/quorum grant
+            # path; its owner root approval is the only C0 authority.
             errors.extend(approval_errors)
         else:
             from . import root_approval as _approval_module
@@ -1726,11 +1730,42 @@ def verify_documents(
         aliases = {"minimal": "single-owner", "threshold": "multi-custodian"}
         profile = aliases.get(profile, profile) if isinstance(profile, str) else profile
         if profile == "single-owner":
-            # ADR 0053: the single-owner profile relies on protected-branch
-            # human approval outside the agent's approval scope, required
-            # trusted verdict, and no bypass. Root-signed C0 approval is a
-            # multi-custodian requirement only.
-            pass
+            # Single-owner C0 still needs human approval outside the agent's
+            # write/approval scope. With one owner, the offline root key is the
+            # local owner approval artifact (no multi-custodian threshold and
+            # no second GitHub account required).
+            errors.extend(_c0_threshold_approval_errors(
+                bundle,
+                permit,
+                now=current,
+                root_approval=root_approval,
+                root_approval_bundle=root_approval_bundle,
+                root_cosign_verifier=root_cosign_verifier,
+                root_key_id=root_key_id,
+                root_approval_paths=root_approval_paths,
+                base_tree=base_tree,
+                head_tree=head_tree,
+                establishment_owner=establishment_owner,
+                establishment_authority=establishment_authority,
+                establishment_mechanism_dir=establishment_mechanism_dir,
+                establishment_repository=establishment_repository,
+                establishment_deployment=establishment_deployment,
+                root_ledger_text=root_ledger_text,
+                root_ledger_error=root_ledger_error,
+                root_approval_schema=root_approval_schema,
+                root_approval_policy=root_approval_policy,
+                root_approval_classify=root_approval_classify,
+                root_approval_schema_path=root_approval_schema_path,
+                root_approval_policy_path=root_approval_policy_path,
+                root_approval_epoch=root_approval_epoch,
+                root_approval_pr=root_approval_pr,
+                root_approval_artifact_pr=root_approval_artifact_pr,
+                root_public_key_digest=root_public_key_digest,
+                root_public_key=root_public_key,
+                live_bindings=live_bindings,
+                current=current,
+                single_owner=True,
+            ))
         elif profile not in (None, "multi-custodian"):
             errors.append(C0_APPROVAL_ERROR)
             errors.append(f"unknown C0 profile: {raw_profile!r}")
@@ -1849,6 +1884,7 @@ def _c0_approval_errors(
     root_approval_pr: str | int | None = None,
     root_approval_artifact_pr: str | int | None = None,
     revoked_key_ids: Any = (),
+    allow_single_owner: bool = False,
 ) -> list[str]:
     """ADR 0013 闂?: the C0 branch that replaces the old constant stub.
 
@@ -1922,7 +1958,7 @@ def _c0_approval_errors(
     if reasons or schema is None or base_policy is None:
         return [C0_APPROVAL_ERROR, *reasons]
 
-    if "c0_approval" in base_policy:
+    if "c0_approval" in base_policy and not allow_single_owner:
         return [
             C0_APPROVAL_ERROR,
             "policy enables per-change C0Approval; root-only approval is not sufficient",

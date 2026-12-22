@@ -432,31 +432,21 @@ class VerifyTests(unittest.TestCase):
         permit["risk_class"] = "C0"
         self.assertIn("C0 change requires root approval", verify_documents(bundle, permit, now=NOW))
 
-    def test_c0_minimal_profile_does_not_require_root_approval(self) -> None:
+    def test_c0_single_owner_requires_local_root_approval(self) -> None:
         bundle = make_bundle()
         bundle["policy"]["risk_class"] = "C0"
         permit = make_permit(bundle)
         permit["risk_class"] = "C0"
-        errors = verify_documents(
-            bundle,
-            permit,
-            now=NOW,
-            root_approval_policy={"c0_profile": "minimal"},
-        )
-        self.assertEqual(errors, [])
-
-    def test_c0_single_owner_profile_name_is_accepted(self) -> None:
-        bundle = make_bundle()
-        bundle["policy"]["risk_class"] = "C0"
-        permit = make_permit(bundle)
-        permit["risk_class"] = "C0"
-        errors = verify_documents(
-            bundle,
-            permit,
-            now=NOW,
-            root_approval_policy={"c0_profile": "single-owner"},
-        )
-        self.assertEqual(errors, [])
+        for profile in ("minimal", "single-owner"):
+            with self.subTest(profile=profile):
+                errors = verify_documents(
+                    bundle,
+                    permit,
+                    now=NOW,
+                    root_approval_policy={"c0_profile": profile},
+                )
+                self.assertIn("C0 change requires root approval", errors)
+                self.assertNotIn("unknown C0 profile: %r" % profile, errors)
 
     def test_c0_unknown_profile_fails_closed(self) -> None:
         bundle = make_bundle()

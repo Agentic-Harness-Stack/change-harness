@@ -1498,8 +1498,6 @@ def main() -> int:
     parser.add_argument("--cosign", default="cosign")
     parser.add_argument("--app-id", type=int)
     parser.add_argument("--installation-id", type=int)
-    parser.add_argument("--single-owner-approval-required", action="store_true")
-    parser.add_argument("--single-owner-approved", action="store_true")
     parser.add_argument("--out-evidence", required=True, type=Path)
     parser.add_argument("--out-report", required=True, type=Path)
     args = parser.parse_args()
@@ -1573,16 +1571,6 @@ def main() -> int:
         required=False,
     )
     errors.extend(quorum_errors)
-    if (
-        risk == "C0"
-        and policy.get("c0_profile") == "single-owner"
-        and args.single_owner_approval_required
-        and not args.single_owner_approved
-    ):
-        errors.append(
-            "single-owner C0 requires an approving review by a human trustee "
-            "other than the PR author"
-        )
     if risk == "R0" and any(path.startswith("tests/") for path in paths):
         errors.append("test files changed in a behavior-bearing change")
     verification = None
