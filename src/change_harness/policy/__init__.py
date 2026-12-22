@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from .policy import (
     BUILTIN_POLICY_DIR,
+    C0_PROFILE_ALIASES,
+    C0_PROFILES,
     OVERLAY_SCHEMA,
     POLICY_SCHEMA,
     RANK_TO_RISK,
@@ -25,11 +27,14 @@ from .policy import (
     classify,
     evaluate_git,
     load_policy,
+    normalize_c0_profile,
     normalize_paths,
 )
 
 __all__ = [
     "BUILTIN_POLICY_DIR",
+    "C0_PROFILE_ALIASES",
+    "C0_PROFILES",
     "OVERLAY_SCHEMA",
     "POLICY_SCHEMA",
     "RANK_TO_RISK",
@@ -42,5 +47,6 @@ __all__ = [
     "classify",
     "evaluate_git",
     "load_policy",
+    "normalize_c0_profile",
     "normalize_paths",
 ]
