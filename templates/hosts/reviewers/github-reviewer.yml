@@ -193,6 +193,26 @@ jobs:
             ${{ runner.temp }}/reviewer-output/attestation.json
           if-no-files-found: error
           retention-days: 7
+      - name: Surface reviewer verdict and findings
+        if: always()
+        env:
+          REVIEWER_SEAT: primary_reviewer
+        run: |
+          set -euo pipefail
+          FINDINGS="$RUNNER_TEMP/reviewer-output/findings.json"
+          if [ ! -f "$FINDINGS" ]; then
+            echo "::warning title=Reviewer produced no findings::${REVIEWER_SEAT} did not produce findings.json; reviewer evidence is incomplete"
+            exit 0
+          fi
+          VERDICT=$(jq -r '.verdict // "?"' "$FINDINGS")
+          {
+            echo "### Reviewer ${REVIEWER_SEAT}: ${VERDICT}"
+            echo ""
+            jq -r '.findings[]? | "- [${.severity // "info"}] ${.rule_id // "finding"} ${.path // ""}: ${.message // ""}"' "$FINDINGS" || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$VERDICT" = "REJECT" ]; then
+            echo "::warning title=Reviewer ${REVIEWER_SEAT} rejected this change::Signed reviewer verdict is REJECT; see summary/findings artifact."
+          fi
 
   adversarial_reviewer:
     needs: prepare
@@ -268,6 +288,26 @@ jobs:
             ${{ runner.temp }}/reviewer-output/attestation.json
           if-no-files-found: error
           retention-days: 7
+      - name: Surface reviewer verdict and findings
+        if: always()
+        env:
+          REVIEWER_SEAT: adversarial_reviewer
+        run: |
+          set -euo pipefail
+          FINDINGS="$RUNNER_TEMP/reviewer-output/findings.json"
+          if [ ! -f "$FINDINGS" ]; then
+            echo "::warning title=Reviewer produced no findings::${REVIEWER_SEAT} did not produce findings.json; reviewer evidence is incomplete"
+            exit 0
+          fi
+          VERDICT=$(jq -r '.verdict // "?"' "$FINDINGS")
+          {
+            echo "### Reviewer ${REVIEWER_SEAT}: ${VERDICT}"
+            echo ""
+            jq -r '.findings[]? | "- [${.severity // "info"}] ${.rule_id // "finding"} ${.path // ""}: ${.message // ""}"' "$FINDINGS" || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$VERDICT" = "REJECT" ]; then
+            echo "::warning title=Reviewer ${REVIEWER_SEAT} rejected this change::Signed reviewer verdict is REJECT; see summary/findings artifact."
+          fi
 
   contracts_reviewer:
     needs: prepare
@@ -343,3 +383,23 @@ jobs:
             ${{ runner.temp }}/reviewer-output/attestation.json
           if-no-files-found: error
           retention-days: 7
+      - name: Surface reviewer verdict and findings
+        if: always()
+        env:
+          REVIEWER_SEAT: contracts_reviewer
+        run: |
+          set -euo pipefail
+          FINDINGS="$RUNNER_TEMP/reviewer-output/findings.json"
+          if [ ! -f "$FINDINGS" ]; then
+            echo "::warning title=Reviewer produced no findings::${REVIEWER_SEAT} did not produce findings.json; reviewer evidence is incomplete"
+            exit 0
+          fi
+          VERDICT=$(jq -r '.verdict // "?"' "$FINDINGS")
+          {
+            echo "### Reviewer ${REVIEWER_SEAT}: ${VERDICT}"
+            echo ""
+            jq -r '.findings[]? | "- [${.severity // "info"}] ${.rule_id // "finding"} ${.path // ""}: ${.message // ""}"' "$FINDINGS" || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$VERDICT" = "REJECT" ]; then
+            echo "::warning title=Reviewer ${REVIEWER_SEAT} rejected this change::Signed reviewer verdict is REJECT; see summary/findings artifact."
+          fi

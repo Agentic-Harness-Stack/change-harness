@@ -19,7 +19,10 @@ repository. It:
   `workbuddy`, `workbuddy-code-cli`, or `kilo-cloud`) using the pinned
   change-harness tooling;
 - signs normalized findings with the seat key from GitHub environment secrets
-  and uploads `findings.json` and `attestation.json` (the DSSE envelope plus compatibility summary).
+  and uploads `findings.json` and `attestation.json` (the DSSE envelope plus compatibility summary);
+- writes each seat verdict/finding summary to the job summary and emits a
+  visible warning annotation when the signed verdict is `REJECT` (the job stays
+  successful so enforce/verdict can still publish the final failing check).
 
 Required protected environment (`reviewer-attestations`) secrets:
 

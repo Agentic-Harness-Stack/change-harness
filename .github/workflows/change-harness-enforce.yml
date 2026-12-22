@@ -955,17 +955,55 @@ jobs:
           if [ -n "$run_id" ] && [ "$conclusion" = "success" ]; then
             if ! gh run download "$run_id" \
               --repo "$GITHUB_REPOSITORY" \
-              --name reviewer-attestations \
               --dir "$RUNNER_TEMP/reviewer-artifacts"; then
-              echo "reviewer attestations artifact download failed" >&2
+              echo "reviewer evidence artifact download failed" >&2
             fi
           fi
-          found=$(find "$RUNNER_TEMP/reviewer-artifacts" -type f -name '*attestations.json' | head -n 1 || true)
-          if [ -n "$found" ]; then cp "$found" "$RUNNER_TEMP/reviewer-attestations.json"; fi
+          python3 - "$RUNNER_TEMP/reviewer-artifacts" "$RUNNER_TEMP/reviewer-attestations.json" "$RUNNER_TEMP/reviewer-findings.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          attestation_path = Path(sys.argv[2])
+          findings_path = Path(sys.argv[3])
+          attestations = []
+          findings = []
+          for path in sorted(root.rglob("*.json")) if root.is_dir() else []:
+              try:
+                  data = json.loads(path.read_text(encoding="utf-8-sig"))
+              except (OSError, ValueError, json.JSONDecodeError):
+                  continue
+              if path.name == "findings.json":
+                  seat = path.parent.name.removeprefix("reviewer-evidence-")
+                  if isinstance(data, dict):
+                      findings.append({
+                          "seat": seat,
+                          "verdict": data.get("verdict"),
+                          "findings": data.get("findings", []),
+                      })
+                  continue
+              if isinstance(data, dict) and isinstance(data.get("attestations"), list):
+                  attestations.extend(data["attestations"])
+              elif isinstance(data, list):
+                  attestations.extend(data)
+              elif isinstance(data, dict) and (
+                  "payloadType" in data
+                  or data.get("schema") == "change-harness/attestation/v0.1"
+              ):
+                  attestations.append(data)
+          if attestations:
+              attestation_path.write_text(json.dumps(attestations), encoding="utf-8")
+          if findings:
+              findings_path.write_text(json.dumps(findings), encoding="utf-8")
+          PY
           if [ -s "$RUNNER_TEMP/reviewer-attestations.json" ]; then
-            echo "reviewer attestations artifact downloaded"
+            echo "reviewer attestations collected: $(jq 'length' "$RUNNER_TEMP/reviewer-attestations.json")"
           else
             echo "no successful reviewer attestations artifact found for $PR_HEAD_SHA; quorum inputs will decide"
+          fi
+          if [ -s "$RUNNER_TEMP/reviewer-findings.json" ]; then
+            echo "reviewer findings collected: $(jq 'length' "$RUNNER_TEMP/reviewer-findings.json")"
           fi
       - name: Resolve admission quorum inputs
         id: quorum-inputs
@@ -1516,23 +1554,102 @@ jobs:
           /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/report-signing-config.json" >/dev/null
           COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/report.bundle" --signing-config "$RUNNER_TEMP/report-signing-config.json" "$RUNNER_TEMP/report.json"
           node .change-harness/gate/github/check_run.mjs --report "$RUNNER_TEMP/report.json"
+      - name: Publish failure verdict when report is missing
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
+          EVIDENCE_KEY: ${{ secrets.CHANGE_HARNESS_EVIDENCE_KEY }}
+          APP_KEY: ${{ secrets.CHANGE_HARNESS_APP_PRIVATE_KEY }}
+          GH_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
+          GH_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
+          GH_APP_KEY: ${{ runner.temp }}/app.pem
+          GH_HEAD_SHA: ${{ steps.pr.outputs.head }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          REPORT="$RUNNER_TEMP/report.json"
+          if [ -s "$REPORT" ]; then exit 0; fi
+          if [ ! -d .change-harness ]; then
+            echo "::warning title=Change Harness verdict missing::Harness checkout unavailable; cannot publish failure verdict."
+            exit 0
+          fi
+          PR_SHA="${PR_HEAD_SHA:-}"
+          BASE_SHA="${BASE:-}"
+          if [ -z "$PR_SHA" ] || [ -z "$BASE_SHA" ]; then
+            if [ -z "${PR_NUMBER:-}" ]; then
+              echo "cannot resolve PR number for failure verdict" >&2
+              exit 1
+            fi
+            pair=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.base.sha, .head["sha"]] | @tsv')
+            IFS=$'\t' read -r BASE_SHA PR_SHA <<< "$pair"
+          fi
+          if [ ! -s "$GH_APP_KEY" ] && [ -n "${APP_KEY:-}" ]; then
+            umask 077
+            printf '%s' "$APP_KEY" > "$GH_APP_KEY"
+          fi
+          if [ ! -s "$RUNNER_TEMP/evidence.key" ] && [ -n "${EVIDENCE_KEY:-}" ]; then
+            umask 077
+            printf '%s' "$EVIDENCE_KEY" > "$RUNNER_TEMP/evidence.key"
+          fi
+          if [ ! -s "$GH_APP_KEY" ] || [ ! -s "$RUNNER_TEMP/evidence.key" ]; then
+            echo "::warning title=Change Harness verdict missing::Missing App/evidence signing material; cannot publish failure verdict."
+            exit 0
+          fi
+          PYTHONPATH=.change-harness/src:.change-harness/scripts python3 - "$REPORT" "$REPO" "$PR_SHA" "$BASE_SHA" "${GH_APP_ID:-0}" "${GH_INSTALLATION_ID:-0}" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          import trusted_evidence as te
+          path, repo, head, base, app_id, install = sys.argv[1:]
+          report = te.failure_report(
+              repo,
+              head,
+              base,
+              ["Change Harness verification failed before a verdict report was produced; failing closed."],
+              app_id=int(app_id) if int(app_id) > 0 else None,
+              installation_id=int(install) if int(install) > 0 else None,
+          )
+          Path(path).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+          PY
+          EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
+          /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/report-signing-config.json" >/dev/null
+          COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/report.bundle" --signing-config "$RUNNER_TEMP/report-signing-config.json" "$REPORT"
+          GH_REPO="$REPO" GH_HEAD_SHA="$PR_SHA" node .change-harness/gate/github/check_run.mjs --report "$REPORT"
+
       - name: Notify author when blocked
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          ADMISSION_INPUTS: ${{ steps.quorum-inputs.outputs.admission_inputs }}
         run: |
           [ -f "$RUNNER_TEMP/report.json" ] || exit 0
           CONCLUSION=$(jq -r '.conclusion' "$RUNNER_TEMP/report.json")
           [ "$CONCLUSION" = "success" ] && exit 0
-          MARKER="<!-- change-harness:needs-author -->"
+          MARKER="<!-- change-harness:needs-author:${PR_HEAD_SHA} -->"
           if gh pr view "$PR" --json comments --jq '.comments[].body' | grep -qF "$MARKER"; then exit 0; fi
           ERRORS=$(jq -r '.verification.errors[]?' "$RUNNER_TEMP/report.json" | head -20)
           [ -n "$ERRORS" ] || ERRORS="blocked by change-harness verdict"
+          FINDINGS=""
+          if [ -s "$RUNNER_TEMP/reviewer-findings.json" ]; then
+            FINDINGS=$(jq -r '.[] | "Seat \(.seat // "unknown"): \(.verdict // "?")\n" + ((.findings // [])[] | "  - [\(.severity // "info")] \(.message // "")")' "$RUNNER_TEMP/reviewer-findings.json" | head -40)
+          fi
+          QUORUM=""
+          if [ -n "${ADMISSION_INPUTS:-}" ] && [ -f "$ADMISSION_INPUTS" ]; then
+            QUORUM=$(jq -r '.rejections[]? | "\(.code // "rejected"): \(.attestation_id // "-") \(.detail // "")"' "$ADMISSION_INPUTS" | head -40)
+          fi
           {
             printf '%s\n\n' "$MARKER"
             printf 'Change Harness could not admit this change yet (head `%s`).\n\n' "$PR_HEAD_SHA"
             printf 'Please update the PR or provide the missing evidence.\n\n'
             printf 'Reasons:\n```\n%s\n```\n' "$ERRORS"
+            if [ -n "$FINDINGS" ]; then
+              printf '\nReviewer findings:\n```\n%s\n```\n' "$FINDINGS"
+            fi
+            if [ -n "$QUORUM" ]; then
+              printf '\nQuorum rejections:\n```\n%s\n```\n' "$QUORUM"
+            fi
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
