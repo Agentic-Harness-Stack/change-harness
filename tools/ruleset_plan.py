@@ -56,7 +56,7 @@ PROFILES = (SINGLE_OWNER_PROFILE, MULTI_CUSTODIAN_PROFILE)
 CLI_PROFILES = PROFILES + tuple(LEGACY_PROFILE_ALIASES)
 MANDATORY_CHECKS = (VERDICT_CHECK, ROOT_APPROVAL_CHECK)
 MINIMAL_MANDATORY_CHECKS = (VERDICT_CHECK,)
-MINIMAL_REVIEW_COUNT = 1
+MINIMAL_REVIEW_COUNT = 0
 DEFAULT_RULESET_NAME = "main protection"
 DEFAULT_BRANCH = "~DEFAULT_BRANCH"
 
@@ -183,11 +183,6 @@ def _review_count(profile: str, value: Any) -> int:
         raise PlanError(
             "required_approving_review_count must be a non-negative integer",
             "INVALID_REVIEW_COUNT",
-        )
-    if profile == MINIMAL_PROFILE and value < MINIMAL_REVIEW_COUNT:
-        raise PlanError(
-            "single-owner profile requires at least one required approving review",
-            "MISSING_HUMAN_REVIEW",
         )
     return value
 
@@ -432,10 +427,10 @@ def _validate_structure(
             if isinstance(pull_parameters, Mapping)
             else None
         )
-        if type(count) is not int or count < MINIMAL_REVIEW_COUNT:
+        if type(count) is not int or count < 0:
             raise PlanError(
-                "single-owner profile requires at least one required approving review",
-                "MISSING_HUMAN_REVIEW",
+                "required_approving_review_count must be a non-negative integer",
+                "INVALID_REVIEW_COUNT",
             )
     if _rule(plan, "required_linear_history") is None:
         raise PlanError(
@@ -833,7 +828,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--required-approving-review-count",
         type=int,
-        help="required human approvals; single-owner profile requires at least 1",
+        help="required human approvals; single-owner defaults to 0 because the trusted verdict enforces human trustee approval",
     )
     args = parser.parse_args(argv)
 

@@ -451,7 +451,7 @@ jobs:
           set -euo pipefail
           C0_PROFILE=$(python3 -c 'import json; p=json.load(open("policies/change-harness.policy.json")).get("c0_profile", "multi-custodian"); print({"minimal":"single-owner","threshold":"multi-custodian"}.get(p,p))')
           if [ "$C0_PROFILE" = "single-owner" ]; then
-            echo "c0_profile=single-owner: human review is enforced on the protected branch; no root-approval upload required"
+            echo "c0_profile=single-owner: trusted verdict enforces human trustee approval; no root-approval upload required"
             exit 0
           fi
           python3 - <<'PY'
@@ -727,6 +727,7 @@ jobs:
       - name: Recompute trusted evidence
         env:
           EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
           RISK: ${{ needs.test.outputs.risk }}
           ADJUDICATOR_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
           ADJUDICATOR_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
@@ -734,6 +735,7 @@ jobs:
           set -euo pipefail
           REPORT_ARGS=()
           IDENTITY_ARGS=()
+          SINGLE_OWNER_ARGS=()
           # Declared for every risk: an empty array expands to nothing, so an
           # R0/C0 run passes no admission flag at all. Declaring it only in the
           # R1+ arm left the trusted_evidence call referencing an unset array
@@ -810,6 +812,21 @@ jobs:
               exit 1
               ;;
           esac
+          if [ "${RISK:-}" = "C0" ]; then
+            C0_PROFILE=$(python3 -c 'import json; p=json.load(open("policies/change-harness.policy.json")).get("c0_profile", "multi-custodian"); print({"minimal":"single-owner","threshold":"multi-custodian"}.get(p,p))')
+            if [ "$C0_PROFILE" = "single-owner" ]; then
+              AUTHOR_LOGIN=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .user.login) || {
+                echo "cannot resolve PR author for single-owner approval check; refusing" >&2
+                exit 1
+              }
+              gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" > "$RUNNER_TEMP/reviews.json"
+              if PYTHONPATH=src python3 scripts/single_owner_approval.py --trustees root/trustees.yaml --reviews "$RUNNER_TEMP/reviews.json" --author "$AUTHOR_LOGIN"; then
+                SINGLE_OWNER_ARGS+=(--single-owner-approval-required --single-owner-approved)
+              else
+                SINGLE_OWNER_ARGS+=(--single-owner-approval-required)
+              fi
+            fi
+          fi
           PYTHONPATH=src python3 scripts/trusted_evidence.py \
             --raw "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" \
             --subject-evidence "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
@@ -824,7 +841,8 @@ jobs:
             --out-evidence "$RUNNER_TEMP/evidence.json" \
             --out-report "$RUNNER_TEMP/report.json" \
             "${IDENTITY_ARGS[@]}" \
-            "${REPORT_ARGS[@]}" || true
+            "${REPORT_ARGS[@]}" \
+            "${SINGLE_OWNER_ARGS[@]}" || true
           echo "ROOT_KEY_ID=$ROOT_KEY_ID" >> "$GITHUB_ENV"
           if [ -d "$RUNNER_TEMP/root-approval" ]; then
             # The binding file is read beside the pair; refuse loudly when the
@@ -857,7 +875,7 @@ jobs:
           if [ "${RISK:-}" = "C0" ]; then
             C0_PROFILE=$(python3 -c 'import json; p=json.load(open("policies/change-harness.policy.json")).get("c0_profile", "multi-custodian"); print({"minimal":"single-owner","threshold":"multi-custodian"}.get(p,p))')
             if [ "$C0_PROFILE" = "single-owner" ]; then
-              echo "c0_profile=single-owner: protected-branch human review is the C0 approval path; trusted verdict verifies evidence/permit only"
+              echo "c0_profile=single-owner: trusted verdict enforces human trustee approval; root-approval artifact not required"
               ROOT_APPROVAL_ARGS+=(--root-approval-policy policies/change-harness.policy.json)
             else
               APPROVAL_DIR="${ROOT_APPROVAL_DIR:-$RUNNER_TEMP/root-approval}"

@@ -470,9 +470,7 @@ class RulesetPlanTests(unittest.TestCase):
         self.assertNotIn(ROOT_APPROVAL, contexts)
         self.assertIn("test", contexts)
         pull = next(rule for rule in plan["rules"] if rule["type"] == "pull_request")
-        self.assertGreaterEqual(
-            pull["parameters"]["required_approving_review_count"], 1
-        )
+        self.assertEqual(pull["parameters"]["required_approving_review_count"], 0)
         code, report = self.audit_plan(plan)
         self.assertEqual(code, 0, report)
         self.plan.validate_ruleset_plan(plan, profile="minimal")
@@ -480,24 +478,15 @@ class RulesetPlanTests(unittest.TestCase):
             self.plan.validate_ruleset_plan(plan)
         self.assertIn(caught.exception.code, {"MISSING_REQUIRED_CHECK", "MISSING_HUMAN_REVIEW"})
 
-    def test_minimal_profile_rejects_zero_human_reviews(self) -> None:
-        with self.assertRaises(self.plan.PlanError) as caught:
-            self.build(
-                profile="minimal",
-                required_apps={VERDICT: ADJUDICATOR},
-                required_approving_review_count=0,
-            )
-        self.assertEqual(caught.exception.code, "MISSING_HUMAN_REVIEW")
+    def test_minimal_profile_allows_zero_github_reviews(self) -> None:
         plan = self.build(
             profile="minimal",
             required_apps={VERDICT: ADJUDICATOR},
+            required_approving_review_count=0,
         )
-        for rule in plan["rules"]:
-            if rule["type"] == "pull_request":
-                rule["parameters"]["required_approving_review_count"] = 0
-        with self.assertRaises(self.plan.PlanError) as caught:
-            self.plan.validate_ruleset_plan(plan, profile="minimal")
-        self.assertEqual(caught.exception.code, "MISSING_HUMAN_REVIEW")
+        self.plan.validate_ruleset_plan(plan, profile="minimal")
+        pull = next(rule for rule in plan["rules"] if rule["type"] == "pull_request")
+        self.assertEqual(pull["parameters"]["required_approving_review_count"], 0)
 
     def test_minimal_profile_cli_and_invalid_profile(self) -> None:
         code, stdout, stderr = self.run_plan(
@@ -510,7 +499,7 @@ class RulesetPlanTests(unittest.TestCase):
         contexts = {entry["context"] for entry in self.status_entries(plan)}
         self.assertNotIn(ROOT_APPROVAL, contexts)
         pull = next(rule for rule in plan["rules"] if rule["type"] == "pull_request")
-        self.assertEqual(pull["parameters"]["required_approving_review_count"], 1)
+        self.assertEqual(pull["parameters"]["required_approving_review_count"], 0)
         with self.assertRaises(self.plan.PlanError):
             self.build(profile="unknown", required_apps={VERDICT: ADJUDICATOR})
 
@@ -543,7 +532,7 @@ class ProfileNameCompatibilityTests(unittest.TestCase):
         legacy = module.build_ruleset_plan(profile="minimal", **common)
         self.assertEqual(canonical, legacy)
         pull = next(rule for rule in canonical["rules"] if rule["type"] == "pull_request")
-        self.assertEqual(pull["parameters"]["required_approving_review_count"], 1)
+        self.assertEqual(pull["parameters"]["required_approving_review_count"], 0)
         status = next(rule for rule in canonical["rules"] if rule["type"] == "required_status_checks")
         self.assertNotIn(
             ROOT_APPROVAL,
