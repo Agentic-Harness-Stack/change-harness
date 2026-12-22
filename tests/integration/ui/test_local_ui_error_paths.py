@@ -200,7 +200,9 @@ class RequestBodyErrorTests(UiErrorServerTestCase):
         )
 
     def test_non_integer_content_length_is_rejected(self) -> None:
-        for value in ("not-a-number", "1.5"):
+        # ``1_0``/``+10`` are ASCII-transmittable and int()-parseable to 10;
+        # they are the smuggling-relevant cases a bare int() would accept.
+        for value in ("not-a-number", "1.5", "1_0", "+10"):
             with self.subTest(value=value):
                 status, _headers, body = self.raw_post(
                     "/api/v1/workspace/forget",

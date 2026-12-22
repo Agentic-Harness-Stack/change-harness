@@ -221,6 +221,25 @@ class GitHubCheckRunObserverTests(unittest.TestCase):
                 self.assertEqual(result.status, "mismatch")
                 self.assertEqual(result.evidence_obs, "mismatch")
 
+    def test_non_ascii_decimal_digits_are_rejected_not_coerced(self) -> None:
+        # "١٢٣" and "１５３６８" satisfy isdecimal() and int() silently returns
+        # 123 / 15368. A malformed identity must be a mismatch, never a match
+        # for a different ASCII App id.
+        for value in ("١٢٣", "１５３６８", "१२३"):
+            with self.subTest(value=value):
+                observed = self.observe(
+                    FakeTransport(response_with(check_run(app_id=value))),  # type: ignore[arg-type]
+                    expected_app_id=123,
+                )
+                self.assertEqual(observed.status, "mismatch")
+                self.assertEqual(observed.evidence_obs, "mismatch")
+                expected = self.observe(
+                    FakeTransport(response_with(check_run(app_id=123))),
+                    expected_app_id=value,  # type: ignore[arg-type]
+                )
+                self.assertNotEqual(expected.status, "observed")
+                self.assertNotEqual(expected.evidence_obs, "observed")
+
     def test_oversized_decimal_identity_does_not_crash_observation(self) -> None:
         # Python 3.11+ caps int(str) at 4300 digits; a malformed App id must be
         # rejected as a mismatch, not raised out of observe().

@@ -156,7 +156,7 @@ python -m change_harness.cli root sign `
   --key-id <ROOT_KEY_ID>
 ```
 
-Success prints a summary and writes `root-approval.bundle` next to the
+Success prints a summary and writes `root-approval.json.bundle` next to the
 document. The bundle contains `document`, `fingerprint`, `key_id`, `schema`,
 `signature`; it never contains private material, and the module rejects any
 field containing `PRIVATE` or `BEGIN `.
@@ -182,7 +182,7 @@ Uses only the public key, so an operator may run it.
 ```powershell
 python -m change_harness.cli root verify `
   --document D:\project\approve\pr$PR\root-approval.json `
-  --bundle D:\project\approve\pr$PR\root-approval.bundle `
+  --bundle D:\project\approve\pr$PR\root-approval.json.bundle `
   --public-key root/trustees.public.pem `
   --json
 ```
@@ -197,7 +197,7 @@ Common failures:
 | `verdict: mismatch` | the document changed after signing, or you are verifying a different document than was signed |
 | `verdict: unavailable` | the signature does not verify under this public key: wrong key, or the signer used a different key id |
 
-**Known edge.** `sign` writes `root-approval.bundle` by default. The upload
+**Known edge.** `sign` writes `root-approval.json.bundle` by default. The upload
 workflow stores an artifact named `root-approval`; that artifact contains the
 file `root-approval.json.bundle`. Pass `--bundle` explicitly and use the
 workflow file name when uploading. See "Design gaps", item 1.
@@ -209,7 +209,7 @@ workflow file name when uploading. See "Design gaps", item 1.
 ```powershell
 python -m change_harness.cli root upload-approval `
   --document D:\project\approve\pr$PR\root-approval.json `
-  --bundle D:\project\approve\pr$PR\root-approval.bundle `
+  --bundle D:\project\approve\pr$PR\root-approval.json.bundle `
   --pr $PR `
   --repo <OWNER/REPO> `
   --print-plan
@@ -244,7 +244,7 @@ sign`:
 | Part | Bytes |
 |---|---|
 | `root-approval.json` | 734 |
-| `root-approval.bundle` | 242 |
+| `root-approval.json.bundle` | 242 |
 | both, base64'd | 980 + 324 = 1304 chars |
 | full request body (`ref` + three inputs) | 1416 |
 | GitHub request-body cap | 65536 |
@@ -263,7 +263,7 @@ Common failures:
 
 | Error | Meaning |
 |---|---|
-| `root-approval.bundle is unreadable` | sign step did not finish, or you pointed at the wrong directory |
+| `root-approval.json.bundle is unreadable` | sign step did not finish, or you pointed at the wrong directory |
 | `… names 'other.json', not 'root-approval.json'` | the sidecar belongs to a different document |
 | `root approval head_sha is not a 40-character commit id` | the document was edited by hand |
 
@@ -278,7 +278,7 @@ target repository.
 gh auth status        # must show a token for <OWNER/REPO> with 'repo'
 python -m change_harness.cli root upload-approval `
   --document D:\project\approve\pr$PR\root-approval.json `
-  --bundle D:\project\approve\pr$PR\root-approval.bundle `
+  --bundle D:\project\approve\pr$PR\root-approval.json.bundle `
   --pr $PR `
   --repo <OWNER/REPO>
 ```
@@ -408,7 +408,7 @@ a tag, or a commit.
 These are observations, not fixes. Each was observed, not inferred.
 
 1. **One sidecar name.** `ch root sign`, `ch root verify`, and upload all use
-   `root-approval.bundle`; `BundleNameAgreementTests` covers the agreement. Pass
+   `root-approval.json.bundle`; `BundleNameAgreementTests` covers the agreement. Pass
    `--bundle` explicitly when you use a custom output.
 2. **`pr` binds the upload.** The upload job validates `pr`, reads the PR live
    head, and writes `pr.json`; the verdict run checks that binding. A mismatched
@@ -424,3 +424,28 @@ These are observations, not fixes. Each was observed, not inferred.
 5. **`verify` cannot separate "no trust anchor" from "bad signature".** With
    cosign absent, `verdict: unavailable` and detail `[WinError 2]` are the only
    signal; the operator has to read the detail to know what to install.
+
+## One-command owner approval (Phase 0)
+
+For a normal PR, the owner can use the guarded flow instead of assembling
+individual flags:
+
+```bash
+# inspect open C0 PRs without touching any key
+ch root pending
+
+# prepare, confirm in the terminal, sign, upload and re-trigger verdict
+export CHANGE_HARNESS_ROOT_KEY=/path/to/offline-root.key
+ch root approve <PR>
+```
+
+`ch root approve` resolves the repository from `change-harness.yaml`/git,
+fetches the live PR ref, checks the live head and merge-base, auto-detects the
+lightweight/full root layout and the consumer verdict workflow, prints the C0
+paths/policy digest/epoch/key/expiry summary, and requires an interactive TTY
+confirmation before signing. `--dry-run` prepares the summary without signing;
+`--json` is available for automation and tests. The command uses the canonical
+sidecar name `root-approval.json.bundle`. For a dashboard/inbox and native
+GitHub pending notice, use the same flow contract; a UI never signs in the
+browser and never receives the root key.
+

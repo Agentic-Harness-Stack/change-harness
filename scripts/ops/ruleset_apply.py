@@ -65,8 +65,11 @@ PACKAGE_SCHEMA = "change-harness/ruleset-review-package/v0.1"
 APPLY_SCHEMA = "change-harness/ruleset-apply-result/v0.1"
 VERDICT_CHECK = "change-harness/verdict"
 ROOT_APPROVAL_CHECK = "change-harness/root-approval"
-MINIMAL_PROFILE = "minimal"
-THRESHOLD_PROFILE = "threshold"
+SINGLE_OWNER_PROFILE = "single-owner"
+MULTI_CUSTODIAN_PROFILE = "multi-custodian"
+# Internal legacy names remain aliases of the canonical profile values.
+MINIMAL_PROFILE = SINGLE_OWNER_PROFILE
+THRESHOLD_PROFILE = MULTI_CUSTODIAN_PROFILE
 ROOT_APPROVAL_CHECKS = (ROOT_APPROVAL_CHECK, "root-approval")
 PLAN_SPEC_KEYS = frozenset(
     {
@@ -267,7 +270,14 @@ def _normalize_expected_app(value: Any) -> Any:
         name, separator, identifier = value.rpartition("/")
         if not separator:
             name, identifier = "app", value
-        if not name or not identifier.isdigit() or int(identifier) <= 0:
+        # isdigit() accepts non-ASCII digits ('²' raises in int(), '１' coerces
+        # to 1). Only ASCII decimal ids are valid; refuse the rest fail closed.
+        if (
+            not name
+            or not identifier.isascii()
+            or not identifier.isdigit()
+            or int(identifier) <= 0
+        ):
             raise ApplyError(
                 "expected app must be NAME/ID with a positive integer id",
                 "INVALID_EXPECTED_APP",
@@ -283,7 +293,10 @@ def _ruleset_id(document: Mapping[str, Any]) -> int | None:
     value = document.get("id")
     if value is None:
         return None
-    if isinstance(value, str) and value.isdigit():
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        # Only ASCII decimal strings are valid ids; non-ASCII digits such as
+        # '１' would be coerced by int() and '²' would raise. Leave them as-is
+        # so the type check below refuses them fail closed.
         value = int(value)
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ApplyError(
@@ -488,6 +501,7 @@ def _binding_findings(
 def _structural_findings(
     current_body: Mapping[str, Any],
     desired_body: Mapping[str, Any],
+    profile: str = THRESHOLD_PROFILE,
 ) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
 
@@ -526,7 +540,7 @@ def _structural_findings(
                 "message": "strict required status checks must be enabled",
             }
         )
-    if _rule(desired_body, "merge_queue") is None:
+    if profile != MINIMAL_PROFILE and _rule(desired_body, "merge_queue") is None:
         findings.append(
             {
                 "code": "MISSING_MERGE_QUEUE_RULE",
@@ -628,7 +642,7 @@ def check_ruleset_change(
             desired_body,
             expected_checks=expected_checks,
             expected_apps=expected_apps,
-            require_merge_queue=True,
+            require_merge_queue=profile != MINIMAL_PROFILE,
             profile=profile,
         )
     except plan.PlanError as exc:
@@ -637,7 +651,7 @@ def check_ruleset_change(
     findings: list[dict[str, str]] = []
     findings.extend(dict(finding) for finding in diff_report.get("unsafe", []))
     findings.extend(binding_findings)
-    findings.extend(_structural_findings(current_body, desired_body))
+    findings.extend(_structural_findings(current_body, desired_body, profile))
     findings.extend(finding.as_dict() for finding in audit_report.errors)
     findings.extend(plan_findings)
     errors = _dedupe_sorted(findings)

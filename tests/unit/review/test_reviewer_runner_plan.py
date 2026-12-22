@@ -60,6 +60,7 @@ ARG_DEFAULTS: dict[str, Any] = {
     "kilo_cloud_command": None,
     "workbuddy_bridge": None,
     "timeout": None,
+    "attempt_timeout": None,
     "retries": None,
     "retry_delay": None,
     "expires_minutes": None,
@@ -177,6 +178,7 @@ class RunnerResolutionTests(unittest.TestCase):
             public_key_id(PUBLIC_KEY.encode("utf-8")),
         )
         self.assertEqual(resolved.timeout, 12.5)
+        self.assertIsNone(resolved.attempt_timeout)
         self.assertEqual(resolved.retries, 2)
         self.assertEqual(resolved.retry_delay, 0.25)
         self.assertEqual(resolved.ttl.total_seconds(), 90 * 60)
@@ -351,6 +353,13 @@ class RunnerResolutionTests(unittest.TestCase):
             (args(), {**env, "CH_REVIEW_DIFF": str(self.tmp / "missing.diff")}, "REV-RUNNER-MISSING"),
             (args(), {**env, "CH_REVIEW_TIMEOUT_SECONDS": "0"}, "REV-RUNNER-MISSING"),
             (args(timeout=601), env, "REV-RUNNER-MISSING"),
+            (args(attempt_timeout=0), env, "REV-RUNNER-MISSING"),
+            (args(timeout=5, attempt_timeout=6), env, "REV-RUNNER-MISSING"),
+            (
+                args(),
+                {**env, "CH_REVIEW_ATTEMPT_TIMEOUT_SECONDS": "30", "CH_REVIEW_TIMEOUT_SECONDS": "10"},
+                "REV-RUNNER-MISSING",
+            ),
             (args(retries=6), env, "REV-RUNNER-MISSING"),
             (args(retry_delay=31), env, "REV-RUNNER-MISSING"),
             (args(expires_minutes=0), env, "REV-RUNNER-MISSING"),
@@ -405,6 +414,40 @@ class RunnerResolutionTests(unittest.TestCase):
         )
         with self.assertRaises(reviewers.RunnerConfigError):
             reviewers.resolve_reviewer_run(args(request=bad_reviewer), env=env)
+
+    def test_attempt_timeout_resolves_from_cli_and_environment(self) -> None:
+        env = base_env(self.tmp, CH_REVIEW_TIMEOUT_SECONDS="5")
+        resolved = reviewers.resolve_reviewer_run(
+            args(attempt_timeout=1.5), env=env
+        )
+        self.assertEqual(resolved.attempt_timeout, 1.5)
+
+        env = base_env(
+            self.tmp,
+            CH_REVIEW_TIMEOUT_SECONDS="5",
+            CH_REVIEW_ATTEMPT_TIMEOUT_SECONDS="2.5",
+        )
+        resolved = reviewers.resolve_reviewer_run(args(), env=env)
+        self.assertEqual(resolved.attempt_timeout, 2.5)
+
+    def test_run_reviewer_seat_rejects_invalid_attempt_timeout(self) -> None:
+        request = make_request()
+        metadata = make_metadata()
+        for attempt_timeout in (0.0, 6.0):
+            with self.subTest(attempt_timeout=attempt_timeout):
+                with self.assertRaises(reviewers.RunnerConfigError) as raised:
+                    reviewers.run_reviewer_seat(
+                        seat="primary_reviewer",
+                        provider="http-json",
+                        request=request,
+                        metadata=metadata,
+                        env={},
+                        output_dir=self.tmp / "attempt-output",
+                        timeout=5.0,
+                        attempt_timeout=attempt_timeout,
+                        retries=0,
+                    )
+                self.assertEqual(raised.exception.code, "REV-RUNNER-MISSING")
 
     def test_workbuddy_code_cli_provider_is_accepted(self) -> None:
         env = base_env(self.tmp, CH_REVIEW_PROVIDER="workbuddy-code-cli")

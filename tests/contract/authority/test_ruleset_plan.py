@@ -514,6 +514,58 @@ class RulesetPlanTests(unittest.TestCase):
         with self.assertRaises(self.plan.PlanError):
             self.build(profile="unknown", required_apps={VERDICT: ADJUDICATOR})
 
+    def test_minimal_profile_may_omit_merge_queue(self) -> None:
+        plan = self.build(
+            profile="minimal",
+            required_apps={VERDICT: ADJUDICATOR},
+            merge_queue=False,
+        )
+        self.assertNotIn("merge_queue", self.rule_types(plan))
+        self.plan.validate_ruleset_plan(plan, profile="minimal")
+        with self.assertRaises(self.plan.PlanError) as caught:
+            self.build(
+                required_apps={VERDICT: ADJUDICATOR, ROOT_APPROVAL: ADJUDICATOR},
+                merge_queue=False,
+            )
+        self.assertEqual(caught.exception.code, "MISSING_MERGE_QUEUE_RULE")
+
+
+
+class ProfileNameCompatibilityTests(unittest.TestCase):
+    def test_single_owner_alias_matches_legacy_minimal(self) -> None:
+        module = load_tool("ruleset_plan_under_test", PLAN_TOOL)
+        common = dict(
+            required_checks=["test"],
+            required_apps={VERDICT: ADJUDICATOR},
+            remove_bypass_actors=True,
+        )
+        canonical = module.build_ruleset_plan(profile="single-owner", **common)
+        legacy = module.build_ruleset_plan(profile="minimal", **common)
+        self.assertEqual(canonical, legacy)
+        pull = next(rule for rule in canonical["rules"] if rule["type"] == "pull_request")
+        self.assertEqual(pull["parameters"]["required_approving_review_count"], 1)
+        status = next(rule for rule in canonical["rules"] if rule["type"] == "required_status_checks")
+        self.assertNotIn(
+            ROOT_APPROVAL,
+            {entry["context"] for entry in status["parameters"]["required_status_checks"]},
+        )
+
+    def test_multi_custodian_alias_matches_legacy_threshold(self) -> None:
+        module = load_tool("ruleset_plan_under_test", PLAN_TOOL)
+        common = dict(
+            required_checks=["test"],
+            required_apps={VERDICT: ADJUDICATOR},
+            remove_bypass_actors=True,
+        )
+        canonical = module.build_ruleset_plan(profile="multi-custodian", **common)
+        legacy = module.build_ruleset_plan(profile="threshold", **common)
+        self.assertEqual(canonical, legacy)
+        status = next(rule for rule in canonical["rules"] if rule["type"] == "required_status_checks")
+        contexts = {
+            entry["context"]
+            for entry in status["parameters"]["required_status_checks"]
+        }
+        self.assertIn(ROOT_APPROVAL, contexts)
 
 if __name__ == "__main__":
     unittest.main()
