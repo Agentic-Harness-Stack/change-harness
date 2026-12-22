@@ -115,23 +115,33 @@ class EvidenceWorkflowTests(unittest.TestCase):
         )
 
     def test_evidence_installs_the_declared_extra(self):
-        # `pip install -e .` installs no optional dependency: the extra has to be
-        # named. Measured, not assumed - two revisions of this step were green
-        # while the suite still reported 27 skipped.
+        # `pip install -e ".[test]"` silently ignores the extra AND a
+        # non-editable `".[test]"` shadows the base-tests package. Extract only
+        # the head pyproject test requirements and install them into DEPS_DIR.
+        self.assertIn(
+            'optional-dependencies", {}).get("test", []',
+            self.text,
+            "the evidence workflow must read the head [test] extra explicitly",
+        )
         self.assertRegex(
             self.text,
-            r"--target \"\$DEPS_DIR\" -e \"\.\[test\]\"",
-            "the evidence workflow must claim the [test] extra explicitly",
+            r"--target \"\$DEPS_DIR\" -r \"\$RUNNER_TEMP/test-requirements.txt\"",
+            "the evidence workflow must install the extracted test requirements",
+        )
+        self.assertNotRegex(
+            self.text,
+            r"--target \"\$DEPS_DIR\" (?:-e )?\"\.\[test\]\"",
+            "editable/non-editable .[test] must not be installed directly",
         )
 
     def test_evidence_fails_loudly_when_the_suite_would_skip(self):
-        # A skipped suite must surface in the install step, not as `skipped: 27`
-        # in an evidence artifact nobody reads.
+        # A skipped suite must surface in the install step, not in an evidence
+        # artifact nobody reads.
         self.assertRegex(
             self.text,
-            r"python3 -c \"import nacl\"",
-            "the install step must verify PyNaCl is importable, so a dependency "
-            "regression fails the job instead of quietly skipping 27 cases",
+            r"python3 -c \"import nacl, yaml\"",
+            "the install step must verify PyNaCl and PyYAML are importable, so "
+            "dependency regressions fail the job instead of skipping tests",
         )
 
 class EvidenceInstallIsEffectiveTests(unittest.TestCase):
