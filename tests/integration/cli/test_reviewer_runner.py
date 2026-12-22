@@ -819,6 +819,69 @@ output.write_text(json.dumps(document))
         self.assertEqual(summary["verdict"], "APPROVE")
         self.assertEqual(summary["findings_count"], 0)
 
+    def test_kilo_cloud_invalid_json_error_is_bounded_redacted_and_diagnostic(self) -> None:
+        long_tail = "x" * 600
+
+        def responder(_call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
+            return 200, {
+                "id": "resp_bad_json",
+                "model": "anthropic/claude-sonnet-4.5",
+                "choices": [
+                    {
+                        "finish_reason": "length",
+                        "message": {
+                            "content": (
+                                "not strict JSON " + KILO_KEY + " " + long_tail
+                            )
+                        },
+                    }
+                ],
+            }
+
+        with http_server(responder) as (port, _requests):
+            args = self.runner_args(
+                provider="kilo-cloud",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                output_dir=self.tmp / "kilo-diagnostics-output",
+            )
+            with self.assertRaises(reviewers.RunnerOutputError) as raised:
+                reviewers.run_reviewer_command(
+                    args, env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY)
+                )
+        message = str(raised.exception)
+        self.assertEqual(raised.exception.code, "REV-OUTPUT-INVALID")
+        self.assertIn("response_id='resp_bad_json'", message)
+        self.assertIn("model='anthropic/claude-sonnet-4.5'", message)
+        self.assertIn("finish_reason='length'", message)
+        self.assertIn("excerpt=", message)
+        self.assertIn("not strict JSON", message)
+        self.assertNotIn(KILO_KEY, message)
+        self.assertNotIn("x" * 300, message)
+        self.assertLess(len(message), 1500)
+
+    def test_kilo_cloud_missing_choices_diagnostic_has_metadata(self) -> None:
+        def responder(_call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
+            return 200, {
+                "id": "resp_no_choices",
+                "model": "deepseek/deepseek-v4.1-flash-1214",
+                "choices": [],
+            }
+
+        with http_server(responder) as (port, _requests):
+            args = self.runner_args(
+                provider="kilo-cloud",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                output_dir=self.tmp / "kilo-no-choices-output",
+            )
+            with self.assertRaises(reviewers.RunnerOutputError) as raised:
+                reviewers.run_reviewer_command(
+                    args, env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY)
+                )
+        message = str(raised.exception)
+        self.assertIn("Kilo Cloud response has no choices", message)
+        self.assertIn("response_id='resp_no_choices'", message)
+        self.assertIn("model='deepseek/deepseek-v4.1-flash-1214'", message)
+
     def test_kilo_cloud_cli_mode_invocation_and_missing_command(self) -> None:
         log_path = self.tmp / "kilo-log.json"
         fake_kilo = self.tmp / "kilo"

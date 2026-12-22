@@ -1440,6 +1440,7 @@ DEFAULT_RUNNER_TTL_MINUTES = 120
 MAX_RUNNER_TTL_MINUTES = 1440
 DEFAULT_KILO_API_URL = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
 DEFAULT_KILO_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+MAX_KILO_DIAGNOSTIC_EXCERPT_CHARS = 240
 RUNNER_WORKBUDDY_BRIDGE_RELATIVE = (
     Path("examples") / "community" / "workbuddy" / "workbuddy_bridge.py"
 )
@@ -1813,6 +1814,44 @@ def _runner_redact(text: object, secrets: Iterable[str]) -> str:
     result = _PRIVATE_KEY_BLOCK.sub("***", result)
     result = _CONNECTOR_SECRET_PATTERN.sub("***", result)
     return result
+
+
+def _kilo_diagnostic_excerpt(
+    text: str,
+    secrets: Iterable[str],
+    max_chars: int = MAX_KILO_DIAGNOSTIC_EXCERPT_CHARS,
+) -> str:
+    compact = " ".join(_runner_redact(text, secrets).split())
+    if len(compact) <= max_chars:
+        return compact
+    return f"{compact[:max_chars]}...(+{len(compact) - max_chars} chars)"
+
+
+def _kilo_response_diagnostics(
+    response: object,
+    choice: object,
+    model: str,
+    secrets: Iterable[str],
+) -> str:
+    response_id = response.get("id") if isinstance(response, Mapping) else None
+    response_model: object = None
+    if isinstance(response, Mapping):
+        candidate = response.get("model")
+        if isinstance(candidate, str) and candidate.strip():
+            response_model = candidate
+    finish_reason = (
+        choice.get("finish_reason") if isinstance(choice, Mapping) else None
+    )
+    parts: list[str] = []
+    for key, value in (
+        ("response_id", response_id),
+        ("model", response_model or model),
+        ("finish_reason", finish_reason),
+    ):
+        if isinstance(value, (str, int, float)) and str(value).strip():
+            clean = _runner_redact(str(value), secrets).strip()[:128]
+            parts.append(f"{key}={clean!r}")
+    return ", ".join(parts) if parts else "no provider metadata"
 
 
 def _runner_contains_secret(text: str, secrets: Iterable[str]) -> bool:
@@ -3123,13 +3162,26 @@ class KiloCloudReviewerProvider:
         response = _runner_http_post(
             self.url, body, headers, timeout=timeout, name="Kilo Cloud reviewer"
         )
+        secrets = [*self.secrets, self.api_key]
         choices = response.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], Mapping):
-            raise RunnerOutputError("Kilo Cloud response has no choices")
-        message = choices[0].get("message")
+            diagnostics = _kilo_response_diagnostics(
+                response, None, self.model, secrets
+            )
+            raise RunnerOutputError(
+                f"Kilo Cloud response has no choices; {diagnostics}"
+            )
+        choice = choices[0]
+        diagnostics = _kilo_response_diagnostics(
+            response, choice, self.model, secrets
+        )
+        message = choice.get("message")
         if not isinstance(message, Mapping):
-            raise RunnerOutputError("Kilo Cloud response has no assistant message")
-        content = message.get("content")
+            raise RunnerOutputError(
+                f"Kilo Cloud response has no assistant message; {diagnostics}"
+            )
+        raw_content = message.get("content")
+        content = raw_content
         if isinstance(content, list):
             parts = []
             for part in content:
@@ -3137,14 +3189,31 @@ class KiloCloudReviewerProvider:
                     parts.append(part["text"])
             content = "".join(parts)
         if not isinstance(content, str) or not content.strip():
-            raise RunnerOutputError("Kilo Cloud response message is empty")
-        document = _runner_strict_json(
-            _runner_unwrap_json_fence(content),
-            name="Kilo Cloud reviewer message",
-            error=RunnerOutputError,
-        )
+            raw_text = json.dumps(
+                raw_content, ensure_ascii=False, sort_keys=True, default=str
+            )
+            excerpt = _kilo_diagnostic_excerpt(raw_text, secrets)
+            raise RunnerOutputError(
+                f"Kilo Cloud response message is empty; {diagnostics}; "
+                f"excerpt={excerpt!r}"
+            )
+        try:
+            document = _runner_strict_json(
+                _runner_unwrap_json_fence(content),
+                name="Kilo Cloud reviewer message",
+                error=RunnerOutputError,
+            )
+        except RunnerOutputError as exc:
+            excerpt = _kilo_diagnostic_excerpt(content, secrets)
+            raise RunnerOutputError(
+                f"{exc}; {diagnostics}; excerpt={excerpt!r}"
+            ) from exc
         if not isinstance(document, dict):
-            raise RunnerOutputError("Kilo Cloud reviewer message must be a JSON object")
+            excerpt = _kilo_diagnostic_excerpt(content, secrets)
+            raise RunnerOutputError(
+                f"Kilo Cloud reviewer message must be a JSON object; "
+                f"{diagnostics}; excerpt={excerpt!r}"
+            )
         return document
 
     def _complete_cli(
