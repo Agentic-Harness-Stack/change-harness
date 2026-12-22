@@ -370,6 +370,7 @@
     setupAdoption: null,
     setupDetection: null,
     setupCiGuidance: null,
+    rootApprovals: null,
     repairPlanByRepo: {},
     repairErrors: {},
     repairSuccess: {},
@@ -1564,6 +1565,9 @@
       ),
       setRepoHead(repo, isSelfHosted ? [badge("只读", "info")] : []),
       hero,
+      !isSelfHosted && array(state.rootApprovals?.pending).length
+        ? rootApprovalsCard(state.rootApprovals)
+        : null,
       readOnlyPanel,
       blockerPanel,
       evidencePanel
@@ -4860,6 +4864,96 @@
 
   function isErrorDocument(document) {
     return !document || document.schema === "change-harness/ui-error/v0.1";
+  }
+
+  function rootApprovalRow(row) {
+    const c0Paths = array(row.c0_paths);
+    return el(
+      "div",
+      { class: "task", dataset: { rootApprovalPr: String(row.pr || "") } },
+      el(
+        "div",
+        { class: "task-head" },
+        el(
+          "div",
+          {},
+          el("div", { class: "task-title", text: `#${row.pr} · ${row.title || "C0 变更"}` }),
+          el("p", { class: "task-why", text: "该 PR 改动 C0 路径，缺少 root 审批前不会获得 verdict。" })
+        ),
+        taskBadge("needs_operator")
+      ),
+      c0Paths.length
+        ? el("p", { class: "task-detail", text: `C0 路径：${c0Paths.join("、")}` })
+        : null,
+      el(
+        "p",
+        { class: "muted small" },
+        `base ${String(row.base_sha || "").slice(0, 12) || "未知"} · head ${
+          String(row.head_sha || "").slice(0, 12) || "未知"
+        }`
+      ),
+      el("div", { class: "task-actions" }, commandBlock(row.approve_command || `ch root approve ${row.pr}`)),
+      row.preview_command
+        ? el("p", { class: "muted small", text: `只预览、不签名：${row.preview_command}` })
+        : null
+    );
+  }
+
+  function rootApprovalsCard(document) {
+    const title = "C0 待 root 审批";
+    const stateValue = String(document?.state || "unavailable");
+    const pending = array(document?.pending);
+    const errors = array(document?.errors);
+    const badgeSpec =
+      stateValue === "pending"
+        ? badge(`${pending.length} 个待审批`, "warn")
+        : stateValue === "empty"
+          ? badge("无待审批", "ok")
+          : badge("不可用", "skip");
+    return el(
+      "section",
+      { class: "section card root-approvals-card", id: "root-approvals-card" },
+      el(
+        "div",
+        { class: "section-head" },
+        el(
+          "div",
+          {},
+          el("h3", { text: title }),
+          el("p", { text: "只读列出等待 root 审批的 C0 PR；签名与上传只在终端完成。" })
+        ),
+        el(
+          "div",
+          { class: "panel-actions" },
+          badgeSpec,
+          el("button", {
+            id: "root-approvals-refresh",
+            class: "btn btn-ghost btn-small",
+            type: "button",
+            text: "刷新待审批",
+            onclick: () => refreshCurrent(),
+          })
+        )
+      ),
+      el("p", {
+        class: "muted small",
+        text:
+          document?.note ||
+          "UI 只读列出待 root 审批的 C0 PR，不接收 root 密钥或口令，也不在页面内签名或上传。请在终端使用 ch root approve <PR>。",
+      }),
+      stateValue === "blocked" || stateValue === "unavailable"
+        ? notice(
+            "待审批列表暂不可用",
+            errors[0] || "无法读取待 root 审批的 C0 PR；请确认本机 gh 已登录且 root 布局完整。",
+            "warn"
+          )
+        : stateValue === "empty"
+          ? el("p", { class: "muted", text: "当前没有等待 root 审批的 C0 PR。" })
+          : el("div", { class: "task-list" }, ...pending.map(rootApprovalRow)),
+      document?.next_action?.note
+        ? el("p", { class: "muted small", text: document.next_action.note })
+        : null
+    );
   }
 
   function r3CheckLabel(value) {
@@ -10201,6 +10295,9 @@
           : el(
               "div",
               {},
+              selected.id === "root" && state.rootApprovals
+                ? rootApprovalsCard(state.rootApprovals)
+                : null,
               selected.id === "verify" && selected.status === "blocked"
                 ? notice(
                     "验证阶段当前由工具侧阻塞",
@@ -11942,7 +12039,7 @@
         state.setupStep = ["prepare", "identity", "root", "verify"].includes(parsed.step)
           ? parsed.step
           : null;
-        const [document, adoption, detection, ciGuidance, ciBinding, repairPlan] =
+        const [document, adoption, detection, ciGuidance, ciBinding, repairPlan, rootApprovals] =
           await Promise.all([
             apiRequest(`/api/v1/repos/${parsed.repoId}/setup`),
             optionalApi(`/api/v1/repos/${parsed.repoId}/adoption`),
@@ -11950,12 +12047,14 @@
             optionalApi(`/api/v1/repos/${parsed.repoId}/ci-guidance`),
             optionalApi(`/api/v1/repos/${parsed.repoId}/ci-binding`),
             optionalApi(`/api/v1/repos/${parsed.repoId}/repair-plan`),
+            optionalApi(`/api/v1/repos/${parsed.repoId}/root-approvals`),
           ]);
         if (sequence !== state.routeSeq) return;
         state.setupAdoption = adoption;
         state.setupDetection =
           detection && detection.schema === DETECTION_SCHEMA ? detection : null;
         state.setupCiGuidance = ciGuidance;
+        state.rootApprovals = rootApprovals;
         state.ciBindingByRepo[parsed.repoId] = ciBinding;
         state.repairPlanByRepo[parsed.repoId] = repairPlan;
         renderSetup(document, adoption);
@@ -11978,12 +12077,14 @@
         if (sequence !== state.routeSeq) return;
         renderOperations(metaDocument, r3);
       } else {
-        const [document, evidenceDocument] = await Promise.all([
+        const [document, evidenceDocument, rootApprovals] = await Promise.all([
           apiRequest(`/api/v1/repos/${parsed.repoId}/overview`),
           optionalApi(`/api/v1/repos/${parsed.repoId}/evidence`),
+          optionalApi(`/api/v1/repos/${parsed.repoId}/root-approvals`),
         ]);
         if (sequence !== state.routeSeq) return;
         state.overviewEvidence = evidenceDocument;
+        state.rootApprovals = rootApprovals;
         renderOverview(document, evidenceDocument);
       }
     } catch (error) {

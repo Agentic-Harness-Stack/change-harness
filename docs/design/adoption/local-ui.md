@@ -95,7 +95,7 @@ URL 不做浏览器端 GitHub token 处理；私有仓库使用本机 git creden
 |---|---|---|
 | 1 准备 | 检测仓库、确认验证命令、写入本地脚手架 | UI 安全动作：预览并写入 |
 | 2 身份与凭据 | 创建准入身份 / 创建合并身份（host-neutral；GitHub Manifest Flow，GitLab/Gerrit 指南），随后 admission environment 与 reviewer 公钥/本机 reviewer 密钥生成 | 两个身份主行动；环境/评审/Install 交接；每席“生成本机 reviewer 密钥”自动填入公钥（私钥仅本机 SecretStore）；末尾 secondary 重新检查 |
-| 3 Root 与密钥 | signing key、离线 root ceremony、导入验证 | 终端/离线交接 |
+| 3 Root 与密钥 | signing key、离线 root ceremony、导入验证；展示待 root 审批的 C0 PR 收件箱 | 终端/离线交接；C0 行提供 `ch root approve <PR>` 复制命令，UI 不签名 |
 | 4 验证 | required check、正/反 canary、保护快照 | 终端交接 + 重新检查 |
 
 - 安全动作必须“预览并写入”，显示将写/不会写。
@@ -150,6 +150,7 @@ ch protection status [--json]
 | GET | `/api/v1/repos/{id}/admissions` | 裁决列表 |
 | GET | `/api/v1/repos/{id}/readiness` | 就绪检查 |
 | GET | `/api/v1/repos/{id}/trust` | 信任元数据 |
+| GET | `/api/v1/repos/{id}/root-approvals` | 只读待 root 审批的 C0 PR 收件箱（经本机 `gh` 读取 open PR 与 C0 路径）；返回 `ch root approve <PR>` 终端命令交接，不接收 root 密钥或口令，不签名/上传 |
 | POST | `/api/v1/repos/{id}/actions/scaffold` | 预览/写入本地脚手架 |
 | POST | `/api/v1/repos/{id}/actions/ci-binding` | 预览/确认非 secret CI 绑定（仅本地状态，不改仓库/不启用保护） |
 | POST | `/api/v1/repos/{id}/actions/reviewer-keygen` | 为单个本地 reviewer 席位生成 ECDSA P-256 密钥：请求仅 `seat`/`replace`；私钥只写入本机 SecretStore（0600），响应仅 `public_key`/`key_id`/`status`；已有公钥/本机密钥须 `replace:true`；无 OpenSSL 等失败关闭返回中文错误；不写仓库 |

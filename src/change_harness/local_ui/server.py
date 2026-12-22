@@ -53,6 +53,7 @@ from .identity_provisioner import (
     default_identity_state_dir,
 )
 from .reviewer_keys import ReviewerKeyError, ReviewerKeyService
+from .root_approvals import build_root_approvals
 from .api import (
     ERROR_SCHEMA,
     AppRegistrationError,
@@ -177,6 +178,9 @@ IDENTITY_CALLBACK_PATH = "/identity/callback"
 ADMISSION_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/admissions/([A-Za-z0-9_.-]+)$"
 )
+ROOT_APPROVALS_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/root-approvals$"
+)
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -220,6 +224,7 @@ class UiServer(ThreadingHTTPServer):
         environment_admin_transport: Any = None,
         environment_signing_secret_references: Any = None,
         environment_provider_secret_references: Any = None,
+        root_forge: Any = None,
     ) -> None:
         super().__init__(address, UiHandler)
         self.root = root
@@ -281,6 +286,7 @@ class UiServer(ThreadingHTTPServer):
         self.ci_transport = ci_transport
         self.ci_token_provider = ci_token_provider
         self.ci_observer = ci_observer
+        self.root_forge = root_forge
         self.ci_pending_bindings: dict[str, dict[str, Any]] = {}
         self.ci_pending_lock = threading.Lock()
         self._context_lock = threading.Lock()
@@ -291,6 +297,9 @@ class UiServer(ThreadingHTTPServer):
 
     def environment_sync_status(self, entry: RepoEntry) -> dict[str, Any]:
         return self.identity.environment_sync_status(entry)
+
+    def root_approvals(self, entry: RepoEntry) -> dict[str, Any]:
+        return build_root_approvals(entry, forge=self.root_forge)
 
     def _legacy_context(self) -> UiContext:
         entry = self.workspace.active()
@@ -429,6 +438,16 @@ class UiHandler(BaseHTTPRequestHandler):
             if entry is None:
                 return self._error("ui.repo.not_found", "no such repo in the workspace"), HTTPStatus.NOT_FOUND
             return self.ui_server.environment_sync_status(entry), HTTPStatus.OK
+        root_approvals = ROOT_APPROVALS_ROUTE.fullmatch(path)
+        if root_approvals is not None:
+            repo_id = root_approvals.group(1)
+            try:
+                entry = self.ui_server.workspace.get(repo_id)
+            except WorkspaceError:
+                entry = None
+            if entry is None:
+                return self._error("ui.repo.not_found", "no such repo in the workspace"), HTTPStatus.NOT_FOUND
+            return self.ui_server.root_approvals(entry), HTTPStatus.OK
         match = REPO_ROUTE.fullmatch(path)
         if match is None:
             return self._error("ui.route.not_found", path), HTTPStatus.NOT_FOUND
@@ -2455,6 +2474,7 @@ def create_server(
     environment_admin_transport: Any = None,
     environment_signing_secret_references: Any = None,
     environment_provider_secret_references: Any = None,
+    root_forge: Any = None,
 ) -> UiServer:
     """Create (but do not start) a loopback-only console server."""
 
@@ -2483,6 +2503,7 @@ def create_server(
         environment_admin_transport=environment_admin_transport,
         environment_signing_secret_references=environment_signing_secret_references,
         environment_provider_secret_references=environment_provider_secret_references,
+        root_forge=root_forge,
     )
 
 
