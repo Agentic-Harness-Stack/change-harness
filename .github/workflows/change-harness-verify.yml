@@ -105,7 +105,7 @@ jobs:
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ inputs.harness-ref }}
-          path: .change-harness
+          path: .change-harness-runtime
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
 
@@ -130,7 +130,7 @@ jobs:
           BASE="${{ github.event.pull_request.base.sha }}"
           HEAD="${{ github.event.pull_request.head.sha }}"
           TREE="$(git rev-parse HEAD^{tree})"
-          python ../.change-harness/scripts/run_profile.py \
+          python ../.change-harness-runtime/scripts/run_profile.py \
             --root . \
             --profile "$PROFILE" \
             --cadence verify \

@@ -50,6 +50,7 @@ EXCLUDED_DIR_NAMES = frozenset(
     {
         ".git",
         ".change-harness",
+        ".change-harness-runtime",
         ".eggs",
         ".idea",
         ".mypy_cache",

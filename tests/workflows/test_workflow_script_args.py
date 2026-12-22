@@ -178,7 +178,7 @@ class WorkflowScriptArgsTests(unittest.TestCase):
 
         source = (WORKFLOWS / "change-harness-enforce.yml").read_text(encoding="utf-8")
         blocks = source.split("- uses: actions/checkout")[1:]
-        harness_blocks = [b for b in blocks if "path: .change-harness" in b]
+        harness_blocks = [b for b in blocks if "path: .change-harness-runtime" in b]
         self.assertTrue(harness_blocks)
         for block in harness_blocks:
             step = block.split("- name:", 1)[0]
@@ -195,9 +195,9 @@ class WorkflowScriptArgsTests(unittest.TestCase):
         """
 
         source = (WORKFLOWS / "change-harness-enforce.yml").read_text(encoding="utf-8")
-        check_at = source.find("--git-dir .change-harness")
+        check_at = source.find("--git-dir .change-harness-runtime")
         self.assertNotEqual(check_at, -1, "reuse-sha check must read the harness checkout")
-        harness_at = source.rfind("path: .change-harness", 0, check_at)
+        harness_at = source.rfind("path: .change-harness-runtime", 0, check_at)
         self.assertNotEqual(harness_at, -1, "no harness checkout before the reuse-sha check")
         checkout_block = source[max(0, harness_at - 700) : check_at]
         self.assertIn("fetch-depth: 0", checkout_block,

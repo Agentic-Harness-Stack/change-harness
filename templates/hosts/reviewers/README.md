@@ -35,7 +35,7 @@ Required protected environment (`reviewer-attestations`) secrets:
 
 Optional repository variables: `CHANGE_HARNESS_REPO`,
 `CHANGE_HARNESS_REF`, `CHANGE_HARNESS_POLICY_PATH` (defaults to
-`.change-harness/policies/universal.policy.json`). The consumer base checkout
+the consumer policy at `policies/consumer.policy.json` (or `vars.CHANGE_HARNESS_POLICY_PATH`)). The consumer base checkout
 must contain `root/seat-roster.json` and the matching
 `root/reviewer-pubkeys/<agent>.pub` for each seat; the runner derives the seat
 metadata and key id from that trusted base tree. Provider credentials are read

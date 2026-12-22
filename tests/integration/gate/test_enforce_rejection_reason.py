@@ -356,7 +356,7 @@ def _permit_guard(text: str) -> str:
     checked below the surrounding ``APP_ARGS=()`` setup, which bash supports
     and dash does not.
     """
-    start = text.find("if ! python3 .change-harness/scripts/permit_issue.py")
+    start = text.find("if ! python3 .change-harness-runtime/scripts/permit_issue.py")
     if start < 0:
         raise AssertionError("permit_issue.py runs without a success check")
     # `false` accepts arguments, so the run survives an empty array under a
@@ -374,7 +374,7 @@ def _permit_guard(text: str) -> str:
 
 def _permit_guard_shell(text: str) -> str:
     """permit_issue.py replaced by a failing stub, for dash-compatible runs."""
-    return _permit_guard(text).replace("python3 .change-harness/scripts/permit_issue.py", "false")
+    return _permit_guard(text).replace("python3 .change-harness-runtime/scripts/permit_issue.py", "false")
 
 
 def _permit_guard_passing(text: str) -> str:
@@ -385,7 +385,7 @@ def _permit_guard_passing(text: str) -> str:
     writes the bundle is stubbed to `true` as well: this test decides what the
     guard does with a bundle, not whether cosign can produce one.
     """
-    guard = _permit_guard(text).replace("python3 .change-harness/scripts/permit_issue.py", "true")
+    guard = _permit_guard(text).replace("python3 .change-harness-runtime/scripts/permit_issue.py", "true")
     return re.sub(
         r"COSIGN_PASSWORD=\"\$PERMIT_PASSWORD\"[^\n]*sign-blob[^\n]*",
         "true",
