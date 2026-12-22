@@ -70,8 +70,16 @@ class RootSignRefused(RootSignError):
 
 
 def default_bundle_path(document: Path) -> Path:
-    """Sidecar bundle path: ``root/trust-policy.json`` -> ``root/trust-policy.bundle``."""
+    """Sidecar bundle path for a root-signed document.
 
+    Root-approval pairs are uploaded under the canonical
+    ``root-approval.json.bundle`` name. Trust policy documents keep the
+    established ``<name>.bundle`` convention (``trust-policy.json`` ->
+    ``trust-policy.bundle``) that shipped bundles and attestations bind to.
+    """
+
+    if document.name == "root-approval.json":
+        return document.with_name(document.name + ".bundle")
     return document.with_suffix("").with_suffix(".bundle")
 
 
