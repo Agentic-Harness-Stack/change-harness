@@ -820,7 +820,7 @@ jobs:
                 exit 1
               }
               gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" > "$RUNNER_TEMP/reviews.json"
-              if python3 scripts/single_owner_approval.py --trustees root/trustees.yaml --reviews "$RUNNER_TEMP/reviews.json" --author "$AUTHOR_LOGIN"; then
+              if PYTHONPATH=src python3 scripts/single_owner_approval.py --trustees root/trustees.yaml --reviews "$RUNNER_TEMP/reviews.json" --author "$AUTHOR_LOGIN"; then
                 SINGLE_OWNER_ARGS+=(--single-owner-approval-required --single-owner-approved)
               else
                 SINGLE_OWNER_ARGS+=(--single-owner-approval-required)
