@@ -42,9 +42,18 @@ from typing import Any
 VERDICT_CHECK = "change-harness/verdict"
 ROOT_APPROVAL_CHECK = "change-harness/root-approval"
 ROOT_APPROVAL_ALIASES = frozenset((ROOT_APPROVAL_CHECK, "root-approval"))
-THRESHOLD_PROFILE = "threshold"
-MINIMAL_PROFILE = "minimal"
-PROFILES = (THRESHOLD_PROFILE, MINIMAL_PROFILE)
+SINGLE_OWNER_PROFILE = "single-owner"
+MULTI_CUSTODIAN_PROFILE = "multi-custodian"
+# Backward-compatible input aliases. Canonical output and validation use the
+# names that state the human-principal count directly.
+LEGACY_PROFILE_ALIASES = {
+    "minimal": SINGLE_OWNER_PROFILE,
+    "threshold": MULTI_CUSTODIAN_PROFILE,
+}
+THRESHOLD_PROFILE = MULTI_CUSTODIAN_PROFILE
+MINIMAL_PROFILE = SINGLE_OWNER_PROFILE
+PROFILES = (SINGLE_OWNER_PROFILE, MULTI_CUSTODIAN_PROFILE)
+CLI_PROFILES = PROFILES + tuple(LEGACY_PROFILE_ALIASES)
 MANDATORY_CHECKS = (VERDICT_CHECK, ROOT_APPROVAL_CHECK)
 MINIMAL_MANDATORY_CHECKS = (VERDICT_CHECK,)
 MINIMAL_REVIEW_COUNT = 1
@@ -157,9 +166,12 @@ def _app_binding(value: Any, label: str) -> int:
 
 def _profile(value: Any) -> str:
     profile = _text(value, "profile")
+    profile = LEGACY_PROFILE_ALIASES.get(profile, profile)
     if profile not in PROFILES:
         raise PlanError(
-            f"profile must be one of: {', '.join(PROFILES)}", "INVALID_PROFILE"
+            f"profile must be one of: {', '.join(PROFILES)} "
+            f"(legacy aliases: {', '.join(sorted(LEGACY_PROFILE_ALIASES))})",
+            "INVALID_PROFILE",
         )
     return profile
 
@@ -174,7 +186,7 @@ def _review_count(profile: str, value: Any) -> int:
         )
     if profile == MINIMAL_PROFILE and value < MINIMAL_REVIEW_COUNT:
         raise PlanError(
-            "minimal profile requires at least one required approving review",
+            "single-owner profile requires at least one required approving review",
             "MISSING_HUMAN_REVIEW",
         )
     return value
@@ -422,7 +434,7 @@ def _validate_structure(
         )
         if type(count) is not int or count < MINIMAL_REVIEW_COUNT:
             raise PlanError(
-                "minimal profile requires at least one required approving review",
+                "single-owner profile requires at least one required approving review",
                 "MISSING_HUMAN_REVIEW",
             )
     if _rule(plan, "required_linear_history") is None:
@@ -813,14 +825,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--profile",
-        choices=PROFILES,
-        help="C0 profile: minimal (verdict + >=1 human approval, no root-approval) "
-        "or threshold (verdict + root-approval); defaults to input or threshold",
+        choices=CLI_PROFILES,
+        help="C0 approval profile: single-owner (verdict + human approval, no "
+        "root-approval) or multi-custodian (verdict + root-approval); defaults "
+        "to input or multi-custodian. Legacy aliases minimal/threshold are accepted",
     )
     parser.add_argument(
         "--required-approving-review-count",
         type=int,
-        help="required human approvals; minimal profile requires at least 1",
+        help="required human approvals; single-owner profile requires at least 1",
     )
     args = parser.parse_args(argv)
 

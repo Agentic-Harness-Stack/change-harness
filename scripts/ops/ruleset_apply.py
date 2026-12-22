@@ -65,8 +65,11 @@ PACKAGE_SCHEMA = "change-harness/ruleset-review-package/v0.1"
 APPLY_SCHEMA = "change-harness/ruleset-apply-result/v0.1"
 VERDICT_CHECK = "change-harness/verdict"
 ROOT_APPROVAL_CHECK = "change-harness/root-approval"
-MINIMAL_PROFILE = "minimal"
-THRESHOLD_PROFILE = "threshold"
+SINGLE_OWNER_PROFILE = "single-owner"
+MULTI_CUSTODIAN_PROFILE = "multi-custodian"
+# Internal legacy names remain aliases of the canonical profile values.
+MINIMAL_PROFILE = SINGLE_OWNER_PROFILE
+THRESHOLD_PROFILE = MULTI_CUSTODIAN_PROFILE
 ROOT_APPROVAL_CHECKS = (ROOT_APPROVAL_CHECK, "root-approval")
 PLAN_SPEC_KEYS = frozenset(
     {
