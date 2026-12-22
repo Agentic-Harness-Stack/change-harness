@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qsl, urlsplit
 
+from ..custody import root_approval_flow as root_flow
 from ..hosts.environment_sync import EnvironmentSyncError
 from .repo_source import RepoSourceError, materialize_repo_source, parse_repo_source
 from .detection import build_detection
@@ -177,6 +178,9 @@ IDENTITY_CALLBACK_PATH = "/identity/callback"
 ADMISSION_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/admissions/([A-Za-z0-9_.-]+)$"
 )
+ROOT_APPROVALS_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/root-approvals$"
+)
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -189,6 +193,123 @@ SECURITY_HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
     "Cache-Control": "no-store",
 }
+
+ROOT_APPROVALS_SCHEMA = "change-harness/root-approvals/v0.1"
+ROOT_APPROVAL_SIGNING_NOTE = (
+    "UI 只读列出待 root 审批的 C0 PR，不接收 root 密钥或口令，也不在页面内签名或上传。"
+    "请在终端使用 ch root approve <PR> 完成交互式确认、签名、上传和重跑 verdict。"
+)
+
+
+def _safe_root_approval_error(exc: Exception) -> str:
+    text = str(exc).strip()
+    first = text.splitlines()[0] if text else exc.__class__.__name__
+    return first[:240]
+
+
+def _empty_root_approvals_document(repo_id: str, full_name: str) -> dict[str, Any]:
+    return {
+        "schema": ROOT_APPROVALS_SCHEMA,
+        "repo": {"repo_id": repo_id, "full_name": full_name},
+        "state": "unavailable",
+        "available": False,
+        "pending": [],
+        "layout": None,
+        "next_action": None,
+        "note": ROOT_APPROVAL_SIGNING_NOTE,
+        "errors": [],
+        "api": (
+            f"/api/v1/repos/{repo_id}/root-approvals" if repo_id else None
+        ),
+    }
+
+
+def build_root_approvals(
+    entry: Any,
+    *,
+    forge: Any = None,
+) -> dict[str, Any]:
+    """Return the local C0 pending-approval inbox without performing writes."""
+
+    repo_id = str(getattr(entry, "repo_id", "") or "")
+    full_name = str(getattr(entry, "full_name", "") or "")
+    raw_path = str(getattr(entry, "path", "") or "").strip()
+    document = _empty_root_approvals_document(repo_id, full_name)
+    if not raw_path:
+        document["state"] = "blocked"
+        document["errors"] = ["仓库检出路径不可用"]
+        return document
+    root = Path(raw_path).expanduser()
+    if not root.is_dir():
+        document["state"] = "blocked"
+        document["errors"] = ["仓库检出目录不存在"]
+        return document
+
+    try:
+        layout = root_flow.detect_layout(root)
+        active_forge = forge if forge is not None else root_flow.GhForge()
+        repo = full_name or root_flow.infer_repo(root)
+        rows = root_flow.pending_approvals(root, repo=repo, forge=active_forge)
+    except root_flow.FlowError as exc:
+        message = _safe_root_approval_error(exc)
+        if "gh is not on PATH" in message:
+            document["errors"] = [
+                "未找到本机 gh；待 root 审批列表需要已登录的 gh CLI。"
+            ]
+        else:
+            document["state"] = "blocked"
+            document["errors"] = [message]
+        return document
+    except Exception as exc:  # noqa: BLE001 - safe browser-facing boundary
+        document["state"] = "blocked"
+        document["errors"] = [_safe_root_approval_error(exc)]
+        return document
+
+    pending: list[dict[str, Any]] = []
+    for row in rows:
+        pr = row.get("pr")
+        if isinstance(pr, bool) or not isinstance(pr, int):
+            continue
+        command = f"ch root approve {pr}"
+        pending.append(
+            {
+                "pr": pr,
+                "title": str(row.get("title") or ""),
+                "state": str(row.get("state") or "awaiting-root-approval"),
+                "base_sha": str(row.get("base_sha") or ""),
+                "head_sha": str(row.get("head_sha") or ""),
+                "c0_paths": [str(path) for path in row.get("c0_paths") or []],
+                "approve_command": command,
+                "preview_command": f"{command} --dry-run",
+                "pr_url": f"https://github.com/{repo}/pull/{pr}",
+            }
+        )
+    pending.sort(key=lambda item: item["pr"])
+    document.update(
+        {
+            "state": "pending" if pending else "empty",
+            "available": True,
+            "pending": pending,
+            "layout": {
+                "kind": layout.kind,
+                "key_id": layout.key_id,
+                "epoch": layout.epoch,
+                "ttl_seconds": layout.ttl,
+            },
+        }
+    )
+    if pending:
+        first = pending[0]
+        document["next_action"] = {
+            "kind": "terminal",
+            "label": "在终端确认并签名",
+            "command": first["approve_command"],
+            "note": (
+                "需要本机离线 root 私钥、cosign、gh 登录和交互式终端确认；"
+                "页面不会执行签名或上传。"
+            ),
+        }
+    return document
 
 
 class UiServer(ThreadingHTTPServer):
@@ -220,6 +341,7 @@ class UiServer(ThreadingHTTPServer):
         environment_admin_transport: Any = None,
         environment_signing_secret_references: Any = None,
         environment_provider_secret_references: Any = None,
+        root_forge: Any = None,
     ) -> None:
         super().__init__(address, UiHandler)
         self.root = root
@@ -281,6 +403,7 @@ class UiServer(ThreadingHTTPServer):
         self.ci_transport = ci_transport
         self.ci_token_provider = ci_token_provider
         self.ci_observer = ci_observer
+        self.root_forge = root_forge
         self.ci_pending_bindings: dict[str, dict[str, Any]] = {}
         self.ci_pending_lock = threading.Lock()
         self._context_lock = threading.Lock()
@@ -291,6 +414,9 @@ class UiServer(ThreadingHTTPServer):
 
     def environment_sync_status(self, entry: RepoEntry) -> dict[str, Any]:
         return self.identity.environment_sync_status(entry)
+
+    def root_approvals(self, entry: RepoEntry) -> dict[str, Any]:
+        return build_root_approvals(entry, forge=self.root_forge)
 
     def _legacy_context(self) -> UiContext:
         entry = self.workspace.active()
@@ -429,6 +555,16 @@ class UiHandler(BaseHTTPRequestHandler):
             if entry is None:
                 return self._error("ui.repo.not_found", "no such repo in the workspace"), HTTPStatus.NOT_FOUND
             return self.ui_server.environment_sync_status(entry), HTTPStatus.OK
+        root_approvals = ROOT_APPROVALS_ROUTE.fullmatch(path)
+        if root_approvals is not None:
+            repo_id = root_approvals.group(1)
+            try:
+                entry = self.ui_server.workspace.get(repo_id)
+            except WorkspaceError:
+                entry = None
+            if entry is None:
+                return self._error("ui.repo.not_found", "no such repo in the workspace"), HTTPStatus.NOT_FOUND
+            return self.ui_server.root_approvals(entry), HTTPStatus.OK
         match = REPO_ROUTE.fullmatch(path)
         if match is None:
             return self._error("ui.route.not_found", path), HTTPStatus.NOT_FOUND
@@ -2455,6 +2591,7 @@ def create_server(
     environment_admin_transport: Any = None,
     environment_signing_secret_references: Any = None,
     environment_provider_secret_references: Any = None,
+    root_forge: Any = None,
 ) -> UiServer:
     """Create (but do not start) a loopback-only console server."""
 
@@ -2483,6 +2620,7 @@ def create_server(
         environment_admin_transport=environment_admin_transport,
         environment_signing_secret_references=environment_signing_secret_references,
         environment_provider_secret_references=environment_provider_secret_references,
+        root_forge=root_forge,
     )
 
 

@@ -445,9 +445,12 @@ lightweight/full root layout and the consumer verdict workflow, prints the C0
 paths/policy digest/epoch/key/expiry summary, and requires an interactive TTY
 confirmation before signing. `--dry-run` prepares the summary without signing;
 `--json` is available for automation and tests. The command uses the canonical
-sidecar name `root-approval.json.bundle`. For a dashboard/inbox and native
-GitHub pending notice, use the same flow contract; a UI never signs in the
-browser and never receives the root key.
+sidecar name `root-approval.json.bundle`. The local console (`ch ui`) reads the
+same pending flow through `GET /api/v1/repos/{id}/root-approvals` and shows the
+pending C0 inbox in the Root step and repository overview; each row hands off
+the copyable `ch root approve <PR>` command. The UI never signs in the browser
+and never receives the root key. A GitHub-native pending notice remains a
+separate workflow signal.
 
 ## Single-owner and multi-custodian profiles
 
