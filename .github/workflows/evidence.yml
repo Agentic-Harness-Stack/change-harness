@@ -122,12 +122,21 @@ jobs:
           PIP="$RUNNER_TEMP/pip-venv/bin/python -m pip"
           $PIP install --quiet --upgrade pip
           $PIP install --quiet --target "$DEPS_DIR" -e "$RUNNER_TEMP/base-tests"
-          # The base may predate the extra this change needs; that bootstrap is
-          # the only thing the head declaration is allowed to contribute.
-          $PIP install --quiet --target "$DEPS_DIR" -e ".[test]"
-          # Fail loudly here, not as `skipped: 27` in an artifact nobody reads.
-          PYTHONPATH="$DEPS_DIR" python3 -c "import nacl" \
-            || { echo "PyNaCl is not importable from $DEPS_DIR" >&2; exit 1; }
+          # `-e` takes a path, not `path[extra]`: pip parses `-e ".[test]"` as
+          # a file name and silently installs without the extra. A non-editable
+          # `".[test]"` would also copy the package into DEPS_DIR and shadow the
+          # base-tests source tree. Install only the head-declared test-extra
+          # third-party requirements into DEPS_DIR.
+          python3 - <<'PYREQ' > "$RUNNER_TEMP/test-requirements.txt"
+          import tomllib
+          with open("pyproject.toml", "rb") as handle:
+              data = tomllib.load(handle)
+          print("\n".join(data["project"].get("optional-dependencies", {}).get("test", [])))
+          PYREQ
+          $PIP install --quiet --target "$DEPS_DIR" -r "$RUNNER_TEMP/test-requirements.txt"
+          # Fail loudly here, not as `skipped: 3` in an artifact nobody reads.
+          PYTHONPATH="$DEPS_DIR" python3 -c "import nacl, yaml" \
+            || { echo "PyNaCl/PyYAML is not importable from $DEPS_DIR" >&2; exit 1; }
 
       - name: Install pinned cosign for reviewer helper tests
         run: |
