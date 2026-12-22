@@ -32,5 +32,10 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
+<<<<<<< HEAD
   gate_scripts_digest: sha256:cb4971b35622aef78951dd104f210c09c3dac64a618a1ffc7179c0b25160dc66
-  gate_workflows_digest: sha256:3435edb39f422aca6b2c3b4a1ab13eaa3f4b13fb4c31e6cb44aa94625349af95
+  gate_workflows_digest: sha256:174173a502da29209d4c17d24b567d45717a8af711b58505fd3e7a83efb53693
+=======
+  gate_scripts_digest: sha256:cb4971b35622aef78951dd104f210c09c3dac64a618a1ffc7179c0b25160dc66
+  gate_workflows_digest: sha256:174173a502da29209d4c17d24b567d45717a8af711b58505fd3e7a83efb53693
+>>>>>>> d7ac93d7... fix(ci): refresh gates.lock on current main scripts digest
