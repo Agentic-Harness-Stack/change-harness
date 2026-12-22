@@ -66,6 +66,7 @@
     "src/change_harness/custody/__init__.py",
     "src/change_harness/custody/registry.py",
     "src/change_harness/custody/root_approval_upload.py",
+    "src/change_harness/custody/root_approval_flow.py",
     "src/change_harness/custody/root_policy.py",
     "src/change_harness/demo.py",
     "src/change_harness/dsse.py",
