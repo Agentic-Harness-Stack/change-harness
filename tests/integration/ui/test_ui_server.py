@@ -581,6 +581,8 @@ class UiServerTests(unittest.TestCase):
         self.assertEqual(document["reviewers"]["schema"], "change-harness/ui-reviewers/v0.1")
         self.assertEqual(len(document["reviewers"]["seats"]), 3)
         self.assertEqual(document["reviewers"]["overall_state"], "identity_pending")
+        self.assertEqual(document["c0_approval"]["schema"], "change-harness/ui-c0-approval/v0.1")
+        self.assertIn(document["c0_approval"]["mode"], {"single-owner", "multi-custodian"})
         reviewer_tasks = [
             task
             for task in document["phases"][1]["tasks"]

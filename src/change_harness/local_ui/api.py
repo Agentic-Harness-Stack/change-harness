@@ -4027,6 +4027,78 @@ def write_reviewer_action(
     return document
 
 
+def _c0_approval_summary(
+    context: UiContext, reviewers: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Describe the detected C0 approval mode without asking the user to pick it."""
+
+    schema = "change-harness/ui-c0-approval/v0.1"
+    path = context.root / "root" / "trustees.yaml"
+    trustees: list[Mapping[str, Any]] = []
+    threshold: int | None = None
+    parse_error: str | None = None
+    if path.is_file() and not path.is_symlink():
+        try:
+            raw = consumer_config.parse_yaml(path.read_text(encoding="utf-8-sig"))
+            if isinstance(raw, Mapping):
+                items = raw.get("trustees")
+                if isinstance(items, list):
+                    trustees = [item for item in items if isinstance(item, Mapping)]
+                for key in ("threshold", "root_threshold"):
+                    value = raw.get(key)
+                    if isinstance(value, int) and not isinstance(value, bool):
+                        threshold = value
+                        break
+        except (OSError, ValueError, consumer_config.ConsumerConfigError) as exc:
+            parse_error = f"root/trustees.yaml could not be read: {exc}"
+    multi = len(trustees) >= 3 and (threshold or 0) >= 2
+    mode = "multi-custodian" if multi else "single-owner"
+    label = "多托管人阈值审批" if multi else "单所有者审批"
+    if parse_error is not None:
+        state = "blocked"
+        summary = "无法读取 root/trustees.yaml，无法判断 C0 审批方式。"
+        requirements = ["修复 root/trustees.yaml 后重新检查"]
+        blockers = [parse_error]
+    elif multi:
+        state = "needs_verification"
+        summary = (
+            f"检测到 {len(trustees)} 位 root trustee，阈值为 {threshold}；"
+            "C0 需要达到阈值的 root 签名与独立 security seat。"
+        )
+        requirements = [
+            "完成 root ceremony 与独立 custodian/security seat 校验",
+            "在独立性与指纹验证完成前保持 non-live",
+        ]
+        blockers = ["root ceremony / 独立性验证尚未通过"]
+    else:
+        state = "needs_operator"
+        summary = (
+            "检测到单 owner/单 root 配置；C0 需要 owner 本人在 agent 凭据之外确认，"
+            "agent 必须使用独立 GitHub 身份，不能与 owner 共用审批凭据。"
+        )
+        requirements = [
+            "agent 使用独立 GitHub App/账号创建 PR",
+            "owner 在 agent 凭据之外完成 C0 人工确认",
+        ]
+        blockers = ["尚未验证 agent 与 owner 的身份隔离"]
+    if reviewers.get("c0_blocked"):
+        state = "blocked"
+        blockers.insert(0, "reviewer assurance dual 会阻止 C0")
+    return {
+        "schema": schema,
+        "mode": mode,
+        "label": label,
+        "state": state,
+        "live": False,
+        "source": "root/trustees.yaml" if path.is_file() else None,
+        "trustees": len(trustees),
+        "threshold": threshold,
+        "summary": summary,
+        "requirements": requirements,
+        "blockers": blockers,
+    }
+
+
 def build_setup(
     entry: workspace_module.RepoEntry,
     *,
@@ -4282,6 +4354,7 @@ def build_setup(
         },
         "would_write": would_write,
         "reviewers": reviewers,
+        "c0_approval": _c0_approval_summary(context, reviewers),
         "identity": identity,
         "protection": protection,
         "refresh_command": "ch protection refresh",
