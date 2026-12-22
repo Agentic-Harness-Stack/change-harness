@@ -25,11 +25,11 @@ Native tokens are active in the `light` theme / `core` set:
 - 3 border-radius tokens (`card`, `control`, `pill`).
 - 3 spacing tokens (`page`, `section`, `gap`).
 
-The file contains 8 native components with variants and 33 individual
+The file contains 8 native components with variants and 34 individual
 1440×1024 page frames, in addition to the page-level reference boards. The
 frames cover the Local and Remote shells, Overview (configured, protected,
 unconfigured), Setup progress, setup form/preview/written states, identity
-wizard and reviewer onboarding, Repositories, Detection, Evidence drawer,
+wizard, reviewer onboarding, detected C0 approval mode, Repositories, Detection, Evidence drawer,
 Local Help, config repair, CI binding, dual-seat deployment, environment sync,
 Remote Setup/Trust/Audit/Publication, collapsed shell, and Remote auth/error
 states (401/403/503). Three review comments record the multi-role signoff on
@@ -37,8 +37,9 @@ states (401/403/503). Three review comments record the multi-role signoff on
 are retained as visual references; they are not a substitute for the native
 components and frames.
 
-Prototype connectors on the flow boards remain the only open Penpot item.
-The native component library, 33 primary frames, and owner signoff are complete.
+Prototype connectors on the flow boards and a root-approval-inbox frame (after its
+UX is settled) remain the open Penpot items. The native component library, 34
+primary frames, and owner signoff are complete.
 
 The clickable HTML prototype remains the higher-fidelity interaction reference.
 
@@ -59,7 +60,7 @@ Pages:
 
 ## Frames
 
-The 33 individual 1440×1024 page frames include the original nine base frames:
+The 34 individual 1440×1024 page frames include the original nine base frames:
 
 | Frame | Size | Fidelity |
 |---|---|---|
