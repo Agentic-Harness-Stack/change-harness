@@ -109,6 +109,48 @@ class SetupTests(unittest.TestCase):
             with self.assertRaises(SetupError):
                 build_setup(plan(harness_sha="short"), root=tmp)
 
+    def test_single_owner_profile_generates_review_and_no_root_approval(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_setup(
+                plan(c0_profile="single-owner"), root=tmp, write=True
+            )
+            self.assertEqual(result["c0_profile"], "single-owner")
+            ruleset = json.loads((Path(tmp) / "ruleset.candidate.json").read_text())
+            contexts = [
+                item["context"]
+                for item in ruleset["rules"][0]["parameters"]["required_status_checks"]
+            ]
+            self.assertIn("change-harness/verdict", contexts)
+            self.assertNotIn("change-harness/root-approval", contexts)
+            pull = next(rule for rule in ruleset["rules"] if rule["type"] == "pull_request")
+            self.assertGreaterEqual(
+                pull["parameters"]["required_approving_review_count"], 1
+            )
+            overlay = json.loads(
+                (Path(tmp) / "policies" / "consumer.policy.json").read_text()
+            )
+            self.assertEqual(overlay["c0_profile"], "single-owner")
+
+    def test_multi_custodian_profile_keeps_root_approval_and_zero_reviews(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_setup(
+                plan(c0_profile="multi-custodian"), root=tmp, write=True
+            )
+            self.assertEqual(result["c0_profile"], "multi-custodian")
+            ruleset = json.loads((Path(tmp) / "ruleset.candidate.json").read_text())
+            contexts = [
+                item["context"]
+                for item in ruleset["rules"][0]["parameters"]["required_status_checks"]
+            ]
+            self.assertIn("change-harness/root-approval", contexts)
+            pull = next(rule for rule in ruleset["rules"] if rule["type"] == "pull_request")
+            self.assertEqual(pull["parameters"]["required_approving_review_count"], 0)
+
+    def test_legacy_c0_profile_alias_is_accepted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_setup(plan(c0_profile="minimal"), root=tmp)
+            self.assertEqual(result["c0_profile"], "single-owner")
+
     def test_required_checks_are_preserved_in_config_and_ruleset(self) -> None:
         checks = ["quality (3.11)", "base-ref", "change-harness/verdict", "change-harness/root-approval"]
         with tempfile.TemporaryDirectory() as tmp:
