@@ -52,6 +52,48 @@ class C0ApprovalSummaryTests(unittest.TestCase):
         self.assertIsNone(summary["source"])
         self.assertIn("身份隔离", " ".join(summary["blockers"]))
 
+    def test_policy_profile_overrides_trustee_count_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "root").mkdir()
+            (root / "root" / "trustees.yaml").write_text(
+                "schema: change-harness/root-trustees/v0.1\nthreshold: 2\ntrustees:\n"
+                "  - key_id: a\n  - key_id: b\n  - key_id: c\n",
+                encoding="utf-8",
+            )
+            (root / "policies").mkdir()
+            (root / "policies" / "consumer.policy.json").write_text(
+                '{"schema":"change-harness/policy/v0.1","profile":"x","c0":[],"r3":[],'
+                '"r2":[],"r1":[],"r0":[],"default_risk":"C0","c0_profile":"single-owner"}\n',
+                encoding="utf-8",
+            )
+            context = UiContext(root=root, repo="local/test", config=None)
+            summary = _c0_approval_summary(context, {"c0_blocked": False})
+        self.assertEqual(summary["mode"], "single-owner")
+        self.assertEqual(summary["policy_source"], "policies/consumer.policy.json")
+        self.assertTrue(summary["detected_multi"])
+        self.assertIn("多 custodian", " ".join(summary["blockers"]))
+
+    def test_multi_custodian_policy_with_non_independent_root_blocks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "root").mkdir()
+            (root / "root" / "trustees.yaml").write_text(
+                "schema: change-harness/root-trustees/v0.1\nthreshold: 1\ntrustees:\n  - key_id: a\n",
+                encoding="utf-8",
+            )
+            (root / "policies").mkdir()
+            (root / "policies" / "consumer.policy.json").write_text(
+                '{"schema":"change-harness/policy/v0.1","profile":"x","c0":[],"r3":[],'
+                '"r2":[],"r1":[],"r0":[],"default_risk":"C0","c0_profile":"multi-custodian"}\n',
+                encoding="utf-8",
+            )
+            context = UiContext(root=root, repo="local/test", config=None)
+            summary = _c0_approval_summary(context, {"c0_blocked": False})
+        self.assertEqual(summary["mode"], "multi-custodian")
+        self.assertEqual(summary["state"], "blocked")
+        self.assertIn("不满足", " ".join(summary["blockers"]))
+
     def test_dual_assurance_marks_c0_blocked(self) -> None:
         summary = self._summary(None, c0_blocked=True)
         self.assertEqual(summary["state"], "blocked")
