@@ -1909,11 +1909,11 @@ def _workflow_drift(root: Path) -> dict[str, Any]:
     )
     inline_detected = False
     for filename, expected in callers:
-        text = contents.get(filename)
-        if text is None:
+        caller_text = contents.get(filename)
+        if caller_text is None:
             finding("missing_caller", "high", f"missing thin caller .github/workflows/{filename}")
             continue
-        pins = [m for m in _WORKFLOW_USES_RE.findall(text)]
+        pins = [m for m in _WORKFLOW_USES_RE.findall(caller_text)]
         doc["pins"].extend(
             {"file": filename, "workflow": workflow, "ref": ref}
             for _owner, workflow, ref in pins
@@ -1934,14 +1934,14 @@ def _workflow_drift(root: Path) -> dict[str, Any]:
                     "high",
                     f"{filename} pins {expected}.yml to non-40-hex ref {ref!r}",
                 )
-        if re.search(r"^\s*(runs-on|steps):\s*$", text, re.M) and "uses:" not in text:
+        if re.search(r"^\s*(runs-on|steps):\s*$", caller_text, re.M) and "uses:" not in caller_text:
             inline_detected = True
             finding("legacy_inline_steps", "high", f"{filename} contains inline gate steps")
     for filename in ("change-harness-pr.yml", "change-harness-verdict.yml"):
-        text = contents.get(filename)
-        if text is None:
+        marker_text = contents.get(filename)
+        if marker_text is None:
             continue
-        if not _WORKFLOW_MARKER_RE.search(text):
+        if not _WORKFLOW_MARKER_RE.search(marker_text):
             finding("missing_template_marker", "medium", f"{filename} has no change-harness-template version marker")
     if versions and versions != {CURRENT_WORKFLOW_TEMPLATE_VERSION}:
         finding(
