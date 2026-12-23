@@ -56,6 +56,8 @@ class PullSnapshot:
     head_sha: str
     state: str
     head_repo: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
 
 
 class Forge(Protocol):
@@ -374,6 +376,8 @@ def pending_approvals(root: Path, *, repo: str, forge: Forge) -> list[dict[str, 
                 "base_sha": pull.base_sha,
                 "head_sha": pull.head_sha,
                 "c0_paths": c0,
+                "created_at": pull.created_at,
+                "updated_at": pull.updated_at,
                 "next_action": f"ch root approve {pull.number}",
             }
         )
@@ -433,14 +437,16 @@ class GhForge:
             "--paginate",
             f"repos/{repo}/pulls?state=open&per_page=100",
             "--jq",
-            '.[] | [.number, .title, .base.sha, .head.sha, .state, (.head.repo.full_name // "")] | @tsv',
+            '.[] | [.number, .title, .base.sha, .head.sha, .state, (.head.repo.full_name // ""), (.created_at // ""), (.updated_at // "")] | @tsv',
         )
         pulls: list[PullSnapshot] = []
         for line in raw.splitlines():
             parts = line.split("	")
-            if len(parts) != 6:
+            if len(parts) == 6:
+                parts = parts + ["", ""]
+            if len(parts) != 8:
                 continue
-            number, title, base_sha, head_sha, state, head_repo = parts
+            number, title, base_sha, head_sha, state, head_repo, created_at, updated_at = parts
             pulls.append(
                 PullSnapshot(
                     repo=repo,
@@ -450,6 +456,8 @@ class GhForge:
                     head_sha=head_sha,
                     state=state,
                     head_repo=head_repo or None,
+                    created_at=created_at or None,
+                    updated_at=updated_at or None,
                 )
             )
         return pulls

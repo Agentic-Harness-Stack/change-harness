@@ -34,6 +34,7 @@ import json
 import re
 import secrets
 import shutil
+from datetime import UTC, datetime
 import sys
 import threading
 import webbrowser
@@ -276,6 +277,17 @@ def build_root_approvals(
         if isinstance(pr, bool) or not isinstance(pr, int):
             continue
         command = f"ch root approve {pr}"
+        created_at = str(row.get("created_at") or "")
+        updated_at = str(row.get("updated_at") or "")
+        age_seconds = None
+        if created_at:
+            try:
+                created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=UTC)
+                age_seconds = max(0, int((datetime.now(UTC) - created).total_seconds()))
+            except ValueError:
+                age_seconds = None
         pending.append(
             {
                 "pr": pr,
@@ -284,6 +296,9 @@ def build_root_approvals(
                 "base_sha": str(row.get("base_sha") or ""),
                 "head_sha": str(row.get("head_sha") or ""),
                 "c0_paths": [str(path) for path in row.get("c0_paths") or []],
+                "created_at": created_at or None,
+                "updated_at": updated_at or None,
+                "age_seconds": age_seconds,
                 "approve_command": command,
                 "preview_command": f"{command} --dry-run",
                 "pr_url": f"https://github.com/{repo}/pull/{pr}",

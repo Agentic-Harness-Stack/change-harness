@@ -4937,6 +4937,10 @@
         { class: "muted small" },
         `base ${String(row.base_sha || "").slice(0, 12) || "未知"} · head ${
           String(row.head_sha || "").slice(0, 12) || "未知"
+        }${
+          Number.isFinite(Number(row.age_seconds))
+            ? ` · 已等待 ${Math.max(0, Math.floor(Number(row.age_seconds) / 3600))} 小时`
+            : ""
         }`
       ),
       el("div", { class: "task-actions" }, commandBlock(row.approve_command || `ch root approve ${row.pr}`)),
