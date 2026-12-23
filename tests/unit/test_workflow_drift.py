@@ -89,6 +89,20 @@ class WorkflowDriftTests(unittest.TestCase):
         ):
             self.assertIn(f"# change-harness-template: {module.WORKFLOW_TEMPLATE_VERSION}", text)
 
+    def test_doctor_wrapper_adds_warning_for_stale_or_legacy_workflows(self):
+        import importlib
+        cli_entry = importlib.import_module("change_harness.cli.main")
+        _write(self.root, ".github/workflows/change-harness-pr.yml", "# change-harness-template: old\njobs:\n  pr:\n    uses: Agentic-Harness-Stack/change-harness/.github/workflows/change-harness-pr.yml@main\n")
+        _write(self.root, ".github/workflows/change-harness-verdict.yml", "# change-harness-template: old\njobs:\n  enforce:\n    uses: Agentic-Harness-Stack/change-harness/.github/workflows/change-harness-enforce.yml@main\n")
+        result = {"status": "PASS", "ok": True, "local_status": "PASS", "remote_status": "SKIP", "counts": {"pass": 1, "warn": 0, "fail": 0}, "checks": []}
+        cli_entry._add_workflow_drift_check(result, self.root)
+        self.assertEqual(result["status"], "WARN")
+        self.assertEqual(result["local_status"], "WARN")
+        self.assertEqual(result["counts"]["warn"], 1)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["checks"][0]["name"], "workflow-template")
+        self.assertIn("consumer_init --check-upgrade", result["checks"][0]["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()
