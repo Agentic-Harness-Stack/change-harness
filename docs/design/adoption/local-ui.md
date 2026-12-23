@@ -40,6 +40,8 @@ URL 不做浏览器端 GitHub token 处理；私有仓库使用本机 git creden
 字段，不修改 root/、App 或密钥；成功后刷新检测/接入，剩余阻塞项与 CI 绑定完成前仍
 不进入 R2/真实保护；没有已验证建议时禁用按钮并说明原因，不编造命令。
 
+检测页的“Workflow 模板”状态来自只读 drift 检查：识别宿主仓库、尚未生成、当前模板、过旧模板和旧 inline layout，并检查模板版本标记、40 位 commit pin、旧 `*-reusable.yml` 文件及可变 GHCR tag。旧模板可点击“升级 Workflow 模板”进入预览/确认抽屉：预览列出精确 add/replace/delete 与前后 digest，确认令牌只允许新增/更新生成的 thin-caller workflow、删除已废弃 workflow，不修改 profile/config/root/App/secrets/ruleset；本地写入后仍需通过正常 PR 流程提交（受保护仓库/C0 改动需相应审批）。CLI 等价入口：`consumer_init --check-upgrade`（只读预览）与 `--apply-upgrade`（幂等应用）。
+
 本地代码如果检测到 `origin`，提示可绑定托管平台；没有 remote 时显示“本地未托管”，不能据此声称已有远程保护。
 
 保护分支在“接入 → 准备”页显示为唯一的“保护分支（base branch）”输入，默认取
@@ -150,6 +152,8 @@ ch protection status [--json]
 | GET | `/api/v1/repos/{id}/admissions` | 裁决列表 |
 | GET | `/api/v1/repos/{id}/readiness` | 就绪检查 |
 | GET | `/api/v1/repos/{id}/trust` | 信任元数据 |
+| POST | `/api/v1/repos/{id}/actions/workflow-upgrade` | 预览/确认生成 workflow 模板升级：`preview:true` 返回变更/digest/一次性令牌；确认仅写白名单 workflow 文件并删除废弃 inline/reusable 文件；不改 profile/root/App/secrets/ruleset |
+| GET | `/api/v1/repos/{id}/root-approvals` | 只读等待 root 审批的 C0 PR inbox；仅返回命令交接，不接收 root 密钥 |
 | POST | `/api/v1/repos/{id}/actions/scaffold` | 预览/写入本地脚手架 |
 | POST | `/api/v1/repos/{id}/actions/ci-binding` | 预览/确认非 secret CI 绑定（仅本地状态，不改仓库/不启用保护） |
 | POST | `/api/v1/repos/{id}/actions/reviewer-keygen` | 为单个本地 reviewer 席位生成 ECDSA P-256 密钥：请求仅 `seat`/`replace`；私钥只写入本机 SecretStore（0600），响应仅 `public_key`/`key_id`/`status`；已有公钥/本机密钥须 `replace:true`；无 OpenSSL 等失败关闭返回中文错误；不写仓库 |
