@@ -4647,6 +4647,156 @@
     );
   }
 
+  async function previewWorkflowUpgrade(repoId, button) {
+    if (!repoId) {
+      toast("无法确定当前仓库；未预览 Workflow 模板升级。");
+      return;
+    }
+    const original = button ? button.textContent : "";
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "正在检查…";
+    }
+    try {
+      const document = await apiRequest(
+        `/api/v1/repos/${repoId}/actions/workflow-upgrade`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ preview: true }),
+        }
+      );
+      if (!document || !document.preview_token) {
+        toast("未取得升级预览令牌；未写入任何文件。");
+        return;
+      }
+      openWorkflowUpgradePreviewDrawer(repoId, document);
+    } catch (error) {
+      if (isAuthError(error)) {
+        setFatalFromError(error, "无法预览 Workflow 模板升级");
+        return;
+      }
+      toast(error instanceof Error ? error.message : "Workflow 模板升级预览失败。");
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.textContent = original;
+      }
+    }
+  }
+
+  async function confirmWorkflowUpgrade(repoId, token, button) {
+    if (typeof token !== "string" || !token) {
+      closeDrawer();
+      toast("需要先预览并取得确认令牌，再应用 Workflow 模板升级。");
+      return;
+    }
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "正在升级…";
+    }
+    try {
+      const document = await apiRequest(
+        `/api/v1/repos/${repoId}/actions/workflow-upgrade`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ preview: false, preview_token: token }),
+        }
+      );
+      const written = array(document?.written).filter((item) => typeof item === "string" && item);
+      const message = document?.applied
+        ? `Workflow 模板已升级${written.length ? `：${written.join("、")}` : ""}；请通过正常 PR 流程提交（受保护/C0 仓库需相应审批）。`
+        : "Workflow 模板已是最新，没有需要写入的更改。";
+      closeDrawer();
+      toast(message);
+      await refreshCurrent();
+    } catch (error) {
+      if (isAuthError(error)) {
+        closeDrawer();
+        setFatalFromError(error, "无法应用 Workflow 模板升级");
+        return;
+      }
+      toast(error instanceof Error ? error.message : "Workflow 模板升级失败。");
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.textContent = "确认升级 Workflow 模板";
+      }
+    }
+  }
+
+  function workflowUpgradeActionLabel(action) {
+    const labels = {
+      create: "新增",
+      update: "更新",
+      delete: "删除",
+      unchanged: "不变",
+    };
+    return labels[action] || action || "变更";
+  }
+
+  function openWorkflowUpgradePreviewDrawer(repoId, rawDocument) {
+    const document = rawDocument || {};
+    const changes = array(document.changes);
+    const token = typeof document.preview_token === "string" ? document.preview_token : "";
+    const canConfirm = Boolean(token) && document.state === "upgrade_available" && changes.some((item) => item?.action !== "unchanged");
+    const confirm = el("button", {
+      id: "workflow-upgrade-confirm",
+      class: "btn btn-primary",
+      type: "button",
+      text: "确认升级 Workflow 模板",
+      disabled: canConfirm ? null : "disabled",
+      attrs: { "aria-disabled": canConfirm ? "false" : "true" },
+      onclick: canConfirm ? () => confirmWorkflowUpgrade(repoId, token, confirm) : null,
+    });
+    const changeNodes = changes.length
+      ? changes.map((item) =>
+          el(
+            "article",
+            { class: "repair-change", dataset: { workflowUpgradePath: item?.path || "" } },
+            el(
+              "div",
+              { class: "repair-change-head" },
+              el("strong", { text: item?.path || "workflow" }),
+              el("span", { class: "muted small", text: ` · ${workflowUpgradeActionLabel(item?.action)}` })
+            ),
+            el("p", { class: "small", text: `before ${item?.before_digest || "—"}` }),
+            el("p", { class: "small", text: `after ${item?.after_digest || "—"}` })
+          )
+        )
+      : [el("p", { class: "muted small", text: "没有需要变更的 workflow 文件。" })];
+    openDrawer("预览 Workflow 模板升级", [
+      notice(
+        "预览不会写入任何文件",
+        "确认只会新增/更新生成的 thin-caller workflow，并删除已废弃的 inline/reusable workflow 文件；不会修改 profile、change-harness.yaml、root/、App、secrets 或 ruleset。",
+        "warn"
+      ),
+      drawerSection(
+        "升级范围",
+        kv([
+          ["模板版本", el("code", { text: document.current_template_version || "未知" })],
+          ["当前状态", document.state || "unknown"],
+          ["ref", el("code", { text: document.ref || "未知" })],
+          ["变更数", String(document.change_count ?? changes.length)],
+        ])
+      ),
+      drawerSection("精确变更", ...changeNodes),
+      drawerSection(
+        "确认升级",
+        el("p", {
+          class: "small",
+          text: `确认令牌只对本次预览的计划有效，截止 ${formatTime(document.preview_expires_at)}。本地写入后仍需通过正常 PR 流程提交；受保护仓库或 C0 改动需相应审批。`,
+        }),
+        confirm
+      ),
+    ]);
+  }
+
   function detectionCard(document, fallbackRepo, ciGuidance = null) {
     const repo = document?.repo || {};
     const changeHarness = document?.change_harness || {};
@@ -4723,6 +4873,15 @@
       el(
         "div",
         { class: "actions" },
+        array(changeHarness.workflow_drift?.findings).length || ["stale", "legacy_inline"].includes(changeHarness.workflow_drift?.state)
+          ? el("button", {
+              id: "workflow-upgrade-preview",
+              class: "btn",
+              type: "button",
+              text: "升级 Workflow 模板",
+              onclick: (event) => previewWorkflowUpgrade(head.repo_id, event?.currentTarget),
+            })
+          : null,
         el("button", {
           class: "btn btn-primary",
           type: "button",

@@ -114,6 +114,11 @@ class UiWorkflowUpgradeTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(again["error"]["code"], "ui.action.preview_invalid")
 
+    def test_frontend_wires_workflow_upgrade_preview_action(self):
+        script = (Path(__file__).resolve().parents[3] / "src/change_harness/local_ui/assets/app.js").read_text()
+        for needle in ("previewWorkflowUpgrade", "openWorkflowUpgradePreviewDrawer", "confirmWorkflowUpgrade", "/actions/workflow-upgrade", "workflow-upgrade-preview", "workflow-upgrade-confirm"):
+            self.assertIn(needle, script)
+
     def test_rejects_secret_fields_and_non_sha_ref(self):
         status, document = self._post({"preview": True, "private_key": "x"})
         self.assertEqual(status, 400)
