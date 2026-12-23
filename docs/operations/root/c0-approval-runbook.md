@@ -604,3 +604,27 @@ the self-hosted R2/R3 quorum variables were not yet configured:
   verdict artifact chain and quorum configuration diagnostics; verify R2/R3 PRs
   pass with the active ruleset before any further code release. Keep merged
   issues open until their post-merge/live verification is recorded.
+
+## Exception record: PR #1261 quorum-pipeline bootstrap merge (2026-12-22)
+
+The self-hosted quorum implementation itself was merged during the bootstrap
+window before its trust inputs could exist:
+
+- **PR/head:** #1261 (`feat/self-hosted-quorum-pipeline`), head `7f883565` on
+  `main`; merge commit for the PR was recorded at `2026-12-22T15:50:32Z`.
+- **Observed governance state:** merged by `ralf003`; PR rollup had no
+  `change-harness/verdict` check and no GitHub reviews at merge/audit time.
+  The PR changed C0 files (`.github/workflows/verdict.yml`,
+  `.github/workflows/reviewer-evidence.yml`,
+  `.github/workflows/change-harness-enforce.yml`, `scripts/check_trust_policy.py`,
+  `root/gates.lock`) and required a C0/root-approval path.
+- **Reason for one-time exception:** `verdict.yml` could not obtain R2/R3
+  quorum inputs until this pipeline and its bootstrap diagnostics existed;
+  merging it unblocked configuration tooling (`ch quorum check`, UI status)
+  and the shared reviewer-attestation collector.
+- **Follow-up requirement:** complete the root-signed seat registry, quorum
+  policy, per-seat public keys and GitHub variables, then verify the next R2
+  PR passes with the active ruleset and `bypass_actors=[]`. This is a
+  historical bootstrap exception, not precedent for routine admin merging;
+  future C0 changes require root approval or an explicit documented owner
+  exception.
