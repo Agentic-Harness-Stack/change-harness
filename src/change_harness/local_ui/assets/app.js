@@ -4620,6 +4620,33 @@
     );
   }
 
+  function workflowDriftNode(drift) {
+    if (!drift || typeof drift !== "object") {
+      return el("span", { class: "muted", text: "未检测到" });
+    }
+    const labels = {
+      current: ["当前模板", "ok"],
+      stale: ["需要升级", "warn"],
+      legacy_inline: ["旧 inline 布局", "warn"],
+      host: ["宿主仓库", "info"],
+      absent: ["尚未生成", "skip"],
+      unknown: ["未确认", "skip"],
+    };
+    const [label, tone] = labels[drift.state] || labels.unknown;
+    const findings = array(drift.findings);
+    const text = findings.length
+      ? ` ${findings.length} 项漂移：${findings[0].message || findings[0].code || ""}`
+      : drift.next_action && drift.next_action !== "none"
+        ? ` 下一步：${drift.next_action}`
+        : "";
+    return el(
+      "span",
+      {},
+      badge(label, tone),
+      el("span", { class: "muted small", text })
+    );
+  }
+
   function detectionCard(document, fallbackRepo, ciGuidance = null) {
     const repo = document?.repo || {};
     const changeHarness = document?.change_harness || {};
@@ -4674,6 +4701,7 @@
         ["CI 检查", checksNode],
         ["Change Harness", configuredNode],
         ["Root", detectionRootText(changeHarness, document)],
+        ["Workflow 模板", workflowDriftNode(changeHarness.workflow_drift)],
         ["评审席位", detectionReviewerText(changeHarness.reviewer_count, document)],
         ["App", detectionAppsText(changeHarness.apps, document)],
         [
