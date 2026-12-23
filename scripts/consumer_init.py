@@ -21,6 +21,7 @@ omitted it reuses ``change-harness.yaml``, then the source checkout HEAD, then
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -2566,6 +2567,211 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+WORKFLOW_UPGRADE_SCHEMA = "change-harness/workflow-upgrade/v0.1"
+OBSOLETE_WORKFLOW_FILES = (
+    "change-harness-pr-reusable.yml",
+    "change-harness-verify-reusable.yml",
+    "change-harness-verdict-reusable.yml",
+    "change-harness-enforce-reusable.yml",
+    "base-ref-reusable.yml",
+)
+
+
+def _upgrade_config(root: Path) -> dict[str, Any]:
+    path = root / CONFIG_FILE
+    if not path.is_file():
+        raise BootstrapError(f"missing {CONFIG_FILE}; run bootstrap before checking upgrades")
+    try:
+        from change_harness.consumer_config import load_document
+    except Exception:  # noqa: BLE001 - standalone checkout fallback
+        try:
+            sys.path.insert(0, str(HARNESS_REPO_ROOT / "src"))
+            from change_harness.consumer_config import load_document
+        except Exception as exc:  # noqa: BLE001
+            raise BootstrapError(f"cannot load consumer config parser: {exc}") from exc
+    try:
+        document = load_document(path)
+    except Exception as exc:  # noqa: BLE001
+        raise BootstrapError(f"cannot read {CONFIG_FILE}: {exc}") from exc
+    if not isinstance(document, dict):
+        raise BootstrapError(f"{CONFIG_FILE} must be a mapping")
+    return document
+
+
+def _upgrade_args(root: Path, config: dict[str, Any], *, ref_override: str | None = None):
+    reuse = config.get("reuse") if isinstance(config.get("reuse"), dict) else {}
+    ref = ref_override or reuse.get("ref") or DEFAULT_HARNESS_REF
+    existing_pr = root / PR_WORKFLOW
+    existing_text = _read_text(existing_pr) if existing_pr.is_file() else ""
+    reviewers = config.get("reviewers") or []
+    if isinstance(reviewers, list):
+        reviewers_value = [str(item) for item in reviewers if isinstance(item, str)]
+    else:
+        reviewers_value = []
+    return argparse.Namespace(
+        repo=str(config.get("repo") or ""),
+        mode=str(config.get("mode") or "shadow"),
+        autonomy=str(config.get("autonomy") or "R0"),
+        author=config.get("author") if isinstance(config.get("author"), str) else None,
+        reviewers=reviewers_value,
+        runner=str(config.get("runner") or "github-hosted"),
+        profile=str(config.get("profile") or "auto"),
+        external_tests="",
+        risk_policy=str(config.get("risk_policy") or ""),
+        public_action="MECHANISM_TOKEN" not in existing_text,
+        distribution_repo=str(reuse.get("repo") or "") or None,
+        distribution_ref=ref,
+        ref=ref,
+        trusted_runner="",
+        trusted_runner_labels=None,
+        upload_runner_labels=None,
+        upload_trusted_runner_labels=None,
+    )
+
+
+def _workflow_digest(payload: bytes) -> str:
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def plan_workflow_upgrade(root: Path, *, ref_override: str | None = None) -> dict[str, Any]:
+    """Build a preview-only workflow upgrade plan (no writes)."""
+
+    root = root.resolve()
+    config = _upgrade_config(root)
+    args = _upgrade_args(root, config, ref_override=ref_override)
+    profile_rel = args.profile if args.profile not in ("", "auto") else "profiles/change-harness.json"
+    profile_path = root / profile_rel
+    profile_external_tests = _profile_external_tests(profile_path) if profile_path.is_file() else []
+    detection = detect_repository(root)
+    detection.python_extras = _resolve_python_extras(
+        "auto", _optional_python_extras(root)
+    )
+    contents = {
+        PR_WORKFLOW: render_pr_workflow(
+            args,
+            profile_rel,
+            detection,
+            render_verify_setup(detection),
+            profile_external_tests,
+        ),
+        VERDICT_WORKFLOW: render_verdict_workflow(
+            args, profile_rel, detection, profile_external_tests
+        ),
+    }
+    changes: list[dict[str, Any]] = []
+    for relative, content in contents.items():
+        target = root / relative
+        payload = content.encode("utf-8")
+        after = _workflow_digest(payload)
+        if not target.is_file():
+            changes.append({"path": relative, "action": "create", "before_digest": None, "after_digest": after})
+            continue
+        before_bytes = target.read_bytes()
+        before = _workflow_digest(before_bytes)
+        if before == after and target.read_bytes() == payload:
+            changes.append({"path": relative, "action": "unchanged", "before_digest": before, "after_digest": after})
+        else:
+            changes.append({"path": relative, "action": "update", "before_digest": before, "after_digest": after})
+    obsolete = [
+        name
+        for name in OBSOLETE_WORKFLOW_FILES
+        if (root / ".github" / "workflows" / name).is_file()
+    ]
+    for name in obsolete:
+        relative = f".github/workflows/{name}"
+        target = root / relative
+        changes.append(
+            {
+                "path": relative,
+                "action": "delete",
+                "before_digest": _workflow_digest(target.read_bytes()),
+                "after_digest": None,
+            }
+        )
+    change_count = sum(1 for item in changes if item["action"] != "unchanged")
+    return {
+        "schema": WORKFLOW_UPGRADE_SCHEMA,
+        "state": "up_to_date" if change_count == 0 else "upgrade_available",
+        "current_template_version": WORKFLOW_TEMPLATE_VERSION,
+        "ref": args.ref,
+        "changes": changes,
+        "change_count": change_count,
+        "notes": [
+            "Only generated thin-caller workflow files are created/replaced; obsolete inline/reusable workflow files are removed.",
+            "consumer-owned profile, config, root, App IDs, secrets, and ruleset settings are not modified.",
+            "Apply writes locally only; protected repositories must commit through a normal PR (C0 root approval if workflow policy requires it).",
+        ],
+        "next_action": "none" if change_count == 0 else "apply_upgrade",
+    }
+
+
+def apply_workflow_upgrade(root: Path, *, ref_override: str | None = None) -> dict[str, Any]:
+    """Apply a workflow upgrade plan to workflow files only; idempotent."""
+
+    root = root.resolve()
+    plan = plan_workflow_upgrade(root, ref_override=ref_override)
+    if plan["state"] == "up_to_date":
+        result = dict(plan)
+        result["applied"] = False
+        result["written"] = []
+        return result
+    config = _upgrade_config(root)
+    args = _upgrade_args(root, config, ref_override=ref_override)
+    profile_rel = args.profile if args.profile not in ("", "auto") else "profiles/change-harness.json"
+    profile_path = root / profile_rel
+    profile_external_tests = _profile_external_tests(profile_path) if profile_path.is_file() else []
+    detection = detect_repository(root)
+    detection.python_extras = _resolve_python_extras(
+        "auto", _optional_python_extras(root)
+    )
+    contents = {
+        PR_WORKFLOW: render_pr_workflow(
+            args,
+            profile_rel,
+            detection,
+            render_verify_setup(detection),
+            profile_external_tests,
+        ),
+        VERDICT_WORKFLOW: render_verdict_workflow(
+            args, profile_rel, detection, profile_external_tests
+        ),
+    }
+    written: list[str] = []
+    all_allowed = set(contents) | {
+        f".github/workflows/{name}" for name in OBSOLETE_WORKFLOW_FILES
+    }
+    for change in plan["changes"]:
+        relative = change["path"]
+        if relative not in all_allowed:
+            raise BootstrapError(f"refusing workflow upgrade path outside allowlist: {relative}")
+        target = (root / relative).resolve()
+        if root not in target.parents and target != root:
+            raise BootstrapError(f"refusing workflow path outside repository: {relative}")
+        if change["action"] == "delete":
+            if target.is_file():
+                target.unlink()
+                written.append(relative)
+        elif change["action"] in ("create", "update"):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(contents[relative], encoding="utf-8", newline="\n")
+            written.append(relative)
+    result = dict(plan)
+    result["state"] = "up_to_date"
+    result["applied"] = True
+    result["written"] = written
+    result["next_action"] = "none"
+    return result
+
+
+def _workflow_upgrade_cli(args: argparse.Namespace) -> dict[str, Any]:
+    root = Path.cwd().resolve()
+    if args.apply_upgrade and args.check_upgrade:
+        raise BootstrapError("--check-upgrade and --apply-upgrade are mutually exclusive")
+    if args.apply_upgrade:
+        return apply_workflow_upgrade(root, ref_override=getattr(args, "ref", None))
+    return plan_workflow_upgrade(root, ref_override=getattr(args, "ref", None))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="consumer-init", description=__doc__)
     parser.add_argument(
@@ -2695,6 +2901,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
     parser.add_argument("--force", action="store_true", help="overwrite existing generated files")
+    parser.add_argument(
+        "--check-upgrade",
+        action="store_true",
+        help="preview generated workflow template upgrade without writing",
+    )
+    parser.add_argument(
+        "--apply-upgrade",
+        action="store_true",
+        help="apply generated workflow-only upgrade (old inline/reusable files removed)",
+    )
     return parser
 
 
@@ -2702,7 +2918,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        result = bootstrap(args)
+        if args.check_upgrade or args.apply_upgrade:
+            result = _workflow_upgrade_cli(args)
+        else:
+            result = bootstrap(args)
     except BootstrapError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
         return 1
