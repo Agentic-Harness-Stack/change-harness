@@ -172,3 +172,7 @@ Until all of those steps happen, the PPTForge caller remains a template and no
 protection, check run, or merge behavior changes. The harness active copy
 exists, but it is not usable by a consumer until a merged commit is audited and
 pinned.
+
+## Optional project CI starter
+
+`templates/hosts/github/project-ci.yml` is an optional, project-owned starter for quality matrices, private-asset leak scanning, advisory render previews, and branch/SHA-scoped `ci-failure` issue automation. It is not generated or applied automatically by `consumer_init` and must never overwrite an existing consumer `ci.yml`. Copy it only when the project wants the starter, replace the placeholder commands, keep every action SHA pinned, and explicitly register any check names you require in the ruleset plan. Failure tickets are scoped by branch and SHA so a green run on one branch cannot close tickets for another branch or unrelated PR.

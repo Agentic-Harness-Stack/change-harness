@@ -1,0 +1,111 @@
+# Optional project-owned GitHub CI starter for a change-harness consumer.
+# Copy into .github/workflows/ci.yml and replace project-specific commands.
+# This file owns language/toolchain quality gates only; change-harness reusable
+# workflows own profile verification, base-ref tests, reviewers, verdict and merge.
+# Register any check names you want required in the ruleset plan explicitly;
+# do not auto-derive required checks from this starter.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install project dependencies
+        run: |
+          set -euo pipefail
+          # Replace with the project's dependency install command.
+          python -m pip install --upgrade pip
+          if [ -f requirements-dev.txt ]; then python -m pip install -r requirements-dev.txt; fi
+      - name: Quality checks
+        run: |
+          set -euo pipefail
+          # Replace with the project's static/format/build/test commands.
+          if [ -f Makefile ]; then make check; else python -m compileall -q .; fi
+      - name: Private-asset leak scan
+        run: |
+          set -euo pipefail
+          # Replace with the project's asset/secret leak scanner.
+          echo "configure project leak scan here"
+
+  render-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Render preview (advisory)
+        run: |
+          set -euo pipefail
+          # Replace with the project's render/visual preview command.
+          echo "render preview not configured for this project" > render-preview.txt
+      - name: Upload render preview
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: render-preview
+          path: render-preview.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  failure-ticket:
+    needs: [quality]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TICKET_BRANCH: ${{ github.head_ref }}
+      TICKET_SHA: ${{ github.sha }}
+      TICKET_OUTCOME: ${{ needs.quality.result }}
+    steps:
+      - name: Open or close branch-scoped CI tickets
+        run: |
+          set -euo pipefail
+          set -f
+          title_prefix="ci-failure:${TICKET_BRANCH}:"
+          mapfile -t open_tickets < <(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label ci-failure --limit 100 --json number,title --jq ".[] | select(.title | startswith(\"$title_prefix\")) | .number")
+          if [ "$TICKET_OUTCOME" = "success" ]; then
+            for issue in "${open_tickets[@]}"; do
+              gh issue close --repo "$GITHUB_REPOSITORY" "$issue" --comment "CI passed for ${TICKET_BRANCH}@${TICKET_SHA}"
+            done
+            exit 0
+          fi
+          ticket_title="${title_prefix}${TICKET_SHA}"
+          if [ "${#open_tickets[@]}" -eq 0 ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --label ci-failure --title "$ticket_title" --body "CI failed for ${TICKET_BRANCH}@${TICKET_SHA} in run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."
+          else
+            gh issue comment --repo "$GITHUB_REPOSITORY" "${open_tickets[0]}" --body "Still failing for ${TICKET_BRANCH}@${TICKET_SHA}: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."
+          fi
