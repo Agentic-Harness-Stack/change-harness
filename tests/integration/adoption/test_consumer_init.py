@@ -1312,7 +1312,13 @@ class BootstrapWithoutDocsChainTests(unittest.TestCase):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 code = cli.main(
-                    ["bootstrap", "--repo", "acme/doc-harness", "--ref", "main"]
+                    [
+                        "bootstrap",
+                        "--repo",
+                        "acme/doc-harness",
+                        "--ref",
+                        "a" * 40,
+                    ]
                 )
         self.assertEqual(code, 0, out.getvalue())
         self.assertTrue(self.profile.is_file())
