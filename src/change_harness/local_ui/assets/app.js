@@ -10419,11 +10419,14 @@
       return;
     }
     const progress = document.progress || setupProgressFallback(document);
+    const isSelfHostedDocument = String(document.classification || "") === "self-hosted";
     const currentPhase =
-      document.current_phase ||
-      phases.find((phase) => phase.status !== "done")?.id ||
-      phases[0]?.id ||
-      null;
+      isSelfHostedDocument && phases.some((phase) => phase.id === "identity")
+        ? "identity"
+        : document.current_phase ||
+          phases.find((phase) => phase.status !== "done")?.id ||
+          phases[0]?.id ||
+          null;
     if (!state.setupStep || !phases.some((phase) => phase.id === state.setupStep)) {
       state.setupStep = currentPhase;
     }
