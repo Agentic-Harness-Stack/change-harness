@@ -183,7 +183,7 @@ The gate must not execute from the PR head.
 
 - `root/**`: required code-owner review, no force-push, no deletion.
 - `.github/workflows/**`: no agent write; root approval.
-- ledger branch/ref: no force-push, no deletion, no App bypass.
+- ledger branch/ref: no force-push, no deletion; exactly one Integration bypass actor for the merger App (required for ledger writes); no human/admin/team/DeployKey bypass. The "no App bypass" rule applies to main/root; the ledger merger exception is explicit and audited.
 - one human break-glass identity; no App bypass actor.
 - linear history; signed commits where supported.
 

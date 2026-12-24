@@ -197,6 +197,32 @@ class SetupTests(unittest.TestCase):
             self.assertIn("integration_id: 101", manifest)
             self.assertNotIn("REPLACE_WITH", manifest)
 
+    def test_ledger_ruleset_candidate_generated_when_merger_app_present(self) -> None:
+        apps = {
+            "adjudicator": {"app_id": 101, "installation_id": 201},
+            "merger": {"app_id": 102, "installation_id": 202},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_setup(plan(apps=apps), root=tmp, write=True)
+            self.assertIn("ledger-ruleset.candidate.json", result["files"])
+            ledger = json.loads(
+                (Path(tmp) / "ledger-ruleset.candidate.json").read_text()
+            )
+            self.assertEqual(
+                ledger["conditions"]["ref_name"],
+                {"include": ["refs/heads/ledger"], "exclude": []},
+            )
+            self.assertEqual(
+                ledger["bypass_actors"],
+                [{"actor_id": 102, "actor_type": "Integration", "bypass_mode": "always"}],
+            )
+            self.assertEqual(
+                {rule["type"] for rule in ledger["rules"]},
+                {"update", "deletion", "non_fast_forward"},
+            )
+            manifest = (Path(tmp) / "SETUP.md").read_text()
+            self.assertIn("ledger-ruleset.candidate.json", manifest)
+
     def test_setup_warns_when_app_id_is_not_supplied(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             build_setup(plan(), root=tmp, write=True)

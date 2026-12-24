@@ -59,6 +59,8 @@ MINIMAL_MANDATORY_CHECKS = (VERDICT_CHECK,)
 MINIMAL_REVIEW_COUNT = 0
 DEFAULT_RULESET_NAME = "main protection"
 DEFAULT_BRANCH = "~DEFAULT_BRANCH"
+LEDGER_BRANCH = "ledger"
+LEDGER_RULESET_NAME = "ledger protection"
 
 MERGE_QUEUE_PARAMETERS: dict[str, Any] = {
     "check_response_timeout_minutes": 60,
@@ -578,6 +580,74 @@ def _plan_payload(
     return plan, checks, bindings
 
 
+def validate_ledger_ruleset_plan(
+    plan: Mapping[str, Any],
+    *,
+    expected_merger_app_id: int | None = None,
+    branch: str = LEDGER_BRANCH,
+) -> None:
+    """Fail closed unless ``plan`` is a minimal-by-construction ledger ruleset."""
+
+    if not isinstance(plan, Mapping):
+        raise PlanError("ledger plan must be a JSON object", "MALFORMED_PLAN")
+    audit = _audit_module()
+    report = audit.audit_ledger_document(
+        plan,
+        expected_merger_app_id=expected_merger_app_id,
+        branch=branch,
+    )
+    if report.errors:
+        first = report.errors[0]
+        detail = "; ".join(f"{finding.code}: {finding.message}" for finding in report.errors)
+        raise PlanError(detail, first.code)
+
+
+def build_ledger_ruleset_plan(
+    merger_app_id: Any,
+    *,
+    branch: str = LEDGER_BRANCH,
+    name: str = LEDGER_RULESET_NAME,
+) -> dict[str, Any]:
+    """Build the dedicated ledger protection ruleset.
+
+    Only the configured merger App Integration may bypass ``update`` while it
+    appends ledger events; no users, admins, teams, or deploy keys bypass.
+    """
+
+    app_id = _app_id(merger_app_id, "merger_app_id")
+    branch_value = _text(branch, "branch")
+    if "/" in branch_value or branch_value.startswith("~"):
+        raise PlanError("ledger branch must be a plain branch name", "INVALID_BRANCH")
+    plan = {
+        "name": _text(name, "name"),
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+            "ref_name": {
+                "include": [f"refs/heads/{branch_value}"],
+                "exclude": [],
+            }
+        },
+        "bypass_actors": [
+            {
+                "actor_id": app_id,
+                "actor_type": "Integration",
+                "bypass_mode": "always",
+            }
+        ],
+        "rules": [
+            {
+                "type": "update",
+                "parameters": {"update_allows_fetch_and_merge": False},
+            },
+            {"type": "deletion"},
+            {"type": "non_fast_forward"},
+        ],
+    }
+    validate_ledger_ruleset_plan(plan, expected_merger_app_id=app_id, branch=branch_value)
+    return plan
+
+
 def build_ruleset_plan(
     *,
     required_checks: Sequence[str],
@@ -830,7 +900,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=int,
         help="required human approvals; single-owner defaults to 0 because the trusted verdict enforces human trustee approval",
     )
+    parser.add_argument(
+        "--ledger-merger-app",
+        type=int,
+        help="build the dedicated ledger ruleset for this merger App integration id",
+    )
+    parser.add_argument("--ledger-branch", default=LEDGER_BRANCH)
     args = parser.parse_args(argv)
+    if args.ledger_merger_app is not None:
+        try:
+            ledger_plan = build_ledger_ruleset_plan(
+                args.ledger_merger_app, branch=args.ledger_branch
+            )
+        except PlanError as exc:
+            sys.stderr.write(f"ruleset plan: FAIL ({exc.code}): {exc}\n")
+            return 1
+        sys.stdout.write(json.dumps(ledger_plan, indent=2, sort_keys=True) + "\n")
+        return 0
 
     try:
         values: dict[str, Any] = {}

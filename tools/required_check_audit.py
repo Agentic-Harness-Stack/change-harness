@@ -28,6 +28,9 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 REPORT_SCHEMA = "change-harness/required-check-audit/v0.1"
+LEDGER_REPORT_SCHEMA = "change-harness/ledger-protection-audit/v0.1"
+LEDGER_BRANCH = "ledger"
+LEDGER_REQUIRED_RULES = ("update", "deletion", "non_fast_forward")
 VERDICT_CHECK = "change-harness/verdict"
 ROOT_APPROVAL_CHECKS = ("change-harness/root-approval", "root-approval")
 APP_BOUND_CHECKS = frozenset((VERDICT_CHECK, *ROOT_APPROVAL_CHECKS))
@@ -670,6 +673,142 @@ def run_audit(
     return audit_document(document, required, expected_app)
 
 
+def audit_ledger_document(
+    document: Any,
+    *,
+    expected_merger_app_id: int | None = None,
+    branch: str = LEDGER_BRANCH,
+) -> Report:
+    """Audit the dedicated ledger ruleset without weakening the main ruleset."""
+
+    findings: list[Finding] = []
+    try:
+        snapshot = parse_snapshot(document)
+    except AuditError as exc:
+        return Report(
+            source="ruleset",
+            enforcement=None,
+            required=(),
+            checks=(),
+            duplicate_names=(),
+            bypass_actors=(),
+            root_expected=(),
+            root_observed=(),
+            errors=(Finding(exc.code, str(exc)),),
+        )
+    if snapshot.source != "ruleset":
+        findings.append(
+            Finding(
+                "LEDGER_RULESET_REQUIRED",
+                "ledger protection must be a repository ruleset, not classic branch protection",
+            )
+        )
+        raw: Mapping[str, Any] = document if isinstance(document, Mapping) else {}
+    else:
+        raw = document if isinstance(document, Mapping) else {}
+
+    if snapshot.enforcement != "active":
+        findings.append(
+            Finding(
+                "ENFORCEMENT_INACTIVE",
+                f"ledger ruleset enforcement is {snapshot.enforcement!r}, expected 'active'",
+            )
+        )
+    if raw.get("target") != "branch":
+        findings.append(
+            Finding("INVALID_TARGET", "ledger ruleset target must be 'branch'")
+        )
+    conditions = raw.get("conditions")
+    ref_name = conditions.get("ref_name") if isinstance(conditions, Mapping) else None
+    include = ref_name.get("include") if isinstance(ref_name, Mapping) else None
+    exclude = ref_name.get("exclude") if isinstance(ref_name, Mapping) else None
+    expected_ref = f"refs/heads/{branch}"
+    if include != [expected_ref] or exclude not in (None, []):
+        findings.append(
+            Finding(
+                "LEDGER_REF_INVALID",
+                f"ledger ruleset must target only {expected_ref} with no exclusions",
+            )
+        )
+
+    rules = raw.get("rules")
+    rules_list = rules if isinstance(rules, list) else []
+    rule_types: list[str] = []
+    for rule in rules_list:
+        if isinstance(rule, Mapping) and isinstance(rule.get("type"), str):
+            rule_types.append(rule["type"])
+            if rule.get("type") == "update":
+                params = rule.get("parameters")
+                if not isinstance(params, Mapping) or params.get("update_allows_fetch_and_merge") is not False:
+                    findings.append(
+                        Finding(
+                            "LEDGER_UPDATE_RULE_INVALID",
+                            "update rule must set update_allows_fetch_and_merge=false",
+                        )
+                    )
+    for required in LEDGER_REQUIRED_RULES:
+        if rule_types.count(required) != 1:
+            findings.append(
+                Finding(
+                    "LEDGER_RULE_MISSING",
+                    f"ledger ruleset must contain exactly one '{required}' rule",
+                )
+            )
+    extra_rules = sorted(set(rule_types) - set(LEDGER_REQUIRED_RULES))
+    if extra_rules:
+        findings.append(
+            Finding(
+                "LEDGER_RULE_UNEXPECTED",
+                "ledger ruleset has unexpected rules: " + ", ".join(extra_rules),
+            )
+        )
+
+    actors = list(snapshot.bypass_actors)
+    if len(actors) != 1:
+        findings.append(
+            Finding(
+                "LEDGER_BYPASS_ACTORS",
+                "ledger ruleset must have exactly one bypass actor: the merger App Integration",
+            )
+        )
+    elif (
+        actors[0].get("actor_type") != "Integration"
+        or not isinstance(actors[0].get("actor_id"), int)
+        or isinstance(actors[0].get("actor_id"), bool)
+        or actors[0].get("actor_id", 0) <= 0
+        or actors[0].get("bypass_mode") != "always"
+    ):
+        findings.append(
+            Finding(
+                "LEDGER_BYPASS_NOT_MERGER",
+                "ledger bypass actor must be one Integration App with bypass_mode='always'",
+            )
+        )
+    elif (
+        expected_merger_app_id is not None
+        and actors[0].get("actor_id") != expected_merger_app_id
+    ):
+        findings.append(
+            Finding(
+                "LEDGER_MERGER_APP_MISMATCH",
+                f"ledger bypass actor id {actors[0].get('actor_id')} != expected merger App {expected_merger_app_id}",
+            )
+        )
+
+    findings.sort(key=lambda finding: (finding.code, finding.message))
+    return Report(
+        source="ruleset",
+        enforcement=snapshot.enforcement,
+        required=(),
+        checks=(),
+        duplicate_names=(),
+        bypass_actors=snapshot.bypass_actors,
+        root_expected=(),
+        root_observed=(),
+        errors=tuple(findings),
+    )
+
+
 def render_text(report: Report) -> str:
     lines = [
         f"required-check audit: {'PASS' if report.ok else 'FAIL'}",
@@ -700,6 +839,9 @@ def render_text(report: Report) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ruleset", type=Path, required=True)
+    parser.add_argument("--ledger", action="store_true", help="audit a ledger protection ruleset")
+    parser.add_argument("--ledger-merger-app", type=int, help="expected merger App integration id")
+    parser.add_argument("--ledger-branch", default=LEDGER_BRANCH)
     parser.add_argument("--required", action="append", default=[])
     parser.add_argument("--expected-app")
     parser.add_argument("--json", action="store_true")
@@ -710,7 +852,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
 
-    report = run_audit(args.ruleset, args.required, expected_app)
+    if args.ledger:
+        try:
+            document = _load_json(args.ruleset)
+        except AuditError as exc:
+            report = Report(
+                source="ruleset",
+                enforcement=None,
+                required=(),
+                checks=(),
+                duplicate_names=(),
+                bypass_actors=(),
+                root_expected=(),
+                root_observed=(),
+                errors=(Finding(exc.code, str(exc)),),
+            )
+        else:
+            report = audit_ledger_document(
+                document,
+                expected_merger_app_id=args.ledger_merger_app,
+                branch=args.ledger_branch,
+            )
+    else:
+        report = run_audit(args.ruleset, args.required, expected_app)
     output = (
         json.dumps(report.as_dict(), indent=2, sort_keys=True) + "\n"
         if args.json
