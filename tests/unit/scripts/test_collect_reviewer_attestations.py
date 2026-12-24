@@ -240,3 +240,40 @@ class CollectorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArtifactAcceptHeaderTests(unittest.TestCase):
+    def test_artifact_download_uses_api_json_accept(self) -> None:
+        import io
+        import unittest.mock as mock
+        from scripts.ops import collect_reviewer_attestations as mod
+
+        client = mod.GitHubActionsClient(repo="owner/repo", token="token")
+        captured = {}
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        zip_bytes = None
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            archive.writestr("attestation.json", "{}")
+        zip_bytes = buf.getvalue()
+
+        def fake_urlopen(request, timeout=60):
+            captured["accept"] = request.get_header("Accept")
+            return Response(zip_bytes)
+
+        with mock.patch.object(mod.urllib.request, "urlopen", side_effect=fake_urlopen):
+            import tempfile
+            with tempfile.TemporaryDirectory() as tmp:
+                client.download_artifact_zip(123, Path(tmp))
+        self.assertEqual(captured["accept"], "application/vnd.github+json")
+
+
+if __name__ == "__main__":
+    unittest.main()

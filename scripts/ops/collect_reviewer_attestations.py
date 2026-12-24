@@ -95,9 +95,11 @@ class GitHubActionsClient:
         return [item for item in artifacts if isinstance(item, dict)]
 
     def download_artifact_zip(self, artifact_id: int, dest_dir: Path) -> None:
+        # GitHub Actions artifact download redirects to a signed URL only for
+        # the API JSON media type; application/zip now returns HTTP 415.
         with self._request(
             f"/repos/{self.repo}/actions/artifacts/{artifact_id}/zip",
-            accept="application/zip",
+            accept="application/vnd.github+json",
         ) as response:
             payload = response.read(MAX_ARTIFACT_BYTES + 1)
         if len(payload) > MAX_ARTIFACT_BYTES:

@@ -118,6 +118,8 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
         self.assertIn('--diff "$RUNNER_TEMP/review-request/change.diff"', self.text)
         self.assertIn('--output-dir "$RUNNER_TEMP/reviewer-output"', self.text)
         self.assertIn("--provider \"$REVIEWER_PROVIDER\"", self.text)
+        self.assertEqual(self.text.count("--signing-backend node"), len(SEATS))
+        self.assertNotIn("path: ${{ runner.temp }}/change-harness-tools", self.text)
         self.assertIn("name: reviewer-request", self.text)
         self.assertIn("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", self.text)
         self.assertIn("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", self.text)
@@ -131,6 +133,11 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
         self.assertEqual(self.text.count("::warning title=Reviewer"), len(SEATS) * 2)
         self.assertIn("::warning title=Reviewer produced no findings", self.text)
         self.assertIn("Signed reviewer verdict is REJECT", self.text)
+
+    def test_prepare_uses_canonical_policy_digest(self) -> None:
+        self.assertIn("from change_harness.policy import load_policy", self.text)
+        self.assertIn("from change_harness.verification.verify import digest", self.text)
+        self.assertNotIn('sha256:$(sha256sum "$CONSUMER/$POLICY_PATH"', self.text)
 
     def test_runner_uses_bounded_retries_and_per_attempt_timeout(self) -> None:
         self.assertEqual(self.text.count("--timeout 540"), len(SEATS))
