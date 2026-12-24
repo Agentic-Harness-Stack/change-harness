@@ -486,7 +486,11 @@ class ConfigRepairTests(unittest.TestCase):
         self.assertEqual(error["error"]["code"], "ui.action.preview_invalid")
         self.assertEqual(self.snapshot(other_root), other_before)
 
-        status, error = self.confirm(token[:-1] + ("x" if token[-1] != "x" else "y"))
+        # Flip a character in the middle: changing the final base64 character
+        # can leave the decoded bytes unchanged because of padding bits.
+        middle = len(token) // 2
+        mutated = token[:middle] + ("x" if token[middle] != "x" else "y") + token[middle + 1 :]
+        status, error = self.confirm(mutated)
         self.assertEqual(status, 400)
         self.assertEqual(error["error"]["code"], "ui.action.preview_invalid")
 
