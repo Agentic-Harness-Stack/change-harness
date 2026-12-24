@@ -97,6 +97,14 @@ class LedgerRulesetPlanTests(unittest.TestCase):
                 self.assertFalse(report.ok)
                 self.assertIn(code, {finding.code for finding in report.errors})
 
+    def test_api_export_may_omit_default_update_parameters(self) -> None:
+        document = self.plan.build_ledger_ruleset_plan(MERGER_APP)
+        document["rules"][0] = {"type": "update"}
+        report = self.audit.audit_ledger_document(
+            document, expected_merger_app_id=MERGER_APP
+        )
+        self.assertTrue(report.ok, report.errors)
+
     def test_plan_and_audit_cli(self) -> None:
         proc = subprocess.run(
             [
