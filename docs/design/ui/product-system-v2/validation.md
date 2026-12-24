@@ -28,6 +28,10 @@ followed by implementation verification:
   leakage, mapped `needs_operator` to a warning “待操作” state, localized
   approval/requirement copy, and added 1280/1440 light/dark browser + axe
   coverage.
+- 2026-12-24 self-hosted reviewer audit: localized the maintainer reviewer
+  setup callout and API error, removed `root registry`/`owner root key`/
+  `secrets/variables` jargon, and verified the self-hosted Identity step in
+  production Chromium.
 - 2026-12-22 PR browser gate: `ui_scope` marks UI-touching pull requests
   (Local UI, Remote UI, UI tests/contracts, or `ci.yml`) and runs the Chromium
   production suite on them; main pushes retain Chromium and cross-browser

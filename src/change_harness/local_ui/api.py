@@ -3409,7 +3409,7 @@ def _require_reviewer_setup(context: UiContext) -> None:
         return
     raise SetupActionError(
         "ui.setup.unavailable",
-        "reviewer setup is available only for consumer or self-hosted repositories",
+        "评审配置仅适用于消费者仓库或维护者实例仓库。",
     )
 
 
