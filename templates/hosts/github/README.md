@@ -86,6 +86,30 @@ commit and re-audit on every bump.
 - The head checkout is input data under test, not a source of workflow, tests,
   or configuration.
 
+### Migrating from pull_request to pull_request_target (bootstrap)
+
+When an existing consumer replaces a `pull_request` base-ref caller with the
+`pull_request_target` template above, GitHub evaluates `pull_request_target`
+from the base branch and `pull_request` from the PR merge ref. The migration PR
+itself therefore has the new trigger only in the head and the old trigger only
+in the base, so neither one may produce the required `base-ref` check.
+
+Supported bootstrap procedure:
+
+1. In the migration PR, temporarily declare **both** triggers in the same
+   caller (`on: [pull_request, pull_request_target]`), while calling the pinned
+   external reusable workflow. This lets the required check exist for that
+   bootstrap PR. Keep the reusable call pinned to the audited harness SHA.
+2. Merge that PR after all required checks pass.
+3. Open a follow-up PR that removes the temporary `pull_request` trigger,
+   leaving only `pull_request_target`. That follow-up PR is evaluated from the
+   now-merged base-branch `pull_request_target` caller, so the required check
+   continues to report without a deadlock.
+
+Never remove the `pull_request` trigger in the same PR that first introduces
+`pull_request_target`; that is the deadlock this procedure avoids. Do not
+weaken or temporarily remove the required check from the ruleset.
+
 ### No PR workflow trust
 
 Nothing here trusts a pull request workflow. A green result is advisory

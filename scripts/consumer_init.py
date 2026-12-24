@@ -61,6 +61,41 @@ def _mechanism_secret_lines(args: argparse.Namespace) -> list[str]:
         "    secrets:",
         "      mechanism_token: ${{ secrets.MECHANISM_TOKEN }}",
     ]
+_ENFORCE_SECRET_NAMES = (
+    "CHANGE_HARNESS_APP_ID",
+    "CHANGE_HARNESS_APP_PRIVATE_KEY",
+    "CHANGE_HARNESS_INSTALLATION_ID",
+    "CHANGE_HARNESS_MERGER_APP_ID",
+    "CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY",
+    "CHANGE_HARNESS_MERGER_INSTALLATION_ID",
+    "CHANGE_HARNESS_EVIDENCE_KEY",
+    "CHANGE_HARNESS_EVIDENCE_PASSWORD",
+    "CHANGE_HARNESS_PERMIT_KEY",
+    "CHANGE_HARNESS_PERMIT_PASSWORD",
+)
+
+
+def _enforce_secret_lines(args: argparse.Namespace) -> list[str]:
+    """Explicit secret contract for enforce calls; ``secrets: inherit`` is forbidden."""
+
+    lines = ["    secrets:"]
+    if not getattr(args, "public_action", False):
+        lines.append("      mechanism_token: ${{ secrets.MECHANISM_TOKEN }}")
+    for name in _ENFORCE_SECRET_NAMES:
+        lines.append(f"      {name}: ${{{{ secrets.{name} }}}}")
+    return lines
+
+
+def _workflow_input_value(text: str, name: str) -> str:
+    match = re.search(rf"^\s*{re.escape(name)}:\s*([^\s#]+)\s*$", text, re.MULTILINE)
+    if match is None:
+        return ""
+    value = match.group(1).strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1]
+    return value
+
+
 PIN_PLACEHOLDER = "REPLACE_WITH_PINNED_COMMIT_SHA"
 DEFAULT_HARNESS_REF = "main"
 REF_ENV = "CHANGE_HARNESS_REF"
@@ -1622,6 +1657,11 @@ def render_pr_workflow(
             else []
         ),
         f"      external_tests: {_yaml_scalar(external_tests)}",
+        *(
+            [f"      test_mode: {_yaml_scalar(args.test_mode)}"]
+            if getattr(args, "test_mode", "")
+            else []
+        ),
         *_mechanism_secret_lines(args),
         "  change-harness-verify:",
         "    if: github.event.pull_request.draft == false",
@@ -1774,14 +1814,13 @@ def render_verdict_workflow(
         f"      source_paths: {_yaml_scalar(source_paths)}",
         f"      python_extras: {_yaml_scalar(python_extras)}",
         f"      external_tests: {_yaml_scalar(external_tests)}",
-        "      test_mode: profile",
+        f"      test_mode: {_yaml_scalar(getattr(args, 'test_mode', '') or 'profile')}",
         *(
             [f"      risk_policy: {_yaml_scalar(args.risk_policy)}"]
             if args.risk_policy
             else []
         ),
-        *_mechanism_secret_lines(args),
-        "    secrets: inherit",
+        *_enforce_secret_lines(args),
         *_quorum_caller_comment(),
         "",
         "  root-approval-upload:",
@@ -1802,8 +1841,7 @@ def render_verdict_workflow(
         "      upload_pr: ${{ inputs.pr }}",
         "      root_approval_b64: ${{ inputs.root_approval_b64 }}",
         "      root_approval_bundle_b64: ${{ inputs.root_approval_bundle_b64 }}",
-        *_mechanism_secret_lines(args),
-        "    secrets: inherit",
+        *_enforce_secret_lines(args),
     ]
     return "\n".join(lines) + "\n"
 
@@ -2603,6 +2641,14 @@ def _upgrade_args(root: Path, config: dict[str, Any], *, ref_override: str | Non
     ref = ref_override or reuse.get("ref") or DEFAULT_HARNESS_REF
     existing_pr = root / PR_WORKFLOW
     existing_text = _read_text(existing_pr) if existing_pr.is_file() else ""
+    existing_verdict = root / VERDICT_WORKFLOW
+    existing_verdict_text = (
+        _read_text(existing_verdict) if existing_verdict.is_file() else ""
+    )
+    existing_risk_policy = _workflow_input_value(existing_text, "risk_policy") or _workflow_input_value(
+        existing_verdict_text, "risk_policy"
+    )
+    existing_test_mode = _workflow_input_value(existing_text, "test_mode")
     reviewers = config.get("reviewers") or []
     if isinstance(reviewers, list):
         reviewers_value = [str(item) for item in reviewers if isinstance(item, str)]
@@ -2617,7 +2663,8 @@ def _upgrade_args(root: Path, config: dict[str, Any], *, ref_override: str | Non
         runner=str(config.get("runner") or "github-hosted"),
         profile=str(config.get("profile") or "auto"),
         external_tests="",
-        risk_policy=str(config.get("risk_policy") or ""),
+        risk_policy=str(config.get("risk_policy") or existing_risk_policy or ""),
+        test_mode=str(config.get("test_mode") or existing_test_mode or ""),
         public_action="MECHANISM_TOKEN" not in existing_text,
         distribution_repo=str(reuse.get("repo") or "") or None,
         distribution_ref=ref,
