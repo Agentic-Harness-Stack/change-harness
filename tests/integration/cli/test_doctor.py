@@ -25,6 +25,9 @@ ENV_URL = f"https://api.github.com/repos/{REPO}/environments/{ENVIRONMENT}"
 BRANCH_URL = f"{ENV_URL}/deployment-branch-policies"
 ENV_SECRETS_URL = f"{ENV_URL}/secrets"
 REPO_SECRETS_URL = f"https://api.github.com/repos/{REPO}/actions/secrets"
+RULESETS_URL = f"https://api.github.com/repos/{REPO}/rulesets"
+LEDGER_RULESET_ID = 30411886
+LEDGER_RULESET_URL = f"{RULESETS_URL}/{LEDGER_RULESET_ID}"
 TOKEN = "test-token-value"
 
 
@@ -113,6 +116,30 @@ class DoctorTests(unittest.TestCase):
                 }
             ),
             REPO_SECRETS_URL: json_response({"total_count": 0, "secrets": []}),
+            RULESETS_URL: json_response([{"id": LEDGER_RULESET_ID, "name": "ledger protection"}]),
+            LEDGER_RULESET_URL: json_response(
+                {
+                    "id": LEDGER_RULESET_ID,
+                    "name": "ledger protection",
+                    "target": "branch",
+                    "enforcement": "active",
+                    "conditions": {
+                        "ref_name": {"include": ["refs/heads/ledger"], "exclude": []}
+                    },
+                    "bypass_actors": [
+                        {
+                            "actor_id": 6262140,
+                            "actor_type": "Integration",
+                            "bypass_mode": "always",
+                        }
+                    ],
+                    "rules": [
+                        {"type": "update", "parameters": {"update_allows_fetch_and_merge": False}},
+                        {"type": "deletion"},
+                        {"type": "non_fast_forward"},
+                    ],
+                }
+            ),
         }
 
     def run_doctor(
@@ -149,7 +176,7 @@ class DoctorTests(unittest.TestCase):
         self.assertTrue(result["local_ok"])
         self.assertTrue(result["remote_ok"])
         self.assertEqual(result["schema"], "change-harness/doctor/v0.1")
-        self.assertEqual(result["counts"], {"pass": 10, "warn": 0, "fail": 0})
+        self.assertEqual(result["counts"], {"pass": 11, "warn": 0, "fail": 0})
         self.assertEqual(
             [item["name"] for item in result["checks"]],
             [
@@ -163,12 +190,13 @@ class DoctorTests(unittest.TestCase):
                 "branch-policy",
                 "environment-secrets",
                 "repository-secrets",
+                "ledger-protection",
             ],
         )
         self.assertTrue(all(item["status"] == "PASS" for item in result["checks"]))
         self.assertEqual(
             [url for _, url, _ in transport.calls],
-            [ENV_URL, BRANCH_URL, ENV_SECRETS_URL, REPO_SECRETS_URL],
+            [ENV_URL, BRANCH_URL, ENV_SECRETS_URL, REPO_SECRETS_URL, RULESETS_URL, LEDGER_RULESET_URL],
         )
         self.assertTrue(all(method == "GET" for method, _, _ in transport.calls))
         self.assertTrue(all("Authorization" in headers for _, _, headers in transport.calls))
@@ -448,7 +476,7 @@ class DoctorTests(unittest.TestCase):
 
         self.assertFalse(result["ok"])
         self.assertEqual(result["status"], "FAIL")
-        self.assertEqual(result["counts"], {"pass": 9, "warn": 0, "fail": 1})
+        self.assertEqual(result["counts"], {"pass": 10, "warn": 0, "fail": 1})
         self.assertEqual(self.check(result, "repository-secrets")["status"], "FAIL")
         self.assertIn(name, self.check(result, "repository-secrets")["reason"])
 
@@ -517,6 +545,40 @@ class DoctorTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(self.check(result, "profile")["status"], "FAIL")
         self.assertIn("missing phase 'tests'", self.check(result, "profile")["reason"])
+
+    def test_unprotected_ledger_fails_readiness(self) -> None:
+        responses = self.base_responses()
+        responses[RULESETS_URL] = json_response([{"id": 30080805, "name": "change-harness-gate"}])
+        responses[f"{RULESETS_URL}/30080805"] = json_response(
+            {
+                "id": 30080805,
+                "name": "change-harness-gate",
+                "target": "branch",
+                "enforcement": "active",
+                "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
+                "bypass_actors": [],
+                "rules": [{"type": "deletion"}],
+            }
+        )
+        result, _ = self.run_doctor(responses=responses)
+        check = self.check(result, "ledger-protection")
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("unprotected", check["reason"])
+
+    def test_ledger_merger_app_mismatch_fails(self) -> None:
+        transport = FakeTransport(self.base_responses())
+        result = self.module.run_doctor(
+            REPO,
+            ENVIRONMENT,
+            self.profile,
+            token=TOKEN,
+            token_env="GITHUB_TOKEN",
+            transport=transport,
+            ledger_merger_app=999,
+        )
+        check = self.check(result, "ledger-protection")
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("LEDGER_MERGER_APP_MISMATCH", check["reason"])
 
     def test_missing_token_skips_remote_without_network(self) -> None:
         """No token: the remote layer is skipped, not failed, and not passed."""
@@ -688,7 +750,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(data["schema"], "change-harness/doctor/v0.1")
         self.assertEqual(data["status"], "PASS")
         self.assertTrue(data["ok"])
-        self.assertEqual(data["counts"], {"pass": 10, "warn": 0, "fail": 0})
+        self.assertEqual(data["counts"], {"pass": 11, "warn": 0, "fail": 0})
 
     def test_cli_returns_nonzero_on_fail(self) -> None:
         responses = self.base_responses()
