@@ -34,6 +34,7 @@ import json
 import re
 import secrets
 import shutil
+from datetime import UTC, datetime
 import sys
 import threading
 import webbrowser
@@ -278,16 +279,54 @@ def build_root_approvals(
         if isinstance(pr, bool) or not isinstance(pr, int):
             continue
         command = f"ch root approve {pr}"
+        approval = root_flow.approval_state(
+            repo,
+            pr,
+            head_sha=str(row.get("head_sha") or ""),
+        )
+        state_value = str(row.get("state") or "awaiting-root-approval")
+        state_detail = "等待 root 在终端确认并签名。"
+        row_next_action = command
+        if approval is not None:
+            state_value = str(approval.get("state") or state_value)
+            if state_value == "head-moved":
+                state_detail = "PR head 已变化；此前 approval 失效，需要重新批准。"
+                row_next_action = command
+            elif state_value == "expired":
+                state_detail = "此前 root approval 已过期，需要重新批准。"
+                row_next_action = command
+            elif state_value == "approved-awaiting-verdict":
+                state_detail = "已有有效 root approval，等待 verdict 重新运行。"
+                row_next_action = "wait for verdict rerun"
+        created_at = str(row.get("created_at") or "")
+        updated_at = str(row.get("updated_at") or "")
+        age_seconds = None
+        if created_at:
+            try:
+                created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=UTC)
+                age_seconds = max(0, int((datetime.now(UTC) - created).total_seconds()))
+            except ValueError:
+                age_seconds = None
         pending.append(
             {
                 "pr": pr,
                 "title": str(row.get("title") or ""),
-                "state": str(row.get("state") or "awaiting-root-approval"),
+                "state": state_value,
+                "state_detail": state_detail,
                 "base_sha": str(row.get("base_sha") or ""),
                 "head_sha": str(row.get("head_sha") or ""),
                 "c0_paths": [str(path) for path in row.get("c0_paths") or []],
+                "created_at": created_at or None,
+                "updated_at": updated_at or None,
+                "age_seconds": age_seconds,
                 "approve_command": command,
                 "preview_command": f"{command} --dry-run",
+                "next_action": row_next_action,
+                "approved_at": (approval or {}).get("approved_at"),
+                "expires_at": (approval or {}).get("expires_at"),
+                "approved_head_sha": (approval or {}).get("head_sha"),
                 "pr_url": f"https://github.com/{repo}/pull/{pr}",
             }
         )

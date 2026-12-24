@@ -5100,8 +5100,19 @@
     return !document || document.schema === "change-harness/ui-error/v0.1";
   }
 
+  function rootApprovalStateLabel(row) {
+    const labels = {
+      "awaiting-root-approval": "等待 root 审批",
+      "approved-awaiting-verdict": "已批准，等待 verdict",
+      "head-moved": "head 已变化",
+      expired: "审批已过期",
+    };
+    return labels[row?.state] || "等待 root 审批";
+  }
+
   function rootApprovalRow(row) {
     const c0Paths = array(row.c0_paths);
+    const canApprove = !["approved-awaiting-verdict"].includes(row?.state);
     return el(
       "div",
       { class: "task", dataset: { rootApprovalPr: String(row.pr || "") } },
@@ -5114,8 +5125,9 @@
           el("div", { class: "task-title", text: `#${row.pr} · ${row.title || "C0 变更"}` }),
           el("p", { class: "task-why", text: "该 PR 改动 C0 路径，缺少 root 审批前不会获得 verdict。" })
         ),
-        taskBadge("needs_operator")
+        el("span", { class: "badge", text: rootApprovalStateLabel(row) })
       ),
+      el("p", { class: "task-why", text: row.state_detail || rootApprovalStateLabel(row) }),
       c0Paths.length
         ? el("p", { class: "task-detail", text: `C0 路径：${c0Paths.join("、")}` })
         : null,
@@ -5124,9 +5136,15 @@
         { class: "muted small" },
         `base ${String(row.base_sha || "").slice(0, 12) || "未知"} · head ${
           String(row.head_sha || "").slice(0, 12) || "未知"
+        }${
+          Number.isFinite(Number(row.age_seconds))
+            ? ` · 已等待 ${Math.max(0, Math.floor(Number(row.age_seconds) / 3600))} 小时`
+            : ""
         }`
       ),
-      el("div", { class: "task-actions" }, commandBlock(row.approve_command || `ch root approve ${row.pr}`)),
+      canApprove
+        ? el("div", { class: "task-actions" }, commandBlock(row.approve_command || `ch root approve ${row.pr}`))
+        : null,
       row.preview_command
         ? el("p", { class: "muted small", text: `只预览、不签名：${row.preview_command}` })
         : null

@@ -483,8 +483,30 @@ jobs:
                   print("resolved upload run:", rid)
                   break
           else:
-              raise SystemExit("no successful root-approval upload run found")
+              print("no successful root-approval upload run found; signaling awaiting root approval")
           PY
+      - name: Signal awaiting root approval on C0 PRs
+        if: needs.test.outputs.risk == 'C0' && steps.upload-run.outputs.run-id == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/ops/signal_root_approval.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --pr "$PR" \
+            --head-sha "$PR_HEAD_SHA" \
+            --state awaiting
+          echo "no successful root-approval upload run found for C0 PR #$PR; signalled awaiting-root-approval" >&2
+          exit 1
+      - name: Mark root-approval check present
+        if: needs.test.outputs.risk == 'C0' && steps.upload-run.outputs.run-id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/ops/signal_root_approval.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --pr "$PR" \
+            --head-sha "$PR_HEAD_SHA" \
+            --state present
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         id: root-approval-artifact
         if: needs.test.outputs.risk == 'C0' && steps.upload-run.outputs.run-id != ''

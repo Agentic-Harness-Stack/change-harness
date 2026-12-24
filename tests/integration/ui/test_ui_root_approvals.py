@@ -131,6 +131,9 @@ class UiRootApprovalsTests(unittest.TestCase):
                     "a" * 40,
                     "b" * 40,
                     "open",
+                    None,
+                    "2026-12-22T00:00:00Z",
+                    "2026-12-22T01:00:00Z",
                 ),
                 flow.PullSnapshot(
                     REPO_SLUG,
@@ -191,6 +194,10 @@ class UiRootApprovalsTests(unittest.TestCase):
         self.assertEqual(
             row["pr_url"], "https://github.com/acme/demo/pull/42"
         )
+        self.assertEqual(row["created_at"], "2026-12-22T00:00:00Z")
+        self.assertEqual(row["updated_at"], "2026-12-22T01:00:00Z")
+        self.assertIsInstance(row["age_seconds"], int)
+        self.assertGreaterEqual(row["age_seconds"], 0)
         self.assertEqual(
             document["layout"],
             {"kind": "lightweight", "key_id": "root-2026", "epoch": 7, "ttl_seconds": 86400},
