@@ -739,11 +739,21 @@ def audit_ledger_document(
             rule_types.append(rule["type"])
             if rule.get("type") == "update":
                 params = rule.get("parameters")
-                if not isinstance(params, Mapping) or params.get("update_allows_fetch_and_merge") is not False:
+                # GitHub omits the default update_allows_fetch_and_merge=false
+                # from an exported update rule; missing/None means false.
+                if params is not None and not isinstance(params, Mapping):
                     findings.append(
                         Finding(
                             "LEDGER_UPDATE_RULE_INVALID",
-                            "update rule must set update_allows_fetch_and_merge=false",
+                            "update rule parameters must be an object",
+                        )
+                    )
+                elif isinstance(params, Mapping) and params.get("update_allows_fetch_and_merge") not in (None, False):
+                    findings.append(
+                        Finding(
+                            "LEDGER_UPDATE_RULE_INVALID",
+                            "update rule must not allow fetch-and-merge updates "
+                            "(update_allows_fetch_and_merge must be false or omitted)",
                         )
                     )
     for required in LEDGER_REQUIRED_RULES:
