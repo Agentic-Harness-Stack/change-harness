@@ -272,6 +272,27 @@ def _parse_mapping(
             raise ConsumerConfigError(f"line {line.number}: duplicate key {key!r}")
         rest = line.content[colon + 1 :].strip()
         index += 1
+        if rest in {"|", "|-", "|+", ">", ">-", ">+"}:
+            block_lines: list[str] = []
+            block_indent: int | None = None
+            while index < len(lines) and lines[index].indent > indent:
+                nested_line = lines[index]
+                if block_indent is None:
+                    block_indent = nested_line.indent
+                if nested_line.indent < block_indent:
+                    raise ConsumerConfigError(
+                        f"line {nested_line.number}: inconsistent indentation in block scalar"
+                    )
+                block_lines.append(nested_line.content)
+                index += 1
+            if rest.startswith(">"):
+                value = " ".join(block_lines)
+            else:
+                value = "\n".join(block_lines)
+            if not rest.endswith("+"):
+                value = value.rstrip()
+            result[key] = value
+            continue
         if rest:
             result[key] = _parse_scalar(rest, line.number)
             continue
