@@ -10598,8 +10598,8 @@
               el(
                 "div",
                 { class: "callout" },
-                el("strong", { text: "维护者实例：reviewer 配置" }),
-                " 本页只开放 Reviewer 席位计划、本机密钥和 provider 凭据；root registry/quorum policy 仍由 owner root key 在终端离线签名，环境 secrets/variables 通过 ch quorum check 核对。"
+                el("strong", { text: "维护者实例：评审配置" }),
+                " 本页只开放评审席位、本机密钥和模型凭据；Root 席位注册表与评审策略仍需所有者在终端用离线 Root 密钥签名，环境变量与密钥通过 ch quorum check 核对。"
               ),
               c0ApprovalCard(document.c0_approval),
               identityReviewersCard(
