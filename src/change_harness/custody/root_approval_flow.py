@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -384,6 +385,97 @@ def pending_approvals(root: Path, *, repo: str, forge: Forge) -> list[dict[str, 
     return pending
 
 
+def approval_history_path() -> Path:
+    """Local advisory record of successful root approvals (no secret material)."""
+
+    override = os.environ.get("CHANGE_HARNESS_ROOT_APPROVAL_STATE")
+    if override:
+        return Path(override).expanduser()
+    from .. import resources
+
+    return resources.state_home() / "root-approval-history.json"
+
+
+def _history_key(repo: str, pr: int) -> str:
+    return f"{repo}#{pr}"
+
+
+def load_approval_history(path: Path | None = None) -> dict[str, dict[str, Any]]:
+    history_path = path or approval_history_path()
+    try:
+        raw = json.loads(history_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): v for k, v in raw.items() if isinstance(v, dict)}
+
+
+def record_approval(
+    repo: str,
+    pr: int,
+    *,
+    base_sha: str,
+    head_sha: str,
+    approved_at: str,
+    expires_at: str,
+    workflow: str,
+    approval_sha256: str,
+    path: Path | None = None,
+) -> dict[str, Any]:
+    history_path = path or approval_history_path()
+    record = {
+        "repo": repo,
+        "pr": int(pr),
+        "base_sha": base_sha,
+        "head_sha": head_sha,
+        "approved_at": approved_at,
+        "expires_at": expires_at,
+        "workflow": workflow,
+        "approval_sha256": approval_sha256,
+    }
+    history = load_approval_history(history_path)
+    history[_history_key(repo, pr)] = record
+    try:
+        history_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = history_path.with_name(f".{history_path.name}.tmp")
+        tmp.write_text(json.dumps(history, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        tmp.replace(history_path)
+    except OSError:
+        pass
+    return record
+
+
+def approval_state(
+    repo: str,
+    pr: int,
+    *,
+    head_sha: str,
+    now: datetime | None = None,
+    path: Path | None = None,
+) -> dict[str, Any] | None:
+    record = load_approval_history(path).get(_history_key(repo, pr))
+    if record is None:
+        return None
+    moment = now or datetime.now(UTC)
+    if str(record.get("head_sha") or "") != head_sha:
+        return {**record, "state": "head-moved", "next_action": f"ch root approve {pr}"}
+    expires_raw = str(record.get("expires_at") or "")
+    try:
+        expires = datetime.fromisoformat(expires_raw.replace("Z", "+00:00"))
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)
+    except ValueError:
+        return {**record, "state": "expired", "next_action": f"ch root approve {pr}"}
+    if expires <= moment:
+        return {**record, "state": "expired", "next_action": f"ch root approve {pr}"}
+    return {**record, "state": "approved-awaiting-verdict", "next_action": "wait for verdict rerun"}
+
+
 class GhForge:
     """GitHub REST adapter using the owner's existing ``gh`` authentication."""
 
@@ -634,12 +726,23 @@ def approve_pr(
                 after=dispatch_started,
                 timeout_seconds=180,
             )
+            approval_sha = "sha256:" + hashlib.sha256(document_path.read_bytes()).hexdigest()
+            record_approval(
+                repo,
+                pr,
+                base_sha=pull.base_sha,
+                head_sha=pull.head_sha,
+                approved_at=str(document.get("approved_at") or ""),
+                expires_at=str(document.get("expires_at") or ""),
+                workflow=selected,
+                approval_sha256=approval_sha,
+            )
             return {
                 "ok": True,
                 "pr": pr,
                 "head_sha": pull.head_sha,
                 "workflow": selected,
-                "approval_sha256": "sha256:" + hashlib.sha256(document_path.read_bytes()).hexdigest(),
+                "approval_sha256": approval_sha,
                 "verdict_rerun": trigger,
             }
         finally:
