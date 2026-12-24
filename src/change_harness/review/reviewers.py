@@ -1855,7 +1855,9 @@ def _kilo_response_diagnostics(
 
 
 def _runner_contains_secret(text: str, secrets: Iterable[str]) -> bool:
-    if "PRIVATE KEY" in text.upper():
+    # Match real PEM private-key blocks (see _CONNECTOR_SECRET_PATTERN), not the
+    # ordinary prose phrase "private key" in a finding about secret handling.
+    if _PRIVATE_KEY_BLOCK.search(text):
         return True
     if _CONNECTOR_SECRET_PATTERN.search(text):
         return True
