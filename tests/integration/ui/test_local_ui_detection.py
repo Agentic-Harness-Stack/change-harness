@@ -67,6 +67,7 @@ CHANGE_HARNESS_KEYS = {
     "apps",
     "protected_branch",
     "template_issues",
+    "workflow_drift",
 }
 
 
