@@ -132,6 +132,66 @@ test.describe("real local console", () => {
     await expectNoSeriousAxeViolations(page, "C0 approval card dark");
   });
 
+  test("shows pending root approvals as an overview summary and detailed Root step", async ({ page }) => {
+    await page.route("**/api/v1/repos/*/root-approvals", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          schema: "change-harness/root-approvals/v0.1",
+          state: "pending",
+          available: true,
+          pending: [
+            {
+              pr: 42,
+              title: "Update deploy",
+              state: "awaiting-root-approval",
+              base_sha: "1".repeat(40),
+              head_sha: "2".repeat(40),
+              c0_paths: ["ops/deploy.yaml"],
+              approve_command: "ch root approve 42",
+              preview_command: "ch root approve 42 --dry-run",
+              pr_url: "https://github.com/acme/demo/pull/42"
+            }
+          ],
+          next_action: {
+            note: "需要本机离线 root 私钥并完成终端确认；页面不会执行签名或上传。"
+          },
+          note: "UI 只读列出等待 root 审批的变更 PR，不接收 root 密钥或口令。"
+        })
+      })
+    );
+
+    await gotoLocalConsole(page, fixture.ready.url);
+    const summary = page.locator("#root-approvals-summary");
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText("有 1 个变更等待所有者批准");
+    await expect(summary).not.toContainText("C0 路径");
+    await summary.getByRole("button", { name: "查看 Root 审批步骤", exact: true }).click();
+
+    const card = page.locator("#root-approvals-card");
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("等待所有者批准的变更");
+    await expect(card).toContainText("#42 · Update deploy");
+    await expect(card).toContainText("涉及路径：ops/deploy.yaml");
+    await expect(card).not.toContainText("C0 路径");
+    await expect(card).toContainText("ch root approve 42");
+
+    for (const [width, height] of [
+      [1440, 1024],
+      [1280, 800]
+    ] as const) {
+      await setViewport(page, width, height);
+      await expectNoHorizontalScroll(page, `Root approvals at ${width}x${height}`);
+      await expectNoSeriousAxeViolations(page, `Root approvals at ${width}x${height}`);
+    }
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await setViewport(page, 1280, 800);
+    await expectNoHorizontalScroll(page, "Root approvals dark at 1280x800");
+    await expectNoSeriousAxeViolations(page, "Root approvals dark");
+  });
+
   test("setup form exposes required semantics, blocks empty submit, and previews without writing", async ({
     page
   }) => {

@@ -1564,7 +1564,7 @@
       setRepoHead(repo, isSelfHosted ? [badge("只读", "info")] : []),
       hero,
       !isSelfHosted && array(state.rootApprovals?.pending).length
-        ? rootApprovalsCard(state.rootApprovals)
+        ? rootApprovalsSummary(state.rootApprovals, repo.repo_id)
         : null,
       readOnlyPanel,
       blockerPanel,
@@ -5105,9 +5105,51 @@
       "awaiting-root-approval": "等待 root 审批",
       "approved-awaiting-verdict": "已批准，等待 verdict",
       "head-moved": "head 已变化",
-      expired: "审批已过期",
+      "expired": "审批已过期",
+      "stale": "审批已过期",
+      "head_changed": "head 已变化",
     };
     return labels[row?.state] || "等待 root 审批";
+  }
+
+  function rootApprovalsSummary(document, repoId) {
+    const pending = array(document?.pending);
+    if (!pending.length) return null;
+    return el(
+      "section",
+      {
+        class: "section panel root-approvals-summary",
+        id: "root-approvals-summary",
+        attrs: { "data-testid": "root-approvals-summary" },
+      },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el(
+          "div",
+          {},
+          el("h3", { text: `有 ${pending.length} 个变更等待所有者批准` }),
+          el("p", {
+            text: "改动保护路径的 PR 需要所有者确认；缺少审批前不会继续裁决。签名与上传只在终端完成。",
+          })
+        ),
+        badge(`${pending.length} 个待审批`, "warn")
+      ),
+      el(
+        "div",
+        { class: "inline-actions" },
+        el("button", {
+          class: "btn btn-secondary btn-small",
+          type: "button",
+          text: "查看 Root 审批步骤",
+          onclick: () => navigate(`#/r/${repoId}/setup?step=root`),
+        }),
+        el("span", {
+          class: "muted small",
+          text: "在终端运行 ch root approve <PR> 完成确认；页面不签名。",
+        })
+      )
+    );
   }
 
   function rootApprovalRow(row) {
@@ -5122,14 +5164,14 @@
         el(
           "div",
           {},
-          el("div", { class: "task-title", text: `#${row.pr} · ${row.title || "C0 变更"}` }),
-          el("p", { class: "task-why", text: "该 PR 改动 C0 路径，缺少 root 审批前不会获得 verdict。" })
+          el("div", { class: "task-title", text: `#${row.pr} · ${row.title || "保护路径变更"}` }),
+          el("p", { class: "task-why", text: "该 PR 改动保护路径，缺少所有者审批前不会获得裁决。" })
         ),
         el("span", { class: "badge", text: rootApprovalStateLabel(row) })
       ),
       el("p", { class: "task-why", text: row.state_detail || rootApprovalStateLabel(row) }),
       c0Paths.length
-        ? el("p", { class: "task-detail", text: `C0 路径：${c0Paths.join("、")}` })
+        ? el("p", { class: "task-detail", text: `涉及路径：${c0Paths.join("、")}` })
         : null,
       el(
         "p",
@@ -5152,7 +5194,7 @@
   }
 
   function rootApprovalsCard(document) {
-    const title = "C0 待 root 审批";
+    const title = "等待所有者批准的变更";
     const stateValue = String(document?.state || "unavailable");
     const pending = array(document?.pending);
     const errors = array(document?.errors);
@@ -5172,7 +5214,7 @@
           "div",
           {},
           el("h3", { text: title }),
-          el("p", { text: "只读列出等待 root 审批的 C0 PR；签名与上传只在终端完成。" })
+          el("p", { text: "以下变更改动保护路径；签名与上传只在终端完成。" })
         ),
         el(
           "div",
@@ -5191,16 +5233,16 @@
         class: "muted small",
         text:
           document?.note ||
-          "UI 只读列出待 root 审批的 C0 PR，不接收 root 密钥或口令，也不在页面内签名或上传。请在终端使用 ch root approve <PR>。",
+          "UI 只读列出等待 root 审批的变更 PR，不接收 root 密钥或口令，也不在页面内签名或上传。请在终端使用 ch root approve <PR>。",
       }),
       stateValue === "blocked" || stateValue === "unavailable"
         ? notice(
             "待审批列表暂不可用",
-            errors[0] || "无法读取待 root 审批的 C0 PR；请确认本机 gh 已登录且 root 布局完整。",
+            errors[0] || "无法读取待 root 审批的变更 PR；请确认本机 gh 已登录且 Root 布局完整。",
             "warn"
           )
         : stateValue === "empty"
-          ? el("p", { class: "muted", text: "当前没有等待 root 审批的 C0 PR。" })
+          ? el("p", { class: "muted", text: "当前没有等待所有者批准的变更。" })
           : el("div", { class: "task-list" }, ...pending.map(rootApprovalRow)),
       document?.next_action?.note
         ? el("p", { class: "muted small", text: document.next_action.note })

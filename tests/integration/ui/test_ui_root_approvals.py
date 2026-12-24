@@ -242,6 +242,20 @@ class UiRootApprovalsTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual(document["error"]["code"], "ui.repo.not_found")
 
+    def test_forge_errors_never_echo_paths_or_tokens(self) -> None:
+        self.server.root_forge = RaisingRootForge(
+            flow.FlowError(
+                "gh api repos/acme/demo/pulls failed: /Users/private/checkout token ghp_secret"
+            )
+        )
+        status, document = self.request(self.path)
+        self.assertEqual(status, 200)
+        self.assertEqual(document["state"], "blocked")
+        rendered = json.dumps(document)
+        self.assertNotIn("/Users/private", rendered)
+        self.assertNotIn("ghp_secret", rendered)
+        self.assertNotIn("gh api", rendered)
+
 
 class RootApprovalsAssetContractTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -251,10 +265,12 @@ class RootApprovalsAssetContractTests(unittest.TestCase):
         for needle in (
             "/root-approvals",
             "rootApprovalsCard",
-            "C0 待 root 审批",
+            "rootApprovalsSummary",
+            "等待所有者批准的变更",
             "ch root approve",
-            "只读列出待 root 审批的 C0 PR",
+            "只读列出等待 root 审批的变更 PR",
             "root-approvals-card",
+            "root-approvals-summary",
             "root-approvals-refresh",
             "刷新待审批",
         ):

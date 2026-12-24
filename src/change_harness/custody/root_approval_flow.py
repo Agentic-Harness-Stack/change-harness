@@ -479,17 +479,22 @@ def approval_state(
 class GhForge:
     """GitHub REST adapter using the owner's existing ``gh`` authentication."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, timeout: float = 60.0) -> None:
         self._gh = _which_gh()
+        self._timeout = timeout
 
     def _api(self, *args: str) -> str:
-        proc = subprocess.run(
-            [self._gh, "api", *args],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                [self._gh, "api", *args],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+                timeout=self._timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise FlowError(f"gh api timed out after {self._timeout}s") from exc
         if proc.returncode != 0:
             raise FlowError(f"gh api {' '.join(args)} failed: {proc.stderr.strip()}")
         return proc.stdout
