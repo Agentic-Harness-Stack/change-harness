@@ -852,7 +852,7 @@ class GerritWebhookTests(unittest.TestCase):
             payload, self.adapter.build_verified_label(event, decision)
         )
 
-        values = {"fail": "-1", "unknown": "0"}
+        values = {"fail": "-1", "unknown": "-1"}
         for verdict, value in values.items():
             with self.subTest(verdict=verdict):
                 payload = self.adapter.build_verified_label(

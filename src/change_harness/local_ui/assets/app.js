@@ -8378,6 +8378,59 @@
       );
     }
     if (guidance) {
+      const gerritPreflight =
+        guidance.kind === "gerrit_manual_preflight" && repoId
+          ? (() => {
+              const output = el("p", {
+                class: "muted small",
+                attrs: { role: "status" },
+                text: "尚未运行只读预检。",
+              });
+              const button = el(
+                "button",
+                {
+                  type: "button",
+                  class: "btn btn-ghost identity-gerrit-preflight-button",
+                  onclick: async () => {
+                    button.disabled = true;
+                    output.textContent = "正在只读探测 Gerrit…";
+                    try {
+                      const document = await apiRequest(
+                        `/api/v1/repos/${repoId}/gerrit-preflight`
+                      );
+                      const capabilities = document.capabilities || {};
+                      const blockers = array(capabilities.blockers);
+                      const warnings = array(capabilities.warnings);
+                      const surface = capabilities.recommended_surface || "none";
+                      if (document.ok) {
+                        output.textContent =
+                          `只读预检完成：${surface}` +
+                          (warnings.length ? `；提示：${warnings.join("；")}` : "");
+                      } else {
+                        const errorText =
+                          document.error?.message ||
+                          blockers.join("；") ||
+                          "预检发现阻塞项";
+                        output.textContent = `只读预检未通过：${errorText}`;
+                      }
+                    } catch (_error) {
+                      output.textContent =
+                        "只读预检失败；请检查本地配置、凭据环境变量与网络。";
+                    } finally {
+                      button.disabled = false;
+                    }
+                  },
+                },
+                "运行只读 Gerrit 预检"
+              );
+              return el(
+                "div",
+                { class: "identity-gerrit-preflight" },
+                button,
+                output
+              );
+            })()
+          : null;
       children.push(
         el(
           "div",
@@ -8401,7 +8454,8 @@
                   )
                 )
               )
-            : null
+            : null,
+          gerritPreflight
         )
       );
     }

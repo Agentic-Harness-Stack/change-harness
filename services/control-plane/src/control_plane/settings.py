@@ -99,6 +99,18 @@ GITLAB_API_TOKEN_ENV = (
     "GITLAB_API_TOKEN",
     "GITLAB_PRIVATE_TOKEN",
 )
+GITLAB_API_BASE_ENV = (
+    "CHANGE_HARNESS_GITLAB_API_BASE",
+    "CHANGE_HARNESS_GITLAB_URL",
+    "CONTROL_PLANE_GITLAB_API_BASE",
+    "GITLAB_API_BASE",
+    "GITLAB_API_URL",
+)
+GITLAB_TARGET_URL_ENV = (
+    "CHANGE_HARNESS_GITLAB_TARGET_URL",
+    "CONTROL_PLANE_GITLAB_TARGET_URL",
+    "GITLAB_TARGET_URL",
+)
 GERRIT_USERNAME_ENV = (
     "CHANGE_HARNESS_GERRIT_USERNAME",
     "CHANGE_HARNESS_GERRIT_HTTP_USERNAME",
@@ -119,6 +131,56 @@ GERRIT_BASE_URL_ENV = (
     "CONTROL_PLANE_GERRIT_BASE_URL",
     "GERRIT_BASE_URL",
     "GERRIT_URL",
+)
+GERRIT_WEBHOOK_TOKEN_ENV = (
+    "CHANGE_HARNESS_GERRIT_WEBHOOK_TOKEN",
+    "CHANGE_HARNESS_GERRIT_GATEWAY_TOKEN",
+    "CONTROL_PLANE_GERRIT_WEBHOOK_TOKEN",
+    "GERRIT_WEBHOOK_TOKEN",
+)
+GERRIT_CA_BUNDLE_ENV = (
+    "CHANGE_HARNESS_GERRIT_CA_BUNDLE",
+    "CHANGE_HARNESS_CA_BUNDLE",
+    "CONTROL_PLANE_GERRIT_CA_BUNDLE",
+    "GERRIT_CA_BUNDLE",
+)
+GERRIT_STATE_PATH_ENV = (
+    "CHANGE_HARNESS_GERRIT_STATE",
+    "CHANGE_HARNESS_GERRIT_STATE_PATH",
+    "CHANGE_HARNESS_GERRIT_EVENT_STORE",
+    "CONTROL_PLANE_GERRIT_STATE",
+    "GERRIT_STATE_PATH",
+)
+GERRIT_CHECKER_UUID_ENV = (
+    "CHANGE_HARNESS_GERRIT_CHECKER_UUID",
+    "CONTROL_PLANE_GERRIT_CHECKER_UUID",
+    "GERRIT_CHECKER_UUID",
+    "GERRIT_CHECKER",
+)
+GERRIT_SSH_HOST_ENV = (
+    "CHANGE_HARNESS_GERRIT_SSH_HOST",
+    "CONTROL_PLANE_GERRIT_SSH_HOST",
+    "GERRIT_SSH_HOST",
+)
+GERRIT_SSH_PORT_ENV = (
+    "CHANGE_HARNESS_GERRIT_SSH_PORT",
+    "CONTROL_PLANE_GERRIT_SSH_PORT",
+    "GERRIT_SSH_PORT",
+)
+GERRIT_SSH_USER_ENV = (
+    "CHANGE_HARNESS_GERRIT_SSH_USER",
+    "CONTROL_PLANE_GERRIT_SSH_USER",
+    "GERRIT_SSH_USER",
+)
+GERRIT_SSH_KNOWN_HOSTS_ENV = (
+    "CHANGE_HARNESS_GERRIT_SSH_KNOWN_HOSTS",
+    "CONTROL_PLANE_GERRIT_SSH_KNOWN_HOSTS",
+    "GERRIT_SSH_KNOWN_HOSTS",
+)
+GERRIT_SSH_IDENTITY_ENV = (
+    "CHANGE_HARNESS_GERRIT_SSH_IDENTITY",
+    "CONTROL_PLANE_GERRIT_SSH_IDENTITY",
+    "GERRIT_SSH_IDENTITY",
 )
 PROVIDERS_ENV = (
     "CHANGE_HARNESS_PROVIDERS",
@@ -287,11 +349,20 @@ _SETTING_ALIASES = {
     "gitlab_token": "gitlab_api_token",
     "gitlab_private_token": "gitlab_api_token",
     "gitlab_outbound_token": "gitlab_api_token",
+    "gitlab_api_url": "gitlab_api_base",
+    "gitlab_url": "gitlab_api_base",
+    "gitlab_target": "gitlab_target_url",
     "gerrit_http_username": "gerrit_username",
     "gerrit_user": "gerrit_username",
     "gerrit_password": "gerrit_http_password",
     "gerrit_http_pass": "gerrit_http_password",
     "gerrit_url": "gerrit_base_url",
+    "gerrit_gateway_token": "gerrit_webhook_token",
+    "gerrit_ca": "gerrit_ca_bundle",
+    "gerrit_state": "gerrit_state_path",
+    "gerrit_checker": "gerrit_checker_uuid",
+    "gerrit_ssh_known_hosts_file": "gerrit_ssh_known_hosts",
+    "gerrit_ssh_key": "gerrit_ssh_identity",
     "publish": "publish_enabled",
     "outbound_enabled": "publish_enabled",
 }
@@ -319,9 +390,20 @@ class Settings:
     signer_token: str | None = field(default=None, repr=False)
     github_installation_id: int | None = None
     gitlab_api_token: str | None = field(default=None, repr=False)
+    gitlab_api_base: str | None = None
+    gitlab_target_url: str | None = None
     gerrit_username: str | None = None
     gerrit_http_password: str | None = field(default=None, repr=False)
     gerrit_base_url: str | None = None
+    gerrit_webhook_token: str | None = field(default=None, repr=False)
+    gerrit_ca_bundle: str | None = None
+    gerrit_state_path: str | None = None
+    gerrit_checker_uuid: str | None = None
+    gerrit_ssh_host: str | None = None
+    gerrit_ssh_port: int | None = None
+    gerrit_ssh_user: str | None = None
+    gerrit_ssh_known_hosts: str | None = None
+    gerrit_ssh_identity: str | None = None
 
     def __init__(
         self,
@@ -337,9 +419,20 @@ class Settings:
         signer_token: str | None = None,
         github_installation_id: int | None = None,
         gitlab_api_token: str | None = None,
+        gitlab_api_base: str | None = None,
+        gitlab_target_url: str | None = None,
         gerrit_username: str | None = None,
         gerrit_http_password: str | None = None,
         gerrit_base_url: str | None = None,
+        gerrit_webhook_token: str | None = None,
+        gerrit_ca_bundle: str | None = None,
+        gerrit_state_path: str | None = None,
+        gerrit_checker_uuid: str | None = None,
+        gerrit_ssh_host: str | None = None,
+        gerrit_ssh_port: int | None = None,
+        gerrit_ssh_user: str | None = None,
+        gerrit_ssh_known_hosts: str | None = None,
+        gerrit_ssh_identity: str | None = None,
         **aliases: object,
     ) -> None:
         for legacy in (
@@ -376,9 +469,20 @@ class Settings:
             "signer_token": signer_token,
             "github_installation_id": github_installation_id,
             "gitlab_api_token": gitlab_api_token,
+            "gitlab_api_base": gitlab_api_base,
+            "gitlab_target_url": gitlab_target_url,
             "gerrit_username": gerrit_username,
             "gerrit_http_password": gerrit_http_password,
             "gerrit_base_url": gerrit_base_url,
+            "gerrit_webhook_token": gerrit_webhook_token,
+            "gerrit_ca_bundle": gerrit_ca_bundle,
+            "gerrit_state_path": gerrit_state_path,
+            "gerrit_checker_uuid": gerrit_checker_uuid,
+            "gerrit_ssh_host": gerrit_ssh_host,
+            "gerrit_ssh_port": gerrit_ssh_port,
+            "gerrit_ssh_user": gerrit_ssh_user,
+            "gerrit_ssh_known_hosts": gerrit_ssh_known_hosts,
+            "gerrit_ssh_identity": gerrit_ssh_identity,
         }
         for key, value in aliases.items():
             target = _SETTING_ALIASES.get(key)
@@ -437,9 +541,22 @@ class Settings:
                 "GitHub installation id",
             ),
             gitlab_api_token=_lookup(env, GITLAB_API_TOKEN_ENV),
+            gitlab_api_base=_lookup(env, GITLAB_API_BASE_ENV),
+            gitlab_target_url=_lookup(env, GITLAB_TARGET_URL_ENV),
             gerrit_username=_lookup(env, GERRIT_USERNAME_ENV),
             gerrit_http_password=_lookup(env, GERRIT_HTTP_PASSWORD_ENV),
             gerrit_base_url=_lookup(env, GERRIT_BASE_URL_ENV),
+            gerrit_webhook_token=_lookup(env, GERRIT_WEBHOOK_TOKEN_ENV),
+            gerrit_ca_bundle=_lookup(env, GERRIT_CA_BUNDLE_ENV),
+            gerrit_state_path=_lookup(env, GERRIT_STATE_PATH_ENV),
+            gerrit_checker_uuid=_lookup(env, GERRIT_CHECKER_UUID_ENV),
+            gerrit_ssh_host=_lookup(env, GERRIT_SSH_HOST_ENV),
+            gerrit_ssh_port=_optional_int(
+                _lookup(env, GERRIT_SSH_PORT_ENV), "Gerrit SSH port"
+            ),
+            gerrit_ssh_user=_lookup(env, GERRIT_SSH_USER_ENV),
+            gerrit_ssh_known_hosts=_lookup(env, GERRIT_SSH_KNOWN_HOSTS_ENV),
+            gerrit_ssh_identity=_lookup(env, GERRIT_SSH_IDENTITY_ENV),
         )
         if validate_config:
             settings.validate()
@@ -630,7 +747,11 @@ class Settings:
             self.gitlab_project, "expected GitLab project"
         )
         try:
-            return GitLabHostAdapter(token, expected_project=project)
+            return GitLabHostAdapter(
+                token,
+                expected_project=project,
+                target_url_prefix=self.gitlab_target_url,
+            )
         except (WebhookVerificationError, ValueError):
             raise ConfigurationError(
                 "GitLab webhook configuration is invalid"
@@ -681,13 +802,24 @@ __all__ = [
     "EXPECTED_PROJECT_ENV",
     "EXPECTED_REPO_ENV",
     "GERRIT_BASE_URL_ENV",
+    "GERRIT_CA_BUNDLE_ENV",
+    "GERRIT_CHECKER_UUID_ENV",
     "GERRIT_HTTP_PASSWORD_ENV",
+    "GERRIT_SSH_HOST_ENV",
+    "GERRIT_SSH_IDENTITY_ENV",
+    "GERRIT_SSH_KNOWN_HOSTS_ENV",
+    "GERRIT_SSH_PORT_ENV",
+    "GERRIT_SSH_USER_ENV",
+    "GERRIT_STATE_PATH_ENV",
     "GERRIT_USERNAME_ENV",
+    "GERRIT_WEBHOOK_TOKEN_ENV",
     "FORBIDDEN_APP_PRIVATE_KEY_ENV",
     "GITHUB_APP_ID_ENV",
     "GITHUB_INSTALLATION_ID_ENV",
     "GITHUB_WEBHOOK_SECRET_ENV",
+    "GITLAB_API_BASE_ENV",
     "GITLAB_API_TOKEN_ENV",
+    "GITLAB_TARGET_URL_ENV",
     "GITLAB_WEBHOOK_TOKEN_ENV",
     "PROVIDERS_ENV",
     "PROVIDER_NAMES",

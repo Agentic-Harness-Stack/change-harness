@@ -39,6 +39,7 @@ from ..hosts.environment_sync import (
     ENVIRONMENT_SYNC_STATUS_SCHEMA,
 )
 from ..hosts.gerrit_identity import GERRIT_CAPABILITIES, GERRIT_ROLE_CONTRACTS
+from ..hosts import gerrit_preflight as gerrit_preflight_module
 from ..hosts.github_identity import (
     GITHUB_CAPABILITIES,
     github_app_name,
@@ -1321,13 +1322,14 @@ def _identity_host_guidance(host: str, role: str) -> dict[str, Any] | None:
     if host == "gerrit":
         contract = GERRIT_ROLE_CONTRACTS[role].to_dict()
         return {
-            "kind": "gerrit_unsupported",
-            "title": "Gerrit 尚不支持自动创建身份",
+            "kind": "gerrit_manual_preflight",
+            "title": "Gerrit 不自动创建身份；手工配置并运行只读预检",
             "steps": [
-                "准备独立的 service account 和 HTTP credentials。",
-                "adjudicator 只投票 Verified 并评论，不能 Submit。",
-                "merger 拥有 Submit 权限，但不是 Verified 投票者。",
-                "Gerrit 没有 App Manifest、安装回调或令牌交换，本页不会伪造这些流程。",
+                "准备独立的 service account 和 HTTP credentials，凭据只存入部署 secret/env。",
+                "adjudicator 只投票 Verified 或发布 Checks，不能 Submit；merger 使用独立账号。",
+                "在可访问 Gerrit 的机器运行 ch gerrit preflight（或 tools/gerrit_preflight.py），只读确认账号、label/Checks 与 submit requirement。",
+                "只有预检证明提交要求会阻塞时才启用写入；Verified 不绑定目标分支 HEAD。",
+                "Gerrit 没有 App Manifest、安装回调或令牌交换，本页不会接收密钥或伪造这些流程。",
             ],
             "contract": contract,
             "limitations": _contract_limitations(contract),
@@ -1335,7 +1337,7 @@ def _identity_host_guidance(host: str, role: str) -> dict[str, Any] | None:
             "no_github_app": True,
             "docs_url": (
                 "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/"
-                "docs/design/hosts/identity-provisioner.md#gerrit"
+                "docs/operations/providers/gerrit-private.md"
             ),
         }
     if host == "unknown":
@@ -1463,7 +1465,8 @@ def build_setup_identity(
             )
         elif host == "gerrit":
             blockers.append(
-                "Gerrit 身份创建不受支持；没有 App Manifest、安装回调或令牌交换。"
+                "Gerrit 不自动创建身份；请手工准备独立服务账号并运行只读 preflight，"
+                "确认 label/Checks 与 submit requirement；本页不接收密钥。"
             )
         else:
             blockers.append(
@@ -1532,7 +1535,7 @@ def build_setup_identity(
                 "label": (
                     "打开 GitLab 身份指南"
                     if host == "gitlab"
-                    else "查看 Gerrit 身份限制"
+                    else "查看 Gerrit 私有化指南"
                     if host == "gerrit"
                     else "打开身份接入文档"
                 ),
@@ -2216,6 +2219,99 @@ def build_admission(context: UiContext, seq: str) -> dict[str, Any] | None:
                 "verified": False,
                 "read_only": True,
             }
+    return None
+
+
+def build_gerrit_preflight(
+    context: UiContext,
+    entry: workspace_module.RepoEntry,
+    *,
+    transport: Any = None,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Run a read-only Gerrit capability preflight for the selected repository.
+
+    This is the only console route that intentionally performs a read-only
+    network GET to a host (Gerrit), and only when the repository is configured
+    for Gerrit.  Credentials come from the local process environment, never the
+    browser; the returned capability document never includes them.
+    """
+
+    root = context.root
+    config = context.config
+    gerrit_cfg: Mapping[str, Any] = {}
+    if config is not None and isinstance(config.gerrit, Mapping):
+        gerrit_cfg = config.gerrit
+    provider = config.provider if config is not None else None
+    host = host_for_entry(entry)
+    if provider != "gerrit" and not gerrit_cfg and host != "gerrit":
+        return {
+            "schema": gerrit_preflight_module.REPORT_SCHEMA,
+            "read_only": True,
+            "ok": False,
+            "repo": entry.full_name,
+            "error": {
+                "code": "ui.gerrit_preflight.not_configured",
+                "message": "仓库未配置为 Gerrit，未执行预检。",
+            },
+        }
+    env = os.environ if environ is None else environ
+    username = _env_value(env.get("CHANGE_HARNESS_GERRIT_USERNAME"))
+    password = _env_value(env.get("CHANGE_HARNESS_GERRIT_HTTP_PASSWORD"))
+    ca_bundle = (
+        _env_value(env.get("CHANGE_HARNESS_GERRIT_CA_BUNDLE"))
+        or _env_value(env.get("CHANGE_HARNESS_CA_BUNDLE"))
+        or _env_value(env.get("GERRIT_CA_BUNDLE"))
+    )
+    remote_url = detection_module._remote_url(root)
+    project = gerrit_cfg.get("project") if isinstance(gerrit_cfg.get("project"), str) else None
+    web_base_url = (
+        gerrit_cfg.get("web_base_url")
+        if isinstance(gerrit_cfg.get("web_base_url"), str)
+        else None
+    )
+    raw_label = gerrit_cfg.get("label")
+    label: str = raw_label if isinstance(raw_label, str) and raw_label.strip() else "Verified"
+    raw_checker = gerrit_cfg.get("checker_uuid")
+    checker_uuid: str | None = raw_checker if isinstance(raw_checker, str) else None
+    if transport is None:
+        try:
+            transport = gerrit_preflight_module.UrllibGerritTransport(
+                timeout=10.0, ca_bundle=ca_bundle
+            )
+        except ValueError as exc:
+            return {
+                "schema": gerrit_preflight_module.REPORT_SCHEMA,
+                "read_only": True,
+                "ok": False,
+                "repo": entry.full_name,
+                "error": {
+                    "code": "ui.gerrit_preflight.invalid_config",
+                    "message": _redact(str(exc), root),
+                },
+            }
+    status, document = gerrit_preflight_module.preflight_document(
+        remote_value=remote_url,
+        root=root,
+        project=project,
+        web_base_url=web_base_url,
+        transport=transport,
+        username=username,
+        http_password=password,
+        label=label,
+        checker_uuid=checker_uuid,
+        change_id=None,
+    )
+    result = dict(document)
+    result["ok"] = status == 0
+    result["read_only"] = True
+    result["repo"] = entry.full_name
+    return _redact_tree(result, root)
+
+
+def _env_value(value: object) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
     return None
 
 

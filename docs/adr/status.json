@@ -626,6 +626,15 @@
       "implementation": "partial",
       "note": "Optional trusted_runner input split in change-harness-enforce, consumer_init --trusted-runner rendering, doctor runner-split check, and ECS shared-host prohibition retained; gate-independent bootstrap, release templates and UI onboarding checks follow.",
       "scope": "current"
+    },
+    {
+      "file": "0055-private-gerrit-event-authenticity-and-provenance.md",
+      "id": "0055",
+      "title": "Private Gerrit event authenticity, identity, and verdict provenance",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "Phase A partial: canonical gitweb/remote/.gitreview parsing, read-only capability preflight (tool, ch gerrit preflight with checker-uuid, and local-console endpoint/button), read-only GerritForge (including related changes/branch head), XSSI//a review handling and CA transport, fail-closed unknown mapping, lifecycle observations and durable SQLite event keys, authenticated GerritPollingWorker library wired to ControlPlaneService.handle_event for capability-proven Checks or Verified labels, Checks CheckInput publisher, write-after-read verification, topic/relation-chain rejection, WIP/private/non-NEW skip, stale-base refusal, bounded poll_forever loop, line-based Gerrit stream parser, strict SSH stream-events source with reconnect/startup reconciliation, supervised worker process entrypoint with signal handling and deployment-owned gate module, optional gateway token, offline sandbox, and a protected Jenkinsfile/ref-overlay template. Phase B partial: opt-in GerritSubmitHost and principal-based Merger provenance gate with signed-permit requirement; permit issuance/verifier integration and production merger credentials remain. R1 local-stub Gerrit lab validation (2026-12-23, change 7): strict in-container Node/cosign gate + signed DecisionReceipt/permit + ledger + independent merger auto-submit/landed tree/LandingReceipt passed with ephemeral lab keys; real model reviewer, production root custody/permit issuance wiring, and live signed-evidence CI remain target. GitLab private lab validation (2026-12-23/24): real webhook enrichment/dedupe, commit status PASS/FAIL + required pipeline blocking, GitLabSubmitHost + independent merger auto-merge, GitLab preflight, R1 local-stub strict gate/LandingReceipt, and base-ref CI Runner overlay validated; production runner/variable boundary and real reviewer model remain target.",
+      "scope": "target"
     }
   ],
   "scope_values": [

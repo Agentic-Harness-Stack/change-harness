@@ -410,15 +410,15 @@ test.describe("Gerrit identity guidance", () => {
     await fixture?.stop();
   });
 
-  test("shows unsupported guidance and no fake flow", async ({ page }) => {
+  test("shows manual preflight guidance and no fake flow", async ({ page }) => {
     await openIdentityStep(page, fixture.ready.url);
     await expect(page.locator(".identity-wizard")).toContainText("Gerrit");
     const cards = page.locator(".identity-card");
-    await expect(cards.nth(0)).toContainText("Gerrit 尚不支持自动创建身份");
-    await expect(cards.nth(0)).toContainText("不会伪造这些流程");
+    await expect(cards.nth(0)).toContainText("Gerrit 不自动创建身份");
+    await expect(cards.nth(0)).toContainText("只读预检");
     await expect(page.getByRole("button", { name: "创建准入身份", exact: true })).toHaveCount(0);
     await expect(page.locator('a[href*="github.com/settings/apps/new"]')).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "查看 Gerrit 身份限制", exact: true })).toHaveCount(2);
+    await expect(page.getByRole("link", { name: "查看 Gerrit 私有化指南", exact: true })).toHaveCount(2);
     await expect(page.locator(".identity-wizard").getByText("已受保护", { exact: true })).toHaveCount(0);
     await expectIdentityAxe(page, "Gerrit identity guidance");
   });

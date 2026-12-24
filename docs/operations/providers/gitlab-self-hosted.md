@@ -184,26 +184,43 @@ Keep merge authority in GitLab:
 
 ## 9. Live gaps
 
-These are not implemented or not proven at this HEAD:
+Live lab evidence (2026-12-23/24, private Docker GitLab CE 15.11.13 on an
+internal lab host):
 
-- No live private GitLab project, runner, webhook delivery, MWPS, or merge
-  train has been exercised. All tests use fake transports and fixtures.
-- The adapter maps `unknown` to `failed` and never emits `action_required`.
-  A live GitLab commit-status write, including its 2xx/4xx and retry behavior,
-  has not been exercised against a real instance.
-- GitLab merge request pipelines read configuration from the source branch.
-  Base-owned CI configuration cannot be enforced by the template alone; use a
-  required bot status or a GitLab external status check (tier-dependent).
-- External status checks are a GitLab Ultimate feature. On lower tiers, use a
-  required bot commit status or a required pipeline job, and fail closed if the
-  gate cannot be expressed.
-- Webhook delivery deduplication, replay-window enforcement, and durable
-  delivery state are not implemented in this skeleton.
-- The default `target_url` is a merge-request-relative path because a private
-  instance's public base URL is not known to the adapter; a deployment should
-  pass an absolute URL or set its own target URL.
-- Token and runner rotation, secret-manager integration, runner isolation, and
-  audit retention remain operator procedures.
+- `control_plane.gitlab_webhook_server` received real merge-request webhooks,
+  enriched missing `diff_refs` from the GitLab API, persisted delivery
+  deduplication in SQLite, and published real commit statuses. PASS made an MR
+  mergeable; unknown produced `failed`, MR `ci_must_pass`, and merge API `405`.
+- `change_harness.hosts.gitlab_preflight` / `ch gitlab preflight` is read-only;
+  lab bot (Developer, access 30) could publish statuses but not merge, while
+  the independent merger token (Maintainer, access 40) could merge;
+  `only_allow_merge_if_pipeline_succeeds` plus protected `main` were observed.
+- `GitLabSubmitHost` + `Merger` completed an R1 local-stub closed loop: signed
+  root-signed registry/DSSE attestation/quorum, DecisionReceipt, cosign permit,
+  strict in-container gate verification, `change-harness/verdict success`,
+  independent merger auto merge, landed branch/tree verification, LandingReceipt
+  and `LocalLedger RECEIPTED`.
+- GitLab Runner 19.7 shell executor ran the protected base-ref CI template;
+  head test tampering was overwritten by base-owned tests and pipeline/status
+  succeeded. Two real template bugs were fixed: Python 3.6 annotation syntax
+  and stale read-only worktree cleanup on rerun.
+- GitLab 15.11 `ref_protected` runners did not pick MR pipelines
+  (`refs/merge-requests/*/head`), and protected CI variables were not injected
+  into that MR pipeline; the lab used a dedicated project-only locked runner
+  with non-protected/masked variables. Production must design a protected
+  pipeline/runner/variable boundary separately.
+
+Still not production-proven at this HEAD:
+
+- External status checks (Ultimate), MWPS/merge trains, and GitLab.com SaaS
+  parity are not exercised; CE uses required bot commit status + required
+  pipeline instead.
+- Real AI-model reviewer quality, production root custody, SSO/TLS, HA,
+  backup/restore, concurrency, and long-running daemon supervision remain
+  operator/production work.
+- Token/runner rotation, secret-manager integration, fork isolation, and audit
+  retention remain operator procedures; lab keys/loopback HTTP are not a
+  production security baseline.
 
 ## 10. Local GitLab sandbox and evidence matrix
 

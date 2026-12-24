@@ -38,11 +38,40 @@ from .ci_binding import (
     GitHubCheckRunObserver,
     host_ci_support,
 )
-from .gerrit import GerritHostAdapter, GerritWebhookError
+from .gerrit import (
+    GerritHostAdapter,
+    GerritObservation,
+    GerritWebhookError,
+    parse_observation,
+)
+from .gerrit_events import GerritEventStore, GerritEventStoreError
+from .gerrit_forge import (
+    GerritCapabilityReport,
+    GerritForge,
+    GerritForgeError,
+    decode_json_response,
+    strip_xssi,
+)
 from .gerrit_identity import (
     GERRIT_CAPABILITIES,
     GerritIdentityError,
     GerritIdentityProvisioner,
+)
+from .gerrit_poller import GerritPollReport, GerritReconciler
+from .gerrit_stream import GerritStreamParser, GerritStreamResult
+from .gerrit_preflight import (
+    REPORT_SCHEMA as GERRIT_PREFLIGHT_SCHEMA,
+    UrllibGerritTransport,
+    preflight_document,
+)
+from .gerrit_remote import (
+    GerritRemote,
+    GerritRemoteError,
+    looks_like_gerrit_remote,
+    parse_gerrit_remote,
+    parse_gitreview,
+    read_gitreview,
+    resolve_gerrit_remote,
 )
 from .github import GitHubHostAdapter, GitHubWebhookError
 from .environment_sync import (
@@ -139,9 +168,24 @@ __all__ = [
     "GERRIT_CAPABILITIES",
     "GITHUB_CAPABILITIES",
     "GITLAB_CAPABILITIES",
+    "GerritCapabilityReport",
+    "GerritEventStore",
+    "GerritEventStoreError",
+    "GerritForge",
+    "GerritForgeError",
     "GerritHostAdapter",
     "GerritIdentityError",
     "GerritIdentityProvisioner",
+    "GerritObservation",
+    "GERRIT_PREFLIGHT_SCHEMA",
+    "GerritPollReport",
+    "GerritReconciler",
+    "GerritStreamParser",
+    "GerritStreamResult",
+    "UrllibGerritTransport",
+    "preflight_document",
+    "GerritRemote",
+    "GerritRemoteError",
     "GerritWebhookError",
     "GhCliGitHubAdminTransport",
     "GhCommandResult",
@@ -177,6 +221,14 @@ __all__ = [
     "build_admission_secret_mapping",
     "build_github_manifest",
     "host_ci_support",
+    "looks_like_gerrit_remote",
+    "parse_gerrit_remote",
+    "parse_gitreview",
+    "parse_observation",
+    "read_gitreview",
+    "resolve_gerrit_remote",
+    "strip_xssi",
+    "decode_json_response",
     "confirm_environment_sync",
     "preview_environment_sync",
     "resolve_environment_sync_plan",

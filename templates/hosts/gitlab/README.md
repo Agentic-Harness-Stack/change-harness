@@ -35,15 +35,20 @@ credential values **masked** as well:
 | Variable | Use |
 |---|---|
 | `CHANGE_HARNESS_GITLAB_WEBHOOK_TOKEN` | `X-Gitlab-Token` value for the bot webhook; never used by the test job |
-| `CHANGE_HARNESS_GITLAB_API_TOKEN` | API token for the status job; never used by the test job |
+| `CHANGE_HARNESS_GITLAB_API_TOKEN` | API token scoped to environment `change-harness-status` for the status job; never exposed to the test job |
 | `CHANGE_HARNESS_TEST_COMMAND` | trusted base-branch test command |
 | `CHANGE_HARNESS_STATUS_NAME` | optional status name, default `change-harness/base-ref` |
 | `CHANGE_HARNESS_INSTALL_BASE_DEPS` | set to `1` only when base-owned dependency install is allowed |
 
-The test job itself receives no credential values. The status job runs after
-the test job, never executes head code, reads the result artifact, and sends
-the token only in the `PRIVATE-TOKEN` request header. No credential value is
-written into this template, a repository file, an artifact, or a log line.
+The test job itself receives no credential values and explicitly fails if
+either credential variable is present. The status job uses environment
+`change-harness-status`; scope `CHANGE_HARNESS_GITLAB_API_TOKEN` to that
+environment (GitLab 15 cannot use protected variables in merge request
+pipelines) and pair it with a dedicated locked project runner. The status job
+runs after the test job, never executes head code, reads the result artifact,
+and sends the token only in the `PRIVATE-TOKEN` request header. No credential
+value is written into this template, a repository file, an artifact, or a log
+line.
 
 ## Trust boundary and limits
 

@@ -90,6 +90,27 @@
       "type": "object",
       "description": "Bootstrap detection output; informational only."
     },
+    "provider": {
+      "type": "string",
+      "enum": ["github", "gitlab", "gerrit"],
+      "description": "Explicit forge provider; required for private Gerrit hosts whose hostname is not descriptive."
+    },
+    "gerrit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Non-secret private Gerrit configuration. Credentials are injected from the deployment secret store or environment, never from this file.",
+      "properties": {
+        "project": {"type": "string", "minLength": 1},
+        "web_base_url": {"type": "string", "pattern": "^https?://[^/@\\s]+$"},
+        "event_mode": {"type": "string", "enum": ["poll", "ssh_stream", "gateway_push"]},
+        "label": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9-]{0,63}$"},
+        "check_name": {"type": "string", "minLength": 1},
+        "checker_uuid": {"type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}:[A-Za-z0-9._-]{1,150}$"},
+        "ssh_host": {"type": "string", "minLength": 1},
+        "ssh_port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "default_branch": {"type": "string", "minLength": 1}
+      }
+    },
     "branch": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",

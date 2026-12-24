@@ -58,6 +58,33 @@ ASSURANCE_SEAT_COUNTS = {"dual": 2, "triple": 3}
 ROOT_MODES = ("existing", "create")
 APP_MODES = ("existing", "create")
 MERGE_METHODS = frozenset({"MERGE", "SQUASH", "REBASE"})
+PROVIDERS = ("github", "gitlab", "gerrit")
+GERRIT_KEYS = frozenset(
+    {
+        "project",
+        "web_base_url",
+        "event_mode",
+        "label",
+        "check_name",
+        "checker_uuid",
+        "ssh_host",
+        "ssh_port",
+        "default_branch",
+    }
+)
+_FORBIDDEN_GERRIT_KEYS = frozenset(
+    {
+        "password",
+        "http_password",
+        "token",
+        "secret",
+        "private_key",
+        "username",
+        "credential",
+        "credential_ref",
+        "secret_ref",
+    }
+)
 
 TOP_LEVEL_KEYS = frozenset(
     {
@@ -83,6 +110,8 @@ TOP_LEVEL_KEYS = frozenset(
         "overlay",
         "reuse",
         "detected",
+        "provider",
+        "gerrit",
         # GitHub settings compatibility fields.
         "branch",
         "required_checks",
@@ -727,6 +756,8 @@ class ConsumerConfig:
     require_linear_history: bool = True
     reuse: Mapping[str, Any] | None = None
     detected: Mapping[str, Any] | None = None
+    provider: str | None = None
+    gerrit: Mapping[str, Any] | None = None
     source: str | None = None
 
     def __post_init__(self) -> None:
@@ -835,6 +866,14 @@ class ConsumerConfig:
             raise ConsumerConfigError("reuse must be a mapping")
         if self.detected is not None and not isinstance(self.detected, Mapping):
             raise ConsumerConfigError("detected must be a mapping")
+        if self.provider is not None and self.provider not in PROVIDERS:
+            raise ConsumerConfigError(
+                f"provider must be one of {', '.join(PROVIDERS)}"
+            )
+        if self.gerrit is not None:
+            if not isinstance(self.gerrit, Mapping):
+                raise ConsumerConfigError("gerrit must be a mapping")
+            self._validate_gerrit_config(self.gerrit)
 
         # Cross-field conflicts: the same rule bootstrap already enforces.
         if self.mode == "enforce" and not reviewers:
@@ -957,6 +996,20 @@ class ConsumerConfig:
         detected = mapping.get("detected")
         if detected is not None and not isinstance(detected, Mapping):
             raise ConsumerConfigError("detected must be a mapping")
+        provider_value = _text(mapping.get("provider"), "provider")
+        provider = None
+        if provider_value is not None:
+            provider = provider_value.lower()
+            if provider not in PROVIDERS:
+                raise ConsumerConfigError(
+                    f"provider must be one of {', '.join(PROVIDERS)}"
+                )
+        gerrit = mapping.get("gerrit")
+        if gerrit is not None:
+            if not isinstance(gerrit, Mapping):
+                raise ConsumerConfigError("gerrit must be a mapping")
+            ConsumerConfig._validate_gerrit_config(gerrit)
+            gerrit = dict(gerrit)
 
         return cls(
             repository=repository,
@@ -987,8 +1040,58 @@ class ConsumerConfig:
             require_linear_history=require_linear_history,
             reuse=dict(reuse) if reuse is not None else None,
             detected=dict(detected) if detected is not None else None,
+            provider=provider,
+            gerrit=gerrit,
             source=source,
         )
+
+    @staticmethod
+    def _validate_gerrit_config(gerrit: Mapping[str, Any]) -> None:
+        forbidden = sorted(
+            key for key in gerrit if str(key).lower() in _FORBIDDEN_GERRIT_KEYS
+        )
+        if forbidden:
+            raise ConsumerConfigError(
+                "gerrit configuration must not contain credential fields"
+            )
+        unknown = sorted(key for key in gerrit if key not in GERRIT_KEYS)
+        if unknown:
+            raise ConsumerConfigError(
+                "gerrit configuration contains an unknown field"
+            )
+        for key in (
+            "project",
+            "web_base_url",
+            "event_mode",
+            "label",
+            "check_name",
+            "checker_uuid",
+            "ssh_host",
+            "default_branch",
+        ):
+            value = gerrit.get(key)
+            if value is None:
+                continue
+            if not isinstance(value, str) or not value.strip():
+                raise ConsumerConfigError(f"gerrit.{key} must be a non-empty string")
+        if "web_base_url" in gerrit and gerrit["web_base_url"] is not None:
+            if not str(gerrit["web_base_url"]).startswith(("http://", "https://")):
+                raise ConsumerConfigError("gerrit.web_base_url must be an http(s) URL")
+        if "event_mode" in gerrit and gerrit["event_mode"] is not None:
+            if gerrit["event_mode"] not in {"poll", "ssh_stream", "gateway_push"}:
+                raise ConsumerConfigError(
+                    "gerrit.event_mode must be poll, ssh_stream, or gateway_push"
+                )
+        port = gerrit.get("ssh_port")
+        if port is not None:
+            if (
+                isinstance(port, bool)
+                or not isinstance(port, int)
+                or not 1 <= port <= 65535
+            ):
+                raise ConsumerConfigError(
+                    "gerrit.ssh_port must be an integer between 1 and 65535"
+                )
 
 def _check_profile(profile: str) -> None:
     if profile == DEFAULT_PROFILE:

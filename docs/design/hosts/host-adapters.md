@@ -43,10 +43,15 @@ authority.
 |---|---|---|---|
 | GitHub | `pull_request`, `merge_group` | check-run `change-harness/verdict` | merger App direct squash merge; auto-merge/merge queue target. `activate/enqueue` carry `entry_ref`/permit digest; `landing` carries `(attempt, fencing_token)`. The host must reject a stale fence or record weaker coverage. |
 | GitLab | merge request webhook | commit status only | MR approval/merge train target |
-| Gerrit | `patchset-created` hook | `Verified` label/comment shape | self-hosted submit target |
+| Gerrit | patchset/lifecycle observation or `ref-updated` (authenticated source required) | Checks or `Verified` label; enforcement must be preflight-proven | self-hosted submit remains authority; Phase B merger target |
 
 GitHub/GitLab webhook secrets are verified with constant-time comparisons.
-Adapters build request bodies but do not perform network writes yet.
+Gerrit has no native webhook HMAC: the push route accepts only a trusted
+gateway token/mTLS, while polling and SSH `stream-events` are the preferred
+authenticated sources. Adapters build request bodies but do not perform
+network writes yet; private Gerrit preflight/capability probing is partial (see
+[ADR 0054](../../adr/0055-private-gerrit-event-authenticity-and-provenance.md)
+and the [private Gerrit runbook](../../operations/providers/gerrit-private.md)).
 
 Every status payload includes a `decision_external_id` binding over
 repo/base/head/head tree (when supplied)/check name/verdict/risk/evidence

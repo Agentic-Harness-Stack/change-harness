@@ -678,9 +678,13 @@ class GerritGuidanceTests(_ServerBase):
         for card in identity["apps"]:
             self.assertEqual(card["next_action"]["kind"], "docs")
             self.assertIsNone(card["install_url"])
-            self.assertEqual(card["guidance"]["kind"], "gerrit_unsupported")
+            self.assertEqual(card["guidance"]["kind"], "gerrit_manual_preflight")
             self.assertTrue(card["guidance"]["no_github_app"])
             self.assertTrue(card["blockers"])
+            self.assertIn("preflight", " ".join(card["guidance"]["steps"]))
+            self.assertNotIn(
+                '"private_key_in_browser": true', json.dumps(card)
+            )
             self.assertNotIn("https://github.com/settings/apps/new", json.dumps(card))
 
 

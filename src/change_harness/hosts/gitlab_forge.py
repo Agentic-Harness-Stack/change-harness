@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol, runtime_checkable
 from urllib.parse import quote
 
@@ -43,13 +43,20 @@ class GitLabForge:
         project: str,
         api_base: str = DEFAULT_API_BASE,
         token: str | None = None,
+        tree_resolver: Callable[[str], str] | None = None,
     ) -> None:
         self._transport = transport
         self._project = _validated_project(project)
         self._api_base = _validated_api_base(api_base)
         if token is not None and not isinstance(token, str):
             raise ValueError("token must be a string or None")
+        if tree_resolver is not None and not callable(tree_resolver):
+            raise ValueError("tree_resolver must be callable or None")
         self._token = token
+        self._tree_resolver = tree_resolver
+
+    def commit_tree_sha(self, sha: str) -> str:
+        return self._commit_tree_sha(_sha(sha, "commit sha"))
 
     def get_change(self, change_id: str) -> ChangeRef:
         iid = _change_iid(change_id)
@@ -159,6 +166,8 @@ class GitLabForge:
             tree = payload.get("tree")
             if isinstance(tree, Mapping):
                 tree_sha = tree.get("sha")
+        if tree_sha is None and self._tree_resolver is not None:
+            tree_sha = self._tree_resolver(sha)
         return _sha(tree_sha, "commit tree sha")
 
     def _project_url(self) -> str:

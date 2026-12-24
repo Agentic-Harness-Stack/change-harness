@@ -273,7 +273,7 @@ class MergerTests(unittest.TestCase):
         self.assertEqual(outcome.error, "adjudicator_app_id_missing")
         self.assertEqual(host.merges, [])
 
-    def test_non_github_target_has_no_app_binding(self) -> None:
+    def test_gitlab_target_requires_configured_principal(self) -> None:
         host = FakeHost()
         target_doc = target().to_dict()
         target_doc["provider"] = "gitlab"
@@ -284,9 +284,7 @@ class MergerTests(unittest.TestCase):
         )
         outcome = merger_for(host, FakeVerifier()).merge(request_)
         self.assertFalse(outcome.merged)
-        self.assertEqual(
-            outcome.error, "adjudicator_app_binding_unsupported"
-        )
+        self.assertEqual(outcome.error, "adjudicator_principal_missing")
         self.assertEqual(host.merges, [])
 
     def test_merger_has_no_check_creation_surface(self) -> None:

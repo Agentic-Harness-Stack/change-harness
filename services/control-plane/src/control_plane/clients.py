@@ -16,12 +16,14 @@ from __future__ import annotations
 import base64
 import json
 import math
+import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from change_harness.host_contract import Decision, HostEvent
@@ -89,12 +91,39 @@ class Transport(Protocol):
 
 
 class UrllibTransport:
-    """HTTPS-only stdlib transport with no third-party dependency."""
+    """HTTPS-only stdlib transport with no third-party dependency.
 
-    def __init__(self, default_timeout: float = DEFAULT_TIMEOUT_SECONDS) -> None:
+    A private Gerrit deployment can pass ``ca_bundle`` or an explicit
+    ``ssl_context`` for its internal CA.  Verification is never disabled.
+    """
+
+    def __init__(
+        self,
+        default_timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        *,
+        ca_bundle: str | Path | None = None,
+        ssl_context: ssl.SSLContext | None = None,
+    ) -> None:
         self._default_timeout = _positive_float(
             default_timeout, "default_timeout"
         )
+        if ca_bundle is not None and ssl_context is not None:
+            raise ValueError("pass either ca_bundle or ssl_context, not both")
+        if ca_bundle is not None:
+            if not isinstance(ca_bundle, (str, Path)):
+                raise TypeError("ca_bundle must be a path or None")
+            path = Path(ca_bundle)
+            if not path.is_file():
+                raise ValueError("ca_bundle must point to a readable file")
+            self._ssl_context: ssl.SSLContext | None = ssl.create_default_context(
+                cafile=str(path)
+            )
+        else:
+            if ssl_context is not None and not isinstance(
+                ssl_context, ssl.SSLContext
+            ):
+                raise TypeError("ssl_context must be an SSLContext or None")
+            self._ssl_context = ssl_context
 
     def request(
         self,
@@ -127,7 +156,9 @@ class UrllibTransport:
             ) from None
         try:
             with urllib.request.urlopen(
-                request, timeout=effective_timeout
+                request,
+                timeout=effective_timeout,
+                context=self._ssl_context,
             ) as raw:
                 status = _response_code(raw)
                 payload = raw.read()
@@ -188,6 +219,7 @@ class HostClient:
         sleep: Callable[[float], None] | None = None,
         github_api_base: str = DEFAULT_GITHUB_API_BASE,
         gitlab_api_base: str = DEFAULT_GITLAB_API_BASE,
+        gitlab_target_url_prefix: str | None = None,
         gerrit_base_url: str | None = None,
     ) -> None:
         if not callable(getattr(transport, "request", None)):
@@ -204,6 +236,11 @@ class HostClient:
         )
         self._gitlab_api_base = _base_url(
             gitlab_api_base, "gitlab_api_base"
+        )
+        self._gitlab_target_url_prefix = (
+            None
+            if gitlab_target_url_prefix is None
+            else _base_url(gitlab_target_url_prefix, "gitlab_target_url_prefix")
         )
         self._gerrit_base_url = (
             None
@@ -293,7 +330,10 @@ class HostClient:
 
         api_token = _credential(token, "token")
         payload = gitlab.build_commit_status(
-            event, decision, target_url=target_url
+            event,
+            decision,
+            target_url=target_url,
+            target_url_prefix=self._gitlab_target_url_prefix,
         )
         project_id = _project_identifier(
             event.repo if project is None else project
@@ -340,7 +380,7 @@ class HostClient:
             event.head_sha if revision is None else revision, "revision"
         )
         url = (
-            f"{self._gerrit_base_url}/changes/"
+            f"{_gerrit_api_base(self._gerrit_base_url)}/changes/"
             f"{urllib.parse.quote(change_id, safe='')}/revisions/"
             f"{urllib.parse.quote(revision_id, safe='')}/review"
         )
@@ -350,6 +390,48 @@ class HostClient:
             _gerrit_headers(user, password),
             payload,
             "Gerrit review",
+        )
+
+    def set_gerrit_check(
+        self,
+        event: HostEvent,
+        decision: Decision,
+        *,
+        username: str,
+        http_password: str,
+        checker_uuid: str,
+        change: str | int | None = None,
+        revision: str | int | None = None,
+    ) -> Response:
+        """Create/update a Gerrit Checks-plugin result with HTTP basic auth."""
+
+        user = _basic_username(username)
+        password = _basic_password(http_password)
+        if self._gerrit_base_url is None:
+            raise HostClientError(
+                "Gerrit base URL is not configured",
+                method="POST",
+            )
+        payload = gerrit.build_checks_input(
+            event, decision, checker_uuid=checker_uuid
+        )
+        change_id = _identifier(
+            event.change_id if change is None else change, "change"
+        )
+        revision_id = _identifier(
+            event.head_sha if revision is None else revision, "revision"
+        )
+        url = (
+            f"{_gerrit_api_base(self._gerrit_base_url)}/changes/"
+            f"{urllib.parse.quote(change_id, safe='')}/revisions/"
+            f"{urllib.parse.quote(revision_id, safe='')}/checks"
+        )
+        return self._request_json(
+            "POST",
+            url,
+            _gerrit_headers(user, password),
+            payload,
+            "Gerrit check",
         )
 
     def _request_json(
@@ -474,7 +556,12 @@ def _require_https(url: str, method: str, path: str) -> None:
         raise TransportError(
             f"invalid URL for {method} {path}", method=method, path=path
         ) from None
-    if parts.scheme != "https" or not parts.netloc:
+    loopback_http = parts.scheme == "http" and (parts.hostname or "").lower() in {
+        "127.0.0.1",
+        "::1",
+        "localhost",
+    }
+    if (parts.scheme != "https" and not loopback_http) or not parts.netloc:
         raise TransportError(
             f"{method} {path} must use HTTPS", method=method, path=path
         )
@@ -605,6 +692,13 @@ def _basic_username(value: object) -> str:
 
 def _basic_password(value: object) -> str:
     return _credential(value, "http_password")
+
+
+def _gerrit_api_base(value: str) -> str:
+    base = value.rstrip("/")
+    if base.endswith("/a"):
+        return base
+    return f"{base}/a"
 
 
 def _base_url(value: object, name: str) -> str:

@@ -1,0 +1,104 @@
+// TEMPLATE ONLY - not an active Jenkins job.
+//
+// Copy this pipeline definition into a protected private-Gerrit Jenkins job and
+// pin it from the protected branch. It adapts well-known Gerrit change refs to
+// the trusted base-ref test boundary: tests and test configuration come from the
+// base commit, and only the head tree is reached as code under test.
+//
+// Required job parameters (supplied by a trusted Gerrit trigger, never by the
+// patchset author):
+//   GERRIT_URL       private Gerrit Git URL reachable by the Jenkins agent
+//   GERRIT_PROJECT   e.g. team/project
+//   GERRIT_CHANGE     numeric change number
+//   GERRIT_PATCHSET   numeric patchset (PS) number
+//   GERRIT_BRANCH     target branch, e.g. main
+//   BASE_SHA          protected target branch tip, full 40-character SHA
+//   HEAD_SHA          exact patchset commit, full 40-character SHA
+//
+// Required protected configuration:
+//   A dedicated Jenkins agent/node labelled `change-harness-protected`.
+//   A pinned change-harness checkout in protected env CHANGE_HARNESS_HOME.
+//   Base-owned test command in `CHANGE_HARNESS_TEST_COMMAND`.
+//   No adjudicator/merger credentials in this job; the change-harness worker
+//   publishes Checks/Verified from verified evidence separately.
+//
+// Safety:
+//   * verify BASE_SHA and HEAD_SHA are full 40-character commit IDs;
+//   * fetch only the immutable patchset ref plus the protected base commit;
+//   * overlay base-owned tests/profiles/config onto head before running;
+//   * run with an environment that contains no deployment credentials;
+//   * publish only raw diagnostics/artifact from this job, never a pass claim.
+
+pipeline {
+  agent { label 'change-harness-protected' }
+  options {
+    timeout(time: 30, unit: 'MINUTES')
+    disableConcurrentBuilds()
+    timestamps()
+  }
+  parameters {
+    string(name: 'GERRIT_URL', description: 'Private Gerrit Git URL')
+    string(name: 'GERRIT_PROJECT', defaultValue: 'team/project')
+    string(name: 'GERRIT_CHANGE', description: 'Numeric Gerrit change number')
+    string(name: 'GERRIT_PATCHSET', description: 'Numeric patchset number')
+    string(name: 'GERRIT_BRANCH', defaultValue: 'main')
+    string(name: 'BASE_SHA', description: 'Protected target branch tip SHA')
+    string(name: 'HEAD_SHA', description: 'Exact patchset commit SHA')
+  }
+  environment {
+    PYTHONDONTWRITEBYTECODE = '1'
+    // Use a protected environment-clearing wrapper for the test stage so
+    // Jenkins credentials are not inherited by head code.
+  }
+  stages {
+    stage('Validate inputs') {
+      steps {
+        script {
+          def full = ~/^[0-9a-f]{40}$/
+          if (!(params.BASE_SHA ==~ full) || !(params.HEAD_SHA ==~ full)) {
+            error('BASE_SHA and HEAD_SHA must be full 40-character commit IDs')
+          }
+          if (!(params.GERRIT_CHANGE ==~ /^[0-9]+$/) || !(params.GERRIT_PATCHSET ==~ /^[0-9]+$/)) {
+            error('GERRIT_CHANGE and GERRIT_PATCHSET must be positive integers')
+          }
+          if (!(params.GERRIT_PROJECT ==~ /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/)) {
+            error('GERRIT_PROJECT is invalid')
+          }
+          if (!params.GERRIT_URL || !params.GERRIT_BRANCH) {
+            error('GERRIT_URL and GERRIT_BRANCH are required')
+          }
+        }
+      }
+    }
+
+    stage('Fetch immutable refs') {
+      steps {
+        sh '''
+          set -eu
+          rm -rf workspace.git work
+          git init --bare workspace.git
+          git -C workspace.git fetch --no-tags "$GERRIT_URL" \\
+            "+refs/changes/$(printf '%02d' $((GERRIT_CHANGE % 100)))/${GERRIT_CHANGE}/${GERRIT_PATCHSET}:refs/change-harness/patchset" \\
+            "+refs/heads/${GERRIT_BRANCH}:refs/change-harness/base-branch"
+          test "$(git -C workspace.git rev-parse refs/change-harness/patchset)" = "$HEAD_SHA"
+          git -C workspace.git cat-file -e "${BASE_SHA}^{commit}"
+          git -C workspace.git cat-file -e "${HEAD_SHA}^{commit}"
+        '''
+      }
+    }
+
+    stage('Trusted base-ref tests') {
+      steps {
+        sh '''
+          set -eu
+          umask 077
+          test -n "${CHANGE_HARNESS_HOME:-}" || { echo "CHANGE_HARNESS_HOME is not set" >&2; exit 1; }
+          CHANGE_HARNESS_REPO="$WORKSPACE/workspace.git" \\
+            BASE_SHA="$BASE_SHA" HEAD_SHA="$HEAD_SHA" \\
+            TEST_COMMAND="$CHANGE_HARNESS_TEST_COMMAND" \\
+            sh "$CHANGE_HARNESS_HOME/templates/hosts/gerrit/base-ref.sh"
+        '''
+      }
+    }
+  }
+}

@@ -13,9 +13,22 @@ a compatibility shim for the historical service path.
   request with `target_url`. The private GitLab template and operations guide
   are [templates/hosts/gitlab](../../templates/hosts/gitlab/README.md) and
   [docs/operations/providers/gitlab-self-hosted.md](../../docs/operations/providers/gitlab-self-hosted.md).
-- `change_harness.hosts.gerrit` - parse `patchset-created` stream-event or hook
-  data, build a `Verified` review-label request. Authenticity is the caller's
-  responsibility (see below).
+- `change_harness.hosts.gerrit` - parse patchset/lifecycle/`ref-updated`
+  observations or a `patchset-created` `HostEvent` and build a fail-closed
+  `Verified` review-label request. Authenticity is the caller's responsibility
+  (see below). `change_harness.hosts.gerrit_forge` is the read-only Gerrit REST
+  adapter/capability probe; `gerrit_remote` parses gitweb/remote/`.gitreview`;
+  `gerrit_events` stores durable event keys; `control_plane.gerrit_worker`
+  provides the authenticated polling worker that re-reads changes, proves
+  capabilities, and calls `ControlPlaneService.handle_event` (Checks
+  `CheckInput` when a matching checker UUID is configured, otherwise Verified
+  labels) and re-reads the published result before counting it as verified.
+  `python -m control_plane.gerrit_worker_main` is the supervised process
+  entrypoint: it loads the deployment gate via `--gate-module module:attribute`,
+  emits one JSON report per poll, and stops on SIGTERM/SIGINT; `--source stream`
+  selects the strict SSH `stream-events` source with reconnect and startup
+  reconciliation. The private deployment guide is
+  [docs/operations/providers/gerrit-private.md](../../docs/operations/providers/gerrit-private.md).
 - `change_harness.hosts.webhook` - constant-time HMAC/token verification.
 - `control_plane.settings` - required `Settings`/`ConfigurationError` read from
   the environment.
@@ -127,7 +140,13 @@ providers' webhook routes; an unenabled route is a plain `404`.
 | `CHANGE_HARNESS_GITLAB_API_TOKEN` | GitLab publish | API token for commit statuses |
 | `CHANGE_HARNESS_GERRIT_USERNAME` | Gerrit publish | HTTP username |
 | `CHANGE_HARNESS_GERRIT_HTTP_PASSWORD` | Gerrit publish | HTTP password |
-| `CHANGE_HARNESS_GERRIT_BASE_URL` | Gerrit publish | Gerrit HTTP API base |
+| `CHANGE_HARNESS_GERRIT_BASE_URL` | Gerrit publish | Gerrit HTTP API base (origin; `/a` is added for review) |
+| `CHANGE_HARNESS_GERRIT_WEBHOOK_TOKEN` | no | trusted gateway token for `/webhooks/gerrit`; not a native Gerrit header |
+| `CHANGE_HARNESS_GERRIT_CA_BUNDLE` | no | private CA bundle for Gerrit REST polling/preflight |
+| `CHANGE_HARNESS_GERRIT_STATE` | polling worker | durable SQLite path for Gerrit event deduplication/state |
+| `CHANGE_HARNESS_GERRIT_CHECKER_UUID` | optional Gerrit Checks publish | configured Checks checker UUID (`SCHEME:ID`); switches publication from `Verified` label to Checks `CheckInput` |
+| `CHANGE_HARNESS_GERRIT_SSH_HOST` / `..._SSH_USER` / `..._SSH_KNOWN_HOSTS` | `--source stream` | strict SSH stream-events target; known_hosts must be an absolute existing path |
+| `CHANGE_HARNESS_GERRIT_SSH_PORT` / `..._SSH_IDENTITY` | `--source stream` | optional SSH port (default 29418) and absolute identity file |
 
 The unprefixed names (`GITHUB_WEBHOOK_SECRET`, `GITLAB_WEBHOOK_TOKEN`,
 `EXPECTED_REPO`, `EXPECTED_PROJECT`, `CHECK_NAME`), `CONTROL_PLANE_*` aliases,
@@ -273,11 +292,17 @@ service-only build context is not supported. See
 ### Gerrit authenticity boundary
 
 Gerrit does not provide a webhook HMAC or shared-token header for this adapter.
-`GerritHostAdapter` validates event shape, not origin. The `/webhooks/gerrit`
-skeleton route is therefore shape-only: deploy it only behind an authenticated,
-access-controlled ingress (or do not expose it publicly), and never treat a
-Gerrit webhook as authenticated by this server. The other providers fail closed
-on their signature/token before parsing.
+`GerritHostAdapter` validates event shape, not origin. The preferred private
+deployment uses authenticated outbound REST polling/reconciliation (or SSH
+`stream-events` with pinned host keys) and reads the current change, patchset,
+and branch HEAD before voting. If `/webhooks/gerrit` is unavoidable, place it
+behind a trusted gateway that injects `X-Change-Harness-Gateway-Token` and
+configure `CHANGE_HARNESS_GERRIT_WEBHOOK_TOKEN`; the token is verified in
+constant time before parsing. Without that token the skeleton route remains
+shape-only and must not be exposed to untrusted networks. Read-only preflight
+(`tools/gerrit_preflight.py`) must prove a Checks or label submit requirement
+before a deployment claims enforcement; `Verified` does not bind target-branch
+HEAD. See [ADR 0055](../../docs/adr/0055-private-gerrit-event-authenticity-and-provenance.md).
 
 ## Not implemented yet
 
@@ -296,7 +321,10 @@ The package still stops before a live control plane:
   is in `services/signer`.
 - No live GitHub/GitLab/Gerrit round-trip tests. The signer token request,
   check creation/update, commit status, and Gerrit review paths are exercised
-  with injected transports and host clients only.
+  with injected transports and host clients only. Private Gerrit Phase A has
+  offline capability/forge/parser/sandbox coverage, but no wired authenticated
+  poll/stream worker, no end-to-end gate publication E2E, and no Phase B
+  merger/submit path; see ADR 0055.
 - No live private GitLab deployment. The `templates/hosts/gitlab` CI template is not
   active configuration, MWPS/merge train is not exercised, base-owned MR CI
   configuration is not enforceably pinned by the template alone, and GitLab
