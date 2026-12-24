@@ -10291,6 +10291,7 @@
           )
         : null;
 
+    const selfHosted = String(document.classification || "") === "self-hosted";
     const setupReadOnly =
       ["self-hosted", "maintainer"].includes(String(document.classification || "")) ||
       String(protection.display_state || protection.state || "") === "self-hosted";
@@ -10336,14 +10337,31 @@
             ciBindingCard(state.ciBindingByRepo[repo.repo_id] || null, document)
           )
         : null,
-      setupReadOnly
+      setupReadOnly && !(selfHosted && selected.id === "identity")
         ? el(
             "div",
             { class: "callout" },
             el("strong", { text: "维护者实例只读" }),
             " 本实例不执行消费者接入；身份创建、环境同步、CI 绑定和配置修复在维护者实例上不可用。"
           )
-        : selected.id === "identity"
+        : selfHosted && selected.id === "identity"
+          ? el(
+              "div",
+              {},
+              el(
+                "div",
+                { class: "callout" },
+                el("strong", { text: "维护者实例：reviewer 配置" }),
+                " 本页只开放 Reviewer 席位计划、本机密钥和 provider 凭据；root registry/quorum policy 仍由 owner root key 在终端离线签名，环境 secrets/variables 通过 ch quorum check 核对。"
+              ),
+              c0ApprovalCard(document.c0_approval),
+              identityReviewersCard(
+                document.identity?.reviewers || document.reviewers,
+                1,
+                document
+              )
+            )
+          : selected.id === "identity"
           ? el("div", {}, c0ApprovalCard(document.c0_approval), identityWizard(document))
           : el(
               "div",
