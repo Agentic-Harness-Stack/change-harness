@@ -204,15 +204,39 @@ SECURITY_HEADERS = {
 
 ROOT_APPROVALS_SCHEMA = "change-harness/root-approvals/v0.1"
 ROOT_APPROVAL_SIGNING_NOTE = (
-    "UI 只读列出待 root 审批的 C0 PR，不接收 root 密钥或口令，也不在页面内签名或上传。"
-    "请在终端使用 ch root approve <PR> 完成交互式确认、签名、上传和重跑 verdict。"
+    "UI 只读列出等待 root 审批的变更 PR，不接收 root 密钥或口令，也不在页面内签名或上传。"
+    "请在终端使用 ch root approve <PR> 完成交互式确认、签名、上传和重跑裁决。"
 )
 
 
 def _safe_root_approval_error(exc: Exception) -> str:
-    text = str(exc).strip()
-    first = text.splitlines()[0] if text else exc.__class__.__name__
-    return first[:240]
+    """Map root-approval failures to fixed browser-facing Chinese messages."""
+
+    text = str(exc).casefold()
+    if "gh is not on path" in text:
+        return "未找到本机 gh；待审批列表需要已登录的 GitHub CLI。"
+    if any(
+        marker in text
+        for marker in (
+            "not logged",
+            "auth login",
+            "authentication",
+            "bad credentials",
+            "http 401",
+            "http 403",
+        )
+    ):
+        return "本机 gh 未登录或没有仓库读取权限；请先完成 gh 登录后重试。"
+    if "timed out" in text or "timeout" in text:
+        return "读取待审批列表超时；请稍后刷新重试。"
+    if any(marker in text for marker in ("root/trustees", "root layout", "policy")):
+        return "无法读取本机 Root 布局或策略；请检查 root/trustees.yaml 与策略文件后重试。"
+    if any(
+        marker in text
+        for marker in ("could not resolve", "no git remote", "repository", "repo")
+    ):
+        return "无法确定 GitHub 仓库；请为当前检出配置 git remote 后重试。"
+    return "无法读取待审批列表；请确认本机 gh 已登录且 Root 布局完整后重试。"
 
 
 def _empty_root_approvals_document(repo_id: str, full_name: str) -> dict[str, Any]:
@@ -255,15 +279,15 @@ def build_root_approvals(
 
     try:
         layout = root_flow.detect_layout(root)
-        active_forge = forge if forge is not None else root_flow.GhForge()
+        active_forge = (
+            forge if forge is not None else root_flow.GhForge(timeout=10.0)
+        )
         repo = full_name or root_flow.infer_repo(root)
         rows = root_flow.pending_approvals(root, repo=repo, forge=active_forge)
     except root_flow.FlowError as exc:
         message = _safe_root_approval_error(exc)
-        if "gh is not on PATH" in message:
-            document["errors"] = [
-                "未找到本机 gh；待 root 审批列表需要已登录的 gh CLI。"
-            ]
+        if message.startswith("未找到本机 gh"):
+            document["errors"] = [message]
         else:
             document["state"] = "blocked"
             document["errors"] = [message]

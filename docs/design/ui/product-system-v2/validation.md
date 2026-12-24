@@ -5,18 +5,20 @@
 Desktop-only heuristic review and task walkthrough on the clickable prototype,
 followed by implementation verification:
 
-- Local UI integration: 339 tests.
+- Local UI integration: 348 tests (latest main baseline; includes root-approval
+  audit coverage).
 - Remote web/sanitization: 91 tests.
-- Production browser/axe: Chromium **100 passed** with the 2026-12-22 UI state
-  audit coverage; Firefox/WebKit 86 over a local TLS fixture (skipped on ECS
-  runners until a non-ECS runner is available).
+- Production browser/axe: Chromium **101 passed** with the 2026-12-24
+  root-approval coverage; Firefox/WebKit 86 over a local TLS fixture (skipped on
+  ECS runners until a non-ECS runner is available).
 - Focused UI regressions: identity-wizard 6, reviewer-onboarding 3,
   environment-sync, self-hosted 1, root/verify Overview 2.
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
 - Latest main UI sync: Local UI 339, production Chromium 100, control-plane
   web 81, and Remote sanitization 10 passed on `18d50f8c`; latest main CI
   run `50993132701` (`5ded7b8c`) passed all jobs including `ui-browser` and
-  `ui-cross-browser`.
+  `ui-cross-browser`. The 2026-12-24 audit re-ran Local UI 348 and production
+  Chromium 101 on `aecdfb1a` with this change set.
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
   the credential callout to the Identity step, removed duplicate checkout
@@ -30,6 +32,11 @@ followed by implementation verification:
   (Local UI, Remote UI, UI tests/contracts, or `ci.yml`) and runs the Chromium
   production suite on them; main pushes retain Chromium and cross-browser
   coverage, while non-UI PRs skip the browser job.
+- 2026-12-24 root-approval inbox audit: mapped backend `gh`/layout failures to
+  fixed Chinese messages (no raw paths/stderr), added a 10s `gh` call timeout,
+  reduced Overview to one pending-approval next-step summary with detailed rows
+  in Setup Root, localized “保护路径”/“所有者批准” copy, and added production
+  browser + axe coverage at 1280/1440 light/dark.
 - 2026-12-21 Remote UI state audit: protection hero now separates the status
   pill from the headline, known publication reasons and `shadow` mode are
   localized, and help copy is Chinese-first. Remote production browser 16
