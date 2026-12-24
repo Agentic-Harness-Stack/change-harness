@@ -419,6 +419,22 @@ class UiSetupActionTests(unittest.TestCase):
                 self.assertEqual(error["error"]["code"], "ui.setup.unavailable")
         self.assertEqual(self.snapshot(), before)
 
+    def test_self_hosted_reviewer_action_is_not_blocked_as_consumer_setup(self) -> None:
+        write(
+            self.root / "root" / "self-hosted.json",
+            '{"schema": "change-harness/self-hosted-root/v0.1"}\n',
+        )
+        status, error = self.request(
+            {"preview": True, "plan": {}},
+            path=f"/api/v1/repos/{self.repo_id}/actions/reviewers",
+        )
+        self.assertEqual(status, 400, error)
+        self.assertNotEqual(error["error"]["code"], "ui.setup.unavailable")
+        status, document = self.get(f"/api/v1/repos/{self.repo_id}/setup")
+        self.assertEqual(status, 200, document)
+        self.assertIn("reviewers", document["safe_actions"])
+        self.assertNotIn("setup", document["safe_actions"])
+
     def test_self_hosted_instance_refuses_setup_and_hides_the_form(self) -> None:
         write(self.root / "root" / "self-hosted.json", '{"schema": "change-harness/self-hosted-root/v0.1"}\n')
         before = self.snapshot()

@@ -3399,6 +3399,19 @@ def _require_consumer_setup(context: UiContext) -> None:
         )
 
 
+def _require_reviewer_setup(context: UiContext) -> None:
+    """Reviewer seat/key configuration is allowed for both consumer and self-hosted trees."""
+
+    if _setup_is_consumer(context):
+        return
+    if (context.root / "root" / "self-hosted.json").is_file():
+        return
+    raise SetupActionError(
+        "ui.setup.unavailable",
+        "reviewer setup is available only for consumer or self-hosted repositories",
+    )
+
+
 def setup_preview_plan(plan: Mapping[str, Any], *, force: bool) -> PreviewPlan:
     payload = json.dumps(
         {"plan": plan, "force": bool(force)},
@@ -3733,7 +3746,7 @@ def _prepare_reviewer_action(
     *,
     force: bool,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
-    _require_consumer_setup(context)
+    _require_reviewer_setup(context)
     plan = _normalize_reviewer_action_plan(raw_plan)
     keys = _normalize_reviewer_public_keys(raw_public_keys, plan)
     warnings: list[str] = []
@@ -4384,7 +4397,9 @@ def build_setup(
         "protection": protection,
         "refresh_command": "ch protection refresh",
         "safe_actions": (
-            ["scaffold", "setup", "apps"] if setup_allowed else []
+            ["scaffold", "setup", "apps"]
+            if setup_allowed
+            else (["reviewers"] if classification == "self-hosted" else [])
         ),
         "plan_defaults": _setup_plan_defaults(context),
         "read_only": True,
