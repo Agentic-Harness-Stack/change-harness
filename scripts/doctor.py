@@ -143,6 +143,20 @@ def _fetch(transport: Transport, url: str, token: str) -> tuple[int, dict[str, A
     return status, body if isinstance(body, dict) else {}
 
 
+def _fetch_any(transport: Transport, url: str, token: str) -> tuple[int, Any]:
+    try:
+        status, text = transport("GET", url, _headers(token))
+    except TransportError:
+        raise
+    except OSError as exc:
+        raise TransportError(str(exc)) from exc
+    try:
+        body = json.loads(text) if text.strip() else {}
+    except json.JSONDecodeError as exc:
+        raise TransportError(f"invalid JSON response from {url}") from exc
+    return status, body
+
+
 def _message(body: dict[str, Any]) -> str:
     text = body.get("message")
     return text[:160] if isinstance(text, str) else ""
@@ -200,6 +214,7 @@ _REMOTE_CHECK_NAMES = frozenset(
         "branch-policy",
         "environment-secrets",
         "repository-secrets",
+        "ledger-protection",
     }
 )
 
@@ -891,6 +906,111 @@ def _check_repository_secrets(
     )
 
 
+def _ledger_audit_module():
+    import importlib.util
+
+    path = REPO_ROOT / "tools" / "required_check_audit.py"
+    spec = importlib.util.spec_from_file_location("change_harness_ledger_audit_doctor", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("ledger audit tool is unavailable")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules.pop(spec.name, None)
+    return module
+
+
+def _ledger_ruleset_ref(document: dict[str, Any]) -> bool:
+    conditions = document.get("conditions")
+    ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
+    include = ref_name.get("include") if isinstance(ref_name, dict) else None
+    return isinstance(include, list) and "refs/heads/ledger" in include
+
+
+def _check_ledger_protection(
+    checks: list[dict[str, str]],
+    transport: Transport,
+    repo: str,
+    token: str,
+    expected_merger_app: int | None = None,
+) -> None:
+    url = _repo_url(repo, "rulesets")
+    status, body = _fetch_any(transport, url, token)
+    if status != 200 or not isinstance(body, list):
+        detail = _message(body) if isinstance(body, dict) else ""
+        reason = f"HTTP {status}: {detail}" if detail else f"HTTP {status}"
+        _add(
+            checks,
+            "ledger-protection",
+            FAIL,
+            f"could not read repository rulesets ({reason}); "
+            "the token needs administration/rulesets read access",
+        )
+        return
+    ledger_rulesets: list[dict[str, Any]] = []
+    for entry in body:
+        if not isinstance(entry, dict):
+            continue
+        ruleset_id = entry.get("id")
+        if isinstance(ruleset_id, bool) or not isinstance(ruleset_id, int) or ruleset_id <= 0:
+            continue
+        detail_url = _repo_url(repo, "rulesets", str(ruleset_id))
+        detail_status, detail = _fetch_any(transport, detail_url, token)
+        if detail_status != 200 or not isinstance(detail, dict):
+            detail_message = _message(detail) if isinstance(detail, dict) else ""
+            reason = f"HTTP {detail_status}: {detail_message}" if detail_message else f"HTTP {detail_status}"
+            _add(
+                checks,
+                "ledger-protection",
+                FAIL,
+                f"could not read ruleset {ruleset_id} ({reason})",
+            )
+            return
+        if _ledger_ruleset_ref(detail):
+            ledger_rulesets.append(detail)
+    if not ledger_rulesets:
+        _add(
+            checks,
+            "ledger-protection",
+            FAIL,
+            "ledger branch is unprotected: no ruleset targets refs/heads/ledger; "
+            "create the dedicated ledger protection ruleset",
+        )
+        return
+    if len(ledger_rulesets) > 1:
+        _add(
+            checks,
+            "ledger-protection",
+            FAIL,
+            "multiple rulesets target refs/heads/ledger; keep exactly one ledger ruleset",
+        )
+        return
+    try:
+        audit = _ledger_audit_module()
+        report = audit.audit_ledger_document(
+            ledger_rulesets[0],
+            expected_merger_app_id=expected_merger_app,
+            branch="ledger",
+        )
+    except Exception as exc:  # pragma: no cover - defensive
+        _add(checks, "ledger-protection", FAIL, f"ledger audit failed: {exc}")
+        return
+    if not report.ok:
+        detail = "; ".join(f"{item.code}: {item.message}" for item in report.errors)
+        _add(checks, "ledger-protection", FAIL, detail)
+        return
+    actor = report.bypass_actors[0] if report.bypass_actors else {}
+    _add(
+        checks,
+        "ledger-protection",
+        PASS,
+        f"ledger protected by ruleset {ledger_rulesets[0].get('name')!r} "
+        f"with merger App Integration {actor.get('actor_id')}; no user/admin bypass",
+    )
+
+
 def run_doctor(
     repo: str,
     environment: str,
@@ -900,6 +1020,7 @@ def run_doctor(
     token_env: str = DEFAULT_TOKEN_ENV,
     transport: Transport | None = None,
     root_dir: Path | str | None = None,
+    ledger_merger_app: int | None = None,
 ) -> dict[str, Any]:
     checks: list[dict[str, str]] = []
     profile = Path(profile_path)
@@ -1024,6 +1145,7 @@ def run_doctor(
         _check_branch_policy(checks, transport, repo, environment, environment_body, token)
         _check_environment_secrets(checks, transport, repo, environment, token)
         _check_repository_secrets(checks, transport, repo, token)
+        _check_ledger_protection(checks, transport, repo, token, ledger_merger_app)
     except TransportError as exc:
         _add(checks, "transport", FAIL, f"GitHub API request failed: {exc}")
     return finish()
@@ -1104,6 +1226,11 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_TOKEN_ENV,
         help=f"environment variable holding a read-only GitHub token (default: {DEFAULT_TOKEN_ENV})",
     )
+    parser.add_argument(
+        "--ledger-merger-app",
+        type=int,
+        help="expected merger App integration id for ledger protection bypass",
+    )
     parser.add_argument("--json", action="store_true", dest="json_output", help="emit deterministic JSON")
     args = parser.parse_args(argv)
 
@@ -1116,6 +1243,7 @@ def main(argv: list[str] | None = None) -> int:
         token=token,
         token_env=args.token_env,
         root_dir=root,
+        ledger_merger_app=args.ledger_merger_app,
     )
     if args.json_output:
         print(json.dumps(result, indent=2, sort_keys=True))
