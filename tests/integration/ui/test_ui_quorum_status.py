@@ -91,6 +91,11 @@ class UiQuorumStatusTests(unittest.TestCase):
         self.server.shutdown()
         self.thread.join(timeout=3)
 
+    def test_frontend_renders_quorum_bootstrap_card(self):
+        script = (Path(__file__).resolve().parents[3] / "src/change_harness/local_ui/assets/app.js").read_text()
+        for needle in ("quorumStatusCard", "quorum-status", "quorum-status-refresh", "Root / Quorum Bootstrap 配置", "ch quorum check --root . --github --repo"):
+            self.assertIn(needle, script)
+
     def test_quorum_status_is_read_only_and_reports_blockers(self):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         connection.request(
