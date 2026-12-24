@@ -628,3 +628,24 @@ window before its trust inputs could exist:
   historical bootstrap exception, not precedent for routine admin merging;
   future C0 changes require root approval or an explicit documented owner
   exception.
+
+## C0 approval freshness when main moves
+
+A C0 root-approval artifact authorizes an exact base tree, head SHA, and merge
+result; it is intentionally not reusable after an unrelated PR advances `main`.
+When main moves:
+
+1. Rebase the C0 PR onto the new `main` tip (or update it through the merge
+   queue once queue/revalidation semantics are supported), then re-run required
+   checks and reviewer evidence for the new head.
+2. Regenerate and re-sign the root-approval document for the new base/head/tree
+   (`ch root approve <PR>`), and upload the new artifact.
+3. Re-trigger verdict/enforce; a stale approval or old base tree must fail
+   closed, not be silently rewritten.
+
+Operationally, run C0 approvals during a quiet-main window and merge the C0 PR
+before unrelated PRs land. If an approval fails with merge-tree prediction or a
+strict-behind rejection, treat it as **stale C0 approval: rebase + re-approve**,
+not as a transient CI failure. C0 cannot rely on a merge queue to freeze base or
+reuse an old root signature; until queue-aware revalidation is implemented, the
+supported state transition is rebase followed by a fresh root ceremony.
