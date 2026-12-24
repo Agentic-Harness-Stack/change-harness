@@ -11,6 +11,7 @@ import base64
 import copy
 import hashlib
 import hmac
+import importlib.util
 import json
 import os
 import re
@@ -6072,6 +6073,63 @@ def _commit_candidates(
         raise SetupError("setup candidate write failed; no files were changed") from exc
 
 
+def _load_consumer_init():
+    name = "change_harness_ui_consumer_init"
+    cached = sys.modules.get(name)
+    if cached is not None:
+        return cached
+    script = Path(__file__).resolve().parents[3] / "scripts" / "consumer_init.py"
+    spec = importlib.util.spec_from_file_location(name, script)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("cannot load consumer_init script")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def preview_workflow_upgrade_action(
+    entry: workspace_module.RepoEntry,
+    *,
+    ref: str | None = None,
+) -> tuple[dict[str, Any], PreviewPlan]:
+    try:
+        module = _load_consumer_init()
+        document = module.plan_workflow_upgrade(Path(entry.path).resolve(), ref_override=ref)
+    except Exception as exc:  # noqa: BLE001 - safe browser-facing boundary
+        raise PreviewTokenError("ui.workflow_upgrade.failed", str(exc)) from exc
+    digest = _digest_bytes(
+        json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    )
+    document["preview_digest"] = digest
+    plan = PreviewPlan(writes=(), digest=digest)
+    return document, plan
+
+
+def write_workflow_upgrade_action(
+    entry: workspace_module.RepoEntry,
+    *,
+    plan: PreviewPlan | None = None,
+    ref: str | None = None,
+) -> dict[str, Any]:
+    document, fresh_plan = preview_workflow_upgrade_action(entry, ref=ref)
+    if plan is not None and plan.digest != fresh_plan.digest:
+        raise PreviewTokenError(
+            "ui.action.preview_invalid",
+            "the preview changed; run preview again before writing",
+        )
+    if document.get("state") == "up_to_date":
+        document["applied"] = False
+        document["written"] = []
+        return document
+    module = _load_consumer_init()
+    try:
+        result = module.apply_workflow_upgrade(Path(entry.path).resolve(), ref_override=ref)
+    except Exception as exc:  # noqa: BLE001 - safe browser-facing boundary
+        raise PreviewTokenError("ui.workflow_upgrade.failed", str(exc)) from exc
+    return result
+
+
 def build_setup_action(
     plan: Mapping[str, Any],
     *,
@@ -6113,7 +6171,9 @@ __all__ = [
     "SetupError",
     "build_setup_action",
     "normalize_setup_plan",
+    "preview_workflow_upgrade_action",
     "safe_setup_error",
+    "write_workflow_upgrade_action",
 ]
 
 

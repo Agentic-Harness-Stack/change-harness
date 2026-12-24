@@ -1186,6 +1186,39 @@ def _run_settings(mode: str, args: argparse.Namespace) -> int:
     return settings_main(_settings_argv(mode, args), settings_config=config)
 
 
+def _add_workflow_drift_check(result: dict[str, Any], root: Path) -> None:
+    from change_harness.local_ui import detection as ui_detection
+
+    drift = ui_detection._workflow_drift(root)
+    if drift.get("state") not in {"stale", "legacy_inline"}:
+        return
+    findings = drift.get("findings") or []
+    details = [str(item.get("message") or item.get("code") or "") for item in findings if isinstance(item, dict)]
+    reason = (
+        f"workflow template {drift.get('state')}: "
+        + "; ".join(item for item in details if item)[:500]
+        + "; run consumer_init --check-upgrade"
+    )
+    checks = result.setdefault("checks", [])
+    if not isinstance(checks, list):
+        return
+    checks.append(
+        {
+            "name": "workflow-template",
+            "status": "WARN",
+            "reason": reason,
+            "layer": "local",
+        }
+    )
+    counts = result.get("counts")
+    if isinstance(counts, dict):
+        counts["warn"] = int(counts.get("warn") or 0) + 1
+    if result.get("local_status") == "PASS":
+        result["local_status"] = "WARN"
+    if result.get("status") == "PASS":
+        result["status"] = "WARN"
+
+
 def _run_doctor(args: argparse.Namespace) -> int:
     # ``--repo`` has the same two meanings as in ``ch onboard``: an existing
     # directory names the tree to inspect and is the root itself (never
@@ -1238,6 +1271,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
         )
     finally:
         setattr(module, "REPO_ROOT", previous_root)
+    _add_workflow_drift_check(result, root)
     if args.json:
         print(json.dumps(result, indent=2, sort_keys=True))
     else:

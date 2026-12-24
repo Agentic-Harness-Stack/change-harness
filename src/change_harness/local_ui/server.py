@@ -99,6 +99,7 @@ from .api import (
     issue_preview_token,
     preview_reviewer_action,
     preview_setup_action,
+    preview_workflow_upgrade_action,
     refresh_protection_action,
     reviewer_preview_plan,
     run_reviewer_self_test,
@@ -107,6 +108,7 @@ from .api import (
     write_repair_config_action,
     write_reviewer_action,
     write_setup_action,
+    write_workflow_upgrade_action,
 )
 from .workspace import RepoEntry, Workspace, WorkspaceError
 
@@ -150,7 +152,7 @@ REPO_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance|ci-binding|repair-plan))?$"
 )
 ACTION_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding|reviewers|reviewer-keygen|provider-credentials|repair-config)$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding|reviewers|reviewer-keygen|provider-credentials|repair-config|workflow-upgrade)$"
 )
 REVIEWER_KEYGEN_NESTED_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/reviewers/keygen$"
@@ -793,6 +795,8 @@ class UiHandler(BaseHTTPRequestHandler):
                 self._post_provider_credentials(action.group(1))
             elif action.group(2) == "repair-config":
                 self._post_repair_config(action.group(1))
+            elif action.group(2) == "workflow-upgrade":
+                self._post_workflow_upgrade(action.group(1))
             else:
                 self._post_scaffold(action.group(1))
             return
@@ -2099,6 +2103,109 @@ class UiHandler(BaseHTTPRequestHandler):
                     "provider API key could not be stored locally",
                 ),
             )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
+    def _post_workflow_upgrade(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        if self._reject_non_consumer(repo_id):
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.workflow_upgrade.invalid", "workflow upgrade request must be a JSON object"),
+            )
+            return
+        for key in body:
+            key_text = str(key)
+            if key_text in {"preview", "preview_token", "ref"}:
+                continue
+            lowered = key_text.lower()
+            if any(marker in lowered for marker in ("private", "secret", "password", "credential", "token")):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error("ui.workflow_upgrade.secret_material", "workflow upgrade requests never accept secret material"),
+                )
+                return
+        unknown = set(body) - {"preview", "preview_token", "ref"}
+        if unknown:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.workflow_upgrade.invalid",
+                    "unsupported workflow upgrade request fields: "
+                    + ", ".join(sorted(str(key) for key in unknown)),
+                ),
+            )
+            return
+        if not isinstance(body.get("preview"), bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.workflow_upgrade.invalid_preview", "workflow upgrade preview must be a JSON boolean"),
+            )
+            return
+        ref = body.get("ref")
+        if ref is not None and (not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref)):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.workflow_upgrade.invalid_ref", "workflow upgrade ref must be a 40-character lowercase commit SHA"),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        if body["preview"]:
+            try:
+                document, plan = preview_workflow_upgrade_action(entry, ref=ref)
+            except PreviewTokenError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, self._error(exc.code, exc.message))
+                return
+            token, expires_at = issue_preview_token(
+                self.ui_server.preview_secret,
+                entry.repo_id,
+                plan,
+            )
+            document["preview_token"] = token
+            document["preview_expires_at"] = expires_at
+            self._send_json(HTTPStatus.OK, document)
+            return
+        supplied = body.get("preview_token")
+        if not isinstance(supplied, str) or not supplied:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.workflow_upgrade.preview_required", "confirming workflow upgrade requires a preview token; run preview first"),
+            )
+            return
+        try:
+            fresh_document, fresh_plan = preview_workflow_upgrade_action(entry, ref=ref)
+        except PreviewTokenError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, self._error(exc.code, exc.message))
+            return
+        try:
+            verify_preview_token(
+                self.ui_server.preview_secret,
+                supplied,
+                entry.repo_id,
+                fresh_plan,
+            )
+        except PreviewTokenError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, self._error(exc.code, exc.message))
+            return
+        try:
+            document = write_workflow_upgrade_action(entry, plan=fresh_plan, ref=ref)
+        except PreviewTokenError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, self._error(exc.code, exc.message))
             return
         self._send_json(HTTPStatus.OK, document)
 

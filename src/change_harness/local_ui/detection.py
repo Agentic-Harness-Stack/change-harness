@@ -1839,6 +1839,144 @@ def _repository_full_name(
     return f"local/{_safe_name(entry.path)}"
 
 
+CURRENT_WORKFLOW_TEMPLATE_VERSION = "2026-12-23.1"
+_WORKFLOW_MARKER_RE = re.compile(r"^# change-harness-template:\s*(\S+)\s*$", re.M)
+_WORKFLOW_USES_RE = re.compile(
+    r"^\s*uses:\s*([^\s#]+)/\.github/workflows/(change-harness-(?:pr|verify|enforce))\.yml@([^\s#]+)\s*$",
+    re.M,
+)
+_GHCR_PIN_RE = re.compile(r"ghcr\.io/[A-Za-z0-9_.-]+/change-harness(?:[:][^\s\'\"]+)?(@sha256:[0-9a-f]{64})?")
+_LEGACY_WORKFLOWS = (
+    "change-harness-pr-reusable.yml",
+    "change-harness-verify-reusable.yml",
+    "change-harness-verdict-reusable.yml",
+    "change-harness-enforce-reusable.yml",
+    "base-ref-reusable.yml",
+)
+
+
+def _workflow_drift(root: Path) -> dict[str, Any]:
+    """Read-only workflow template drift/pin inspection for one checkout."""
+
+    workflows = root / ".github" / "workflows"
+    doc: dict[str, Any] = {
+        "schema": "change-harness/workflow-drift/v0.1",
+        "state": "absent",
+        "current_template_version": CURRENT_WORKFLOW_TEMPLATE_VERSION,
+        "observed_template_versions": [],
+        "findings": [],
+        "pins": [],
+        "image_pins": [],
+        "manifest_status": "unknown_offline",
+        "next_action": "run_consumer_init",
+    }
+
+    def finding(code: str, severity: str, message: str) -> None:
+        doc["findings"].append({"code": code, "severity": severity, "message": message})
+
+    if not workflows.is_dir():
+        return doc
+    files = {
+        path.name: path
+        for path in sorted(workflows.iterdir())
+        if path.is_file() and path.suffix.lower() in {".yml", ".yaml"}
+    }
+    if not files:
+        return doc
+    contents: dict[str, str] = {}
+    for name, path in files.items():
+        try:
+            contents[name] = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+    # The harness host repository has reusable workflow files, not thin callers.
+    if "change-harness-pr.yml" in contents and re.search(
+        r"^\s*workflow_call:", contents["change-harness-pr.yml"], re.M
+    ):
+        doc["state"] = "host"
+        doc["next_action"] = "none"
+        return doc
+    versions: set[str] = set()
+    for text in contents.values():
+        versions.update(_WORKFLOW_MARKER_RE.findall(text))
+    doc["observed_template_versions"] = sorted(versions)
+    legacy_files = [name for name in _LEGACY_WORKFLOWS if name in files]
+    if legacy_files:
+        finding("legacy_obsolete_files", "high", "obsolete inline/reusable workflows present: " + ", ".join(legacy_files))
+    callers = (
+        ("change-harness-pr.yml", "change-harness-pr"),
+        ("change-harness-verdict.yml", "change-harness-enforce"),
+    )
+    inline_detected = False
+    for filename, expected in callers:
+        caller_text = contents.get(filename)
+        if caller_text is None:
+            finding("missing_caller", "high", f"missing thin caller .github/workflows/{filename}")
+            continue
+        pins = [m for m in _WORKFLOW_USES_RE.findall(caller_text)]
+        doc["pins"].extend(
+            {"file": filename, "workflow": workflow, "ref": ref}
+            for _owner, workflow, ref in pins
+        )
+        matching = [item for item in pins if item[1] == expected]
+        if not matching:
+            inline_detected = True
+            finding(
+                "legacy_inline_layout",
+                "high",
+                f"{filename} does not call {expected}.yml via a pinned reusable workflow",
+            )
+            continue
+        for _owner, _workflow, ref in matching:
+            if not re.fullmatch(r"[0-9a-f]{40}", ref):
+                finding(
+                    "unpinned_ref",
+                    "high",
+                    f"{filename} pins {expected}.yml to non-40-hex ref {ref!r}",
+                )
+        if re.search(r"^\s*(runs-on|steps):\s*$", caller_text, re.M) and "uses:" not in caller_text:
+            inline_detected = True
+            finding("legacy_inline_steps", "high", f"{filename} contains inline gate steps")
+    for filename in ("change-harness-pr.yml", "change-harness-verdict.yml"):
+        marker_text = contents.get(filename)
+        if marker_text is None:
+            continue
+        if not _WORKFLOW_MARKER_RE.search(marker_text):
+            finding("missing_template_marker", "medium", f"{filename} has no change-harness-template version marker")
+    if versions and versions != {CURRENT_WORKFLOW_TEMPLATE_VERSION}:
+        finding(
+            "template_version_drift",
+            "medium",
+            "observed template version(s) "
+            + ", ".join(sorted(versions))
+            + f" differ from current {CURRENT_WORKFLOW_TEMPLATE_VERSION}",
+        )
+    image_refs: set[str] = set()
+    for text in contents.values():
+        image_refs.update(m.group(0) for m in _GHCR_PIN_RE.finditer(text))
+    doc["image_pins"] = sorted(image_refs)
+    for ref in sorted(image_refs):
+        if "@sha256:" not in ref:
+            finding("mutable_image_pin", "medium", f"GHCR reference is not digest-pinned: {ref}")
+    if legacy_files or inline_detected:
+        state = "legacy_inline"
+        action = "upgrade_workflows"
+    elif any(f["severity"] == "high" for f in doc["findings"]) or any(
+        f["code"] in {"template_version_drift", "missing_template_marker"} for f in doc["findings"]
+    ):
+        state = "stale"
+        action = "upgrade_workflows"
+    elif doc["findings"]:
+        state = "stale"
+        action = "upgrade_workflows"
+    else:
+        state = "current"
+        action = "none"
+    doc["state"] = state
+    doc["next_action"] = action
+    return doc
+
+
 def build_detection(context: UiContext, entry: RepoEntry) -> dict[str, Any]:
     """Build the read-only detection document for one workspace repository."""
 
@@ -1880,6 +2018,7 @@ def build_detection(context: UiContext, entry: RepoEntry) -> dict[str, Any]:
             "apps": _apps(root),
             "protected_branch": _configured_branch(context, state),
             "template_issues": template_issues,
+            "workflow_drift": _workflow_drift(root),
         },
         "next_action": (
             "view_status" if configured and root_present else "start_setup"
