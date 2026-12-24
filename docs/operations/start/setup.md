@@ -21,6 +21,9 @@ existing files unless `--force` is given):
 - `.change-harness/reviewer-plan.json`
 - `base-ref-caller.candidate.yml`
 - `ruleset.candidate.json`
+- `ledger-ruleset.candidate.json` when `apps.merger.app_id` is supplied (targets
+  `refs/heads/ledger`: update/deletion/non-fast-forward with only the merger
+  App `Integration` bypass)
 - `SETUP.md` with the remaining external actions
 
 Do not copy a private key, token, password, or App private key into
@@ -97,3 +100,27 @@ workflows check out the pinned harness source into the ephemeral CI directory
 `.change-harness-runtime/`. Local `.change-harness/state/`, `cache/`, and
 `ledger.local/` are gitignored and are not admission evidence. Change the setup
 plan and regenerate instead of editing generated files.
+
+## Ledger protection ruleset
+
+If the plan includes `apps.merger.app_id`, `ch setup` also writes
+`ledger-ruleset.candidate.json`. Otherwise generate it explicitly:
+
+```bash
+python3 tools/ruleset_plan.py --ledger-merger-app <merger_app_id> \
+  > ledger-ruleset.candidate.json
+```
+
+Create or update the second ruleset with the reviewed apply tool:
+
+```bash
+python3 scripts/ops/ruleset_apply.py --create \
+  --desired ledger-ruleset.candidate.json \
+  --apply --confirm --github-repo <owner/repo> \
+  --token-env GH_RULESET_TOKEN \
+  --expected-merger-app <merger_app_id>
+```
+
+On migration of an existing consumer, do not rewrite `ledger`; run
+`check_ledger.py`, create the protecting ruleset at the current tip, and verify
+the next merger append still succeeds.

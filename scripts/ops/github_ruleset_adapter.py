@@ -36,7 +36,7 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 DEFAULT_MAX_ATTEMPTS = 3
 DEFAULT_RETRY_BASE_SECONDS = 1.0
 MAX_RETRY_SECONDS = 30.0
-SUCCESS_STATUSES = frozenset({200, 204})
+SUCCESS_STATUSES = frozenset({200, 201, 204})
 API_VERSION = "2022-11-28"
 USER_AGENT = "change-harness-ruleset-apply"
 ACCEPT = "application/vnd.github+json"
@@ -211,6 +211,7 @@ class GitHubRulesetAdapter:
         ruleset_id: int | None = None,
         token_provider: Callable[[], str | None] | None = None,
         *,
+        create_mode: bool = False,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
         retry_base_seconds: float = DEFAULT_RETRY_BASE_SECONDS,
@@ -265,8 +266,20 @@ class GitHubRulesetAdapter:
             raise GitHubRulesetAdapterError(
                 "sleep must be callable", "INVALID_RETRY_POLICY"
             )
+        if not isinstance(create_mode, bool):
+            raise GitHubRulesetAdapterError(
+                "create_mode must be a boolean", "INVALID_CREATE_MODE"
+            )
         self._repo = _validate_repo(repo)
-        self._ruleset_id = _validate_ruleset_id(ruleset_id)
+        self._create_mode = create_mode
+        if create_mode:
+            if ruleset_id is not None:
+                raise GitHubRulesetAdapterError(
+                    "create_mode cannot carry a ruleset id", "INVALID_RULESET_ID"
+                )
+            self._ruleset_id = None
+        else:
+            self._ruleset_id = _validate_ruleset_id(ruleset_id)
         self._base_url = _validate_base_url(base_url)
         self._token_provider = token_provider
         self._transport = transport
@@ -274,12 +287,15 @@ class GitHubRulesetAdapter:
         self._max_attempts = max_attempts
         self._retry_base_seconds = float(retry_base_seconds)
         self._sleep = sleep
-        self._url_value = (
-            f"{self._base_url}/repos/{self._repo}/rulesets/{self._ruleset_id}"
-        )
+        if create_mode:
+            self._url_value = f"{self._base_url}/repos/{self._repo}/rulesets"
+        else:
+            self._url_value = (
+                f"{self._base_url}/repos/{self._repo}/rulesets/{self._ruleset_id}"
+            )
 
     @property
-    def ruleset_id(self) -> int:
+    def ruleset_id(self) -> int | None:
         return self._ruleset_id
 
     @property
@@ -289,7 +305,8 @@ class GitHubRulesetAdapter:
     def __repr__(self) -> str:
         return (
             f"GitHubRulesetAdapter(repo={self._repo!r}, "
-            f"ruleset_id={self._ruleset_id}, url={self._url_value!r})"
+            f"ruleset_id={self._ruleset_id}, create_mode={self._create_mode}, "
+            f"url={self._url_value!r})"
         )
 
     def _token(self) -> str:
@@ -423,6 +440,10 @@ class GitHubRulesetAdapter:
     def update(self, body: Mapping[str, Any]) -> dict[str, Any]:
         """PUT the reviewed ruleset body and return request/result metadata."""
 
+        if self._create_mode:
+            raise GitHubRulesetAdapterError(
+                "create-mode adapter cannot update a ruleset", "INVALID_REQUEST"
+            )
         if not isinstance(body, Mapping):
             raise GitHubRulesetAdapterError(
                 "the GitHub ruleset update body must be an object",
@@ -457,12 +478,55 @@ class GitHubRulesetAdapter:
                 result["response_name"] = name
         return result
 
+    def create(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        """POST a reviewed ledger ruleset body to create a new ruleset."""
+
+        if not self._create_mode:
+            raise GitHubRulesetAdapterError(
+                "create requires create_mode=True", "INVALID_REQUEST"
+            )
+        if not isinstance(body, Mapping):
+            raise GitHubRulesetAdapterError(
+                "the GitHub ruleset create body must be an object",
+                "INVALID_REQUEST",
+            )
+        try:
+            request_bytes = _canonical_json(body)
+        except (TypeError, ValueError):
+            raise GitHubRulesetAdapterError(
+                "the GitHub ruleset create body must be JSON-serializable",
+                "INVALID_REQUEST",
+            ) from None
+        response = self._request("POST", body)
+        result: dict[str, Any] = {
+            "adapter": "GitHubRulesetAdapter",
+            "method": "POST",
+            "ruleset_id": None,
+            "url": self._url_value,
+            "status": response.status,
+            "request_body_digest": _digest(request_bytes),
+            "response_body_digest": None,
+            "response_id": None,
+            "response_name": None,
+        }
+        if isinstance(response.payload, Mapping):
+            result["response_body_digest"] = _digest(_canonical_json(response.payload))
+            result["response_id"] = response.payload.get("id")
+            name = response.payload.get("name")
+            if isinstance(name, str):
+                result["response_name"] = name
+        return result
+
     def apply(self, request: Mapping[str, Any]) -> dict[str, Any]:
         """Apply a reviewed request body; ``ruleset_apply.py`` calls this."""
 
+        if self._create_mode:
+            return self.create(request)
         return self.update(request)
 
     def update_ruleset(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        if self._create_mode:
+            return self.create(request)
         return self.update(request)
 
 

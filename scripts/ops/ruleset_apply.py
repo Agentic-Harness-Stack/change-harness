@@ -498,6 +498,84 @@ def _binding_findings(
     return binding, root_name, findings
 
 
+def _ledger_ref(document: Any) -> bool:
+    if not isinstance(document, Mapping):
+        return False
+    conditions = document.get("conditions")
+    ref_name = conditions.get("ref_name") if isinstance(conditions, Mapping) else None
+    include = ref_name.get("include") if isinstance(ref_name, Mapping) else None
+    return isinstance(include, list) and "refs/heads/ledger" in include
+
+
+def _check_ledger_ruleset_change(
+    current: Any,
+    desired_document: Mapping[str, Any],
+    *,
+    expected_merger_app: int | None = None,
+) -> dict[str, Any]:
+    plan = _plan_module()
+    audit = _audit_module()
+    desired_body = _writable_body(desired_document, "desired")
+    current_body: dict[str, Any] | None = None
+    current_id: int | None = None
+    current_snapshot = None
+    if current is not None:
+        if not isinstance(current, Mapping):
+            raise ApplyError("current input must be a ruleset object", "INVALID_CURRENT")
+        if current:
+            current_snapshot = _parse_ruleset(current, "current")
+            current_id = _ruleset_id(current)
+            current_body = _writable_body(current, "current")
+            if not _ledger_ref(current_body):
+                raise ApplyError(
+                    "target change: current ruleset does not target refs/heads/ledger",
+                    "TARGET_CHANGED",
+                )
+            for actor in current_body.get("bypass_actors", []) if isinstance(current_body.get("bypass_actors"), list) else []:
+                if isinstance(actor, Mapping) and actor.get("actor_type") == "Integration":
+                    actor_id = actor.get("actor_id")
+                    if expected_merger_app is None and isinstance(actor_id, int):
+                        expected_merger_app = actor_id
+                    break
+    report = audit.audit_ledger_document(
+        desired_body,
+        expected_merger_app_id=expected_merger_app,
+        branch="ledger",
+    )
+    errors = _dedupe_sorted(finding.as_dict() for finding in report.errors)
+    desired_plan = None
+    _ = desired_plan
+    request = {
+        "method": "POST" if current is None else "PUT",
+        "ruleset_id": current_id,
+        "body": desired_body,
+        "body_digest": plan.ruleset_digest(desired_body),
+    }
+    rollback = None
+    if current_body is not None:
+        rollback = {
+            "schema": "change-harness/ruleset-rollback/v0.1",
+            "method": "PUT",
+            "ruleset_id": current_id,
+            "body": current_body,
+            "body_digest": plan.ruleset_digest(current_body),
+            "steps": list(ROLLBACK_STEPS),
+        }
+    return {
+        "schema": CHECK_SCHEMA,
+        "kind": "ledger",
+        "ok": report.ok,
+        "current_digest": plan.ruleset_digest(current_body) if current_body else None,
+        "desired_digest": plan.ruleset_digest(desired_body),
+        "ruleset_id": current_id,
+        "diff": {"ok": report.ok, "changes": [], "unsafe": []},
+        "audit": report.as_dict(),
+        "request": request,
+        "rollback": rollback,
+        "errors": errors,
+    }
+
+
 def _structural_findings(
     current_body: Mapping[str, Any],
     desired_body: Mapping[str, Any],
@@ -580,6 +658,7 @@ def check_ruleset_change(
     desired: Any,
     *,
     expected_app: Any = None,
+    expected_merger_app: int | None = None,
 ) -> dict[str, Any]:
     """Validate a desired ruleset update without touching the network.
 
@@ -590,11 +669,22 @@ def check_ruleset_change(
     and root-approval checks, and the diff weakens none of that.
     """
 
+    if not isinstance(desired, Mapping):
+        raise ApplyError(
+            "desired input must be a JSON object", "MALFORMED_DESIRED"
+        )
+    if _ledger_ref(desired) or (isinstance(current, Mapping) and _ledger_ref(current)):
+        return _check_ledger_ruleset_change(
+            current,
+            desired,
+            expected_merger_app=expected_merger_app,
+        )
     desired_document = _render_desired(desired)
+    desired_body_probe = _writable_body(desired_document, "desired")
     current_snapshot = _parse_ruleset(current, "current")
     desired_snapshot = _parse_ruleset(desired_document, "desired")
     current_body = _writable_body(current, "current")
-    desired_body = _writable_body(desired_document, "desired")
+    desired_body = desired_body_probe
 
     override = _normalize_expected_app(expected_app)
     profile, root_name = _desired_profile(desired_snapshot, desired_body)
@@ -705,6 +795,7 @@ def build_apply_request(
     *,
     confirm: bool,
     expected_app: Any = None,
+    expected_merger_app: int | None = None,
 ) -> dict[str, Any]:
     """Return the deterministic GitHub ruleset update body.
 
@@ -721,7 +812,10 @@ def build_apply_request(
             "CONFIRMATION_REQUIRED",
         )
     report = check_ruleset_change(
-        current, desired, expected_app=expected_app
+        current,
+        desired,
+        expected_app=expected_app,
+        expected_merger_app=expected_merger_app,
     )
     if not report["ok"]:
         errors = report["errors"]
@@ -738,11 +832,15 @@ def build_review_package(
     desired: Any,
     *,
     expected_app: Any = None,
+    expected_merger_app: int | None = None,
 ) -> dict[str, Any]:
     """Export the reviewed evidence for a desired ruleset update."""
 
     report = check_ruleset_change(
-        current, desired, expected_app=expected_app
+        current,
+        desired,
+        expected_app=expected_app,
+        expected_merger_app=expected_merger_app,
     )
     return {
         "schema": PACKAGE_SCHEMA,
@@ -881,7 +979,7 @@ def _missing_apply_options(args: argparse.Namespace) -> list[str]:
     missing: list[str] = []
     if not args.github_repo:
         missing.append("--github-repo")
-    if args.ruleset_id is None:
+    if not args.create and args.ruleset_id is None:
         missing.append("--ruleset-id")
     if not args.token_env:
         missing.append("--token-env")
@@ -902,6 +1000,7 @@ def _live_ruleset_adapter(
             repo=args.github_repo,
             ruleset_id=args.ruleset_id,
             token_provider=lambda: token,
+            create_mode=args.create,
         )
     except adapter_module.GitHubRulesetAdapterError as exc:
         raise ApplyError(str(exc), exc.code) from None
@@ -956,6 +1055,16 @@ def main(
         help="environment variable holding the GitHub administration token",
     )
     parser.add_argument(
+        "--create",
+        action="store_true",
+        help="create a new ruleset (ledger protection); --current is omitted",
+    )
+    parser.add_argument(
+        "--expected-merger-app",
+        type=_positive_int,
+        help="pin the ledger ruleset's single Integration bypass to this merger App id",
+    )
+    parser.add_argument(
         "--expected-app",
         help="pin the adjudicator App binding as NAME/ID or a positive id",
     )
@@ -972,7 +1081,12 @@ def main(
                 "injected. No GitHub API call was made.\n"
             )
             return 2
-    if args.current is None or args.desired is None:
+    if args.create:
+        if args.desired is None:
+            parser.error("--desired is required with --create")
+        if args.current is not None:
+            parser.error("--current is not allowed with --create")
+    elif args.current is None or args.desired is None:
         parser.error("--current and --desired are required")
 
     try:
@@ -981,7 +1095,7 @@ def main(
         parser.error(str(exc))
 
     try:
-        current = _read_json(args.current, "current")
+        current = None if args.create else _read_json(args.current, "current")
         desired = _read_json(args.desired, "desired")
     except ApplyError as exc:
         if args.package is not None:
@@ -1013,7 +1127,11 @@ def main(
                 return 2
         try:
             request = build_apply_request(
-                current, desired, confirm=args.confirm, expected_app=expected_app
+                current,
+                desired,
+                confirm=args.confirm,
+                expected_app=expected_app,
+                expected_merger_app=args.expected_merger_app,
             )
             result = apply_ruleset(request, adapter=adapter)
         except ApplyError as exc:
@@ -1036,7 +1154,10 @@ def main(
     if args.package is not None:
         try:
             package = build_review_package(
-                current, desired, expected_app=expected_app
+                current,
+                desired,
+                expected_app=expected_app,
+                expected_merger_app=args.expected_merger_app,
             )
         except ApplyError as exc:
             _emit(_error_report(PACKAGE_SCHEMA, exc), args.package)
@@ -1046,7 +1167,10 @@ def main(
 
     try:
         report = check_ruleset_change(
-            current, desired, expected_app=expected_app
+            current,
+            desired,
+            expected_app=expected_app,
+            expected_merger_app=args.expected_merger_app,
         )
     except ApplyError as exc:
         if args.json:
