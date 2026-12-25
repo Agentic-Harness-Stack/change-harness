@@ -988,6 +988,31 @@ jobs:
           print("EVIDENCE_BUNDLE_DIGEST=sha256:" + hashlib.sha256(raw).hexdigest())
           PY
 
+      - name: Check whether reviewer-evidence is still running
+        id: reviewer-state
+        if: github.event.workflow_run.name == 'change-harness-pr' && needs.classify.outputs.risk != 'R0' && needs.classify.outputs.risk != 'C0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          pending=false
+          for attempt in $(seq 1 12); do
+            payload=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/reviewer-evidence.yml/runs?head_sha=$HEAD_SHA&per_page=20" 2>/dev/null || echo '{"workflow_runs":[]}')
+            active=$(printf '%s' "$payload" | jq -r '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "requested" or .status == "pending")] | length')
+            if [ "$active" -gt 0 ]; then
+              pending=true
+              break
+            fi
+            total=$(printf '%s' "$payload" | jq -r '.workflow_runs | length')
+            if [ "$total" -gt 0 ]; then
+              break
+            fi
+            sleep 5
+          done
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
+          echo "reviewer-evidence pending=$pending for $HEAD_SHA"
+
       - name: Download reviewer attestations for the PR head
         if: needs.classify.outputs.risk != 'R0' && needs.classify.outputs.risk != 'C0'
         env:
@@ -1016,6 +1041,7 @@ jobs:
           fi
       - name: Resolve admission quorum inputs
         id: quorum-inputs
+        if: steps.reviewer-state.outputs.pending != 'true'
         env:
           SEAT_REGISTRY: ${{ vars.CHANGE_HARNESS_SEAT_REGISTRY }}
           SEAT_REGISTRY_BUNDLE: ${{ vars.CHANGE_HARNESS_SEAT_REGISTRY_BUNDLE }}
@@ -1569,7 +1595,7 @@ jobs:
         # the same head permanently unmergeable after approval because
         # check_run.mjs refuses failure -> success. Let the awaiting signal
         # stand alone and let the post-approval run publish the first verdict.
-        if: always() && !cancelled() && !(needs.classify.outputs.risk == 'C0' && steps.upload-run.outputs.run-id == '')
+        if: always() && !cancelled() && !(needs.classify.outputs.risk == 'C0' && steps.upload-run.outputs.run-id == '') && !(github.event.workflow_run.name == 'change-harness-pr' && steps.reviewer-state.outputs.pending == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
           EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
