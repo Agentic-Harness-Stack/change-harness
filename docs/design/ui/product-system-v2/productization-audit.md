@@ -131,10 +131,15 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
 - Full validation after productization changes on latest main baseline `078f26e2`: Local UI **358 passed**, Production Chromium **103 passed**.
 - This is an automated keyboard/landmark walkthrough, not a replacement for a human screen-reader audit.
 
+## Design source sync
+
+- Penpot updated with four productized reference frames (`overview-productized-current`, `setup-prepare-productized-current`, `setup-identity-productized-current`, `remote-overview-productized-current`), bringing the file to 38 primary frames.
+- Native component split for the productized surfaces, root-approval-inbox frame, and flow connectors remain open.
+
 ## Next slices (in order)
 
 1. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.
-2. **Design source**: update Penpot frames for productized screens and true component/state library.
+2. **Design source**: split productized screens into native Penpot components/states and add root-approval-inbox frame + flow connectors.
 3. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
 
 ## Acceptance checklist for productization
