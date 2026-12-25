@@ -184,6 +184,7 @@ RESERVED_C0 = (
     # as a change to ``root/`` and must never land below the C0 tier.
     "establishments/**",
     "root/**",
+    "keys/**",
     "policies/**",
     ".github/**",
     "gate/**",
