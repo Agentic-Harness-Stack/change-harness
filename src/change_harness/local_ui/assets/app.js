@@ -12746,6 +12746,15 @@
         const button = event.target.closest("[data-area]");
         if (!button || !state.activeId) return;
         const area = button.dataset.area;
+        const activeRepo = array(state.repos).find(
+          (item) => item?.repo?.repo_id === state.activeId
+        );
+        const selfHosted =
+          activeRepo?.setup_state === "self-hosted" || activeRepo?.tier === "self-hosted";
+        if (area === "setup" && selfHosted) {
+          navigate(`#/r/${state.activeId}/setup?step=identity`);
+          return;
+        }
         navigate(`#/r/${state.activeId}${area === "overview" ? "" : `/${area}`}`);
       });
     }
