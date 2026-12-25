@@ -5,8 +5,8 @@
 Desktop-only heuristic review and task walkthrough on the clickable prototype,
 followed by implementation verification:
 
-- Local UI integration: 348 tests (latest main baseline; includes root-approval
-  audit coverage).
+- Local UI integration: 355 tests (latest main baseline; includes productization
+  slice regression checks).
 - Remote web/sanitization: 91 tests.
 - Production browser/axe: Chromium **101 passed** with the 2026-12-24
   root-approval coverage; Firefox/WebKit 86 over a local TLS fixture (skipped on
@@ -18,7 +18,15 @@ followed by implementation verification:
   web 81, and Remote sanitization 10 passed on `18d50f8c`; latest main CI
   run `50993132701` (`5ded7b8c`) passed all jobs including `ui-browser` and
   `ui-cross-browser`. The 2026-12-24 audit re-ran Local UI 348 and production
-  Chromium 101 on `aecdfb1a` with this change set.
+  Chromium 101 on `aecdfb1a`; the 2026-12-25 productization slice re-ran
+  Local UI 355 and production Chromium 101 on `00b37603` with the changes in
+  this branch.
+- 2026-12-25 productization audit: first slice removed duplicate Overview
+  title/rail/actions and fixed the empty rail-column layout, made Setup a
+  horizontal 4-step flow with collapsible reuse details, moved the R1/R2
+  admission notice to Verify, hid root-approval inbox until relevant, and
+  reduced Identity duplication/permissions density. See
+  [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
   the credential callout to the Identity step, removed duplicate checkout

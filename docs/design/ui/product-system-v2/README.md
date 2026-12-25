@@ -1,7 +1,8 @@
 # Change Harness UI v2 — product system design
 
-Status: **implemented UI v2** (design 2026-12-11; implementation merged
-2026-12-13/14). It does not change v0.1 authority or make a true-release claim.
+Status: **implemented UI v2; productization in progress** (design 2026-12-11;
+implementation merged 2026-12-13/14; UX/visual productization audit started
+2026-12-25). It does not change v0.1 authority or make a true-release claim.
 The setup surface can write secret-free candidate files after preview + confirm;
 sensitive root/App/credential actions remain terminal handoffs.
 
@@ -55,6 +56,8 @@ and policy internals are secondary unless they directly explain a user outcome.
 - [Prototype flows](flows.md) — local first-run, blocked/fix, audit, remote
   operator, remote errors.
 - [Validation](validation.md) — heuristic/task walkthrough and acceptance.
+- [Productization audit](productization-audit.md) — 2026-12-25 UX/visual audit,
+  productization direction, first slice and remaining backlog.
 - [Penpot build and handoff](penpot.md) — Penpot Cloud file structure, frames,
   components, export, and implementation mapping.
 - [Clickable desktop prototype](prototype/README.md) — open `index.html` for the
