@@ -47,6 +47,7 @@ from ..hosts.environment_sync import (
     missing_required_secret_names,
     preview_environment_sync,
 )
+from ..hosts import gerrit_remote
 from ..hosts.gerrit_identity import GerritIdentityProvisioner
 from ..hosts.github_admin import GhCliGitHubAdminTransport
 from ..hosts.github_identity import (
@@ -119,6 +120,8 @@ def host_from_remote_url(remote_url: str | None) -> str:
     if "gitlab" in hostname:
         return "gitlab"
     if "gerrit" in hostname:
+        return "gerrit"
+    if gerrit_remote.looks_like_gerrit_remote(text):
         return "gerrit"
     return "unknown"
 

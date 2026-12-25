@@ -53,7 +53,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping
 from urllib.parse import urlsplit
 
 from ..cli import adoption as adoption_module
-from ..hosts import consumer_config
+from ..hosts import consumer_config, gerrit_remote
 
 if TYPE_CHECKING:
     from .api import UiContext
@@ -256,6 +256,7 @@ def _remote_identity(url: str | None) -> tuple[str | None, str | None]:
         return None, None
     host: str | None = None
     raw_path: str | None = None
+    parsed = None
     if "://" in value:
         try:
             parsed = urlsplit(value)
@@ -272,6 +273,12 @@ def _remote_identity(url: str | None) -> tuple[str | None, str | None]:
             raw_path = match.group("path")
     if not host or _HOST.fullmatch(host) is None or len(host) == 1:
         return None, None
+    if parsed is not None and parsed.path.rstrip("/").endswith("/gitweb"):
+        try:
+            remote = gerrit_remote.parse_gitweb_url(value)
+        except gerrit_remote.GerritRemoteError:
+            return host, None
+        return host, remote.project
     segments = [part for part in re.split(r"[\\/]+", raw_path or "") if part]
     if segments and segments[-1].lower().endswith(".git"):
         segments[-1] = segments[-1][:-4]

@@ -405,7 +405,7 @@ class GerritClientTests(unittest.TestCase):
         self.assertEqual(call.method, "POST")
         self.assertEqual(
             call.url,
-            f"{GERRIT_BASE}/changes/{CHANGE_ID}"
+            f"{GERRIT_BASE}/a/changes/{CHANGE_ID}"
             f"/revisions/{HEAD}/review",
         )
         self.assertEqual(
@@ -420,6 +420,65 @@ class GerritClientTests(unittest.TestCase):
         )
         self.assertNotIn(GERRIT_PASSWORD, call.url)
         self.assertNotIn(GERRIT_PASSWORD, call.body.decode("utf-8"))
+
+    def test_set_gerrit_check_maps_checks_plugin_input(self) -> None:
+        transport = FakeTransport([clients.Response(status=201)])
+        host = client(transport)
+        event = HostEvent(
+            provider="gerrit",
+            repo="team/project",
+            change_id=CHANGE_ID,
+            base_sha=BASE,
+            head_sha=HEAD,
+            actor="alice",
+            raw_digest=DIGEST,
+        )
+        decision = make_decision()
+
+        response = host.set_gerrit_check(
+            event,
+            decision,
+            username=GERRIT_USER,
+            http_password=GERRIT_PASSWORD,
+            checker_uuid="change-harness:verdict",
+        )
+
+        self.assertEqual(response.status, 201)
+        call = transport.calls[0]
+        self.assertEqual(call.method, "POST")
+        self.assertEqual(
+            call.url,
+            f"{GERRIT_BASE}/a/changes/{CHANGE_ID}"
+            f"/revisions/{HEAD}/checks",
+        )
+        payload = call.json()
+        self.assertEqual(payload["checker_uuid"], "change-harness:verdict")
+        self.assertEqual(payload["state"], "SUCCESSFUL")
+        self.assertIn("binding:", payload["message"])
+        self.assertNotIn(GERRIT_PASSWORD, call.url)
+        self.assertNotIn(GERRIT_PASSWORD, call.body.decode("utf-8"))
+
+        failed_transport = FakeTransport([clients.Response(status=201)])
+        failed_host = client(failed_transport)
+        failed = HostEvent(
+            provider="gerrit",
+            repo="team/project",
+            change_id=CHANGE_ID,
+            base_sha=BASE,
+            head_sha=HEAD,
+            actor="alice",
+            raw_digest=DIGEST,
+        )
+        failed_host.set_gerrit_check(
+            failed,
+            make_decision("unknown"),
+            username=GERRIT_USER,
+            http_password=GERRIT_PASSWORD,
+            checker_uuid="change-harness:verdict",
+        )
+        self.assertEqual(
+            failed_transport.calls[0].json()["state"], "FAILED"
+        )
 
     def test_explicit_change_and_revision_override_event_ids(self) -> None:
         transport = FakeTransport([clients.Response(status=200)])

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping
 
 from ..cli import adoption as adoption_module
+from ..hosts import gerrit_remote
 from . import detection as detection_module
 
 if TYPE_CHECKING:
@@ -139,6 +140,10 @@ def _platform_from_config(context: UiContext) -> str | None:
 def _resolve_platform(context: UiContext, root: Path) -> str:
     state = detection_module._git_state(root)
     platform = _platform_from_host(state.host)
+    if platform is None:
+        remote = detection_module._remote_url(root)
+        if remote and gerrit_remote.looks_like_gerrit_remote(remote):
+            platform = "gerrit"
     if platform is None:
         platform = _platform_from_config(context)
     return platform or "unknown"
@@ -646,8 +651,10 @@ def build_ci_guidance(
     if platform == "gerrit":
         reason = (
             "Gerrit is unsupported for generated default CI; bind an external "
-            "CI system (for example Jenkins or Zuul) and publish "
-            "change-harness/verdict from it. No fake default workflow is generated."
+            "CI system (for example Jenkins or Zuul), run the read-only "
+            "gerrit preflight to confirm a Checks or Verified submit "
+            "requirement, and publish change-harness/verdict from that CI. "
+            "No fake default workflow is generated."
         )
         if test_command is None:
             reason = f"{reason} {no_test_reason}"

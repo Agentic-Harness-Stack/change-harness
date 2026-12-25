@@ -15,6 +15,7 @@ from collections.abc import Mapping
 
 GITHUB_SIGNATURE_HEADER = "X-Hub-Signature-256"
 GITLAB_TOKEN_HEADER = "X-Gitlab-Token"
+GERRIT_GATEWAY_TOKEN_HEADER = "X-Change-Harness-Gateway-Token"
 
 _SIGNATURE_ALGORITHM = "sha256"
 _HEX_SHA256 = re.compile(r"[0-9a-fA-F]{64}")
@@ -95,12 +96,32 @@ def verify_gitlab_token(secret: str | bytes, token: str) -> None:
         raise WebhookVerificationError("GitLab token does not match")
 
 
+def verify_gateway_token(secret: str | bytes, token: str) -> None:
+    """Verify a trusted ingress gateway token in constant time.
+
+    Gerrit itself does not send a shared-secret header.  A private deployment
+    can place an authenticated gateway in front of the push route and have it
+    inject ``X-Change-Harness-Gateway-Token``; this check verifies that token
+    before any event parsing.  The token never leaves the deployment.
+    """
+
+    key = secret_bytes(secret, "Gerrit gateway token")
+    if not isinstance(token, str):
+        raise WebhookVerificationError("gateway token must be a string")
+    if not token:
+        raise WebhookVerificationError("gateway token must not be empty")
+    if not hmac.compare_digest(key, token.encode("utf-8")):
+        raise WebhookVerificationError("gateway token does not match")
+
+
 __all__ = [
+    "GERRIT_GATEWAY_TOKEN_HEADER",
     "GITHUB_SIGNATURE_HEADER",
     "GITLAB_TOKEN_HEADER",
     "WebhookVerificationError",
     "header_value",
     "secret_bytes",
+    "verify_gateway_token",
     "verify_github_signature",
     "verify_gitlab_token",
 ]

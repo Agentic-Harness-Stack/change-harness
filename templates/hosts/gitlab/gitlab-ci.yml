@@ -54,6 +54,8 @@
   script:
     - set -eu
     - umask 077
+    - test -z "${CHANGE_HARNESS_GITLAB_API_TOKEN:-}" || { echo "credential leaked into test job" >&2; exit 1; }
+    - test -z "${CHANGE_HARNESS_GITLAB_WEBHOOK_TOKEN:-}" || { echo "webhook credential leaked into test job" >&2; exit 1; }
     - test -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" || { echo "missing merge request base SHA" >&2; exit 1; }
     - |
       BASE_SHA="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-$CI_MERGE_REQUEST_DIFF_BASE_SHA}"
@@ -63,6 +65,7 @@
       export BASE_SHA HEAD_SHA
     - |
       WORKTREES="$CI_PROJECT_DIR/.change-harness-base-ref"
+      if [ -e "$WORKTREES" ]; then chmod -R u+w "$WORKTREES" 2>/dev/null || true; fi
       rm -rf "$WORKTREES"
       mkdir -p "$WORKTREES"
       git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
@@ -101,7 +104,7 @@
       HEADERS = ("[tool.pytest.ini_options]", "[tool.pytest]")
 
 
-      def section(text: str, header: str) -> str | None:
+      def section(text: str, header: str):
           block: list[str] = []
           active = False
           for line in text.splitlines():
@@ -156,6 +159,7 @@
       cat "$CI_PROJECT_DIR/base-ref-result.json"
       exit "$status"
   after_script:
+    - if [ -e "$CI_PROJECT_DIR/.change-harness-base-ref" ]; then chmod -R u+w "$CI_PROJECT_DIR/.change-harness-base-ref" 2>/dev/null || true; fi
     - git worktree remove --force "$CI_PROJECT_DIR/.change-harness-base-ref/base" 2>/dev/null || true
     - git worktree remove --force "$CI_PROJECT_DIR/.change-harness-base-ref/head" 2>/dev/null || true
     - rm -rf "$CI_PROJECT_DIR/.change-harness-base-ref"
@@ -181,6 +185,8 @@ base-ref-status:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_IID =~ /^[0-9]+$/'
   when: always
+  environment:
+    name: change-harness-status
   variables:
     GIT_STRATEGY: none
   script:

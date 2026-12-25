@@ -115,9 +115,54 @@ class ControlPlaneService:
                 "webhook dispatch result is invalid",
             )
 
+        return self.handle_event(
+            event, default, check_run_id=check_run_id
+        )
+
+    def handle_event(
+        self,
+        event: HostEvent,
+        default_decision: Decision | Mapping[str, Any] | None = None,
+        *,
+        check_run_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Gate and publish one already-normalized host event.
+
+        This is the shared path used by authenticated polling workers and by
+        webhook dispatch.  It still runs the injected gate and fails closed;
+        callers that require capability preflight (Gerrit polling) must prove
+        that before invoking it.
+        """
+
+        if not isinstance(event, HostEvent):
+            return _failure(
+                "unknown", "invalid_event", "event must be a HostEvent"
+            )
+        try:
+            if default_decision is None:
+                default = _unknown(self._settings, "no default decision")
+            elif isinstance(default_decision, Decision):
+                default = default_decision
+            elif isinstance(default_decision, Mapping):
+                data = dict(default_decision)
+                data.setdefault("check_name", self._settings.check_name)
+                default = Decision(**data)
+            else:
+                raise ValueError("decision must be a Decision or a mapping")
+        except (TypeError, ValueError):
+            return _failure(
+                event.provider,
+                "invalid_decision",
+                "decision is invalid",
+            )
+
         decision, gate_failure = self._run_gate(event, default)
         try:
-            status = _status_payload(event, decision)
+            status = _status_payload(
+                event,
+                decision,
+                target_url_prefix=self._settings.gitlab_target_url,
+            )
         except Exception:
             return _failure(
                 event.provider,
@@ -133,6 +178,7 @@ class ControlPlaneService:
                 decision,
                 "credential_error",
                 "outbound credentials are unavailable or invalid",
+                target_url_prefix=self._settings.gitlab_target_url,
             )
         except Exception:
             return _blocked(
@@ -140,6 +186,7 @@ class ControlPlaneService:
                 decision,
                 "publish_error",
                 "host status publication failed",
+                target_url_prefix=self._settings.gitlab_target_url,
             )
 
         result: dict[str, Any] = {
@@ -215,6 +262,15 @@ class ControlPlaneService:
                 event, decision, token=token
             )
         username, password = self._gerrit_credentials()
+        checker_uuid = self._settings.gerrit_checker_uuid
+        if isinstance(checker_uuid, str) and checker_uuid.strip():
+            return self._host_client.set_gerrit_check(  # type: ignore[attr-defined]
+                event,
+                decision,
+                username=username,
+                http_password=password,
+                checker_uuid=checker_uuid.strip(),
+            )
         return self._host_client.set_verified_label(  # type: ignore[attr-defined]
             event,
             decision,
@@ -391,11 +447,18 @@ def _unknown(settings: Settings, reason: str) -> Decision:
     )
 
 
-def _status_payload(event: HostEvent, decision: Decision) -> dict[str, Any]:
+def _status_payload(
+    event: HostEvent,
+    decision: Decision,
+    *,
+    target_url_prefix: str | None = None,
+) -> dict[str, Any]:
     if event.provider == "github":
         return github.build_check_run(event, decision)
     if event.provider == "gitlab":
-        return gitlab.build_commit_status(event, decision)
+        return gitlab.build_commit_status(
+            event, decision, target_url_prefix=target_url_prefix
+        )
     return gerrit.build_verified_label(event, decision)
 
 
@@ -427,6 +490,8 @@ def _blocked(
     decision: Decision,
     code: str,
     message: str,
+    *,
+    target_url_prefix: str | None = None,
 ) -> dict[str, Any]:
     blocked = Decision(
         verdict="unknown",
@@ -435,7 +500,9 @@ def _blocked(
         check_name=decision.check_name,
     )
     try:
-        status = _status_payload(event, blocked)
+        status = _status_payload(
+            event, blocked, target_url_prefix=target_url_prefix
+        )
     except Exception:
         status = {}
     return {

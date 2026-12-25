@@ -20,6 +20,7 @@ _REPO = re.compile(r"^[^/\s]+/[^/\s]+$")
 _CHECK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 _PROVIDERS = frozenset({"github", "gitlab", "gerrit"})
 _VERDICTS = frozenset({"PASS", "FAIL", "INCOMPLETE"})
+_PRINCIPAL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}$")
 
 
 class MergerError(RuntimeError):
@@ -59,6 +60,13 @@ def _non_negative_id(value: object, name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise MergerError(f"{name} must be a non-negative integer")
     return value
+
+
+def _principal(value: object, name: str) -> str:
+    text = _text(value, name, 200)
+    if _PRINCIPAL.fullmatch(text) is None:
+        raise MergerError(f"{name} contains invalid characters")
+    return text
 
 
 def _timestamp(value: object, name: str) -> datetime:
@@ -151,6 +159,7 @@ class PermitState:
     installation_id: int = 0
     verdict_check_run_id: int = 0
     signature_verified: bool = False
+    adjudicator_principal: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.consumed, bool):
@@ -204,6 +213,14 @@ class PermitState:
         )
         if not isinstance(self.signature_verified, bool):
             raise MergerError("signature_verified must be a bool")
+        if self.adjudicator_principal:
+            object.__setattr__(
+                self,
+                "adjudicator_principal",
+                _principal(
+                    self.adjudicator_principal, "adjudicator_principal"
+                ),
+            )
 
 
 @dataclass(frozen=True)
@@ -213,6 +230,7 @@ class MergeRequest:
     now: datetime | str | None = None
     expected_app_id: int | None = None
     expected_installation_id: int | None = None
+    expected_adjudicator_principal: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.target, MergeTarget):
@@ -222,6 +240,15 @@ class MergeRequest:
         if self.expected_installation_id is not None:
             _positive_id(
                 self.expected_installation_id, "expected_installation_id"
+            )
+        if self.expected_adjudicator_principal is not None:
+            object.__setattr__(
+                self,
+                "expected_adjudicator_principal",
+                _principal(
+                    self.expected_adjudicator_principal,
+                    "expected_adjudicator_principal",
+                ),
             )
 
 
@@ -283,6 +310,7 @@ def merge_precondition_errors(
     *,
     expected_app_id: int | None,
     expected_installation_id: int | None = None,
+    expected_adjudicator_principal: str | None = None,
     require_signed_permit: bool = True,
 ) -> list[tuple[str, str]]:
     """Return ``(error, reason)`` pairs for missing/untrusted permit provenance.
@@ -297,6 +325,36 @@ def merge_precondition_errors(
         failures.append(
             ("permit_signature_not_verified", "permit signature is not verified")
         )
+    if target.provider in {"gerrit", "gitlab"}:
+        if expected_adjudicator_principal is None:
+            failures.append(
+                (
+                    "adjudicator_principal_missing",
+                    "configured adjudicator principal is required for "
+                    f"{target.provider}",
+                )
+            )
+        else:
+            expected_principal = _principal(
+                expected_adjudicator_principal,
+                "expected_adjudicator_principal",
+            )
+            if not state.adjudicator_principal:
+                failures.append(
+                    (
+                        "permit_adjudicator_principal_missing",
+                        "permit is missing adjudicator principal",
+                    )
+                )
+            elif state.adjudicator_principal != expected_principal:
+                failures.append(
+                    (
+                        "permit_adjudicator_principal_mismatch",
+                        "permit adjudicator principal does not match the "
+                        "configured adjudicator",
+                    )
+                )
+        return failures
     if target.provider != "github":
         failures.append(
             (
@@ -358,6 +416,7 @@ class Merger:
         clock: Callable[[], datetime] | None = None,
         expected_app_id: int | None = None,
         expected_installation_id: int | None = None,
+        expected_adjudicator_principal: str | None = None,
         require_signed_permit: bool = True,
     ) -> None:
         if not callable(getattr(host, "current_change", None)) or not callable(
@@ -370,15 +429,23 @@ class Merger:
             _positive_id(expected_app_id, "expected_app_id")
         if expected_installation_id is not None:
             _positive_id(expected_installation_id, "expected_installation_id")
+        if expected_adjudicator_principal is not None:
+            _principal(
+                expected_adjudicator_principal,
+                "expected_adjudicator_principal",
+            )
         self._host = host
         self._verifier = verifier
         self._audit = audit
         self._clock = clock or (lambda: datetime.now(tz=UTC))
         self._expected_app_id = expected_app_id
         self._expected_installation_id = expected_installation_id
+        self._expected_adjudicator_principal = expected_adjudicator_principal
         self._require_signed_permit = require_signed_permit
 
-    def _identity(self, request: MergeRequest) -> tuple[int | None, int | None]:
+    def _identity(
+        self, request: MergeRequest
+    ) -> tuple[int | None, int | None, str | None]:
         expected_app = (
             request.expected_app_id
             if request.expected_app_id is not None
@@ -389,7 +456,12 @@ class Merger:
             if request.expected_installation_id is not None
             else self._expected_installation_id
         )
-        return expected_app, expected_installation
+        expected_principal = (
+            request.expected_adjudicator_principal
+            if request.expected_adjudicator_principal is not None
+            else self._expected_adjudicator_principal
+        )
+        return expected_app, expected_installation, expected_principal
 
     def _record_refusal(
         self,
@@ -411,6 +483,8 @@ class Merger:
             event["permit_id"] = state.permit_id
             event["app_id"] = state.app_id
             event["installation_id"] = state.installation_id
+            if state.adjudicator_principal:
+                event["adjudicator_principal"] = state.adjudicator_principal
         try:
             self._audit.record(event)
         except Exception:
@@ -449,12 +523,15 @@ class Merger:
                 error="permit_verification_failed",
             )
 
-        expected_app, expected_installation = self._identity(request)
+        expected_app, expected_installation, expected_principal = self._identity(
+            request
+        )
         provenance_failures = merge_precondition_errors(
             target,
             state,
             expected_app_id=expected_app,
             expected_installation_id=expected_installation,
+            expected_adjudicator_principal=expected_principal,
             require_signed_permit=self._require_signed_permit,
         )
         if provenance_failures:

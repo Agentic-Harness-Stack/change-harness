@@ -432,6 +432,43 @@ class DispatchTests(unittest.TestCase):
         self.assertFalse(wrong_project["ok"])
         self.assertEqual(wrong_project["error"]["code"], "invalid_event")
 
+    def test_gerrit_gateway_token_is_verified_before_parsing(self) -> None:
+        gateway_token = "gerrit-gateway-token-value"
+        settings = Settings(
+            providers=("gerrit",),
+            expected_project=PROJECT,
+            gerrit_webhook_token=gateway_token,
+        )
+        body = json_body(patchset_payload())
+        decision = Decision(verdict="pass", risk="R0")
+
+        rejected = self.dispatch(
+            "gerrit", {}, body, decision, settings=settings
+        )
+        wrong = self.dispatch(
+            "gerrit",
+            {"X-Change-Harness-Gateway-Token": "wrong-token"},
+            body,
+            decision,
+            settings=settings,
+        )
+        accepted = self.dispatch(
+            "gerrit",
+            {"x-change-harness-gateway-token": gateway_token},
+            body,
+            decision,
+            settings=settings,
+        )
+
+        self.assertFalse(rejected["ok"])
+        self.assertEqual(rejected["error"]["code"], "verification_failed")
+        self.assertFalse(wrong["ok"])
+        self.assertTrue(accepted["ok"])
+        self.assertEqual(accepted["event"]["provider"], "gerrit")
+        self.assertNotIn(gateway_token, json.dumps(rejected))
+        self.assertNotIn(gateway_token, json.dumps(accepted))
+        self.assertNotIn(gateway_token, repr(settings))
+
     def test_unknown_provider_and_bad_input_fail_closed(self) -> None:
         unknown = self.dispatch("bitbucket", {}, b"{}")
         bad_body = self.dispatch("github", {}, "not-bytes")

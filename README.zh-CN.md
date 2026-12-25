@@ -89,7 +89,7 @@ ch onboard --repo owner/name --apply
 ch why <变更路径> --policy policies/change-harness.policy.json
 ```
 
-接入会生成根权限脚手架并运行就绪检查。创建 GitHub 应用（裁决与合并两个独立身份）以及离线根权限仪式，仍需人工显式完成，见[接入指南](docs/operations/start/pilot.md)与[GitHub 应用配置](docs/operations/start/github-app-setup.md)。GitLab 和 Gerrit 通过各自的平台适配器走同一流程，许可、账本和根权限模型一致。
+接入会生成根权限脚手架并运行就绪检查。创建 GitHub 应用（裁决与合并两个独立身份）以及离线根权限仪式，仍需人工显式完成，见[接入指南](docs/operations/start/pilot.md)与[GitHub 应用配置](docs/operations/start/github-app-setup.md)。GitLab 和私有 Gerrit 是目标/部分实现适配器：它们遵循同一套与宿主无关的许可、账本和根权限契约，但不使用 GitHub 应用身份。边界、预检与剩余缺口见[私有 GitLab](docs/operations/providers/gitlab-self-hosted.md)与[私有 Gerrit](docs/operations/providers/gerrit-private.md)。
 
 ## 核心能力
 

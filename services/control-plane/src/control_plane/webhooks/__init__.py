@@ -26,7 +26,12 @@ from change_harness.host_contract import (
 from change_harness.hosts.gerrit import GerritWebhookError
 from change_harness.hosts.github import GitHubWebhookError
 from change_harness.hosts.gitlab import GitLabWebhookError
-from change_harness.hosts.webhook import WebhookVerificationError
+from change_harness.hosts.webhook import (
+    GERRIT_GATEWAY_TOKEN_HEADER,
+    WebhookVerificationError,
+    header_value,
+    verify_gateway_token,
+)
 
 from ..settings import ConfigurationError, Settings
 
@@ -213,9 +218,20 @@ def dispatch_webhook(
             event = adapter.parse_event(header_map, raw_body)
             status = adapter.build_commit_status(event, chosen)
         else:
-            gerrit = config.gerrit_adapter()
-            event = gerrit.parse_event(header_map, raw_body)
-            status = gerrit.build_verified_label(event, chosen)
+            selected = config.gerrit_adapter()
+            if config.gerrit_webhook_token is not None:
+                supplied = header_value(
+                    header_map, GERRIT_GATEWAY_TOKEN_HEADER
+                )
+                if supplied is None:
+                    raise WebhookVerificationError(
+                        "Gerrit gateway token is missing"
+                    )
+                verify_gateway_token(
+                    config.gerrit_webhook_token, supplied
+                )
+            event = selected.parse_event(header_map, raw_body)
+            status = selected.build_verified_label(event, chosen)
     except ConfigurationError as exc:
         return _failure(name, "configuration_error", str(exc))
     except WebhookVerificationError:

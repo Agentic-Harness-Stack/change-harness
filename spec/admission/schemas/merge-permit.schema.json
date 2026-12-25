@@ -34,6 +34,7 @@
     "consumption_slot": {"type": "string", "minLength": 1},
     "app_id": {"type": "integer"},
     "installation_id": {"type": "integer"},
+    "adjudicator_principal": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}$", "description": "Optional non-GitHub adjudicator principal (for example gerrit:1001) used by provider-specific merger provenance checks."},
     "check_run_id": {"type": "integer"},
     "ci_oidc": {
       "type": "object",

@@ -102,7 +102,7 @@ It generates the R2 policy, profile, consumer config candidate, reviewer plan,
 base-ref and ruleset candidates, and a `SETUP.md` handoff. It does not create
 keys or Apps, sign a registry, or apply a ruleset. See the [setup wizard](docs/operations/start/setup.md).
 
-Onboarding scaffolds the root authority and runs the readiness check. Creating the two GitHub Apps (adjudication and merge identities) and the offline root ceremony remain explicit manual steps; see the [onboarding guide](docs/operations/start/pilot.md) and [GitHub App setup](docs/operations/start/github-app-setup.md). GitLab and Gerrit follow the same flow through their platform adapters, with an identical permit, ledger, and root model.
+Onboarding scaffolds the root authority and runs the readiness check. Creating the two GitHub Apps (adjudication and merge identities) and the offline root ceremony remain explicit manual steps; see the [onboarding guide](docs/operations/start/pilot.md) and [GitHub App setup](docs/operations/start/github-app-setup.md). GitLab and private Gerrit are target/partial adapters: they keep the same host-neutral permit, ledger, and root contract, but do not use GitHub App identities. See [private GitLab](docs/operations/providers/gitlab-self-hosted.md) and [private Gerrit](docs/operations/providers/gerrit-private.md) for their boundaries, preflight, and remaining gaps.
 
 ## Capabilities
 

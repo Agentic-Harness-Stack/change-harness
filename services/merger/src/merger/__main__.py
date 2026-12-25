@@ -21,6 +21,7 @@ def _verify_state(
     *,
     expected_app_id: int | None = None,
     expected_installation_id: int | None = None,
+    expected_adjudicator_principal: str | None = None,
 ) -> int:
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
@@ -66,6 +67,7 @@ def _verify_state(
         state,
         expected_app_id=expected_app_id,
         expected_installation_id=expected_installation_id,
+        expected_adjudicator_principal=expected_adjudicator_principal,
     )
     if provenance_failures:
         reasons = [reason for _error, reason in provenance_failures]
@@ -128,6 +130,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="configured adjudicator GitHub App installation id the state must name",
     )
+    parser.add_argument(
+        "--expected-adjudicator-principal",
+        default=None,
+        help="configured adjudicator principal the state must name for Gerrit",
+    )
     args = parser.parse_args(argv)
     if args.check:
         print(
@@ -147,6 +154,7 @@ def main(argv: list[str] | None = None) -> int:
             args.verify_state,
             expected_app_id=args.expected_app_id,
             expected_installation_id=args.expected_installation_id,
+            expected_adjudicator_principal=args.expected_adjudicator_principal,
         )
     parser.error("one of --check or --verify-state is required")
     return 2

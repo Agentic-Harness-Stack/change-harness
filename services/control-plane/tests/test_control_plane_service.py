@@ -273,6 +273,24 @@ class FakeHostClient:
             http_password=http_password,
         )
 
+    def set_gerrit_check(
+        self,
+        event: object,
+        decision: object,
+        *,
+        username: str,
+        http_password: str,
+        checker_uuid: str,
+    ) -> object:
+        return self._record(
+            "set_gerrit_check",
+            event,
+            decision,
+            username=username,
+            http_password=http_password,
+            checker_uuid=checker_uuid,
+        )
+
 
 def pass_decision() -> Decision:
     return Decision(
@@ -452,6 +470,26 @@ class OtherProviderServiceTests(unittest.TestCase):
             call["kwargs"]["http_password"], GERRIT_PASSWORD
         )
         self.assertNotIn(GERRIT_PASSWORD, json.dumps(result))
+
+    def test_gerrit_sets_checks_plugin_result_when_checker_configured(self) -> None:
+        service, gate, host, provider = make_service(
+            settings=make_settings(
+                gerrit_checker_uuid="change-harness:verdict"
+            )
+        )
+        body = json_body(patchset_payload())
+
+        result = service.handle_webhook("gerrit", {}, body)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(len(gate.calls), 1)
+        self.assertEqual(len(host.calls), 1)
+        call = host.calls[0]
+        self.assertEqual(call["method"], "set_gerrit_check")
+        self.assertEqual(
+            call["kwargs"]["checker_uuid"], "change-harness:verdict"
+        )
+        self.assertEqual(call["kwargs"]["username"], GERRIT_USERNAME)
 
     def test_unknown_provider_never_reaches_gate_or_host(self) -> None:
         service, gate, host, _ = make_service()

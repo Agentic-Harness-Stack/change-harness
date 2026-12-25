@@ -2813,6 +2813,163 @@ def _run_policy_calibrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_gerrit_parser(sub: argparse._SubParsersAction) -> None:
+    gerrit = sub.add_parser(
+        "gerrit",
+        help="private Gerrit read-only helpers",
+    )
+    commands = gerrit.add_subparsers(dest="gerrit_command", required=True)
+    preflight = commands.add_parser(
+        "preflight",
+        help="probe a private Gerrit read-only; never votes, comments, or submits",
+    )
+    preflight.add_argument("--web-url", help="Gerrit Web or gitweb URL")
+    preflight.add_argument("--remote", help="Gerrit clone remote (HTTPS/SSH/scp)")
+    preflight.add_argument("--project", help="explicit Gerrit project path")
+    preflight.add_argument(
+        "--repo",
+        type=Path,
+        default=None,
+        help="checkout directory containing .gitreview (default: cwd)",
+    )
+    preflight.add_argument("--base-url", help="explicit Gerrit origin URL")
+    preflight.add_argument("--change", help="optional change number to inspect")
+    preflight.add_argument("--label", default="Verified")
+    preflight.add_argument("--checker-uuid", default=None)
+    preflight.add_argument(
+        "--username-env",
+        default="CHANGE_HARNESS_GERRIT_USERNAME",
+    )
+    preflight.add_argument(
+        "--password-env",
+        default="CHANGE_HARNESS_GERRIT_HTTP_PASSWORD",
+    )
+    preflight.add_argument("--ca-bundle")
+    preflight.add_argument("--timeout", type=float, default=10.0)
+    preflight.add_argument("--json", action="store_true")
+
+
+def _run_gerrit(args: argparse.Namespace) -> int:
+    if args.gerrit_command != "preflight":
+        print("ch gerrit: error: unsupported command", file=sys.stderr)
+        return 2
+    from ..hosts.gerrit_preflight import (
+        UrllibGerritTransport,
+        preflight_document,
+    )
+
+    username = os.environ.get(args.username_env)
+    password = os.environ.get(args.password_env)
+    username = username.strip() if isinstance(username, str) and username.strip() else None
+    password = password.strip() if isinstance(password, str) and password.strip() else None
+    root = args.repo.expanduser() if args.repo is not None else Path.cwd()
+    try:
+        transport = UrllibGerritTransport(
+            timeout=args.timeout, ca_bundle=args.ca_bundle
+        )
+    except ValueError as exc:
+        print(
+            json.dumps(
+                {
+                    "schema": "change-harness/gerrit-preflight/v0.1",
+                    "read_only": True,
+                    "ok": False,
+                    "error": {"code": "preflight_failed", "message": str(exc)},
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 2
+    status, document = preflight_document(
+        remote_value=args.web_url or args.remote,
+        root=root,
+        project=args.project,
+        web_base_url=args.base_url,
+        transport=transport,
+        username=username,
+        http_password=password,
+        label=args.label,
+        checker_uuid=args.checker_uuid,
+        change_id=args.change,
+    )
+    document.setdefault("ok", status == 0)
+    print(json.dumps(document, indent=2, sort_keys=True))
+    return status
+
+
+def _add_gitlab_parser(sub: argparse._SubParsersAction) -> None:
+    gitlab = sub.add_parser(
+        "gitlab",
+        help="private GitLab read-only helpers",
+    )
+    commands = gitlab.add_subparsers(dest="gitlab_command", required=True)
+    preflight = commands.add_parser(
+        "preflight",
+        help="probe a private GitLab read-only; never posts statuses or merges",
+    )
+    preflight.add_argument("--url", required=True, help="GitLab origin or /api/v4 URL")
+    preflight.add_argument("--project", required=True, help="namespace/project")
+    preflight.add_argument(
+        "--role", choices=("adjudicator", "merger"), default="adjudicator"
+    )
+    preflight.add_argument(
+        "--token-env", default="CHANGE_HARNESS_GITLAB_API_TOKEN"
+    )
+    preflight.add_argument("--ca-bundle")
+    preflight.add_argument("--timeout", type=float, default=10.0)
+    preflight.add_argument("--json", action="store_true")
+
+
+def _run_gitlab(args: argparse.Namespace) -> int:
+    if args.gitlab_command != "preflight":
+        print("ch gitlab: error: unsupported command", file=sys.stderr)
+        return 2
+    from ..hosts.gitlab_preflight import (
+        SCHEMA,
+        UrllibGitLabTransport,
+        probe,
+    )
+
+    token = os.environ.get(args.token_env)
+    token = token.strip() if isinstance(token, str) and token.strip() else None
+    try:
+        report = probe(
+            UrllibGitLabTransport(
+                timeout=args.timeout, ca_bundle=args.ca_bundle
+            ),
+            api_base=args.url,
+            project=args.project,
+            token=token,
+            role=args.role,
+        )
+    except Exception as exc:
+        print(
+            json.dumps(
+                {
+                    "schema": SCHEMA,
+                    "ok": False,
+                    "read_only": True,
+                    "error": {
+                        "code": "preflight_failed",
+                        "message": str(exc),
+                    },
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 2
+    document = {
+        "schema": SCHEMA,
+        "ok": not report.blockers,
+        "read_only": True,
+        **report.to_dict(),
+    }
+    print(json.dumps(document, indent=2, sort_keys=True))
+    return 0 if not report.blockers else 1
+
+
 def _add_onboard_parser(sub: argparse._SubParsersAction) -> None:
     # Steps 2-4 of the new-adopter path in one staged, re-entrant command. It
     # plans by default, like ``plan``/``apply``: nothing is written without
@@ -3441,6 +3598,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_doctor_parser(sub)
     _add_quorum_parser(sub)
     _add_reviewer_parser(sub)
+    _add_gerrit_parser(sub)
+    _add_gitlab_parser(sub)
     _add_onboard_parser(sub)
     _add_ui_parser(sub)
     _add_server_parser(sub)
@@ -4786,6 +4945,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         print(json.dumps(document, indent=2, sort_keys=True))
         return 0
+
+    if args.command == "gerrit":
+        return _run_gerrit(args)
+
+    if args.command == "gitlab":
+        return _run_gitlab(args)
 
     if args.command == "onboard":
         return _run_onboard(args)

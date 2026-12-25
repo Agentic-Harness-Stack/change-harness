@@ -76,10 +76,13 @@ paths:
       operationId: receiveWebhook
       summary: Verify and dispatch one provider webhook
       description: |
-        GitHub uses X-Hub-Signature-256, GitLab uses X-Gitlab-Token, and Gerrit
-        is shape-only and must be deployed behind an authenticated ingress. A
-        failed verification is rejected before parsing. The handler never
-        merges or approves a change.
+        GitHub uses X-Hub-Signature-256, GitLab uses X-Gitlab-Token. Gerrit has
+        no native webhook HMAC: when a trusted gateway fronts this route it
+        must inject X-Change-Harness-Gateway-Token and the deployment must
+        configure a matching token; otherwise use authenticated Gerrit REST
+        polling or SSH stream-events rather than exposing this route. A failed
+        verification is rejected before parsing. The handler never merges or
+        approves a change.
       parameters:
         - name: provider
           in: path
@@ -95,6 +98,12 @@ paths:
         - name: X-Gitlab-Token
           in: header
           required: false
+          schema:
+            type: string
+        - name: X-Change-Harness-Gateway-Token
+          in: header
+          required: false
+          description: Gateway-injected Gerrit ingress token; required when the deployment configures a Gerrit gateway token.
           schema:
             type: string
       requestBody:

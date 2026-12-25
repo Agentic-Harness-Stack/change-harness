@@ -66,6 +66,7 @@ class GitLabHostAdapter:
         *,
         expected_project: str,
         target_url: str | None = None,
+        target_url_prefix: str | None = None,
     ) -> None:
         self._token = secret_bytes(webhook_token, "GitLab webhook token")
         self._expected_project = _repository_name(
@@ -73,6 +74,11 @@ class GitLabHostAdapter:
         )
         self._target_url = (
             None if target_url is None else _target_url(target_url)
+        )
+        self._target_url_prefix = (
+            None
+            if target_url_prefix is None
+            else _absolute_url_prefix(target_url_prefix)
         )
 
     def verify(self, token: str) -> None:
@@ -108,7 +114,10 @@ class GitLabHostAdapter:
     ) -> dict[str, Any]:
         chosen = self._target_url if target_url is None else target_url
         return _commit_status_payload(
-            event, decision, target_url=chosen
+            event,
+            decision,
+            target_url=chosen,
+            target_url_prefix=self._target_url_prefix,
         )
 
     def build_status(
@@ -178,11 +187,15 @@ def build_commit_status(
     decision: Decision,
     *,
     target_url: str | None = None,
+    target_url_prefix: str | None = None,
 ) -> dict[str, Any]:
     """Build a commit-status request without needing the webhook token."""
 
     return _commit_status_payload(
-        event, decision, target_url=target_url
+        event,
+        decision,
+        target_url=target_url,
+        target_url_prefix=target_url_prefix,
     )
 
 
@@ -191,17 +204,20 @@ def _commit_status_payload(
     decision: Decision,
     *,
     target_url: str | None = None,
+    target_url_prefix: str | None = None,
 ) -> dict[str, Any]:
     _require_types(event, decision, GitLabHostAdapter.provider)
+    if target_url is not None:
+        chosen_target = _target_url(target_url)
+    elif target_url_prefix is not None:
+        chosen_target = target_url_prefix.rstrip("/") + _default_target_url(event)
+    else:
+        chosen_target = _default_target_url(event)
     return {
         "name": decision.check_name,
         "state": _STATES.get(decision.verdict, _DEFAULT_UNKNOWN_STATE),
         "sha": event.head_sha,
-        "target_url": (
-            _default_target_url(event)
-            if target_url is None
-            else _target_url(target_url)
-        ),
+        "target_url": chosen_target,
         "description": _description(event, decision),
     }
 
@@ -333,6 +349,24 @@ def _target_url(value: object) -> str:
             "target_url must be an absolute HTTP(S) URL or a local path"
         )
     return text
+
+
+def _absolute_url_prefix(value: object) -> str:
+    text = _text(value, "target_url_prefix", max_length=_MAX_TARGET_URL)
+    parts = urllib.parse.urlsplit(text)
+    if (
+        parts.scheme not in {"http", "https"}
+        or not parts.netloc
+        or parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+        or parts.path not in {"", "/"}
+    ):
+        raise GitLabWebhookError(
+            "target_url_prefix must be an absolute HTTP(S) origin"
+        )
+    return text.rstrip("/")
 
 
 def _default_target_url(event: HostEvent) -> str:
