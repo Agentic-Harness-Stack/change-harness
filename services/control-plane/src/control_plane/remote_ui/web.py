@@ -2842,19 +2842,15 @@ def _dashboard_body(view: UIView) -> str:
             body=_status_badges(snapshot),
         )
         + web_assets.panel(
-            title="发布摘要",
-            description="只读展示最近一次发布请求与发布方结果。",
+            title="发布与证据",
+            description="只读查看最近一次发布结果与支持保护结论的新鲜证据。",
             body=(
-                _publication_summary_html(view.publication)
+                "<h3>最近发布</h3>"
+                + _publication_summary_html(view.publication)
                 + '<p class="muted"><a href="/ui/publication">'
                 "查看发布详情</a></p>"
-            ),
-        )
-        + web_assets.panel(
-            title="证据摘要",
-            description="证据仅在存在新鲜证明时支持保护结论。",
-            body=(
-                _evidence_html(
+                + "<h3>新鲜证据</h3>"
+                + _evidence_html(
                     view.evidence, empty_text="暂无证据记录。"
                 )
                 + '<p class="muted"><a href="/ui/evidence">'
@@ -2929,7 +2925,6 @@ def _setup_body(view: UIView) -> str:
                 '<p><a href="/ui/help">查看帮助与本地接入说明</a></p>'
             ),
         )
-        + _boundary_card()
     )
     return web_assets.content_grid(main, rail)
 
@@ -2974,7 +2969,6 @@ def _trust_body(view: UIView) -> str:
                 '<p><a href="/ui/help">查看帮助与本地接入说明</a></p>'
             ),
         )
-        + _boundary_card()
     )
     return web_assets.content_grid(main, rail)
 
@@ -2986,9 +2980,9 @@ def _help_body() -> str:
             ("仓库", "当前查看的仓库；租户与仓库共同定位上下文。"),
             ("操作员", "当前登录并执行只读查看的身份。"),
             ("证据", "支持状态判断的记录、摘要或链接；没有新鲜证据不显示绿色。"),
-            ("评审", "Reviewer 对变更作出裁决的状态。"),
+            ("评审", "评审席对变更作出裁决的状态。"),
             ("授权", "发布或许可是否具备条件的只读状态。"),
-            ("验证", "证据、签名或 canary 是否通过并保持新鲜。"),
+            ("验证", "证据、签名或验证演练是否通过并保持新鲜。"),
             ("只读", "远程界面不提供写入、审批、合并或发布操作。"),
         ),
         empty_text="暂无术语。",
@@ -2998,8 +2992,8 @@ def _help_body() -> str:
             title="只读远程控制台",
             description="远程界面用于跨租户查看保护状态、证据与审计，不替代本地接入。",
             body=(
-                "<p>需要安装 App、导入公钥、更新 Root、修复策略或运行 "
-                "canary 时，请回到本地控制台或终端。</p>"
+                "<p>需要安装 App、导入公钥、更新信任根、修复策略或运行"
+                "验证演练时，请回到本地控制台或终端。</p>"
                 + web_assets.reasons_list(
                     (
                         "远程界面不接收密钥、令牌或私钥。",
