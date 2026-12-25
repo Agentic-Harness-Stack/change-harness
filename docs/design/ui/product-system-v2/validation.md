@@ -42,7 +42,9 @@ followed by implementation verification:
   landmark walkthrough coverage (skip link, single h1, stepper, evidence drawer,
   remote evidence link); manual screen-reader and human task walkthrough remain
   outstanding. The shipped component/state contract is specified in
-  [component-state-spec.md](component-state-spec.md). See
+  [component-state-spec.md](component-state-spec.md). Penpot was updated with
+  four productized reference frames (38 primary frames total): Overview,
+  Setup Prepare/Identity, Remote Overview. See
   [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
