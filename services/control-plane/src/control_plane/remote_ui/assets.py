@@ -513,6 +513,15 @@ pre,
   font-size: 12px;
 }
 
+.panel > h3 {
+  margin: 16px 0 8px;
+  font-size: 13px;
+}
+
+.panel > h3:first-of-type {
+  margin-top: 0;
+}
+
 .panel-actions {
   display: flex;
   flex-wrap: wrap;

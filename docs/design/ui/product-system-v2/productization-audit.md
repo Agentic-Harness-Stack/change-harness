@@ -90,14 +90,19 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
 - **Trust**: renamed “评审席位（Reviewer）” to “评审席位”; replaced the mixed `dual/triple/R2/C0/3-of-3/Reviewer` sentence with a plain status sentence and moved the assurance details into a collapsed “高级：保障模式说明”; renamed actions to “配置评审部署” and “查看评审公钥与席位”.
 - **Operations**: removed duplicate rendering of canary/policy checks from the R3 overview panel; each check now appears once in its dedicated panel.
 
+## Third slice (implemented)
+
+- **Remote Overview**: merged “发布摘要” and “证据摘要” into one “发布与证据” panel with “最近发布 / 新鲜证据” subsections; removed the repeated security-boundary rail card from Setup and Trust pages (kept on Overview where it anchors the read-only posture).
+- **Remote Help**: replaced mixed terms (`Reviewer`, `canary`, `更新 Root`) with plain Chinese glossary/help copy.
+- Verified Remote production browser (16), control-plane web (81), and sanitization (10) suites.
+
 ## Next slices (in order)
 
 1. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.
 2. **Overview blockers**: replace three identical medium-severity rows with user-facing outcomes (what is missing, what it blocks, one setup path).
 3. **Evidence simplification**: show conclusion + freshness first; collapse the 11 metadata rows behind type/status filters and a compact table.
-4. **Remote read-only巡检**: apply the same one-answer hero, plain-language reasons, and narrow advanced tables; verify 3 tenant states.
-5. **Design system**: single runtime token source shared by Local and Remote, real component/state library, Penpot frame updates for productized screens.
-6. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
+4. **Design system**: single runtime token source shared by Local and Remote, real component/state library, Penpot frame updates for productized screens.
+5. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
 
 ## Acceptance checklist for productization
 

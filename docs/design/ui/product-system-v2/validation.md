@@ -27,8 +27,10 @@ followed by implementation verification:
   admission notice to Verify, hid root-approval inbox until relevant, and
   reduced Identity duplication/permissions density. Second slice simplified
   Trust reviewer copy into plain status + advanced assurance details and
-  removed duplicate canary/policy check rendering in Operations. See
-  [productization-audit.md](productization-audit.md).
+  removed duplicate canary/policy check rendering in Operations. Third slice
+  consolidated Remote Overview publication/evidence into one panel and
+  localized Remote Help copy; Remote browser 16, control-plane 81,
+  sanitization 10 pass. See [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
   the credential callout to the Identity step, removed duplicate checkout
