@@ -44,8 +44,10 @@ followed by implementation verification:
   outstanding. The shipped component/state contract is specified in
   [component-state-spec.md](component-state-spec.md). Penpot was updated with
   four productized reference frames (38 primary frames total): Overview,
-  Setup Prepare/Identity, Remote Overview. See
-  [productization-audit.md](productization-audit.md).
+  Setup Prepare/Identity, Remote Overview. Setup Prepare now collapses check
+  details/repair commands behind one disclosure while keeping actions visible
+  and auto-opening on repair success/error; config-repair browser tests pass.
+  See [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
   the credential callout to the Identity step, removed duplicate checkout
