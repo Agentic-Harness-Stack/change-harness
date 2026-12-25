@@ -57,7 +57,10 @@ and policy internals are secondary unless they directly explain a user outcome.
   operator, remote errors.
 - [Validation](validation.md) — heuristic/task walkthrough and acceptance.
 - [Productization audit](productization-audit.md) — 2026-12-25 UX/visual audit,
-  productization direction, first slice and remaining backlog.
+  productization direction, implemented slices and remaining backlog.
+- [Component and state specification](component-state-spec.md) — verifiable
+  shipped contract for shell, hero, pills, stepper, evidence, drawers, notices,
+  remote panels, and their automation coverage.
 - [Penpot build and handoff](penpot.md) — Penpot Cloud file structure, frames,
   components, export, and implementation mapping.
 - [Clickable desktop prototype](prototype/README.md) — open `index.html` for the

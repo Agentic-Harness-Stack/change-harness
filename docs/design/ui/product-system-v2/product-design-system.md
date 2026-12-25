@@ -31,15 +31,16 @@ Status must be expressed by **icon/text + color**, never color alone. The
 documented `--faint` `#667069` stays >=4.5:1 on the prototype/Remote background
 `#f5f7f4` (4.77:1) and surface `#ffffff` (5.14:1) for small text.
 
-### Implementation token divergence
+### Canonical runtime token source
 
-The prototype and Remote UI define `--faint: #667069`. The Local console defines
-`--faint: #6b746e` on its own `--bg: #f7f8f5` background (4.53:1), with
-`--faint-ink: #636d66` for text on muted surfaces. These are the actual shipped
-implementation values; the three surfaces currently ship separate stylesheets,
-so there is no single shared runtime token source to update. Any future shared
-token source must preserve AA contrast for both values rather than copying one
-surface's hex into another.
+`src/change_harness/ui_tokens.py` is now the single runtime source for the
+Local and Remote token stylesheet. Local serves it at `/assets/tokens.css`
+before `styles.css`; Remote embeds the same generated CSS at the start of its
+stylesheet. `--faint` is decorative/legacy; `--faint-ink: #636d66` is the AA
+text token and both surfaces use it for small metadata text. The contract test
+`tests/contract/ui/test_design_tokens.py` verifies the shared source and its
+light/dark semantic tokens; the standalone prototype remains a visual
+reference.
 
 Dark counterparts preserve the same semantic roles; use lighter text and
 slightly lifted surfaces, not pure black/white.
@@ -104,10 +105,10 @@ render green.
 
 ## Penpot components
 
-The Penpot file now has 8 native components with variants: button, status pill,
-panel/card, stepper step, task/blocker row, evidence row, drawer, and
-empty/error state. Remaining target components are input/select/search/field
-error, reviewer seat and add-seat tile, table row, modal, loading skeleton,
-command block, sidebar repo row, context bar, tabs, and right-rail card. Name
-components by role (`Status/Pill`, `Evidence/Row`), not by page, so pages reuse
-the same library.
+The Penpot file has 8 native components with variants (button, status pill,
+panel/card, stepper step, task/blocker row, evidence row, drawer, empty/error
+state) plus screenshot-derived reference frames. The shipped DOM/state contract
+is specified in [component-state-spec.md](component-state-spec.md). Remaining
+Penpot library work is to split the new productized surfaces (productized
+Overview/Setup, evidence/trust labels, root approval summary, Remote
+publication/evidence panel) into native components and states.
