@@ -9,7 +9,7 @@ describes **shipped behavior**, not aspirational screens.
 
 ## Foundations
 
-- **Single token source**: `src/change_harness/ui_tokens.py` renders the
+- **Single token source**: `src/change_harness/local_ui/ui_tokens.py` renders the
   Light/Dark token stylesheet. Local serves it at `/assets/tokens.css`; Remote
   embeds the same output at the start of `/ui/assets/app.css`. No surface keeps
   a second hand-maintained token block.

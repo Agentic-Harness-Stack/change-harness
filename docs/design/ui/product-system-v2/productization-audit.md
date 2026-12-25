@@ -129,7 +129,7 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
 
 ## Seventh slice (implemented)
 
-- **Single runtime token source**: added `src/change_harness/ui_tokens.py` as the canonical Light/Dark token source.
+- **Single runtime token source**: added `src/change_harness/local_ui/ui_tokens.py` as the canonical Light/Dark token source.
   - Local Console serves `/assets/tokens.css` from `render_tokens_css()` and loads it before `styles.css`; duplicated token blocks were removed from `styles.css`.
   - Remote Console embeds `render_tokens_css()` at the start of its stylesheet and uses the AA `--faint-ink` token.
   - The contract test now verifies both surfaces render from the same source, that local CSS no longer duplicates tokens, and that shared light/dark semantic tokens exist.

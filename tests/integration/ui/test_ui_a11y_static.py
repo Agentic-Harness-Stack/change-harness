@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 import change_harness.local_ui.server as ui_server
-from change_harness.ui_tokens import render_tokens_css
+from change_harness.local_ui.ui_tokens import render_tokens_css
 
 ASSETS = Path(ui_server.ASSETS)
 

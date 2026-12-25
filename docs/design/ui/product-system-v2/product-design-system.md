@@ -33,7 +33,7 @@ documented `--faint` `#667069` stays >=4.5:1 on the prototype/Remote background
 
 ### Canonical runtime token source
 
-`src/change_harness/ui_tokens.py` is now the single runtime source for the
+`src/change_harness/local_ui/ui_tokens.py` is now the single runtime source for the
 Local and Remote token stylesheet. Local serves it at `/assets/tokens.css`
 before `styles.css`; Remote embeds the same generated CSS at the start of its
 stylesheet. `--faint` is decorative/legacy; `--faint-ink: #636d66` is the AA

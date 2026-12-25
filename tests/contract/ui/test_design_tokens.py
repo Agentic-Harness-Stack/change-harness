@@ -15,7 +15,7 @@ for _path in (REPO / "src", REPO / "services/control-plane/src"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from change_harness.ui_tokens import render_tokens_css  # noqa: E402
+from change_harness.local_ui.ui_tokens import render_tokens_css  # noqa: E402
 from control_plane.remote_ui import assets as remote_assets  # noqa: E402
 
 
