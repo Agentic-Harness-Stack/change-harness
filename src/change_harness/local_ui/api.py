@@ -40,6 +40,7 @@ from ..hosts.environment_sync import (
 )
 from ..hosts.gerrit_identity import GERRIT_CAPABILITIES, GERRIT_ROLE_CONTRACTS
 from ..hosts import gerrit_preflight as gerrit_preflight_module
+from ..hosts import gitlab_preflight as gitlab_preflight_module
 from ..hosts.github_identity import (
     GITHUB_CAPABILITIES,
     github_app_name,
@@ -2307,6 +2308,97 @@ def build_gerrit_preflight(
     result["read_only"] = True
     result["repo"] = entry.full_name
     return _redact_tree(result, root)
+
+
+def build_gitlab_preflight(
+    context: UiContext,
+    entry: workspace_module.RepoEntry,
+    *,
+    transport: Any = None,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Read-only GitLab capability preflight for the selected repository."""
+
+    from urllib.parse import urlsplit
+
+    root = context.root
+    config = context.config
+    provider = config.provider if config is not None else None
+    host = host_for_entry(entry)
+    if provider != "gitlab" and host != "gitlab":
+        return {
+            "schema": gitlab_preflight_module.SCHEMA,
+            "read_only": True,
+            "ok": False,
+            "repo": entry.full_name,
+            "error": {
+                "code": "ui.gitlab_preflight.not_configured",
+                "message": "仓库未配置为 GitLab，未执行预检。",
+            },
+        }
+    env = os.environ if environ is None else environ
+    token = (
+        _env_value(env.get("CHANGE_HARNESS_GITLAB_API_TOKEN"))
+        or _env_value(env.get("GITLAB_API_TOKEN"))
+        or _env_value(env.get("GITLAB_PRIVATE_TOKEN"))
+    )
+    ca_bundle = _env_value(env.get("CHANGE_HARNESS_GITLAB_CA_BUNDLE")) or _env_value(
+        env.get("CHANGE_HARNESS_CA_BUNDLE")
+    )
+    api_base = _env_value(env.get("CHANGE_HARNESS_GITLAB_API_BASE"))
+    remote_url = detection_module._remote_url(root)
+    project: str | None = None
+    if remote_url:
+        try:
+            parsed_remote = urlsplit(remote_url)
+            if not api_base and parsed_remote.scheme in {"http", "https"} and parsed_remote.netloc:
+                api_base = f"{parsed_remote.scheme}://{parsed_remote.netloc}"
+            _host, full_name = detection_module._remote_identity(remote_url)
+            project = full_name
+        except Exception:
+            project = None
+    if not api_base or not project:
+        return {
+            "schema": gitlab_preflight_module.SCHEMA,
+            "read_only": True,
+            "ok": False,
+            "repo": entry.full_name,
+            "error": {
+                "code": "ui.gitlab_preflight.invalid_config",
+                "message": "缺少 GitLab API base 或项目识别信息，未执行预检。",
+            },
+        }
+    try:
+        if transport is None:
+            transport = gitlab_preflight_module.UrllibGitLabTransport(
+                timeout=10.0, ca_bundle=ca_bundle
+            )
+        report = gitlab_preflight_module.probe(
+            transport,
+            api_base=api_base,
+            project=project,
+            token=token,
+            role="adjudicator",
+        )
+    except Exception as exc:
+        return {
+            "schema": gitlab_preflight_module.SCHEMA,
+            "read_only": True,
+            "ok": False,
+            "repo": entry.full_name,
+            "error": {
+                "code": "ui.gitlab_preflight.failed",
+                "message": _redact(str(exc), root),
+            },
+        }
+    capabilities = report.to_dict()
+    return {
+        "schema": gitlab_preflight_module.SCHEMA,
+        "read_only": True,
+        "ok": not report.blockers,
+        "repo": entry.full_name,
+        "capabilities": capabilities,
+    }
 
 
 def _env_value(value: object) -> str | None:
