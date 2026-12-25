@@ -1,0 +1,26 @@
+{
+  "coze-agent-contracts": {
+    "seat": "contracts_reviewer",
+    "principal": "agent:coze-agent-contracts",
+    "vendor": "bytedance-contracts",
+    "model_family": "coze-contracts",
+    "framework": "coze-agent-contracts",
+    "context": "contracts_reviewer"
+  },
+  "kilo-cloud-primary": {
+    "seat": "primary_reviewer",
+    "principal": "agent:kilo-cloud-primary",
+    "vendor": "kilo-primary",
+    "model_family": "vendor-managed-primary",
+    "framework": "kilo-cloud-primary",
+    "context": "primary_reviewer"
+  },
+  "workbuddy-personal-adversarial": {
+    "seat": "adversarial_reviewer",
+    "principal": "agent:workbuddy-personal-adversarial",
+    "vendor": "workbuddy-adversarial",
+    "model_family": "vendor-managed-adversarial",
+    "framework": "workbuddy-code-cli-adversarial",
+    "context": "adversarial_reviewer"
+  }
+}

@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/trust-policy/v0.1",
   "epoch": 1,
-  "root_fingerprint": "c6:6f:23:29:34:d0:b9:a9:d7:45:0e:e7:0e:90:95:14:94:18:44:f9:b0:fc:b7:48:57:49:c3:50:7d:60:a3:75",
+  "root_fingerprint": "b3:02:ee:ef:2f:e1:d3:46:ba:db:4d:25:40:46:21:52:1c:db:f2:7b:53:e6:60:1d:43:88:29:48:b0:96:eb:8e",
   "valid_from": "2026-11-22T00:00:00Z",
   "valid_until": "2027-02-28T23:59:59Z",
   "evidence": {
