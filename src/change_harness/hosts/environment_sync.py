@@ -26,6 +26,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from .identity import SafeIdentityError, SecretReference
 from .reviewer_providers import (
+    COZE_API_KEY_SECRET,
     KILO_API_KEY_SECRET,
     PROVIDER_RUNTIME_ENV_NAMES,
     PROVIDER_SECRET_NAMES,
@@ -78,6 +79,9 @@ DEFAULT_PROVIDER_SECRET_REFERENCES: Mapping[str, SecretReference] = {
     ),
     WORKBUDDY_API_KEY_SECRET: SecretReference(
         "local", "change-harness/provider/workbuddy-api-key"
+    ),
+    COZE_API_KEY_SECRET: SecretReference(
+        "local", "change-harness/provider/coze-api-key"
     ),
 }
 

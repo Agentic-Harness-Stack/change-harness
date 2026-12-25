@@ -16,8 +16,9 @@ repository. It:
 - checks out the trusted base ref only and fetches the PR head object as data
   to render the diff and head tree SHA; PR code is never executed;
 - calls `ch reviewer run` against the configured provider (`http-json`,
-  `workbuddy`, `workbuddy-code-cli`, or `kilo-cloud`) using the pinned
-  change-harness tooling;
+  `workbuddy`, `workbuddy-code-cli`, `kilo-cloud`, or `coze`) using the pinned
+  change-harness tooling; each seat's provider can be overridden by
+  `vars.CHANGE_HARNESS_REVIEWER_PROVIDER_{PRIMARY,ADVERSARIAL,CONTRACTS}`;
 - signs normalized findings with the seat key from GitHub environment secrets
   and uploads `findings.json` and `attestation.json` (the DSSE envelope plus compatibility summary);
 - writes each seat verdict/finding summary to the job summary and emits a
@@ -32,9 +33,14 @@ Required protected environment (`reviewer-attestations`) secrets:
 | `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY_PASSWORD` | Password for the encrypted seat key (fallback: `COSIGN_PASSWORD`). |
 | `CHANGE_HARNESS_KILO_API_KEY` | Kilo Gateway API key for `--provider kilo-cloud`. |
 | `CHANGE_HARNESS_WORKBUDDY_API_KEY` | WorkBuddy credential for `--provider workbuddy` (Managed Agent) or `--provider workbuddy-code-cli` (personal `ck_...` API key mapped to `CODEBUDDY_API_KEY`). |
+| `CHANGE_HARNESS_COZE_API_KEY` | Coze（扣子）Personal Access Token for `--provider coze` (mapped to `COZE_API_TOKEN`; never put it in the plan or logs). |
 
 Optional repository variables: `CHANGE_HARNESS_REPO`,
-`CHANGE_HARNESS_REF`, `CHANGE_HARNESS_POLICY_PATH` (defaults to
+`CHANGE_HARNESS_REF`, `CHANGE_HARNESS_POLICY_PATH`,
+`CHANGE_HARNESS_COZE_BOT_ID` (required when any seat uses `coze`),
+`CHANGE_HARNESS_COZE_BASE_URL` (default `https://api.coze.cn`),
+`CHANGE_HARNESS_COZE_USER_ID` (optional), and per-seat
+`CHANGE_HARNESS_REVIEWER_PROVIDER_{PRIMARY,ADVERSARIAL,CONTRACTS}` (defaults to
 the consumer policy at `policies/consumer.policy.json` (or `vars.CHANGE_HARNESS_POLICY_PATH`)). The consumer base checkout
 must contain `root/seat-roster.json` and the matching
 `root/reviewer-pubkeys/<agent>.pub` for each seat; the runner derives the seat
@@ -42,6 +48,18 @@ metadata and key id from that trusted base tree. Provider credentials are read
 from the environment only and are never placed on a command line or logged.
 `http-json` additionally accepts `--url` / `CHANGE_HARNESS_REVIEWER_URL` and an
 optional bearer token environment variable named by `--token-env`.
+
+## Coze Agent API provider
+
+Set a seat's provider variable to `coze`, set
+`CHANGE_HARNESS_COZE_BOT_ID` (and optional `CHANGE_HARNESS_COZE_BASE_URL` /
+`CHANGE_HARNESS_COZE_USER_ID`), and store `CHANGE_HARNESS_COZE_API_KEY` as a
+protected `reviewer-attestations` secret. The runner calls Coze chat v3
+(`POST /v3/chat`, then `GET /v3/chat/retrieve` and
+`GET /v3/chat/message/list`), parses the assistant answer as strict
+`reviewer-result/v0.1` JSON, and signs the normalized findings locally. Missing
+token/bot id, API errors, timeouts, missing answers, or malformed JSON fail
+closed without signed evidence.
 
 ## WorkBuddy Code CLI personal headless mode
 

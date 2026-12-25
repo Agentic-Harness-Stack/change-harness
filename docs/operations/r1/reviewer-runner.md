@@ -386,11 +386,15 @@ from the trusted base checkout's `root/seat-roster.json` via `--root`.
 | Input | Value |
 |---|---|
 | `--seat` / `CH_REVIEW_SEAT` | One of the configured reviewer seats. |
-| `--provider` / `CH_REVIEW_PROVIDER` | `http-json`, `workbuddy`, `workbuddy-code-cli`, or `kilo-cloud`. |
+| `--provider` / `CH_REVIEW_PROVIDER` | `http-json`, `workbuddy`, `workbuddy-code-cli`, `kilo-cloud`, or `coze`. |
 | `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY` | **Secret.** Base64-encoded encrypted cosign/PKCS#8 reviewer private key (PEM or a key file path is also accepted for local tests). `<SEAT>` is the seat name uppercased with non-alphanumerics replaced by `_`; for example `CHANGE_HARNESS_REVIEWER_PRIMARY_REVIEWER_PRIVATE_KEY`. |
 | `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY_PASSWORD` or `COSIGN_PASSWORD` | **Secret.** Password for the encrypted reviewer private key. Required when the key is encrypted. |
 | `CHANGE_HARNESS_KILO_API_KEY` | **Secret.** Kilo Gateway API key for `--provider kilo-cloud`. |
 | `CHANGE_HARNESS_WORKBUDDY_API_KEY` | **Secret.** WorkBuddy credential: the Managed Agent service key for `--provider workbuddy`, or the personal `ck_...` API key for `--provider workbuddy-code-cli` (mapped to `CODEBUDDY_API_KEY` in the CLI child environment). |
+| `CHANGE_HARNESS_COZE_API_KEY` / `COZE_API_TOKEN` | **Secret.** Coze Personal Access Token for `--provider coze` (mapped to `COZE_API_TOKEN` in the runner). |
+| `CHANGE_HARNESS_COZE_BOT_ID` | Coze Bot/Agent ID required by `--provider coze` (or `--coze-bot-id`). |
+| `CHANGE_HARNESS_COZE_BASE_URL` | Optional Coze API base URL (default `https://api.coze.cn`; use `https://api.coze.com` for international accounts). |
+| `CHANGE_HARNESS_COZE_USER_ID` | Optional Coze end-user identifier (default `change-harness-<seat>`). |
 | `CH_REVIEW_DIFF` / `--diff` | Unified diff file; non-empty and at most 4 MiB. |
 | `CH_REVIEW_OUTPUT_DIR` / `--output-dir` | Output directory (default `reviewer-output`). |
 | `CH_REVIEW_FINDINGS` / `--findings` | Normalized findings path (default `<output-dir>/findings.json`). |
@@ -420,6 +424,13 @@ material before anything is written.
   `WORKBUDDY_API_KEY_ENV` contract without putting it on argv, passes the
   existing `WORKBUDDY_*` configuration, and strictly re-validates and re-binds
   the bridge's findings before signing.
+- **`coze`**: calls ByteDance Coze chat v3 API with the Personal Access Token
+  (`CHANGE_HARNESS_COZE_API_KEY`), `bot_id`, optional `base_url`/`user_id`.
+  It posts `additional_messages` containing the reviewer prompt, waits for the
+  chat to complete, reads the assistant `answer` message(s), requires strict
+  `reviewer-result/v0.1` JSON (fenced JSON is unwrapped; prose fails closed),
+  and emits redacted bounded diagnostics. It refuses missing token/bot id,
+  Coze API `code != 0`, failed/timeout chats, and missing/empty answers.
 - **`workbuddy-code-cli`**: runs the official personal
   WorkBuddy/CodeBuddy Code CLI in headless mode. Verified from the official
   docs (`https://www.codebuddy.ai/docs/cli/installation` and

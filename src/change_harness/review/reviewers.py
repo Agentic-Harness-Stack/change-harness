@@ -1386,7 +1386,8 @@ connector_attestations = collect_connector_attestations
 RUNNER_REQUEST_SCHEMA = "change-harness/reviewer-request/v0.1"
 RUNNER_RESULT_SCHEMA = "change-harness/reviewer-result/v0.1"
 RUNNER_SUMMARY_SCHEMA = "change-harness/reviewer-run/v0.1"
-RUNNER_PROVIDERS = ("http-json", "workbuddy", "workbuddy-code-cli", "kilo-cloud")
+RUNNER_PROVIDERS = ("http-json", "workbuddy", "workbuddy-code-cli", "kilo-cloud", "coze")
+DEFAULT_COZE_BASE_URL = "https://api.coze.cn"
 RUNNER_SIGNING_BACKENDS = ("auto", "node", "cosign")
 WORKBUDDY_CODE_CLI_PACKAGE = "@tencent-ai/codebuddy-code"
 WORKBUDDY_CODE_CLI_VERSION = "2.191.3"
@@ -2081,6 +2082,9 @@ class ResolvedReviewerRun:
     kilo_cloud_command: str | None = None
     workbuddy_bridge: Path | None = None
     workbuddy_code_command: str | None = None
+    coze_bot_id: str | None = None
+    coze_base_url: str | None = None
+    coze_user_id: str | None = None
     attempt_timeout: float | None = None
 
 
@@ -2572,6 +2576,21 @@ def resolve_reviewer_run(
         workbuddy_code_arg,
         environment.get("CHANGE_HARNESS_WORKBUDDY_CODE_COMMAND"),
     )
+    coze_bot_id = _runner_first_text(
+        getattr(args, "coze_bot_id", None),
+        environment.get("CHANGE_HARNESS_COZE_BOT_ID"),
+        environment.get("COZE_BOT_ID"),
+    )
+    coze_base_url = _runner_first_text(
+        getattr(args, "coze_base_url", None),
+        environment.get("CHANGE_HARNESS_COZE_BASE_URL"),
+        environment.get("COZE_BASE_URL"),
+    )
+    coze_user_id = _runner_first_text(
+        getattr(args, "coze_user_id", None),
+        environment.get("CHANGE_HARNESS_COZE_USER_ID"),
+        environment.get("COZE_USER_ID"),
+    )
 
     return ResolvedReviewerRun(
         request=request,
@@ -2595,6 +2614,9 @@ def resolve_reviewer_run(
         kilo_cloud_command=kilo_cloud_command,
         workbuddy_bridge=workbuddy_bridge,
         workbuddy_code_command=workbuddy_code_command,
+        coze_bot_id=coze_bot_id,
+        coze_base_url=coze_base_url,
+        coze_user_id=coze_user_id,
         attempt_timeout=attempt_timeout,
     )
 
@@ -2657,6 +2679,61 @@ def _runner_http_post(
         raise RunnerProviderError(
             f"{name} returned HTTP {status}", retryable=False
         ) from None
+    except TimeoutError:
+        raise RunnerTimeout(f"{name} timed out") from None
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            raise RunnerTimeout(f"{name} timed out") from None
+        raise RunnerProviderError(
+            f"{name} request failed: {type(exc.reason).__name__}", retryable=True
+        ) from None
+    except OSError as exc:
+        raise RunnerProviderError(
+            f"{name} request failed: {type(exc).__name__}", retryable=True
+        ) from None
+    if len(raw) > MAX_RUNNER_JSON_BYTES:
+        raise RunnerOutputError(f"{name} response exceeds {MAX_RUNNER_JSON_BYTES} bytes")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise RunnerOutputError(f"{name} response is not valid UTF-8") from None
+    document = _runner_strict_json(
+        text, name=f"{name} response", error=RunnerOutputError
+    )
+    if not isinstance(document, dict):
+        raise RunnerOutputError(f"{name} response must be a JSON object")
+    return document
+
+
+def _runner_http_get(
+    url: str,
+    headers: Mapping[str, str],
+    *,
+    timeout: float,
+    name: str,
+) -> dict[str, Any]:
+    if timeout <= 0:
+        raise RunnerTimeout(f"{name} timed out")
+    request = urllib.request.Request(
+        url,
+        headers={"Accept": "application/json", **headers},
+        method="GET",
+    )
+    opener = urllib.request.build_opener(_RunnerNoRedirect())
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            raw = response.read(MAX_RUNNER_JSON_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        try:
+            exc.read(1024)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            exc.close()
+        if status == 429 or status >= 500:
+            raise RunnerProviderError(f"{name} returned HTTP {status}", retryable=True) from None
+        raise RunnerProviderError(f"{name} returned HTTP {status}", retryable=False) from None
     except TimeoutError:
         raise RunnerTimeout(f"{name} timed out") from None
     except urllib.error.URLError as exc:
@@ -3426,6 +3503,119 @@ class KiloCloudReviewerProvider:
         return self._complete_gateway(request, timeout)
 
 
+class CozeReviewerProvider:
+    """ByteDance Coze Agent (chat v3) personal access token adapter."""
+
+    def __init__(self, *, api_key: str, bot_id: str, base_url: str, user_id: str, secrets: Iterable[str]) -> None:
+        self.api_key = api_key
+        self.bot_id = _runner_required_text(bot_id, "coze bot id", max_chars=256)
+        self.user_id = _runner_required_text(user_id, "coze user id", max_chars=256)
+        self.base_url = _runner_validate_url(base_url or DEFAULT_COZE_BASE_URL, "Coze base URL").rstrip("/")
+        self.secrets = list(secrets)
+
+    def _data(self, response: Mapping[str, Any], name: str) -> Any:
+        code = response.get("code")
+        if code not in (0, None):
+            message = " ".join(_runner_redact(str(response.get("msg") or ""), self.secrets).split())[:240]
+            retryable = code in {4290} or (isinstance(code, int) and 5000 <= code < 6000)
+            raise RunnerProviderError(
+                f"Coze API {name} failed (code {code})" + (f": {message}" if message else ""),
+                retryable=retryable,
+            )
+        return response.get("data")
+
+    def complete(self, request: ReviewerRunRequest, metadata: ReviewerSeatMetadata, timeout: float) -> dict[str, Any]:
+        del metadata
+        prompt = _RUNNER_SYSTEM_PROMPT + "\n" + _runner_review_user_message(request)
+        headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": "change-harness-reviewer-runner/0.1"}
+        created = _runner_http_post(
+            f"{self.base_url}/v3/chat",
+            {
+                "bot_id": self.bot_id,
+                "user_id": self.user_id,
+                "stream": False,
+                "auto_save_history": True,
+                "additional_messages": [{"role": "user", "content": prompt, "content_type": "text"}],
+            },
+            headers,
+            timeout=timeout,
+            name="Coze Agent",
+        )
+        data = self._data(created, "chat")
+        if not isinstance(data, Mapping):
+            raise RunnerOutputError("Coze Agent chat response is missing data")
+        chat_id = data.get("id")
+        conversation_id = data.get("conversation_id")
+        status = data.get("status")
+        if not isinstance(chat_id, str) or not chat_id or not isinstance(conversation_id, str) or not conversation_id:
+            raise RunnerOutputError("Coze Agent chat response is missing identifiers")
+        query = urllib.parse.urlencode({"conversation_id": conversation_id, "chat_id": chat_id})
+        deadline = time.monotonic() + timeout
+        terminal = {"completed", "failed", "requires_action", "canceled"}
+        while status not in terminal:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RunnerTimeout("Coze Agent timed out")
+            retrieved = _runner_http_get(
+                f"{self.base_url}/v3/chat/retrieve?{query}",
+                headers,
+                timeout=remaining,
+                name="Coze Agent",
+            )
+            data = self._data(retrieved, "chat retrieve")
+            if not isinstance(data, Mapping):
+                raise RunnerOutputError("Coze Agent retrieve response is missing data")
+            status = data.get("status")
+            if status not in terminal:
+                delay = min(1.0, max(0.0, deadline - time.monotonic()))
+                if delay > 0:
+                    time.sleep(delay)
+        diagnostics = f"chat_id={chat_id!r}, conversation_id={conversation_id!r}, status={status!r}"
+        if status == "failed":
+            error = data.get("last_error") if isinstance(data, Mapping) else None
+            detail = ""
+            if isinstance(error, Mapping):
+                detail = _runner_redact(f"{error.get('code') or ''} {error.get('msg') or ''}".strip(), self.secrets)[:240]
+            raise RunnerProviderError(f"Coze Agent failed{': ' + detail if detail else ''}", retryable=False)
+        if status != "completed":
+            raise RunnerProviderError(f"Coze Agent ended with status {status}", retryable=False)
+        listed = _runner_http_get(
+            f"{self.base_url}/v3/chat/message/list?{query}",
+            headers,
+            timeout=max(0.001, deadline - time.monotonic()),
+            name="Coze Agent",
+        )
+        messages = self._data(listed, "message list")
+        if not isinstance(messages, list):
+            raise RunnerOutputError("Coze Agent message list is not an array")
+        answers = []
+        for message in messages:
+            if not isinstance(message, Mapping):
+                continue
+            if message.get("role") != "assistant" or message.get("type") != "answer":
+                continue
+            if message.get("content_type") not in (None, "text"):
+                continue
+            content = message.get("content")
+            if isinstance(content, str) and content.strip():
+                answers.append(content)
+        if not answers:
+            raise RunnerOutputError(f"Coze Agent returned no assistant answer; {diagnostics}")
+        content = "\n".join(answers)
+        try:
+            document = _runner_strict_json(
+                _runner_unwrap_json_fence(content),
+                name="Coze Agent reviewer message",
+                error=RunnerOutputError,
+            )
+        except RunnerOutputError as exc:
+            excerpt = _runner_diagnostic_excerpt(content, self.secrets)
+            raise RunnerOutputError(f"{exc}; {diagnostics}; excerpt={excerpt!r}") from exc
+        if not isinstance(document, dict):
+            raise RunnerOutputError(f"Coze Agent reviewer message must be a JSON object; {diagnostics}")
+        return document
+
+
 def _build_provider(
     resolved: ResolvedReviewerRun, secrets: list[str]
 ) -> ReviewerProvider:
@@ -3540,6 +3730,17 @@ def _build_provider(
             cloud_command=cloud_command,
             branch=branch,
         )
+    if resolved.provider == "coze":
+        api_key = env.get("CHANGE_HARNESS_COZE_API_KEY", "").strip() or env.get("COZE_API_TOKEN", "").strip()
+        if not api_key:
+            raise RunnerConfigError("CHANGE_HARNESS_COZE_API_KEY is required for the coze provider")
+        bot_id = resolved.coze_bot_id or env.get("CHANGE_HARNESS_COZE_BOT_ID", "").strip() or env.get("COZE_BOT_ID", "").strip()
+        if not bot_id:
+            raise RunnerConfigError("Coze bot_id is required (--coze-bot-id or CHANGE_HARNESS_COZE_BOT_ID)")
+        base_url = resolved.coze_base_url or env.get("CHANGE_HARNESS_COZE_BASE_URL", "").strip() or env.get("COZE_BASE_URL", "").strip() or DEFAULT_COZE_BASE_URL
+        user_id = resolved.coze_user_id or env.get("CHANGE_HARNESS_COZE_USER_ID", "").strip() or env.get("COZE_USER_ID", "").strip() or f"change-harness-{resolved.metadata.seat}"
+        secrets.append(api_key)
+        return CozeReviewerProvider(api_key=api_key, bot_id=bot_id, base_url=base_url, user_id=user_id, secrets=secrets)
     raise RunnerConfigError(
         f"provider must be one of: {', '.join(RUNNER_PROVIDERS)}"
     )
@@ -4110,6 +4311,9 @@ def run_reviewer_seat(
     kilo_cloud_command: str | None = None,
     workbuddy_bridge: Path | str | None = None,
     workbuddy_code_command: str | None = None,
+    coze_bot_id: str | None = None,
+    coze_base_url: str | None = None,
+    coze_user_id: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
@@ -4191,6 +4395,9 @@ def run_reviewer_seat(
                 Path(workbuddy_bridge) if workbuddy_bridge is not None else None
             ),
             workbuddy_code_command=workbuddy_code_command,
+            coze_bot_id=coze_bot_id,
+            coze_base_url=coze_base_url,
+            coze_user_id=coze_user_id,
         )
         if resolved.signing_backend not in RUNNER_SIGNING_BACKENDS:
             raise RunnerConfigError(
@@ -4342,6 +4549,9 @@ def run_reviewer_command(
         kilo_cloud_command=resolved.kilo_cloud_command,
         workbuddy_bridge=resolved.workbuddy_bridge,
         workbuddy_code_command=resolved.workbuddy_code_command,
+        coze_bot_id=resolved.coze_bot_id,
+        coze_base_url=resolved.coze_base_url,
+        coze_user_id=resolved.coze_user_id,
     )
 
 
