@@ -993,7 +993,7 @@ jobs:
         if: github.event.workflow_run.name == 'change-harness-pr' && needs.classify.outputs.risk != 'R0' && needs.classify.outputs.risk != 'C0'
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
         run: |
           set -euo pipefail
           pending=false
