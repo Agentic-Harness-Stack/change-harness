@@ -371,6 +371,7 @@
     setupDetection: null,
     setupCiGuidance: null,
     rootApprovals: null,
+    quorumStatus: null,
     repairPlanByRepo: {},
     repairErrors: {},
     repairSuccess: {},
@@ -9743,6 +9744,80 @@
     ]);
   }
 
+  function quorumStatusCard(document, repo) {
+    if (!document || typeof document !== "object") {
+      return null;
+    }
+    const ok = Boolean(document.ok);
+    const checks = array(document.checks);
+    const failures = checks.filter((item) => item?.status === "fail");
+    const warnings = checks.filter((item) => item?.status === "warn");
+    const nextActions = array(document.next_actions);
+    const variables = document.variables && typeof document.variables === "object" ? document.variables : {};
+    const missing = Object.entries(variables)
+      .filter(([, row]) => row && row.status === "missing")
+      .map(([name]) => name);
+    const repoName = repo?.full_name || document.repository || "Agentic-Harness-Stack/change-harness";
+    const rows = [...failures, ...warnings].slice(0, 8).map((item) =>
+      el(
+        "li",
+        { class: "task-detail" },
+        el("strong", { text: `${item.status === "fail" ? "阻塞" : "注意"} · ${item.name || "check"}` }),
+        el("span", { text: `：${item.detail || ""}` })
+      )
+    );
+    return el(
+      "section",
+      { class: "section card", id: "quorum-bootstrap-card", dataset: { quorumState: String(document.state || "unknown") } },
+      el(
+        "div",
+        { class: "section-head" },
+        el(
+          "div",
+          {},
+          el("h3", { text: "Root / Quorum Bootstrap 配置" }),
+          el("p", { text: "检查当前仓库的 seat registry、root 签名、quorum policy、reviewer 公钥与所需变量；只读诊断，不签名、不写仓库。" })
+        ),
+        el(
+          "div",
+          { class: "panel-actions" },
+          badge(ok ? "已就绪" : "待配置", ok ? "ok" : "warn"),
+          el("button", {
+            id: "quorum-status-refresh",
+            class: "btn btn-ghost btn-small",
+            type: "button",
+            text: "刷新 Quorum 状态",
+            onclick: () => refreshCurrent(),
+          })
+        )
+      ),
+      el("p", { class: "muted small", text: document.note || "本地 UI 只检查仓库文件；GitHub 变量请用 ch quorum check --github 校验。" }),
+      ok
+        ? notice("Quorum 配置已就绪", "文件检查通过；仍应在 GitHub 设置对应 repository variables 并用真实 R2 PR 验证 reviewer-evidence → verdict 闭环。", "ok")
+        : el(
+            "div",
+            {},
+            nextActions.length
+              ? el(
+                  "ul",
+                  { class: "task-details" },
+                  ...nextActions.slice(0, 6).map((item) => el("li", { class: "task-detail", text: `下一步：${item}` }))
+                )
+              : null,
+            missing.length
+              ? el("p", { class: "muted small", text: `未设置的变量：${missing.join("、")}` })
+              : null,
+            rows.length ? el("ul", { class: "task-details" }, ...rows) : null
+          ),
+      el(
+        "div",
+        { class: "task-actions" },
+        commandBlock(`ch quorum check --root . --github --repo ${repoName}`)
+      ),
+      el("p", { class: "muted small", text: "模型凭据和 reviewer 私钥只进入本机 SecretStore / GitHub environment secrets，不会进入此页面或仓库文件；Root 离线签名步骤仍需所有者在终端完成。" })
+    );
+  }
+
   function identityReviewersCard(reviewers, index, document) {
     const data = reviewers || {};
     const repoId = document?.repo?.repo_id || "";
@@ -10604,6 +10679,7 @@
                 el("strong", { text: "维护者实例：评审配置" }),
                 " 本页只开放评审席位、本机密钥和模型凭据；Root 席位注册表与评审策略仍需所有者在终端用离线 Root 密钥签名，环境变量与密钥通过 ch quorum check 核对。"
               ),
+              quorumStatusCard(state.quorumStatus, repo),
               c0ApprovalCard(document.c0_approval),
               identityReviewersCard(
                 document.identity?.reviewers || document.reviewers,
@@ -12360,7 +12436,7 @@
         state.setupStep = ["prepare", "identity", "root", "verify"].includes(parsed.step)
           ? parsed.step
           : null;
-        const [document, adoption, detection, ciGuidance, ciBinding, repairPlan, rootApprovals] =
+        const [document, adoption, detection, ciGuidance, ciBinding, repairPlan, rootApprovals, quorumStatus] =
           await Promise.all([
             apiRequest(`/api/v1/repos/${parsed.repoId}/setup`),
             optionalApi(`/api/v1/repos/${parsed.repoId}/adoption`),
@@ -12369,6 +12445,7 @@
             optionalApi(`/api/v1/repos/${parsed.repoId}/ci-binding`),
             optionalApi(`/api/v1/repos/${parsed.repoId}/repair-plan`),
             optionalApi(`/api/v1/repos/${parsed.repoId}/root-approvals`),
+            optionalApi(`/api/v1/repos/${parsed.repoId}/quorum-status`),
           ]);
         if (sequence !== state.routeSeq) return;
         state.setupAdoption = adoption;
@@ -12376,6 +12453,7 @@
           detection && detection.schema === DETECTION_SCHEMA ? detection : null;
         state.setupCiGuidance = ciGuidance;
         state.rootApprovals = rootApprovals;
+        state.quorumStatus = quorumStatus;
         state.ciBindingByRepo[parsed.repoId] = ciBinding;
         state.repairPlanByRepo[parsed.repoId] = repairPlan;
         renderSetup(document, adoption);
