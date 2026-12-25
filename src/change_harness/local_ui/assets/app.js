@@ -5252,10 +5252,24 @@
     const labels = {
       app: "GitHub App",
       "public-key": "公钥文件",
-      environment: "admission 环境",
-      policy: "Root 策略",
+      environment: "准入环境",
+      policy: "信任根策略",
     };
-    return labels[value] || "信任元数据";
+    return labels[value] || "信任材料";
+  }
+
+  function trustItemTitle(item) {
+    const kind = String(item?.kind || "");
+    const id = String(item?.id || "").toLowerCase();
+    const name = String(item?.name || "").toLowerCase();
+    if (kind === "environment" || id.includes("environment")) return "环境密钥";
+    if (id.includes("root_policy") || name.includes("root policy")) return "信任根策略";
+    if (id.includes("trusted_evidence") || name.includes("trusted-evidence")) return "证据验证公钥";
+    if (id.includes("trusted_permit") || name.includes("trusted-permit")) return "许可验证公钥";
+    if (id.includes("trustees") || name.includes("trustees")) return "Root 托管人公钥";
+    if (kind === "app" || name.includes("github app")) return "GitHub App";
+    if (kind === "public-key") return "信任公钥";
+    return "信任材料";
   }
 
   function adoptionReasonLabel(value) {
@@ -11177,7 +11191,7 @@
         id: `trust-${item.id}`,
         type: "trust",
         typeLabel: "信任",
-        title: item.kind === "environment" ? "admission 环境密钥" : item.name,
+        title: trustItemTitle(item),
         detail: [baseDetail, result.note].filter(Boolean).join(" "),
         source: item.source || "信任元数据",
         observedAt: trust.generated_at,
@@ -11220,8 +11234,8 @@
     if (item.fingerprint) entries.push(["文件摘要（非密钥指纹）", el("code", { text: item.fingerprint })]);
     if (item.role) entries.push(["角色", item.role]);
     if (item.key_rotated_at) entries.push(["密钥轮换", formatTime(item.key_rotated_at)]);
-    openDrawer(item.name || "信任元数据", [
-      drawerSection("元数据", kv(entries)),
+    openDrawer(trustItemTitle(item), [
+      drawerSection("元数据", kv([["名称", item.name || "未知"], ...entries])),
       drawerSection("说明", el("p", { text: trustNote(item) })),
       drawerSection("限制", el("p", { text: "只展示元数据；控制台不读取或显示 secret、私钥或 token。" })),
     ]);
@@ -12295,14 +12309,14 @@
   function checkLabel(value) {
     const labels = {
       profile: "验证配置",
-      "root-instance": "Root 实例",
-      "template-identity": "模板身份",
-      "live-root-identity": "Root 产物身份",
+      "root-instance": "信任根状态",
+      "template-identity": "身份模板",
+      "live-root-identity": "Root 产物",
       repository: "仓库",
       "environment-secrets": "环境密钥",
-      "ledger-branch": "账本分支",
-      "workflow-pins": "workflow 固定版本",
-      cosign: "cosign 签名",
+      "ledger-branch": "审计账本",
+      "workflow-pins": "CI 固定版本",
+      cosign: "发布签名",
     };
     const label = labels[value];
     if (label) return label;

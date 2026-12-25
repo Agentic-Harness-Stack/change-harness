@@ -97,13 +97,19 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
 - **Remote Help**: replaced mixed terms (`Reviewer`, `canary`, `更新 Root`) with plain Chinese glossary/help copy.
 - Verified Remote production browser (16), control-plane web (81), and sanitization (10) suites.
 
+## Fourth slice (implemented)
+
+- **Evidence labels**: replaced technical row/drawer titles with user-facing names:
+  - check labels: 信任根状态 / 身份模板 / Root 产物 / 审计账本 / CI 固定版本 / 发布签名
+  - trust material titles: 环境密钥 / 信任根策略 / 证据验证公钥 / 许可验证公钥 / Root 托管人公钥 / 信任公钥
+  - raw source path and material name remain available inside the evidence drawer for audit traceability.
+- Evidence list/filter/drawer/axe browser coverage remains green.
+
 ## Next slices (in order)
 
 1. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.
-2. **Overview blockers**: replace three identical medium-severity rows with user-facing outcomes (what is missing, what it blocks, one setup path).
-3. **Evidence simplification**: show conclusion + freshness first; collapse the 11 metadata rows behind type/status filters and a compact table.
-4. **Design system**: single runtime token source shared by Local and Remote, real component/state library, Penpot frame updates for productized screens.
-5. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
+2. **Design system**: single runtime token source shared by Local and Remote, real component/state library, Penpot frame updates for productized screens.
+3. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
 
 ## Acceptance checklist for productization
 
