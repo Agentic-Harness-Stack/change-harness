@@ -174,7 +174,7 @@ export async function startPythonFixture(
 export async function gotoLocalConsole(page: Page, url: string): Promise<void> {
   await page.goto(url);
   await expect(page.locator("#view .hero"), "the real local console must render the overview").toBeVisible();
-  await expect(page.locator("#view .page-title")).toHaveText("仓库保护状态");
+  await expect(page.locator("#view .hero .status-pill")).toBeVisible();
 }
 
 export const LOCAL_AREAS = {
@@ -192,6 +192,11 @@ export async function openLocalArea(page: Page, area: LocalArea): Promise<void> 
   const target = LOCAL_AREAS[area];
   const nav = page.getByRole("navigation", { name: "仓库区域" });
   await nav.getByRole("button", { name: target.button, exact: true }).click();
+  if (area === "overview") {
+    await expect(page.locator("#view .hero")).toBeVisible();
+    await expect(page.locator("#view .hero .status-pill")).toBeVisible();
+    return;
+  }
   await expect(page.locator("#view .page-title")).toHaveText(target.title);
 }
 
@@ -211,7 +216,8 @@ export async function openLocalView(page: Page, view: LocalView): Promise<void> 
 
 export async function openLocalOverview(page: Page): Promise<void> {
   await page.locator(".repo-row[data-repo-id]").first().click();
-  await expect(page.locator("#view .page-title")).toHaveText(LOCAL_AREAS.overview.title);
+  await expect(page.locator("#view .hero")).toBeVisible();
+  await expect(page.locator("#view .hero .status-pill")).toBeVisible();
 }
 
 export function localSessionToken(url: string): string {

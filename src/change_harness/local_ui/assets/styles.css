@@ -957,6 +957,10 @@ b {
   gap: 24px;
 }
 
+.overview-grid.no-rail {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .overview-main,
 .evidence-main,
 .setup-main {
@@ -964,10 +968,10 @@ b {
 }
 
 .setup-grid {
-  display: grid;
-  grid-template-columns: 210px minmax(0, 1fr);
-  align-items: start;
-  gap: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
 }
 
 .setup-progress {
@@ -2157,9 +2161,20 @@ td code {
 }
 
 .stepper {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stepper .step {
+  min-width: 0;
+  padding: 10px 12px;
+}
+
+.stepper .step small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .step {
@@ -3563,10 +3578,6 @@ td code {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .setup-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .setup-seat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -3580,9 +3591,17 @@ td code {
   .reviewer-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 760px) {
+  .stepper {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .setup-form-grid,
   .setup-seat-grid,
   .setup-seat-grid.is-dual,

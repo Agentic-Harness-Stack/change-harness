@@ -1,0 +1,108 @@
+# UI v2 Productization Audit
+
+Date: 2026-12-25
+
+## Why this audit exists
+
+UI v2 passed many engineering checks (state contracts, axe, overflow, production browser coverage), but those checks did not prove the UI felt like a finished product. This audit restarts from the user's experience and treats the current Local and Remote consoles as an **engineering console with a complete skeleton**, not as an accepted product UI.
+
+Evidence used:
+
+- Captured real Local Console pages at 1440×1024 from the `configured` fixture:
+  - Overview
+  - Setup: Prepare / Identity / Root / Verify
+  - Evidence, Trust, Operations
+- Read the rendered DOM, copy, action hierarchy, and page dimensions before/after changes.
+- Compared with the product goal: in 10 seconds a user must answer **“是否受保护 / 为什么 / 下一步”**.
+
+## What is wrong today
+
+### 1. Overview answers the question twice (or three times)
+
+- The top context bar, the page title (`仓库保护状态`), the repository header, and the status hero all repeat repository/status information.
+- A right-rail “下一步” card repeated the hero action; three identical “处理” buttons repeated the hero CTA.
+- The `.context-rail` was mounted outside `.main`, but the inner `.overview-grid` still reserved an empty rail column. At 1440px this left a large blank gap and squeezed the primary content to roughly 520px.
+
+### 2. Setup is functionally complete but product-heavy
+
+- The vertical stepper consumed ~210px of the main column, leaving the actual step content ~650px wide on a 1440px desktop.
+- Prepare filled 2829px of vertical scroll at 1440×1024: progress summary, step action, existing-config card, branch input, verification configuration, check list, repair actions, verification rows, advanced details, task checklist, recheck panel, and optional candidate generator all appear in one pass.
+- Identity was ~2440px tall: duplicate policy paragraphs, repeated per-App platform warnings, long inline permission lines, and a large C0 card.
+- The `R1/R2` admission warning appeared at the top of every Setup step, although it only matters during Verify.
+- Root showed an unavailable root-approval inbox card before any Root layout existed.
+
+### 3. Internal terminology is still visible
+
+Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`, `reviewer`, `checks:write`, `verdict`, `triple`, `root trustee`, `Reviewer 部署`, `trusted-evidence.pub`, `ruleset`, `canary`, `quorum`. Some are needed for advanced users, but they dominate primary copy.
+
+### 4. Trust and Evidence are still dense reference dumps
+
+- Trust mixes `Reviewer`, `R2`, `C0`, `3-of-3`, `triple`, `root`, and policy details in one reading level.
+- Evidence lists 11 rows mostly reading “尚未检查” with repeated limitations; the user's answer is buried under raw categorized metadata.
+- Operations repeats the same R3 check list in both “R3 激活状态” and “策略与配置”.
+
+### 5. Design source and verification drifted from the product
+
+- Penpot frames are mostly screenshot-derived boards, not a component state library.
+- Local `styles.css` and Remote inline CSS still have two sources of truth.
+- Production browser tests protect regressions, not comprehension or beauty.
+- New surfaces (C0 approval, root approval inbox, self-hosted reviewer setup, quorum card) were added incrementally with different design attention.
+
+## Productization direction
+
+1. **One screen answers one question.**
+   Overview: status → reason → one primary action. Everything else is supporting evidence.
+2. **Progressive disclosure by user question.**
+   Default visible: status, consequence, next action, top blockers. Collapsed/advanced: checks, digests, raw policies, repair plans, optional generators, diagnostics.
+3. **Plain user language first.**
+   Use “保护路径 / 所有者批准 / 评审 / 证据 / 验证”; keep `C0`, `R1/R2`, `SHA`, `workflow`, `quorum` in advanced detail and only when they change the user's next step.
+4. **Wide, deliberate desktop layout.**
+   At 1280–1440, primary content uses the available width; steppers are horizontal; no empty grid columns; no card stacking that exists only for structure.
+5. **Design source is a system, not a screenshot archive.**
+   Components/states/tokens must be represented and verified against Local and Remote.
+6. **Acceptance is user outcome + engineering checks.**
+   Time-to-answer, task completion, visual review, screen reader walkthrough, axe/overflow/browser coverage, and truthful validation records.
+
+## First productization slice (implemented)
+
+- **Overview**
+  - Removed the redundant prominent page title; kept an accessible `h1` only for landmarks.
+  - Removed duplicate next-step rail card and per-blocker “处理” buttons. The hero owns the single primary action.
+  - Fixed the external-rail grid so Overview content uses the full main column.
+  - Renamed rail “证据新鲜度” to “检查状态”.
+  - Result at 1440×1024: Overview fits in one viewport (1069px → 1024px full-page height).
+- **Setup layout**
+  - Replaced the narrow left stepper with a horizontal 4-step bar; step content uses the full main width.
+  - Collapsed existing-config reuse details by default.
+  - Moved the R1/R2 admission warning from the global progress panel to the Verify step only.
+  - Hid the root-approval inbox until Root approvals actually exist (pending/empty).
+  - Shortened step goals and the Prepare next-action copy.
+- **Identity**
+  - Removed duplicated long policy paragraph and repeated per-App unknown-host guidance.
+  - Collapsed fixed role permissions into “固定角色权限（只读）” details.
+  - Result at 1440×1024: Identity full-page height 2440px → 2082px; Prepare 2829px → 2627px with wider content.
+- **Validation**
+  - Existing production browser tests updated only where the removed Overview title/helper assumption was obsolete.
+  - Local Console, empty state, setup-progress, identity-wizard, and overview action suites pass on the latest main baseline.
+
+## Next slices (in order)
+
+1. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.
+2. **Overview blockers**: replace three identical medium-severity rows with user-facing outcomes (what is missing, what it blocks, one setup path).
+3. **Trust simplification**: make “评审席位 / Root / 凭据” three compact user cards; move `R2/C0/triple/3-of-3` into advanced.
+4. **Evidence simplification**: show conclusion + freshness first; collapse the 11 metadata rows behind type/status filters and a compact table.
+5. **Operations dedupe**: one R3 readiness section, remove duplicated check list.
+6. **Remote read-only巡检**: apply the same one-answer hero, plain-language reasons, and narrow advanced tables; verify 3 tenant states.
+7. **Design system**: single runtime token source shared by Local and Remote, real component/state library, Penpot frame updates for productized screens.
+8. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
+
+## Acceptance checklist for productization
+
+- [ ] A first-time user can state protection status, reason, and next action after one screen without scrolling.
+- [ ] No primary screen exposes raw internal stage/config terms without a plain-language explanation.
+- [ ] Every primary screen has one primary action.
+- [ ] Setup step 1 and Identity have no duplicated next-action or policy blocks; essential content fits without excessive scroll.
+- [ ] `C0/R1/R2/quorum/verdict` appear only in advanced detail or when they directly explain the next step.
+- [ ] Local and Remote share one visual language and token source.
+- [ ] Production Playwright + axe pass at 1440/1280 light/dark; cross-browser remains green.
+- [ ] Design docs, Penpot, and validation record match the shipped UI.
