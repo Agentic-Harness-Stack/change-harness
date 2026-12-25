@@ -1342,9 +1342,9 @@
   }
 
   function blockerSeverity(item) {
-    if (item.status === "fail") return { label: "高", className: "high" };
-    if (item.status === "skip") return { label: "中", className: "medium" };
-    return { label: "低", className: "low" };
+    if (item.status === "fail") return { label: "失败", className: "high" };
+    if (item.status === "skip") return { label: "待完成", className: "medium" };
+    return { label: "提示", className: "low" };
   }
 
   function basisLabel(item) {
@@ -1427,7 +1427,7 @@
     const blockerHint =
       displayState === "attention" || displayState === "protected"
         ? "最多展示 3 条；处理阻塞项后重新检查。"
-        : "完成当前接入后重新检查，阻塞项会自动减少。";
+        : "完成以下检查后才能确认仓库受保护。";
 
     const blockerPanel = isSelfHosted
       ? null
@@ -1483,7 +1483,7 @@
           el(
             "div",
             { class: "section-head panel-head" },
-            el("div", {}, el("h3", { text: "证据摘要" }), el("p", { text: "先看结论，再展开具体证据。" })),
+            el("div", {}, el("h3", { text: "证据摘要" }), el("p", { text: "当前结论是否有新鲜证据支持。" })),
             el("button", {
               class: "link",
               type: "button",
