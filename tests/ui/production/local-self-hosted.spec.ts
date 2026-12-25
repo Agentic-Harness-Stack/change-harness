@@ -40,9 +40,9 @@ test.describe("self-hosted instance UI", () => {
     await page.locator(".stepper .step").nth(1).click();
     await expect(page.locator("#view")).toContainText("维护者实例：评审配置");
     await expect(page.locator("#view")).toContainText("评审席位");
-    await expect(page.locator("#view")).toContainText("root registry/quorum policy");
-    await expect(page.locator("#view")).toContainText("owner root key");
-    await expect(page.locator("#view")).toContainText("secrets/variables");
+    await expect(page.locator("#view")).toContainText("Root 席位注册表与评审策略");
+    await expect(page.locator("#view")).toContainText("离线 Root 密钥");
+    await expect(page.locator("#view")).toContainText("ch quorum check");
     await expect(page.locator("#setup-plan-form")).toHaveCount(0);
   });
 });
