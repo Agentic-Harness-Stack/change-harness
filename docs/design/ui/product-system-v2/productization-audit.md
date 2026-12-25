@@ -105,6 +105,11 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
   - raw source path and material name remain available inside the evidence drawer for audit traceability.
 - Evidence list/filter/drawer/axe browser coverage remains green.
 
+## Fifth slice (implemented)
+
+- **Setup remaining density**: completed checklist tasks now render as compact title + status rows (their explanations/actions are omitted when done); Setup page subtitle shortened to “完成以下 4 步，仓库才会进入受保护状态。”.
+- Setup stepper/form/prepare/progress browser coverage passes after the change.
+
 ## Next slices (in order)
 
 1. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.

@@ -5076,17 +5076,23 @@
   }
 
   function renderTask(task, repoId, suppressScaffold = false) {
+    const done = task.status === "done";
     return el(
       "div",
       { class: "task" },
       el(
         "div",
         { class: "task-head" },
-        el("div", {}, el("div", { class: "task-title", text: task.title }), el("p", { class: "task-why", text: task.why })),
+        el(
+          "div",
+          {},
+          el("div", { class: "task-title", text: task.title }),
+          !done && task.why ? el("p", { class: "task-why", text: task.why }) : null
+        ),
         taskBadge(task.status)
       ),
-      task.detail ? el("p", { class: "task-detail", text: apiText(task.detail) }) : null,
-      el("div", { class: "task-actions" }, taskAction(task, repoId, suppressScaffold))
+      !done && task.detail ? el("p", { class: "task-detail", text: apiText(task.detail) }) : null,
+      done ? null : el("div", { class: "task-actions" }, taskAction(task, repoId, suppressScaffold))
     );
   }
 
@@ -10630,7 +10636,7 @@
     const phases = array(document.phases);
     if (!phases.length) {
       append(view, [
-        pageHead("接入", "仓库接入", "按步骤查看已完成、已配置待确认和下一步；当前进度以本页统计为准。"),
+      pageHead("接入", "仓库接入", "完成以下 4 步，仓库才会进入受保护状态。"),
         setRepoHead(repo, [stateBadge(protection.display_state || protection.state || "in_progress")]),
         notice("接入计划暂不可用", "没有读取到接入阶段；请重新检查。", "danger"),
       ]);
