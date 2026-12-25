@@ -39,6 +39,7 @@ POLICY = "sha256:" + "d" * 64
 HTTP_TOKEN = "http-reviewer-token-1234567890"
 WORKBUDDY_KEY = "workbuddy-secret-key-1234567890"
 KILO_KEY = "kilo-secret-key-1234567890"
+COZE_API_TOKEN_VALUE = "coze-api-secret-token-1234567890"
 
 requires_node = unittest.skipUnless(NODE, "node is required for reviewer signing tests")
 
@@ -111,11 +112,10 @@ def http_server(
     requests: list[dict[str, Any]] = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length)
+        def _respond(self, raw: bytes) -> None:
             requests.append(
                 {
+                    "method": "GET" if isinstance(self.command, str) and self.command == "GET" else "POST",
                     "path": self.path,
                     "headers": {key.lower(): value for key, value in self.headers.items()},
                     "body": raw,
@@ -139,6 +139,13 @@ def http_server(
                 self.wfile.write(payload)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            self._respond(self.rfile.read(length))
+
+        def do_GET(self) -> None:
+            self._respond(b"")
 
         def log_message(self, *args: Any) -> None:
             pass
@@ -1367,6 +1374,94 @@ print(json.dumps({
         self.assertEqual(stdout, "")
         self.assertNotIn(PASSWORD, stderr)
         self.assertNotIn(self.private_key_b64, stderr)
+
+
+    def test_coze_provider_posts_chat_and_reads_answer_and_signs(self) -> None:
+        answer = json.dumps(result_document(verdict="APPROVE", findings=[]))
+
+        def responder(call: int, raw: bytes) -> tuple[int, dict[str, Any]]:
+            if call == 1:
+                body = json.loads(raw)
+                self.assertEqual(body["bot_id"], "coze-bot-123")
+                self.assertEqual(body["user_id"], "coze-user-9")
+                self.assertIn("BEGIN UNTRUSTED DIFF", body["additional_messages"][0]["content"])
+                return 200, {
+                    "code": 0,
+                    "msg": "",
+                    "data": {"id": "chat_1", "conversation_id": "conv_1", "status": "completed"},
+                }
+            return 200, {
+                "code": 0,
+                "data": [
+                    {"role": "assistant", "type": "answer", "content_type": "text", "content": answer}
+                ],
+            }
+
+        with http_server(responder) as (port, requests):
+            summary = reviewers.run_reviewer_command(
+                self.runner_args(
+                    provider="coze",
+                    coze_bot_id="coze-bot-123",
+                    coze_base_url=f"http://127.0.0.1:{port}",
+                    coze_user_id="coze-user-9",
+                    output_dir=self.tmp / "coze-success-output",
+                ),
+                env=self.runner_env(CHANGE_HARNESS_COZE_API_KEY=COZE_API_TOKEN_VALUE),
+            )
+        self.assertTrue(summary["ok"], summary)
+        self.assertEqual(summary["verdict"], "APPROVE")
+        self.assertEqual(requests[0]["path"], "/v3/chat")
+        self.assertEqual(requests[0]["headers"]["authorization"], f"Bearer {COZE_API_TOKEN_VALUE}")
+        self.assertTrue(requests[1]["path"].startswith("/v3/chat/message/list?"))
+        self.assertIn("chat_id=chat_1", requests[1]["path"])
+        self.assertIn("conversation_id=conv_1", requests[1]["path"])
+
+    def test_coze_invalid_json_fails_closed_with_bounded_redacted_diagnostics(self) -> None:
+        secret = COZE_API_TOKEN_VALUE
+        bad = "not json " + secret + " " + "x" * 600
+
+        def responder(call: int, raw: bytes) -> tuple[int, dict[str, Any]]:
+            if call == 1:
+                return 200, {"code": 0, "data": {"id": "chat_bad", "conversation_id": "conv_bad", "status": "completed"}}
+            return 200, {"code": 0, "data": [{"role": "assistant", "type": "answer", "content_type": "text", "content": bad}]}
+
+        with http_server(responder) as (port, _requests):
+            with self.assertRaises(reviewers.RunnerOutputError) as raised:
+                reviewers.run_reviewer_command(
+                    self.runner_args(
+                        provider="coze",
+                        coze_bot_id="coze-bot-123",
+                        coze_base_url=f"http://127.0.0.1:{port}",
+                        output_dir=self.tmp / "coze-bad-output",
+                    ),
+                    env=self.runner_env(CHANGE_HARNESS_COZE_API_KEY=secret),
+                )
+        message = str(raised.exception)
+        self.assertEqual(raised.exception.code, "REV-OUTPUT-INVALID")
+        self.assertIn("chat_id='chat_bad'", message)
+        self.assertIn("conversation_id='conv_bad'", message)
+        self.assertIn("excerpt=", message)
+        self.assertNotIn(secret, message)
+        self.assertNotIn("x" * 300, message)
+        self.assertLess(len(message), 1600)
+
+    def test_coze_missing_bot_id_or_key_fails_closed(self) -> None:
+        with self.assertRaises(reviewers.RunnerConfigError) as raised:
+            reviewers.run_reviewer_command(
+                self.runner_args(provider="coze", output_dir=self.tmp / "coze-missing-output"),
+                env=self.runner_env(CHANGE_HARNESS_COZE_API_KEY=COZE_API_TOKEN_VALUE),
+            )
+        self.assertIn("bot_id", str(raised.exception))
+        with self.assertRaises(reviewers.RunnerConfigError) as raised:
+            reviewers.run_reviewer_command(
+                self.runner_args(
+                    provider="coze",
+                    coze_bot_id="coze-bot-123",
+                    output_dir=self.tmp / "coze-missing-key-output",
+                ),
+                env=self.runner_env(),
+            )
+        self.assertIn("CHANGE_HARNESS_COZE_API_KEY", str(raised.exception))
 
 
 if __name__ == "__main__":

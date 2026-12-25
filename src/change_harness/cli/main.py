@@ -2590,6 +2590,21 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
         ),
     )
     run_parser.add_argument(
+        "--coze-bot-id",
+        default=None,
+        help="Coze Agent bot_id (fallback: CHANGE_HARNESS_COZE_BOT_ID)",
+    )
+    run_parser.add_argument(
+        "--coze-base-url",
+        default=None,
+        help="Coze API base URL (default: https://api.coze.cn)",
+    )
+    run_parser.add_argument(
+        "--coze-user-id",
+        default=None,
+        help="Coze end-user id (fallback: CHANGE_HARNESS_COZE_USER_ID)",
+    )
+    run_parser.add_argument(
         "--timeout",
         type=float,
         default=None,
@@ -2635,7 +2650,7 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
 
 
 def reviewers_provider_choices() -> tuple[str, ...]:
-    return ("http-json", "workbuddy", "workbuddy-code-cli", "kilo-cloud")
+    return ("http-json", "workbuddy", "workbuddy-code-cli", "kilo-cloud", "coze")
 
 
 def _run_reviewer(args: argparse.Namespace) -> int:

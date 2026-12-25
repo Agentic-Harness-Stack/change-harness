@@ -205,6 +205,7 @@ class DeploymentRequirementTests(unittest.TestCase):
             {
                 "CHANGE_HARNESS_KILO_API_KEY": "KILO_API_KEY",
                 "CHANGE_HARNESS_WORKBUDDY_API_KEY": "CODEBUDDY_API_KEY",
+                "CHANGE_HARNESS_COZE_API_KEY": "COZE_API_TOKEN",
             },
         )
 
@@ -424,6 +425,37 @@ class ReviewerPlanProviderTests(unittest.TestCase):
             )
             for forbidden in ("enterprise_id", "agent_id", "session_id"):
                 self.assertNotIn(forbidden, seats["primary_reviewer"])
+
+
+
+class CozeProviderTests(unittest.TestCase):
+    def test_coze_preset_fields_secret_and_runner(self) -> None:
+        provider = providers.get_provider("coze")
+        self.assertEqual(provider.label, "Coze Agent API")
+        self.assertEqual(provider.execution, "http-json")
+        self.assertEqual(provider.default_runner_location, "github-actions")
+        self.assertEqual(provider.allowed_runner_locations, ("github-actions", "local"))
+        self.assertEqual(provider.required_fields, ("bot_id",))
+        self.assertEqual(provider.optional_fields, ("base_url", "user_id"))
+        self.assertEqual(provider.api_key_secret_name, "CHANGE_HARNESS_COZE_API_KEY")
+        self.assertEqual(provider.api_key_runtime_env, "COZE_API_TOKEN")
+        self.assertTrue(provider.personal)
+
+    def test_coze_provider_config_normalizes_and_requires_bot_id(self) -> None:
+        config = providers.normalize_seat_provider_config(
+            {
+                "provider": "coze",
+                "runner_location": "local",
+                "provider_config": {"bot_id": "bot-123", "base_url": "https://api.coze.com"},
+            }
+        )
+        assert config is not None
+        self.assertEqual(config.provider, "coze")
+        self.assertEqual(config.runner_location, "local")
+        self.assertEqual(config.fields["bot_id"], "bot-123")
+        self.assertEqual(config.fields["base_url"], "https://api.coze.com")
+        with self.assertRaisesRegex(providers.ReviewerProviderError, "bot_id"):
+            providers.normalize_seat_provider_config({"provider": "coze"})
 
 
 

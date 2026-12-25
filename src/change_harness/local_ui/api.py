@@ -2999,6 +2999,9 @@ REVIEWER_SEAT_PLAN_KEYS = frozenset(
         "session_id",
         "workspace_id",
         "internet_environment",
+        "bot_id",
+        "base_url",
+        "user_id",
     }
 )
 REVIEWER_PUBLIC_KEY_ENTRY_KEYS = frozenset({"seat", "public_key"})
@@ -3229,6 +3232,7 @@ class SetupActionError(ValueError):
 REVIEWER_SELF_TEST_PROVIDERS = {
     "kilo-cloud": "CHANGE_HARNESS_KILO_API_KEY",
     "workbuddy-code-cli": "CHANGE_HARNESS_WORKBUDDY_API_KEY",
+    "coze": "CHANGE_HARNESS_COZE_API_KEY",
 }
 
 
@@ -3370,6 +3374,21 @@ def run_reviewer_self_test(
             )
         command_parts.extend(["--workbuddy-code-command", shlex.quote(codebuddy)])
         environment.setdefault("CODEBUDDY_INTERNET_ENVIRONMENT", "internal")
+    if provider == "coze":
+        provider_config = seat_doc.get("provider_config") if isinstance(seat_doc.get("provider_config"), Mapping) else {}
+        bot_id = str(provider_config.get("bot_id") or seat_doc.get("bot_id") or "").strip()
+        if not bot_id:
+            raise ReviewerVerifyError(
+                "ui.reviewer.coze_bot_id_missing",
+                "Coze provider 缺少 bot_id；请先填写 Coze Bot ID。",
+            )
+        command_parts.extend(["--coze-bot-id", shlex.quote(bot_id)])
+        base_url = str(provider_config.get("base_url") or seat_doc.get("base_url") or "").strip()
+        if base_url:
+            command_parts.extend(["--coze-base-url", shlex.quote(base_url)])
+        user_id = str(provider_config.get("user_id") or seat_doc.get("user_id") or "").strip()
+        if user_id:
+            command_parts.extend(["--coze-user-id", shlex.quote(user_id)])
     command = " ".join(command_parts)
     secrets_to_redact = [str(api_key), str(private_key)]
     try:
@@ -3716,6 +3735,9 @@ def _normalize_reviewer_action_plan(raw_plan: Any) -> dict[str, Any]:
                         "session_id",
                         "workspace_id",
                         "internet_environment",
+                        "bot_id",
+                        "base_url",
+                        "user_id",
                     }
                 )
                 if unsupported_provider_keys:

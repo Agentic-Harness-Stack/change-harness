@@ -29,6 +29,7 @@ PROVIDER_WORKBUDDY_CODE_CLI = "workbuddy-code-cli"
 PROVIDER_WORKBUDDY_MANAGED_AGENT = "workbuddy-managed-agent"
 PROVIDER_VENDOR_MANAGED_AGENT = "vendor-managed-agent"
 PROVIDER_RAW_MODEL_API = "raw-model-api"
+PROVIDER_COZE = "coze"
 PROVIDER_CUSTOM = "custom"
 
 PROVIDER_ALIASES: Mapping[str, str] = {
@@ -39,20 +40,26 @@ PROVIDER_ALIASES: Mapping[str, str] = {
     "workbuddy-personal": PROVIDER_WORKBUDDY_CODE_CLI,
     "codebuddy-code-cli": PROVIDER_WORKBUDDY_CODE_CLI,
     "codebuddy-cli": PROVIDER_WORKBUDDY_CODE_CLI,
+    "coze-agent": PROVIDER_COZE,
+    "coze-bot": PROVIDER_COZE,
 }
 
 KILO_API_KEY_SECRET = "CHANGE_HARNESS_KILO_API_KEY"
 WORKBUDDY_API_KEY_SECRET = "CHANGE_HARNESS_WORKBUDDY_API_KEY"
+COZE_API_KEY_SECRET = "CHANGE_HARNESS_COZE_API_KEY"
 REVIEWER_PRIVATE_KEY_SECRET_PREFIX = "CHANGE_HARNESS_REVIEWER_"
 REVIEWER_PRIVATE_KEY_SECRET_SUFFIX = "_PRIVATE_KEY"
 KILO_API_KEY_RUNTIME_ENV = "KILO_API_KEY"
 WORKBUDDY_API_KEY_RUNTIME_ENV = "CODEBUDDY_API_KEY"
+COZE_API_KEY_RUNTIME_ENV = "COZE_API_TOKEN"
+DEFAULT_COZE_BASE_URL = "https://api.coze.cn"
 WORKBUDDY_CODE_CLI_ENVIRONMENT_VARIABLE = "CODEBUDDY_INTERNET_ENVIRONMENT"
 WORKBUDDY_CODE_CLI_ENVIRONMENT_VALUE = "internal"
 
 PROVIDER_RUNTIME_ENV_NAMES: Mapping[str, str] = {
     KILO_API_KEY_SECRET: KILO_API_KEY_RUNTIME_ENV,
     WORKBUDDY_API_KEY_SECRET: WORKBUDDY_API_KEY_RUNTIME_ENV,
+    COZE_API_KEY_SECRET: COZE_API_KEY_RUNTIME_ENV,
 }
 WORKBUDDY_CODE_CLI_VARIABLES: tuple[tuple[str, str], ...] = (
     (
@@ -67,6 +74,9 @@ PROVIDER_CONFIG_FIELDS: tuple[str, ...] = (
     "session_id",
     "workspace_id",
     "internet_environment",
+    "bot_id",
+    "base_url",
+    "user_id",
 )
 MANAGED_AGENT_FIELDS: tuple[str, ...] = (
     "enterprise_id",
@@ -80,9 +90,12 @@ MANAGED_AGENT_REQUIRED_FIELDS: tuple[str, ...] = (
     "session_id",
 )
 WORKBUDDY_CODE_CLI_FIELDS: tuple[str, ...] = ("internet_environment",)
+COZE_REQUIRED_FIELDS: tuple[str, ...] = ("bot_id",)
+COZE_OPTIONAL_FIELDS: tuple[str, ...] = ("base_url", "user_id")
 PROVIDER_SECRET_NAMES: tuple[str, ...] = (
     KILO_API_KEY_SECRET,
     WORKBUDDY_API_KEY_SECRET,
+    COZE_API_KEY_SECRET,
 )
 WORKBUDDY_CODE_CLI_PROVIDER_ID = PROVIDER_WORKBUDDY_CODE_CLI
 
@@ -230,6 +243,27 @@ _PRESETS: dict[str, ReviewerProviderPreset] = {
         region_variables=WORKBUDDY_CODE_CLI_VARIABLES,
         api_key_secret_name=WORKBUDDY_API_KEY_SECRET,
         api_key_runtime_env=WORKBUDDY_API_KEY_RUNTIME_ENV,
+        personal=True,
+    ),
+    PROVIDER_COZE: ReviewerProviderPreset(
+        id=PROVIDER_COZE,
+        label="Coze Agent API",
+        adapter_kind="managed-agent",
+        execution="http-json",
+        signing="runtime",
+        default_runner_location=RUNNER_LOCATION_GITHUB_ACTIONS,
+        allowed_runner_locations=(
+            RUNNER_LOCATION_GITHUB_ACTIONS,
+            RUNNER_LOCATION_LOCAL,
+        ),
+        agent_template="coze-agent-{role}",
+        vendor="bytedance",
+        model_family="coze",
+        framework="coze-agent",
+        required_fields=COZE_REQUIRED_FIELDS,
+        optional_fields=COZE_OPTIONAL_FIELDS,
+        api_key_secret_name=COZE_API_KEY_SECRET,
+        api_key_runtime_env=COZE_API_KEY_RUNTIME_ENV,
         personal=True,
     ),
     PROVIDER_WORKBUDDY_MANAGED_AGENT: ReviewerProviderPreset(
@@ -596,12 +630,18 @@ def analyze_reviewer_seats(
 
 
 __all__ = [
+    "COZE_API_KEY_RUNTIME_ENV",
+    "COZE_API_KEY_SECRET",
+    "COZE_OPTIONAL_FIELDS",
+    "COZE_REQUIRED_FIELDS",
+    "DEFAULT_COZE_BASE_URL",
     "KILO_API_KEY_RUNTIME_ENV",
     "KILO_API_KEY_SECRET",
     "MANAGED_AGENT_FIELDS",
     "MANAGED_AGENT_REQUIRED_FIELDS",
     "PROVIDER_ALIASES",
     "PROVIDER_CONFIG_FIELDS",
+    "PROVIDER_COZE",
     "PROVIDER_CUSTOM",
     "PROVIDER_KILO_CLOUD",
     "PROVIDER_LOCAL_AGENT",

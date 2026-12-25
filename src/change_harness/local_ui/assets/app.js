@@ -65,6 +65,8 @@
     workbuddy: "workbuddy-managed-agent",
     "codebuddy-code-cli": "workbuddy-code-cli",
     "codebuddy-cli": "workbuddy-code-cli",
+    coze: "coze",
+    "coze-agent": "coze",
   };
   const REVIEWER_PROVIDER_PRESETS = [
     {
@@ -128,6 +130,30 @@
       vendor: "workbuddy-managed",
       model_family: "vendor-managed",
       framework: "workbuddy-managed-agents",
+      context: "{seat}",
+    },
+    {
+      id: "coze",
+      adapterKind: "vendor-managed",
+      label: "Coze Agent API",
+      summaryLabel: "Coze Agent API",
+      description: "Coze（扣子）Agent API：填写 Coze Personal Access Token 并配置 Bot ID。",
+      execution: "http-json",
+      signing: "runtime",
+      defaultRunner: "github-actions",
+      allowedRunners: ["github-actions", "local"],
+      credential: {
+        key: "coze",
+        label: "Coze API Token",
+        envName: "CHANGE_HARNESS_COZE_API_KEY",
+      },
+      advancedFields: ["bot_id", "base_url", "user_id"],
+      providerFields: ["bot_id", "base_url", "user_id"],
+      agent: "coze-agent-{role}",
+      principal: "agent:coze-agent-{role}",
+      vendor: "bytedance",
+      model_family: "coze",
+      framework: "coze-agent",
       context: "{seat}",
     },
     {
@@ -5847,10 +5873,17 @@
       providerId,
       found.runner_location
     );
+    const providerConfig =
+      found.provider_config && typeof found.provider_config === "object"
+        ? found.provider_config
+        : {};
     return {
       seat: seatDef.seat,
       provider: providerId,
       runner_location: runnerLocation,
+      bot_id: String(found.bot_id ?? providerConfig.bot_id ?? ""),
+      base_url: String(found.base_url ?? providerConfig.base_url ?? ""),
+      user_id: String(found.user_id ?? providerConfig.user_id ?? ""),
       owner: String(found.owner || "").trim() || "reviewer-owner",
       agent: pick("agent"),
       principal: pick("principal"),
@@ -5934,11 +5967,58 @@
     const preset = reviewerProviderPreset(reviewer.provider);
     const fields = array(preset?.advancedFields);
     if (!fields.length) return null;
+    const isCoze = fields.includes("bot_id");
     const details = el(
       "details",
       { class: "reviewer-cloud-advanced" },
-      el("summary", { text: "高级：Kilo Cloud 组织与模型（可选）" })
+      el("summary", {
+        text: isCoze
+          ? "Coze Agent 配置（Bot ID 必填，Base URL / User ID 可选）"
+          : "高级：Kilo Cloud 组织与模型（可选）",
+      })
     );
+    if (fields.includes("bot_id")) {
+      details.append(
+        setupTextField(
+          `${prefix}-${index}-bot_id`,
+          "Coze Bot ID（必填）",
+          reviewer.bot_id || "",
+          (value) => {
+            reviewer.bot_id = value;
+            state.reviewerPreview = null;
+          },
+          { required: true }
+        )
+      );
+    }
+    if (fields.includes("base_url")) {
+      details.append(
+        setupTextField(
+          `${prefix}-${index}-base_url`,
+          "Coze API Base URL（可选，默认 https://api.coze.cn）",
+          reviewer.base_url || "",
+          (value) => {
+            reviewer.base_url = value;
+            state.reviewerPreview = null;
+          },
+          { required: false }
+        )
+      );
+    }
+    if (fields.includes("user_id")) {
+      details.append(
+        setupTextField(
+          `${prefix}-${index}-user_id`,
+          "Coze User ID（可选，默认 change-harness-<seat>）",
+          reviewer.user_id || "",
+          (value) => {
+            reviewer.user_id = value;
+            state.reviewerPreview = null;
+          },
+          { required: false }
+        )
+      );
+    }
     if (fields.includes("kilo_org")) {
       details.append(
         setupTextField(
@@ -6298,9 +6378,15 @@
       reviewer?.runner_location
     );
     if (!["github-actions", "local"].includes(runner)) return {};
+    const providerConfig = {};
+    for (const key of array(preset.providerFields)) {
+      const value = String(reviewer?.[key] ?? "").trim();
+      if (value) providerConfig[key] = value;
+    }
     return {
       provider: preset.id,
       runner_location: runner,
+      ...(Object.keys(providerConfig).length ? { provider_config: providerConfig } : {}),
     };
   }
 
@@ -6408,6 +6494,16 @@
             setupValidationError(
               `${idPrefix}-${index}-${key}`,
               `${seat} 的 ${label} 不能为空。`
+            )
+          );
+        }
+      }
+      if (idPrefix === "reviewer-register" && reviewer?.provider === "coze") {
+        if (!String(reviewer?.bot_id || "").trim()) {
+          errors.push(
+            setupValidationError(
+              `${idPrefix}-${index}-bot_id`,
+              `${seat} 的 Coze Bot ID 不能为空。`
             )
           );
         }
@@ -12650,6 +12746,15 @@
         const button = event.target.closest("[data-area]");
         if (!button || !state.activeId) return;
         const area = button.dataset.area;
+        const activeRepo = array(state.repos).find(
+          (item) => item?.repo?.repo_id === state.activeId
+        );
+        const selfHosted =
+          activeRepo?.setup_state === "self-hosted" || activeRepo?.tier === "self-hosted";
+        if (area === "setup" && selfHosted) {
+          navigate(`#/r/${state.activeId}/setup?step=identity`);
+          return;
+        }
         navigate(`#/r/${state.activeId}${area === "overview" ? "" : `/${area}`}`);
       });
     }

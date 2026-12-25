@@ -170,13 +170,17 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
             for seat in SEATS
         )
         allowed.update(
-            {"CHANGE_HARNESS_KILO_API_KEY", "CHANGE_HARNESS_WORKBUDDY_API_KEY"}
+            {
+                "CHANGE_HARNESS_KILO_API_KEY",
+                "CHANGE_HARNESS_WORKBUDDY_API_KEY",
+                "CHANGE_HARNESS_COZE_API_KEY",
+            }
         )
         self.assertTrue(secret_refs)
         self.assertEqual(secret_refs - allowed, set())
 
     def test_workbuddy_code_cli_provider_is_pinned_and_mapped(self) -> None:
-        self.assertIn("REVIEWER_PROVIDER: workbuddy-code-cli", self.text)
+        self.assertIn("CHANGE_HARNESS_REVIEWER_PROVIDER_PRIMARY || 'workbuddy-code-cli'", self.text)
         self.assertIn("@tencent-ai/codebuddy-code@2.191.3", self.text)
         self.assertIn(
             "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -190,8 +194,9 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
         self.assertIn("codebuddy --version", self.text)
         if yaml is not None:
             primary = yaml.safe_load(self.text)["jobs"]["primary_reviewer"]
-            self.assertEqual(
-                primary["env"]["REVIEWER_PROVIDER"], "workbuddy-code-cli"
+            self.assertIn(
+                "workbuddy-code-cli",
+                primary["env"]["REVIEWER_PROVIDER"],
             )
             steps = "\n".join(str(step) for step in primary["steps"])
             self.assertIn("@tencent-ai/codebuddy-code@2.191.3", steps)
