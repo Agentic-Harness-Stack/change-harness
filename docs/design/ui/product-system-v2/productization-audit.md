@@ -2,6 +2,18 @@
 
 Date: 2026-12-25
 
+## Change policy during productization
+
+- **Freeze**: no new cards, panels, forms, or status readouts are added to a
+  primary Local/Remote screen while productization is open. A new surface
+  requires a design decision in this document, a component/state entry in
+  `component-state-spec.md`, and production Playwright + axe coverage.
+- **Allowed without new design**: copy corrections, removing duplication,
+  progressive disclosure, accessibility fixes, token alignment, and truthful
+  validation updates.
+- **Review requirement**: any UI PR touching a primary screen must show a
+  before/after screen or DOM summary and updated validation evidence.
+
 ## Why this audit exists
 
 UI v2 passed many engineering checks (state contracts, axe, overflow, production browser coverage), but those checks did not prove the UI felt like a finished product. This audit restarts from the user's experience and treats the current Local and Remote consoles as an **engineering console with a complete skeleton**, not as an accepted product UI.
