@@ -25,7 +25,9 @@ followed by implementation verification:
   title/rail/actions and fixed the empty rail-column layout, made Setup a
   horizontal 4-step flow with collapsible reuse details, moved the R1/R2
   admission notice to Verify, hid root-approval inbox until relevant, and
-  reduced Identity duplication/permissions density. See
+  reduced Identity duplication/permissions density. Second slice simplified
+  Trust reviewer copy into plain status + advanced assurance details and
+  removed duplicate canary/policy check rendering in Operations. See
   [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
