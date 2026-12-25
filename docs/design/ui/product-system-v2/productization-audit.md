@@ -152,11 +152,46 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
 
 - **Setup Prepare density**: collapsed the configuration-check list, optional items, CI suggestions and repair block behind one “查看 N 项检查与修复命令” disclosure; the action buttons stay visible, and the disclosure auto-opens when a repair error/success notice needs to be shown. Config-repair/Prepare browser tests pass.
 
+## Frontend foundation evaluation (2026-12-25)
+
+The current Local client is a ~12k-line vanilla SPA (`assets/app.js`) with a
+hand-written CSS system; Remote is Python server-rendered HTML/CSS. Continuing
+to hand-build widgets (drawers, tabs, forms, tables, notifications) caps visual
+and interaction quality. A mature foundation should be adopted, but the choice
+must fit **both** renderers, the offline/local-only asset rule, and wheel
+packaging.
+
+| Candidate | Version / license (observed 2026-12-25) | Fit | Trade-offs |
+|---|---|---|---|
+| **Tabler** | `@tabler/core` 1.8.6, MIT | Static HTML/CSS/JS; usable by Local SPA and Remote server-rendered HTML; mature admin/dashboard components, dark mode, tables/forms/nav | Visual language is still generic admin; Bootstrap CSS/JS must be vendored and styled with our semantic tokens; JS lifecycle/accessibility needs browser tests |
+| **IBM Carbon** | `@carbon/styles` 1.122.0, Apache-2.0 | Enterprise design language + web components/vanilla HTML; strongest accessibility and data-density guidance; works in both renderers | Opinionated IBM look, larger integration/learning cost, component bundle budget must be checked |
+| **Shoelace** | `@shoelace-style/shoelace` 2.20.1, MIT | Accessible web components for both SPA and server-rendered pages | Provides widgets, not a full visual/layout design system; still requires our layout/design decisions |
+| **Mantine (React)** | `@mantine/core` 9.9.2, MIT | Most modern component API/theming/a11y; excellent Drawer/AppShell/Form/Table set | Requires migrating Local to React/Vite and Remote to a React/SSR/SPA surface (or splitting the design system); highest rewrite/build cost |
+| **Ant Design** | `antd` 6.7.5, MIT | Mature enterprise components with strong Chinese ecosystem | Generic visual identity; accessibility needs extra audit; still React-only for both surfaces |
+
+**Recommendation:** do not continue hand-rolling visual primitives. Run a
+time-boxed spike comparing **Tabler** and **Carbon** on one vertical slice
+(Overview + Setup Identity) implemented against the real Local API and a Remote
+server-rendered page. Keep Mantine as the choice only if the team accepts a
+full Local+Remote React migration. The spike must verify:
+
+- vendored local assets only (no CDN/network), license/NOTICE and wheel size;
+- 1440/1280 light/dark screenshots for visual review;
+- axe zero serious/critical, keyboard/skip-link walkthrough, no overflow;
+- DOM/selector and test migration cost against the production suite;
+- ability to express our semantic tokens, protection-state hierarchy and
+  progressive disclosure without new cards.
+
+Until the spike decides, freeze further manual visual primitives; keep API/state
+models, copy rules, component-state spec and current validation suite as the
+migration contract.
+
 ## Next slices (in order)
 
-1. **Setup Verify**: apply the same compact/advanced disclosure pattern if needed after a visual pass.
-2. **Design source**: split productized screens into native Penpot components/states and add root-approval-inbox frame + flow connectors.
-3. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
+1. **Frontend foundation spike**: prototype Overview + Identity with Tabler and Carbon against real APIs/fixtures, score against the criteria above and choose one.
+2. **Setup Verify**: apply the same compact/advanced disclosure pattern if needed after a visual pass.
+3. **Design source**: split productized screens into native Penpot components/states and add root-approval-inbox frame + flow connectors.
+4. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
 
 ## Acceptance checklist for productization
 

@@ -47,7 +47,10 @@ followed by implementation verification:
   Setup Prepare/Identity, Remote Overview. Setup Prepare now collapses check
   details/repair commands behind one disclosure while keeping actions visible
   and auto-opening on repair success/error; config-repair browser tests pass.
-  See [productization-audit.md](productization-audit.md).
+  A frontend-foundation evaluation (Tabler / Carbon / Shoelace / Mantine / Ant
+  Design) is recorded in the audit; a time-boxed spike is the next decision
+  gate before further visual primitive work. See
+  [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
   the credential callout to the Identity step, removed duplicate checkout
