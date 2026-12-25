@@ -2492,58 +2492,74 @@
         el("h5", { id: "configuration-check-title", text: "配置检查" }),
         badge(items.length ? `需要处理 ${items.length} 项` : "未发现阻塞项", items.length ? "warn" : "skip")
       ),
-      items.length
-        ? el(
-            "ul",
-            { class: "configuration-check-list" },
-            ...items.map((item) =>
-              el(
-                "li",
-                { dataset: { configurationCheckItem: item.key } },
-                el("span", {
-                  class: "configuration-check-mark",
-                  attrs: { "aria-hidden": "true" },
-                  text: "✗",
-                }),
-                el("span", { text: item.label })
-              )
-            )
-          )
-        : el("p", {
-            class: "configuration-check-ok",
-            text: "未发现模板占位或缺失项；仍需完成外部步骤后才可能受保护。",
-          }),
-      optional.length
-        ? el(
-            "div",
-            { class: "configuration-check-optional" },
-            el("p", { text: "可选" }),
-            el(
-              "ul",
-              { class: "configuration-optional-list" },
-              ...optional.map((item) =>
-                el(
-                  "li",
-                  { dataset: { configurationCheckItem: item.key } },
-                  el("span", {
-                    class: "configuration-check-mark",
-                    attrs: { "aria-hidden": "true" },
-                    text: "·",
-                  }),
-                  el("span", { text: item.label })
+      el(
+        "details",
+        {
+          class: "configuration-details",
+          attrs: repairSuccess || repairError ? { open: "open" } : null,
+        },
+        el("summary", {
+          text: items.length
+            ? `查看 ${items.length} 项检查与修复命令`
+            : "查看检查项与修复命令",
+        }),
+        el(
+          "div",
+          { class: "configuration-details-body" },
+          items.length
+            ? el(
+                "ul",
+                { class: "configuration-check-list" },
+                ...items.map((item) =>
+                  el(
+                    "li",
+                    { dataset: { configurationCheckItem: item.key } },
+                    el("span", {
+                      class: "configuration-check-mark",
+                      attrs: { "aria-hidden": "true" },
+                      text: "✗",
+                    }),
+                    el("span", { text: item.label })
+                  )
                 )
               )
-            )
-          )
-        : null,
-      suggestionsNode,
-      suggestionsNode
-        ? null
-        : el("p", {
-            class: "muted small configuration-suggestions-empty",
-            text: "未检测到可用的 CI 建议命令；不会自动编造命令。请完成 CI 绑定与观测，或按配置检查项修改。",
-          }),
-      repairNode,
+            : el("p", {
+                class: "configuration-check-ok",
+                text: "未发现模板占位或缺失项；仍需完成外部步骤后才可能受保护。",
+              }),
+          optional.length
+            ? el(
+                "div",
+                { class: "configuration-check-optional" },
+                el("p", { text: "可选" }),
+                el(
+                  "ul",
+                  { class: "configuration-optional-list" },
+                  ...optional.map((item) =>
+                    el(
+                      "li",
+                      { dataset: { configurationCheckItem: item.key } },
+                      el("span", {
+                        class: "configuration-check-mark",
+                        attrs: { "aria-hidden": "true" },
+                        text: "·",
+                      }),
+                      el("span", { text: item.label })
+                    )
+                  )
+                )
+              )
+            : null,
+          suggestionsNode,
+          suggestionsNode
+            ? null
+            : el("p", {
+                class: "muted small configuration-suggestions-empty",
+                text: "未检测到可用的 CI 建议命令；不会自动编造命令。请完成 CI 绑定与观测，或按配置检查项修改。",
+              }),
+          repairNode
+        )
+      ),
       el(
         "div",
         { class: "configuration-actions" },

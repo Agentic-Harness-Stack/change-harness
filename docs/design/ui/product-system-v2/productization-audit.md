@@ -136,9 +136,13 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
 - Penpot updated with four productized reference frames (`overview-productized-current`, `setup-prepare-productized-current`, `setup-identity-productized-current`, `remote-overview-productized-current`), bringing the file to 38 primary frames.
 - Native component split for the productized surfaces, root-approval-inbox frame, and flow connectors remain open.
 
+## Ninth slice (implemented)
+
+- **Setup Prepare density**: collapsed the configuration-check list, optional items, CI suggestions and repair block behind one “查看 N 项检查与修复命令” disclosure; the action buttons stay visible, and the disclosure auto-opens when a repair error/success notice needs to be shown. Config-repair/Prepare browser tests pass.
+
 ## Next slices (in order)
 
-1. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.
+1. **Setup Verify**: apply the same compact/advanced disclosure pattern if needed after a visual pass.
 2. **Design source**: split productized screens into native Penpot components/states and add root-approval-inbox frame + flow connectors.
 3. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
 

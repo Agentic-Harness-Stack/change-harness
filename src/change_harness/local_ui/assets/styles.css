@@ -1677,6 +1677,20 @@ td code {
   background: var(--surface-2);
 }
 
+.configuration-details {
+  margin: 10px 0;
+}
+
+.configuration-details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.configuration-details-body {
+  margin-top: 10px;
+}
+
 .configuration-check-head {
   display: flex;
   align-items: center;
