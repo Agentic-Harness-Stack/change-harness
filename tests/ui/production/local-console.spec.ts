@@ -494,7 +494,7 @@ test.describe("real local console", () => {
     await gotoLocalConsole(page, fixture.ready.url);
     await openLocalArea(page, "trust");
 
-    await expect(page.getByRole("heading", { name: "评审席位（Reviewer）" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "评审席位", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Root 与信任锚" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "实例级策略" })).toBeVisible();
     await expect(page.getByRole("button", { name: "查看实例运维" })).toBeVisible();
@@ -502,7 +502,7 @@ test.describe("real local console", () => {
     await expect(page.locator('input[type="password"], textarea')).toHaveCount(0);
 
     await expect(page.locator(".seat-grid .seat")).toHaveCount(3);
-    await page.getByRole("button", { name: "配置 Reviewer 部署", exact: true }).click();
+    await page.getByRole("button", { name: "配置评审部署", exact: true }).click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expect(page.locator("#drawer")).not.toContainText("ch reviewer setup");
     await expect(page.locator("#drawer")).not.toContainText("ch reviewer add");

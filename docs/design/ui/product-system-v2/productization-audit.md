@@ -85,16 +85,19 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
   - Existing production browser tests updated only where the removed Overview title/helper assumption was obsolete.
   - Local Console, empty state, setup-progress, identity-wizard, and overview action suites pass on the latest main baseline.
 
+## Second slice (implemented)
+
+- **Trust**: renamed “评审席位（Reviewer）” to “评审席位”; replaced the mixed `dual/triple/R2/C0/3-of-3/Reviewer` sentence with a plain status sentence and moved the assurance details into a collapsed “高级：保障模式说明”; renamed actions to “配置评审部署” and “查看评审公钥与席位”.
+- **Operations**: removed duplicate rendering of canary/policy checks from the R3 overview panel; each check now appears once in its dedicated panel.
+
 ## Next slices (in order)
 
 1. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.
 2. **Overview blockers**: replace three identical medium-severity rows with user-facing outcomes (what is missing, what it blocks, one setup path).
-3. **Trust simplification**: make “评审席位 / Root / 凭据” three compact user cards; move `R2/C0/triple/3-of-3` into advanced.
-4. **Evidence simplification**: show conclusion + freshness first; collapse the 11 metadata rows behind type/status filters and a compact table.
-5. **Operations dedupe**: one R3 readiness section, remove duplicated check list.
-6. **Remote read-only巡检**: apply the same one-answer hero, plain-language reasons, and narrow advanced tables; verify 3 tenant states.
-7. **Design system**: single runtime token source shared by Local and Remote, real component/state library, Penpot frame updates for productized screens.
-8. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
+3. **Evidence simplification**: show conclusion + freshness first; collapse the 11 metadata rows behind type/status filters and a compact table.
+4. **Remote read-only巡检**: apply the same one-answer hero, plain-language reasons, and narrow advanced tables; verify 3 tenant states.
+5. **Design system**: single runtime token source shared by Local and Remote, real component/state library, Penpot frame updates for productized screens.
+6. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
 
 ## Acceptance checklist for productization
 

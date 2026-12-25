@@ -11835,15 +11835,24 @@
         el(
           "div",
           {},
-          el("h3", { text: "评审席位（Reviewer）" }),
+          el("h3", { text: "评审席位" }),
+          el("p", {
+            text:
+              assurance === "dual"
+                ? `当前为双席评审：已列出 ${seats.length} 席，${readySeats} 席已就绪。双席模式会阻止需要三席确认的审批。`
+                : `三席评审：已列出 ${seats.length} 席，${readySeats} 席已就绪。席位在“接入 → 身份与凭据”中配置。`,
+          }),
           el(
-            "p",
-            {
+            "details",
+            { class: "trust-advanced" },
+            el("summary", { text: "高级：保障模式说明" }),
+            el("p", {
+              class: "muted small",
               text:
                 assurance === "dual"
-                  ? `dual：2 个自动评审席（Provider 可选），已列出 ${seats.length} 席，${readySeats} 席已就绪；R2 最低 2 席，C0 仍需要 3 席并在 dual 下受阻。Reviewer 部署在接入步骤 2 页面完成，不自动创建 human/import 席位。`
-                  : `triple（默认）：3 个独立评审席，已列出 ${seats.length} 席，${readySeats} 席已就绪；R2 最低 2 席，C0 需要 3-of-3。Reviewer 部署在接入步骤 2 页面完成。`,
-            }
+                  ? "dual：2 个自动评审席（Provider 可选）；R2 最低 2 席，C0 需要 3 席且在 dual 下受阻。"
+                  : "triple（默认）：3 个独立评审席；R2 最低 2 席，C0 需要 3-of-3。",
+            })
           )
         ),
         el(
@@ -11853,7 +11862,7 @@
           el("button", {
             class: "btn btn-ghost btn-small",
             type: "button",
-            text: "配置 Reviewer 部署",
+            text: "配置评审部署",
             onclick: () => openSeatHandoff(null, repo.repo_id),
           })
         )
@@ -11868,7 +11877,7 @@
       seats.length < requiredSeats
         ? notice(
             "评审席位不足",
-            `当前 ${seats.length} 席；${assurance} assurance 需要 ${requiredSeats} 席。请通过接入步骤 2 的 Reviewer 部署与席位页面确认计划，完成后重新检查。`,
+            `当前 ${seats.length} 席；${assurance === "dual" ? "双席" : "三席"}评审需要 ${requiredSeats} 席。请在“接入 → 身份与凭据”确认评审计划后重新检查。`,
             "warn"
           )
         : null,
@@ -11879,7 +11888,7 @@
         el("button", {
           class: "btn btn-ghost btn-small",
           type: "button",
-          text: "打开 Reviewer 公钥与席位",
+          text: "查看评审公钥与席位",
           onclick: () => {
             if (repo.repo_id) navigate(`#/r/${repo.repo_id}/setup?step=identity`);
             else refreshCurrent();
@@ -12118,7 +12127,16 @@
             r3.live
               ? notice("R3 已声明上线", "实例报告 R3 已激活；请以实例发布记录为准。", "info")
               : notice("离线预检", "该预检不表示 R3 已上线；只读取本地实例数据，未访问网络。", "info"),
-            checks.length ? instanceCheckList(checks) : el("p", { class: "muted small", text: "没有可用的检查项。" })
+            checks.length
+              ? (() => {
+                  const otherChecks = checks.filter(
+                    (check) => !canaryChecks.includes(check) && !policyChecks.includes(check)
+                  );
+                  return otherChecks.length
+                    ? instanceCheckList(otherChecks)
+                    : el("p", { class: "muted small", text: "其他检查已按类别列在下方。" });
+                })()
+              : el("p", { class: "muted small", text: "没有可用的检查项。" })
           )
         : notice("实例就绪信息暂不可用", "请重新检查，或在终端运行 ch doctor 获取诊断。", "danger")
     );
