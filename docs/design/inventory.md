@@ -116,4 +116,6 @@ in the ADR index/status JSON.
 | [ui/product-system-v2/prototype/README.md](ui/product-system-v2/prototype/README.md) | target | Static clickable desktop prototype; data mock, not production. |
 | [ui/product-system-v2/prototype/screenshots/README.md](ui/product-system-v2/prototype/screenshots/README.md) | target | Desktop 1440×1024 captures of the UI v2 prototype. |
 | [ui/product-system-v2/penpot.md](ui/product-system-v2/penpot.md) | target | Penpot file/frame/component/handoff plan; Cloud access blocked. |
+| [ui/product-system-v2/productization-audit.md](ui/product-system-v2/productization-audit.md) | target | 2026-12-25 productization audit, UI freeze policy, slices and remaining validation gaps. |
+| [ui/product-system-v2/component-state-spec.md](ui/product-system-v2/component-state-spec.md) | target | Verifiable shipped component/state contract and automation mapping. |
 

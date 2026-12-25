@@ -2732,7 +2732,7 @@ class UiHandler(BaseHTTPRequestHandler):
 
     def _send_asset(self, path: str) -> None:
         if path == "/assets/tokens.css":
-            from change_harness.ui_tokens import render_tokens_css
+            from change_harness.local_ui.ui_tokens import render_tokens_css
 
             self._send_bytes(
                 HTTPStatus.OK,

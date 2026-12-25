@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from html import escape
 
-from change_harness.ui_tokens import render_tokens_css
+from change_harness.local_ui.ui_tokens import render_tokens_css
 
 STYLESHEET_PATH = "/ui/assets/app.css"
 

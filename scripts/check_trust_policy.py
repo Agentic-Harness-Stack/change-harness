@@ -360,6 +360,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/local_ui/reviewer_keys.py",
     "src/change_harness/local_ui/server.py",
     "src/change_harness/local_ui/workspace.py",
+    "src/change_harness/local_ui/ui_tokens.py",
 )
 
 # Explicitly unpinned development/operations utilities. They are tracked
