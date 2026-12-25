@@ -70,6 +70,7 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
   - Removed duplicate next-step rail card and per-blocker “处理” buttons. The hero owns the single primary action.
   - Fixed the external-rail grid so Overview content uses the full main column.
   - Renamed rail “证据新鲜度” to “检查状态”.
+  - Changed blocker severity labels from 高/中/低 to user-facing 失败/待完成/提示 and replaced the generic “先看结论” subtitle with “当前结论是否有新鲜证据支持。”.
   - Result at 1440×1024: Overview fits in one viewport (1069px → 1024px full-page height).
 - **Setup layout**
   - Replaced the narrow left stepper with a horizontal 4-step bar; step content uses the full main width.
