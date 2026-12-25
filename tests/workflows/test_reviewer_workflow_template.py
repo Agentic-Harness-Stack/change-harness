@@ -130,9 +130,12 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
 
     def test_surfaces_reviewer_verdict_and_findings(self) -> None:
         self.assertEqual(self.text.count("name: Surface reviewer verdict and findings"), len(SEATS))
-        self.assertEqual(self.text.count("::warning title=Reviewer"), len(SEATS) * 2)
+        self.assertEqual(self.text.count("::warning title=Reviewer"), len(SEATS) * 3)
         self.assertIn("::warning title=Reviewer produced no findings", self.text)
         self.assertIn("Signed reviewer verdict is REJECT", self.text)
+        self.assertIn('"- [\\(.severity // "info")]', self.text)
+        self.assertNotIn('"- [${.severity', self.text)
+        self.assertIn("::warning title=Reviewer findings summary failed", self.text)
 
     def test_prepare_uses_canonical_policy_digest(self) -> None:
         self.assertIn("from change_harness.policy import load_policy", self.text)
