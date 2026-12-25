@@ -123,6 +123,14 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
   - The contract test now verifies both surfaces render from the same source, that local CSS no longer duplicates tokens, and that shared light/dark semantic tokens exist.
 - Local/Remote token contract, Local UI server 47, Remote web 81, sanitization 10, Remote a11y/overflow 3, and Local a11y/overflow/axe 4 pass.
 
+## Eighth slice (implemented)
+
+- **Keyboard walkthrough tests**
+  - Local: first Tab focuses the “跳到主要内容” skip link; skip link reaches the Overview hero; exactly one h1; Tab/Enter on the stepper opens Identity; keyboard Enter on an Evidence row action opens the drawer and Escape closes it.
+  - Remote: first Tab focuses the skip link; single h1; Enter opens the evidence view via keyboard.
+- Full validation after productization changes on latest main baseline `078f26e2`: Local UI **358 passed**, Production Chromium **103 passed**.
+- This is an automated keyboard/landmark walkthrough, not a replacement for a human screen-reader audit.
+
 ## Next slices (in order)
 
 1. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.

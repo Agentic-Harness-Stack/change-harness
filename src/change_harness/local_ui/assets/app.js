@@ -1551,10 +1551,6 @@
     const main = el(
       "div",
       { class: "overview-main" },
-      el("h1", {
-        class: "sr-only",
-        text: isSelfHosted ? "实例状态" : "仓库保护状态",
-      }),
       setRepoHead(repo, isSelfHosted ? [badge("只读", "info")] : []),
       hero,
       !isSelfHosted && array(state.rootApprovals?.pending).length
