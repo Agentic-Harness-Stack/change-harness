@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 import change_harness.local_ui.server as ui_server
+from change_harness.ui_tokens import render_tokens_css
 
 ASSETS = Path(ui_server.ASSETS)
 
@@ -31,9 +32,10 @@ def contrast(first: str, second: str) -> float:
 
 class LocalUiAccessibilityStaticTests(unittest.TestCase):
     def test_light_faint_text_meets_aa(self) -> None:
-        css = read("styles.css")
-        self.assertGreaterEqual(css.count("--faint: #6b746e;"), 2)
+        tokens_css = render_tokens_css()
+        self.assertGreaterEqual(tokens_css.count("--faint: #6b746e;"), 2)
         self.assertGreaterEqual(contrast("#6b746e", "#fafaf8"), 4.5)
+        self.assertNotIn("--bg:", read("styles.css"))
 
     def test_phase_accordion_exposes_expanded_state(self) -> None:
         script = read("app.js")

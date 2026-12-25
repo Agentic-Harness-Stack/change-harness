@@ -115,12 +115,19 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
 - **Shared visual language**: aligned Remote light/dark semantic tokens to Local canonical values (`bg`, `surface-*`, `muted`, `accent*`, `ok*/warn*/danger*/info*`, borders, radii) and expanded the token contract to verify 20 shared tokens in both light and dark modes. Remote backend web (81), sanitization (10), and production browser a11y/overflow (3) pass.
 - Remaining structural gap: token values are still duplicated in Local CSS and Remote inline CSS; a single runtime source is still required.
 
+## Seventh slice (implemented)
+
+- **Single runtime token source**: added `src/change_harness/ui_tokens.py` as the canonical Light/Dark token source.
+  - Local Console serves `/assets/tokens.css` from `render_tokens_css()` and loads it before `styles.css`; duplicated token blocks were removed from `styles.css`.
+  - Remote Console embeds `render_tokens_css()` at the start of its stylesheet and uses the AA `--faint-ink` token.
+  - The contract test now verifies both surfaces render from the same source, that local CSS no longer duplicates tokens, and that shared light/dark semantic tokens exist.
+- Local/Remote token contract, Local UI server 47, Remote web 81, sanitization 10, Remote a11y/overflow 3, and Local a11y/overflow/axe 4 pass.
+
 ## Next slices (in order)
 
-1. **Single token source**: generate Local and Remote token blocks from one canonical module/stylesheet and replace parity checks with source/sync checks.
-2. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.
-3. **Design source**: update Penpot frames for productized screens and true component/state library.
-4. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
+1. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.
+2. **Design source**: update Penpot frames for productized screens and true component/state library.
+3. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
 
 ## Acceptance checklist for productization
 

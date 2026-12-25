@@ -35,8 +35,9 @@ followed by implementation verification:
   Fifth slice compacted completed Setup checklist tasks and shortened the
   Setup page subtitle; Setup production suites pass. Sixth slice aligned
   Remote light/dark tokens to Local canonical values and expanded token parity
-  to 20 shared tokens in both themes. See
-  [productization-audit.md](productization-audit.md).
+  to 20 shared tokens in both themes. Seventh slice introduced one runtime
+  token source (`change_harness.ui_tokens`) served by Local as `/assets/tokens.css`
+  and embedded by Remote. See [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
   the credential callout to the Identity step, removed duplicate checkout
