@@ -78,6 +78,7 @@ from .api import (
     build_ci_binding,
     build_ci_guidance,
     build_gerrit_preflight,
+    build_gitlab_preflight,
     build_config,
     build_context,
     build_doctor,
@@ -151,7 +152,7 @@ def _parse_content_length(raw: str | None) -> int | None:
 
 
 REPO_ROUTE = re.compile(
-    r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance|ci-binding|gerrit-preflight|repair-plan))?$"
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption|detection|ci-guidance|ci-binding|gerrit-preflight|gitlab-preflight|repair-plan))?$"
 )
 ACTION_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold|setup|apps|ci-binding|reviewers|reviewer-keygen|provider-credentials|repair-config|workflow-upgrade)$"
@@ -410,6 +411,7 @@ class UiServer(ThreadingHTTPServer):
         ci_token_provider: Any = None,
         ci_observer: Any = None,
         gerrit_preflight_transport: Any = None,
+        gitlab_preflight_transport: Any = None,
         environment_admin_transport: Any = None,
         environment_signing_secret_references: Any = None,
         environment_provider_secret_references: Any = None,
@@ -477,6 +479,7 @@ class UiServer(ThreadingHTTPServer):
         self.ci_observer = ci_observer
         self.root_forge = root_forge
         self.gerrit_preflight_transport = gerrit_preflight_transport
+        self.gitlab_preflight_transport = gitlab_preflight_transport
         self.ci_pending_bindings: dict[str, dict[str, Any]] = {}
         self.ci_pending_lock = threading.Lock()
         self._context_lock = threading.Lock()
@@ -725,6 +728,20 @@ class UiHandler(BaseHTTPRequestHandler):
                 context,
                 entry,
                 transport=self.ui_server.gerrit_preflight_transport,
+            )
+        elif section == "gitlab-preflight":
+            if query:
+                return (
+                    self._error(
+                        "ui.gitlab_preflight.invalid_query",
+                        "gitlab-preflight accepts no query parameters",
+                    ),
+                    HTTPStatus.BAD_REQUEST,
+                )
+            document = build_gitlab_preflight(
+                context,
+                entry,
+                transport=self.ui_server.gitlab_preflight_transport,
             )
         elif section == "ci-binding":
             head_sha: str | None = None
@@ -2807,6 +2824,7 @@ def create_server(
     ci_token_provider: Any = None,
     ci_observer: Any = None,
     gerrit_preflight_transport: Any = None,
+    gitlab_preflight_transport: Any = None,
     environment_admin_transport: Any = None,
     environment_signing_secret_references: Any = None,
     environment_provider_secret_references: Any = None,
@@ -2837,6 +2855,7 @@ def create_server(
         ci_token_provider=ci_token_provider,
         ci_observer=ci_observer,
         gerrit_preflight_transport=gerrit_preflight_transport,
+        gitlab_preflight_transport=gitlab_preflight_transport,
         environment_admin_transport=environment_admin_transport,
         environment_signing_secret_references=environment_signing_secret_references,
         environment_provider_secret_references=environment_provider_secret_references,
