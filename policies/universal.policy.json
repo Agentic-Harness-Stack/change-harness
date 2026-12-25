@@ -5,7 +5,7 @@
   "default_risk": "C0",
   "c0": [
     "root/**",
-    ".github/**",
+    ".github/workflows/**",
     "gate/**",
     "spec/**",
     "src/change_harness/permit.py",
@@ -36,7 +36,9 @@
   "r1": [
     "tests/**"
   ],
-  "r2": [],
+  "r2": [
+    ".github/**"
+  ],
   "r3": [
     "docs/design/**",
     "docs/reviews/**",
