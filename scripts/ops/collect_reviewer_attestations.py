@@ -34,6 +34,20 @@ class CollectorError(RuntimeError):
     """A reviewer artifact could not be verified or parsed."""
 
 
+class _StripAuthorizationRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Do not forward GitHub bearer credentials to signed storage redirects."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None:
+            return None
+        old = urllib.parse.urlsplit(req.full_url)
+        new = urllib.parse.urlsplit(newurl)
+        if (old.scheme, old.netloc) != (new.scheme, new.netloc):
+            redirected.remove_header("Authorization")
+        return redirected
+
+
 class GitHubActionsClient:
     """Minimal read-only GitHub Actions API client using stdlib HTTP."""
 
@@ -51,6 +65,7 @@ class GitHubActionsClient:
         self.repo = repo
         self.token = token
         self.api_url = (api_url or os.environ.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
+        self._opener = urllib.request.build_opener(_StripAuthorizationRedirectHandler())
 
     def _request(self, path: str, *, accept: str = "application/vnd.github+json") -> urllib.response.addinfourl:
         url = path if path.startswith("http") else f"{self.api_url}{path}"
@@ -63,7 +78,7 @@ class GitHubActionsClient:
             },
         )
         try:
-            return urllib.request.urlopen(request, timeout=60)
+            return self._opener.open(request, timeout=60)
         except urllib.error.HTTPError as exc:
             raise CollectorError(
                 f"GitHub API {exc.code} for {path}"

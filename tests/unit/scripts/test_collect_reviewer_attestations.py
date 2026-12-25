@@ -268,7 +268,7 @@ class ArtifactAcceptHeaderTests(unittest.TestCase):
             captured["accept"] = request.get_header("Accept")
             return Response(zip_bytes)
 
-        with mock.patch.object(mod.urllib.request, "urlopen", side_effect=fake_urlopen):
+        with mock.patch.object(client._opener, "open", side_effect=fake_urlopen):
             import tempfile
             with tempfile.TemporaryDirectory() as tmp:
                 client.download_artifact_zip(123, Path(tmp))
