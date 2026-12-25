@@ -2074,7 +2074,8 @@ class StoreBackedPageTests(unittest.TestCase):
         self.assertIn("--accent:", css.text)
         self.assertIn("--surface:", css.text)
         self.assertIn("--faint: #636d66;", css.text)
-        self.assertIn("--muted: #65716a;", css.text)
+        self.assertIn("--muted: #626d67;", css.text)
+        self.assertIn("--bg: #f7f8f5;", css.text)
 
     def test_store_config_and_evidence_survive_reopen(self) -> None:
         store = make_store(self)

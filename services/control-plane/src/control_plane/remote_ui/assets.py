@@ -26,7 +26,7 @@ STYLESHEET_PATH = "/ui/assets/app.css"
 STYLESHEET = """\
 :root {
   color-scheme: light;
-  --bg: #f5f7f4;
+  --bg: #f7f8f5;
   --surface: #ffffff;
   --surface-2: #f8faf8;
   --surface-3: #eef2ee;
@@ -34,19 +34,19 @@ STYLESHEET = """\
   --border-strong: #c9d4cc;
   --text: #15201a;
   --faint: #636d66;
-  --muted: #65716a;
+  --muted: #626d67;
   --accent: #0b7a52;
   --accent-strong: #075f40;
   --accent-ink: #ffffff;
   --accent-soft: #e6f3ec;
   --ok: #176b4d;
-  --ok-soft: #e4f3ea;
+  --ok-soft: #e8f4ee;
   --warn: #8a5a00;
-  --warn-soft: #fff4dc;
+  --warn-soft: #fbf1dc;
   --danger: #a92d26;
-  --danger-soft: #fdecea;
+  --danger-soft: #fbeceb;
   --info: #1e4f9c;
-  --info-soft: #e8f0fd;
+  --info-soft: #eaf1fb;
   --shadow-soft: 0 8px 22px rgba(20, 36, 27, 0.06);
   --shadow: 0 18px 44px rgba(20, 36, 27, 0.10);
   --radius: 14px;
@@ -60,27 +60,27 @@ STYLESHEET = """\
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #101713;
-    --surface: #17201b;
-    --surface-2: #1c2721;
-    --surface-3: #223029;
-    --border: #2c3a32;
-    --border-strong: #3b4d43;
-    --text: #e7efe9;
-    --faint: #93a29a;
-    --muted: #a9b6ae;
-    --accent: #5fcf9f;
-    --accent-strong: #86e0ba;
+    --bg: #101612;
+    --surface: #161d18;
+    --surface-2: #1b231e;
+    --surface-3: #222c26;
+    --border: #2a352e;
+    --border-strong: #3b4a41;
+    --text: #e6ece8;
+    --faint: #93a099;
+    --muted: #a6b2ab;
+    --accent: #46c793;
+    --accent-strong: #63d7a7;
     --accent-ink: #07150f;
-    --accent-soft: #17362a;
-    --ok: #7fd8ae;
-    --ok-soft: #14352a;
-    --warn: #e7bd6a;
-    --warn-soft: #3a2d12;
-    --danger: #f2a09a;
-    --danger-soft: #3b1a18;
-    --info: #9dbdf0;
-    --info-soft: #17273f;
+    --accent-soft: rgba(70, 199, 147, 0.14);
+    --ok: #5ecf9e;
+    --ok-soft: rgba(94, 207, 158, 0.14);
+    --warn: #e0ad57;
+    --warn-soft: rgba(224, 173, 87, 0.14);
+    --danger: #f08a7f;
+    --danger-soft: rgba(240, 138, 127, 0.14);
+    --info: #9abff0;
+    --info-soft: rgba(154, 191, 240, 0.14);
     --shadow-soft: 0 8px 22px rgba(0, 0, 0, 0.28);
     --shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
   }

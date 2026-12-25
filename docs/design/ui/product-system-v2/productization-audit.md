@@ -110,11 +110,17 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
 - **Setup remaining density**: completed checklist tasks now render as compact title + status rows (their explanations/actions are omitted when done); Setup page subtitle shortened to “完成以下 4 步，仓库才会进入受保护状态。”.
 - Setup stepper/form/prepare/progress browser coverage passes after the change.
 
+## Sixth slice (implemented)
+
+- **Shared visual language**: aligned Remote light/dark semantic tokens to Local canonical values (`bg`, `surface-*`, `muted`, `accent*`, `ok*/warn*/danger*/info*`, borders, radii) and expanded the token contract to verify 20 shared tokens in both light and dark modes. Remote backend web (81), sanitization (10), and production browser a11y/overflow (3) pass.
+- Remaining structural gap: token values are still duplicated in Local CSS and Remote inline CSS; a single runtime source is still required.
+
 ## Next slices (in order)
 
-1. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.
-2. **Design system**: single runtime token source shared by Local and Remote, real component/state library, Penpot frame updates for productized screens.
-3. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
+1. **Single token source**: generate Local and Remote token blocks from one canonical module/stylesheet and replace parity checks with source/sync checks.
+2. **Setup Prepare / Verify simplification**: hide no-op repair block when nothing can be repaired, put raw check details under a single advanced disclosure while keeping the three-line readiness summary visible.
+3. **Design source**: update Penpot frames for productized screens and true component/state library.
+4. **Real validation**: 3-person internal task walkthrough, manual screen-reader audit, remote OAuth/HTTPS/TLS check, slow-network pass.
 
 ## Acceptance checklist for productization
 

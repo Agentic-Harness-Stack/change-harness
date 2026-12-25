@@ -33,7 +33,9 @@ followed by implementation verification:
   sanitization 10 pass. Fourth slice replaced technical Evidence row labels
   with user-facing trust/check titles while preserving raw names in drawers.
   Fifth slice compacted completed Setup checklist tasks and shortened the
-  Setup page subtitle; Setup production suites pass. See
+  Setup page subtitle; Setup production suites pass. Sixth slice aligned
+  Remote light/dark tokens to Local canonical values and expanded token parity
+  to 20 shared tokens in both themes. See
   [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
