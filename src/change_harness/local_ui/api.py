@@ -3375,7 +3375,10 @@ def run_reviewer_self_test(
         command_parts.extend(["--workbuddy-code-command", shlex.quote(codebuddy)])
         environment.setdefault("CODEBUDDY_INTERNET_ENVIRONMENT", "internal")
     if provider == "coze":
-        provider_config = seat_doc.get("provider_config") if isinstance(seat_doc.get("provider_config"), Mapping) else {}
+        raw_provider_config = seat_doc.get("provider_config")
+        provider_config: Mapping[str, Any] = (
+            raw_provider_config if isinstance(raw_provider_config, Mapping) else {}
+        )
         bot_id = str(provider_config.get("bot_id") or seat_doc.get("bot_id") or "").strip()
         if not bot_id:
             raise ReviewerVerifyError(
