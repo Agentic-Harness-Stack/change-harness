@@ -1523,7 +1523,7 @@ def render_policy_overlay(repo: str) -> str:
             "schema": "change-harness/policy-overlay/v0.1",
             "profile": name,
             "extends": "universal",
-            "demotions": ["risk_overrides[docs/**]"],
+            "demotions": [],
             "risk_overrides": {
                 "src/**": "R2",
                 "scripts/**": "R2",
@@ -1532,7 +1532,6 @@ def render_policy_overlay(repo: str) -> str:
                 "pyproject.toml": "R2",
                 "Makefile": "R2",
                 ".change-harness/**": "R1",
-                "docs/**": "R0",
             },
         },
         indent=2,
