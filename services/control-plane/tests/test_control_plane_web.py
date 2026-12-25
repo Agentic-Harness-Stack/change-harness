@@ -2073,7 +2073,7 @@ class StoreBackedPageTests(unittest.TestCase):
         self.assertIn("prefers-color-scheme: dark", css.text)
         self.assertIn("--accent:", css.text)
         self.assertIn("--surface:", css.text)
-        self.assertIn("--faint: #636d66;", css.text)
+        self.assertIn("--faint-ink: #636d66;", css.text)
         self.assertIn("--muted: #626d67;", css.text)
         self.assertIn("--bg: #f7f8f5;", css.text)
 

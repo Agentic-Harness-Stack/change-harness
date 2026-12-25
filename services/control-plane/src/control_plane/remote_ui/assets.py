@@ -21,71 +21,11 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from html import escape
 
+from change_harness.ui_tokens import render_tokens_css
+
 STYLESHEET_PATH = "/ui/assets/app.css"
 
-STYLESHEET = """\
-:root {
-  color-scheme: light;
-  --bg: #f7f8f5;
-  --surface: #ffffff;
-  --surface-2: #f8faf8;
-  --surface-3: #eef2ee;
-  --border: #e1e7e1;
-  --border-strong: #c9d4cc;
-  --text: #15201a;
-  --faint: #636d66;
-  --muted: #626d67;
-  --accent: #0b7a52;
-  --accent-strong: #075f40;
-  --accent-ink: #ffffff;
-  --accent-soft: #e6f3ec;
-  --ok: #176b4d;
-  --ok-soft: #e8f4ee;
-  --warn: #8a5a00;
-  --warn-soft: #fbf1dc;
-  --danger: #a92d26;
-  --danger-soft: #fbeceb;
-  --info: #1e4f9c;
-  --info-soft: #eaf1fb;
-  --shadow-soft: 0 8px 22px rgba(20, 36, 27, 0.06);
-  --shadow: 0 18px 44px rgba(20, 36, 27, 0.10);
-  --radius: 14px;
-  --radius-sm: 10px;
-  --sidebar: 244px;
-  --rail: 292px;
-  font-family: "Inter", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei",
-    ui-sans-serif, system-ui, sans-serif;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #101612;
-    --surface: #161d18;
-    --surface-2: #1b231e;
-    --surface-3: #222c26;
-    --border: #2a352e;
-    --border-strong: #3b4a41;
-    --text: #e6ece8;
-    --faint: #93a099;
-    --muted: #a6b2ab;
-    --accent: #46c793;
-    --accent-strong: #63d7a7;
-    --accent-ink: #07150f;
-    --accent-soft: rgba(70, 199, 147, 0.14);
-    --ok: #5ecf9e;
-    --ok-soft: rgba(94, 207, 158, 0.14);
-    --warn: #e0ad57;
-    --warn-soft: rgba(224, 173, 87, 0.14);
-    --danger: #f08a7f;
-    --danger-soft: rgba(240, 138, 127, 0.14);
-    --info: #9abff0;
-    --info-soft: rgba(154, 191, 240, 0.14);
-    --shadow-soft: 0 8px 22px rgba(0, 0, 0, 0.28);
-    --shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
-  }
-}
-
+STYLESHEET = render_tokens_css() + """\
 * {
   box-sizing: border-box;
 }
@@ -235,7 +175,7 @@ pre,
 
 .brand-sub {
   display: block;
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 10.5px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -251,7 +191,7 @@ pre,
 .side-label {
   display: block;
   margin-bottom: 8px;
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 10px;
   font-weight: 750;
   letter-spacing: 0.1em;
@@ -272,7 +212,7 @@ pre,
 }
 
 .side-context dt {
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 10.5px;
 }
 
@@ -339,7 +279,7 @@ pre,
 }
 
 .context-kicker {
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -353,7 +293,7 @@ pre,
 }
 
 .context-meta {
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -862,7 +802,7 @@ form.logout button:focus {
 }
 
 .error-code {
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 11.5px;
 }
 

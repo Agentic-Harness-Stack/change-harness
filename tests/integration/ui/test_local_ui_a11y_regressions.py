@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 import change_harness.local_ui.server as ui_server
+from change_harness.ui_tokens import render_tokens_css
 
 ASSETS = Path(ui_server.ASSETS)
 
@@ -141,7 +142,7 @@ class DarkThemeRegressionTests(unittest.TestCase):
         self.assertIn(".input::placeholder", css)
 
     def test_dark_theme_text_tokens_meet_aa_on_control_surfaces(self) -> None:
-        tokens = dark_tokens(read("styles.css"))
+        tokens = dark_tokens(render_tokens_css())
         pairs = (
             ("text", "surface-2"),
             ("muted", "surface-2"),
