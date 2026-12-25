@@ -5,12 +5,13 @@
 Desktop-only heuristic review and task walkthrough on the clickable prototype,
 followed by implementation verification:
 
-- Local UI integration: 355 tests (latest main baseline; includes productization
+- Local UI integration: 358 tests (latest main baseline; includes productization
   slice regression checks).
 - Remote web/sanitization: 91 tests.
-- Production browser/axe: Chromium **101 passed** with the 2026-12-24
-  root-approval coverage; Firefox/WebKit 86 over a local TLS fixture (skipped on
-  ECS runners until a non-ECS runner is available).
+- Production browser/axe: Chromium **103 passed** with the 2026-12-25
+  productization + keyboard walkthrough coverage; Firefox/WebKit 86 over a
+  local TLS fixture (skipped on ECS runners until a non-ECS runner is
+  available).
 - Focused UI regressions: identity-wizard 6, reviewer-onboarding 3,
   environment-sync, self-hosted 1, root/verify Overview 2.
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
@@ -18,8 +19,8 @@ followed by implementation verification:
   web 81, and Remote sanitization 10 passed on `18d50f8c`; latest main CI
   run `50993132701` (`5ded7b8c`) passed all jobs including `ui-browser` and
   `ui-cross-browser`. The 2026-12-24 audit re-ran Local UI 348 and production
-  Chromium 101 on `aecdfb1a`; the 2026-12-25 productization slice re-ran
-  Local UI 355 and production Chromium 101 on `00b37603` with the changes in
+  Chromium 101 on `aecdfb1a`; the 2026-12-25 productization work re-ran
+  Local UI 358 and production Chromium 103 on `078f26e2` with the changes in
   this branch.
 - 2026-12-25 productization audit: first slice removed duplicate Overview
   title/rail/actions and fixed the empty rail-column layout, made Setup a
@@ -37,7 +38,10 @@ followed by implementation verification:
   Remote light/dark tokens to Local canonical values and expanded token parity
   to 20 shared tokens in both themes. Seventh slice introduced one runtime
   token source (`change_harness.ui_tokens`) served by Local as `/assets/tokens.css`
-  and embedded by Remote. See [productization-audit.md](productization-audit.md).
+  and embedded by Remote. Eighth slice added automated Local/Remote keyboard +
+  landmark walkthrough coverage (skip link, single h1, stepper, evidence drawer,
+  remote evidence link); manual screen-reader and human task walkthrough remain
+  outstanding. See [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
   the credential callout to the Identity step, removed duplicate checkout

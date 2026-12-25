@@ -90,6 +90,24 @@ test.describe("authenticated remote UI", () => {
     await addRemoteSession(context, fixture.ready);
   });
 
+  test("keyboard walkthrough reaches skip link, main landmarks, and evidence link", async ({
+    page
+  }) => {
+    await gotoRemote(page, fixture.ready, "/ui/");
+    await expect(page.locator("h1")).toHaveCount(1);
+
+    await page.keyboard.press("Tab");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent?.trim() || ""))
+      .toBe("跳到主要内容");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#main h1")).toHaveText("仓库保护概览");
+
+    await page.getByRole("link", { name: "查看证据", exact: true }).first().focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#main h1")).toHaveText("证据与验证");
+  });
+
   test("renders the dashboard with tenant, repository, operator, and read-only posture", async ({
     page
   }) => {
