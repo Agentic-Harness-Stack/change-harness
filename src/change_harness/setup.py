@@ -190,8 +190,13 @@ def _policy_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
         "risk_overrides": {
             "README.md": "R0",
             "docs/**": "R0",
-            "src/pptforge/**": "R2",
+            "src/**": "R2",
+            "scripts/**": "R2",
+            "profiles/**": "R2",
+            "pyproject.toml": "R2",
+            "Makefile": "R2",
             "tests/**": "R1",
+            ".change-harness/**": "R1",
         },
         "demotions": [
             "risk_overrides[README.md]",
