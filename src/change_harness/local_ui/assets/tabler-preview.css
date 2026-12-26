@@ -251,6 +251,7 @@ body {
   color: var(--sp-text);
   background: var(--sp-surface);
   border-color: var(--sp-border);
+  transition: none !important;
 }
 
 @media (prefers-color-scheme: dark) {
