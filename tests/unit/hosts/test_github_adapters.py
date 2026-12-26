@@ -175,8 +175,9 @@ class GitHubAdapterTemplateTests(unittest.TestCase):
         self.assertIn('cp -R "base/$path" "head/$path"', post_step)
 
     def test_dependencies_install_from_base_metadata_only(self) -> None:
-        self.assertIn('python -m pip install --quiet -e "base[test]"', self.base)
-        self.assertIn('python -m pip install --quiet -e "base[dev]"', self.base)
+        self.assertIn("tomllib.loads(Path('base/pyproject.toml')", self.base)
+        self.assertIn("for name in ('dev', 'test')", self.base)
+        self.assertIn('python -m pip install --quiet -e "base[$EXTRAS]"', self.base)
         self.assertIn("python -m pip install --quiet -e base", self.base)
         self.assertIn("-r base/requirements-dev.txt", self.base)
         self.assertIn("-r base/requirements-test.txt", self.base)
