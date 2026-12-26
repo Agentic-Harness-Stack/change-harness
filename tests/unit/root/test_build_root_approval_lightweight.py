@@ -82,6 +82,8 @@ class LightweightBuildTests(unittest.TestCase):
             base_repo=None,
             main=_MAIN_REF,
             policy=self.overlay,
+            base_policy=None,
+            base_harness_ref="a" * 40,
             gates=None,
             revocations=None,
             key_id="zeren-root-2026-11",
@@ -105,6 +107,13 @@ class LightweightBuildTests(unittest.TestCase):
                 return _BASE
             elif args[:1] == ("diff",):
                 return "".join(p + "\0" for p in (".kilo/claims/x.yaml", "tools/attempt.py"))
+            elif args[:1] == ("show",):
+                spec = args[1]
+                if spec == f"{_BASE}:risk-policy.overlay.json":
+                    return self.overlay.read_text(encoding="utf-8")
+                if ":policies/" in spec and spec.endswith(".json"):
+                    return "{}"
+                raise bra.BuildError("base blob unavailable")
             raise RuntimeError(f"unexpected git call: {args}")
 
         return fake
@@ -144,9 +153,14 @@ class LightweightBuildTests(unittest.TestCase):
         self.assertEqual(result.document["result_tree_sha"], _TREE)
         # The overlay is loaded via the path helper; the base-tree loader must
         # never run for a tree that does not carry a base policy.
-        result.mocks["load_policy_from_path"].assert_called_once_with(self.overlay.resolve())
+        self.assertTrue(result.mocks["load_policy_from_path"].called)
+        self.assertEqual(
+            result.mocks["load_policy_from_path"].call_args.args[0].name,
+            self.overlay.name,
+        )
         result.mocks["load_policy_from_tree"].assert_not_called()
         self.assertEqual(result.summary["base_policy"], str(self.overlay.resolve()))
+        self.assertEqual(result.summary["base_policy_path"], self.overlay.name)
 
     def test_half_specified_gates_only_is_rejected(self) -> None:
         with self._patched():
@@ -174,6 +188,7 @@ class LightweightBuildTests(unittest.TestCase):
             "--repo-dir", str(self.base),
             "--main", _MAIN_REF,
             "--policy", str(self.overlay),
+            "--base-harness-ref", "a" * 40,
             "--key-id", "zeren-root-2026-11",
             "--epoch", "1",
             "--out", str(self.base / _DOCUMENT_NAME),

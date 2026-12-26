@@ -132,17 +132,22 @@ def _builtin_policy_name(value: str) -> str | None:
     return name
 
 
-def _builtin_policy_path(name: str) -> Path | None:
+def _builtin_policy_path(
+    name: str, builtin_dir: Path | None = None
+) -> Path | None:
+    directory = builtin_dir if builtin_dir is not None else BUILTIN_POLICY_DIR
     for option in (
-        BUILTIN_POLICY_DIR / f"{name}.policy.json",
-        BUILTIN_POLICY_DIR / f"{name}.json",
+        directory / f"{name}.policy.json",
+        directory / f"{name}.json",
     ):
         if option.is_file():
             return option.resolve()
     return None
 
 
-def _resolve_extends(value: str, current_dir: Path) -> Path:
+def _resolve_extends(
+    value: str, current_dir: Path, builtin_dir: Path | None = None
+) -> Path:
     if not isinstance(value, str) or not value.strip():
         raise PolicyError("policy extends entries must be non-empty strings")
     candidate = Path(value)
@@ -156,20 +161,21 @@ def _resolve_extends(value: str, current_dir: Path) -> Path:
         # ``.github/**`` into whatever the sibling said (#ADR 0030).
         builtin_name = _builtin_policy_name(value)
         if builtin_name is not None:
-            builtin = _builtin_policy_path(builtin_name)
+            builtin = _builtin_policy_path(builtin_name, builtin_dir)
             if builtin is not None:
                 return builtin
+        directory = builtin_dir if builtin_dir is not None else BUILTIN_POLICY_DIR
         candidates = [
             current_dir / value,
             Path.cwd() / value,
-            BUILTIN_POLICY_DIR / value,
+            directory / value,
         ]
         if not value.endswith(".json"):
             candidates.extend(
                 [
                     current_dir / f"{value}.policy.json",
                     Path.cwd() / f"{value}.policy.json",
-                    BUILTIN_POLICY_DIR / f"{value}.policy.json",
+                    directory / f"{value}.policy.json",
                 ]
             )
     for option in candidates:
@@ -645,7 +651,12 @@ def normalize_c0_profile(value: Any) -> str:
     return profile
 
 
-def load_policy(path: Path | str, _seen: frozenset[Path] | None = None) -> dict[str, Any]:
+def load_policy(
+    path: Path | str,
+    _seen: frozenset[Path] | None = None,
+    *,
+    builtin_dir: Path | None = None,
+) -> dict[str, Any]:
     resolved = Path(path).resolve()
     seen = _seen or frozenset()
     if resolved in seen:
@@ -668,8 +679,10 @@ def load_policy(path: Path | str, _seen: frozenset[Path] | None = None) -> dict[
         base: dict[str, Any] = {}
         next_seen = seen | {resolved}
         for target in targets:
-            base_path = _resolve_extends(target, resolved.parent)
-            base = _merge_policy(base, load_policy(base_path, next_seen))
+            base_path = _resolve_extends(target, resolved.parent, builtin_dir)
+            base = _merge_policy(
+                base, load_policy(base_path, next_seen, builtin_dir=builtin_dir)
+            )
 
         overlay = dict(document)
         overlay.pop("extends", None)
