@@ -26,6 +26,13 @@ async function gotoPilot(page: import("@playwright/test").Page): Promise<void> {
   await expect(page.locator("#app .sp-hero")).toBeVisible();
 }
 
+async function gotoSetupPilot(page: import("@playwright/test").Page): Promise<void> {
+  const base = new URL(fixture.ready.url);
+  const token = localSessionToken(fixture.ready.url);
+  await page.goto(`${base.origin}/preview/tabler/setup#token=${token}`);
+  await expect(page.locator("#app .sp-hero")).toBeVisible();
+}
+
 test.describe("Tabler overview pilot", () => {
   test("renders the real Local API overview with Tabler components", async ({ page }) => {
     await gotoPilot(page);
@@ -68,5 +75,43 @@ test.describe("Tabler overview pilot", () => {
     await setViewport(page, 1280, 800);
     await expectNoHorizontalScroll(page, "Tabler pilot dark at 1280x800");
     await expectNoSeriousAxeViolations(page, "Tabler pilot dark at 1280x800");
+  });
+});
+
+test.describe("Tabler setup pilot", () => {
+  test("renders real setup progress, tasks, identity and approval summary", async ({ page }) => {
+    await gotoSetupPilot(page);
+
+    await expect(page.locator("#app h1")).toHaveCount(1);
+    await expect(page.locator("#app h1")).toHaveText("接入尚未完成");
+    await expect(page.locator("#app .sp-hero")).toContainText("已完成 2 / 13 项");
+    await expect(page.locator("#app .sp-step")).toHaveCount(4);
+    await expect(page.locator("#app .sp-step[aria-current='step']")).toContainText("1. 准备");
+    await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("接入");
+
+    const main = page.locator("#app");
+    await expect(main).toContainText("本步：准备");
+    await expect(main).toContainText("Adjudicator App");
+    await expect(main).toContainText("Merger App");
+    await expect(main).toContainText("审批方式");
+    await expect(main).toContainText("单所有者审批");
+    await expect(main).toContainText("待操作");
+    await expect(main).toContainText("查看启用要求与当前阻塞");
+    await expect(main).not.toContainText("could not be read");
+  });
+
+  test("keeps Tabler setup pilot accessible at 1440 and 1280 in dark mode", async ({ page }) => {
+    await gotoSetupPilot(page);
+    await page.getByRole("button", { name: "切换深色", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "dark");
+
+    for (const [width, height] of [
+      [1440, 1024],
+      [1280, 800]
+    ] as const) {
+      await setViewport(page, width, height);
+      await expectNoHorizontalScroll(page, `Tabler setup pilot dark at ${width}x${height}`);
+      await expectNoSeriousAxeViolations(page, `Tabler setup pilot dark at ${width}x${height}`);
+    }
   });
 });
