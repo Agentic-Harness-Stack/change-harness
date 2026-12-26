@@ -54,6 +54,23 @@ test.describe("Tabler overview pilot", () => {
     );
   });
 
+  test("keyboard walkthrough reaches skip link, main, and theme toggle", async ({ page }) => {
+    await gotoPilot(page);
+    await expect(page.locator("h1")).toHaveCount(1);
+
+    await page.keyboard.press("Tab");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent?.trim() || ""))
+      .toBe("跳到主要内容");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#main")).toBeFocused();
+
+    await page.getByRole("button", { name: "切换深色", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "dark");
+    await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("概览");
+  });
+
   test("keeps Tabler pilot accessible in light/dark at 1440 and 1280", async ({ page }) => {
     await gotoPilot(page);
 
