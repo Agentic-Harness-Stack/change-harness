@@ -169,6 +169,33 @@ packaging.
 | **Mantine (React)** | `@mantine/core` 9.9.2, MIT | Most modern component API/theming/a11y; excellent Drawer/AppShell/Form/Table set | Requires migrating Local to React/Vite and Remote to a React/SSR/SPA surface (or splitting the design system); highest rewrite/build cost |
 | **Ant Design** | `antd` 6.7.5, MIT | Mature enterprise components with strong Chinese ecosystem | Generic visual identity; accessibility needs extra audit; still React-only for both surfaces |
 
+### Spike measurements (2026-12-25, local install, no CDN)
+
+Installed candidates in a temporary directory (no repository dependency added)
+and built static 1440×1024 Overview spikes for Tabler and Carbon using the same
+product copy and local assets only:
+
+- **Tabler**: `@tabler/core` 1.8.6 (MIT); dependency `@popperjs/core`; optional
+  peer `vanilla-calendar-pro`. `dist/css/tabler.min.css`: 774,580 B raw /
+  95,617 B gzip; `dist/js/tabler.min.js`: 215,230 B raw / 62,748 B gzip.
+  The static spike rendered cleanly at 1440×1024 with no horizontal overflow;
+  nav/cards/buttons/badges carry the existing calm-green token overrides.
+- **Carbon**: `@carbon/styles` 1.122.0 (Apache-2.0); brings IBM Plex families
+  and telemetry as dependencies. `css/styles.min.css`: 1,144,162 B raw /
+  109,730 B gzip; no component JS required for static markup. The spike renders
+  clean enterprise hierarchy and accessible button/field primitives; default
+  blue must be re-themed to our green/neutral semantics.
+- **Shoelace**: `@shoelace-style/shoelace` 2.20.1 (MIT); `dist/shoelace.js`
+  12 KB loader, light theme 20 KB CSS, ESM components with Lit/Floating UI
+  dependencies; good a11y widgets but no complete dashboard layout/visual system.
+
+**Decision proposal:** prefer **Tabler** for the vertical migration spike if the
+team accepts MIT/Bootstrap-derived styling with our token layer, because one
+static CSS/JS foundation works for both the Local SPA and Remote server-rendered
+HTML with the lowest integration cost. Use **Carbon** as the fallback if visual
+review requires a stricter enterprise design language and accepts IBM Plex/
+Apache-2.0 overhead. Mantine remains the choice only with a full React rewrite.
+
 **Recommendation:** do not continue hand-rolling visual primitives. Run a
 time-boxed spike comparing **Tabler** and **Carbon** on one vertical slice
 (Overview + Setup Identity) implemented against the real Local API and a Remote
