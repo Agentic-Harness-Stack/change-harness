@@ -1553,6 +1553,13 @@ jobs:
             --trust-policy root/lightweight-policy.json \
             --epoch "$POLICY_EPOCH" \
             --revocation-digest "$(PYTHONPATH=.change-harness-runtime/src python3 -c 'from change_harness.verification.verify import digest; print(digest({"revoked": []}))')" \
+            --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" \
+            --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" \
+            --root-key-id "$ROOT_KEY_ID" \
+            --base-tree . \
+            --root-approval-policy "${ROOT_APPROVAL_POLICY:-root/risk-policy.overlay.json}" \
+            --root-approval-schema .change-harness-runtime/spec/admission/schemas/root-approval.schema.json \
+            --root-approval-pr "$PR" \
             "${APP_ARGS[@]}"; then
             echo "no permit was issued for this evidence; refusing to sign or consume it" >&2
             exit 1

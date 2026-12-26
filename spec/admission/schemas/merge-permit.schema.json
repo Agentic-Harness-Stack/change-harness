@@ -25,6 +25,7 @@
     "decision_receipt_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Digest of the DSSE DecisionReceipt envelope issued after adjudication and before this permit. Required by target R1+ issuance; legacy v0.1 permits omit it."},
     "authority_set_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "root_key_id": {"type": ["string", "null"], "description": "The root key that authorized this change, copied from the verified root-approval document. null means no root was involved: an R0/R1 change, or a permit issued before this field existed. null is a statement, not an absence - a permit that needs a root and carries null must be refused."},
+    "c0_approval_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Canonical digest of the verified C0 root-approval payload (or per-change C0 approval payload) that authorized this permit."},
     "risk_class": {"enum": ["R0", "R1", "R2", "R3", "C0"]},
     "epoch": {"type": "integer", "minimum": 0},
     "revocation_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
