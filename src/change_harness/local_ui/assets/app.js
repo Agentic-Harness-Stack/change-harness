@@ -34,11 +34,11 @@
     root: "Root 与评审",
     verify: "验证",
   };
-  const SETUP_STEP_GOALS = {
-    prepare: "确认本地检出、验证命令与将生成的配置。",
-    identity: "按顺序创建两个独立身份，再配置 admission 环境与 reviewer 部署；reviewer 密钥自动生成并同步。",
-    root: "完成 root 签名、评审席位与评审策略。",
-    verify: "启用必需检查，运行正/反验证，并生成保护快照。",
+    const SETUP_STEP_GOALS = {
+    prepare: "确认保护分支和验证命令，然后生成接入配置。",
+    identity: "创建两个独立身份，再完成环境与评审交接。",
+    root: "完成 Root 签名与评审配置。",
+    verify: "启用必需检查、运行正反验证并生成保护快照。",
   };
   const SETUP_REVIEWER_SEATS = [
     { seat: "primary_reviewer", label: "主评审", roleLabel: "主评审" },
@@ -1342,9 +1342,9 @@
   }
 
   function blockerSeverity(item) {
-    if (item.status === "fail") return { label: "高", className: "high" };
-    if (item.status === "skip") return { label: "中", className: "medium" };
-    return { label: "低", className: "low" };
+    if (item.status === "fail") return { label: "失败", className: "high" };
+    if (item.status === "skip") return { label: "待完成", className: "medium" };
+    return { label: "提示", className: "low" };
   }
 
   function basisLabel(item) {
@@ -1427,7 +1427,7 @@
     const blockerHint =
       displayState === "attention" || displayState === "protected"
         ? "最多展示 3 条；处理阻塞项后重新检查。"
-        : "完成当前接入后重新检查，阻塞项会自动减少。";
+        : "完成以下检查后才能确认仓库受保护。";
 
     const blockerPanel = isSelfHosted
       ? null
@@ -1459,18 +1459,7 @@
                       {},
                       el("strong", { text: blockerTitle(item) }),
                       el("p", { text: blockerDetail(item) })
-                    ),
-                    el("button", {
-                      class: "btn btn-ghost btn-small",
-                      type: "button",
-                      text: "处理",
-                      onclick: () =>
-                        navigate(
-                          item.id === "root"
-                            ? `#/r/${repo.repo_id}/trust`
-                            : `#/r/${repo.repo_id}/setup`
-                        ),
-                    })
+                    )
                   );
                 })
               )
@@ -1494,7 +1483,7 @@
           el(
             "div",
             { class: "section-head panel-head" },
-            el("div", {}, el("h3", { text: "证据摘要" }), el("p", { text: "先看结论，再展开具体证据。" })),
+            el("div", {}, el("h3", { text: "证据摘要" }), el("p", { text: "当前结论是否有新鲜证据支持。" })),
             el("button", {
               class: "link",
               type: "button",
@@ -1536,14 +1525,6 @@
     );
     const railNodes = isSelfHosted
       ? [
-          railCard(
-            "下一步",
-            [
-              el("h3", { text: "查看实例运维" }),
-              el("p", { text: "实例级就绪与安全状态在实例运维页查看；主操作见概览顶部。" }),
-            ],
-            { accent: true }
-          ),
           railCard("实例范围", [
             el("p", { text: "该实例不执行消费者接入，也不生成仓库保护快照。" }),
           ]),
@@ -1551,20 +1532,7 @@
         ]
       : [
           railCard(
-            primary.kind === "inspect" ? "当前阻塞" : "下一步",
-            [
-              el("h3", { text: primary.label || "继续接入" }),
-              el("p", {
-                text:
-                  primary.detail ||
-                  document.next_action_detail ||
-                  "完成当前步骤后重新检查保护状态。",
-              }),
-            ],
-            { accent: primary.kind !== "inspect" }
-          ),
-          railCard(
-            "证据新鲜度",
+            "检查状态",
             array(document.basis).map((item) =>
               el(
                 "div",
@@ -1583,11 +1551,6 @@
     const main = el(
       "div",
       { class: "overview-main" },
-      pageHead(
-        "概览",
-        isSelfHosted ? "实例状态" : "仓库保护状态",
-        isSelfHosted ? "实例级状态与边界" : "状态、原因与下一步"
-      ),
       setRepoHead(repo, isSelfHosted ? [badge("只读", "info")] : []),
       hero,
       !isSelfHosted && array(state.rootApprovals?.pending).length
@@ -1601,7 +1564,7 @@
     append(view, [
       el(
         "div",
-        { class: "overview-grid" },
+        { class: externalRail ? "overview-grid no-rail" : "overview-grid" },
         main,
         externalRail ? null : el("aside", { class: "rail" }, ...railNodes)
       ),
@@ -2529,58 +2492,74 @@
         el("h5", { id: "configuration-check-title", text: "配置检查" }),
         badge(items.length ? `需要处理 ${items.length} 项` : "未发现阻塞项", items.length ? "warn" : "skip")
       ),
-      items.length
-        ? el(
-            "ul",
-            { class: "configuration-check-list" },
-            ...items.map((item) =>
-              el(
-                "li",
-                { dataset: { configurationCheckItem: item.key } },
-                el("span", {
-                  class: "configuration-check-mark",
-                  attrs: { "aria-hidden": "true" },
-                  text: "✗",
-                }),
-                el("span", { text: item.label })
-              )
-            )
-          )
-        : el("p", {
-            class: "configuration-check-ok",
-            text: "未发现模板占位或缺失项；仍需完成外部步骤后才可能受保护。",
-          }),
-      optional.length
-        ? el(
-            "div",
-            { class: "configuration-check-optional" },
-            el("p", { text: "可选" }),
-            el(
-              "ul",
-              { class: "configuration-optional-list" },
-              ...optional.map((item) =>
-                el(
-                  "li",
-                  { dataset: { configurationCheckItem: item.key } },
-                  el("span", {
-                    class: "configuration-check-mark",
-                    attrs: { "aria-hidden": "true" },
-                    text: "·",
-                  }),
-                  el("span", { text: item.label })
+      el(
+        "details",
+        {
+          class: "configuration-details",
+          attrs: repairSuccess || repairError ? { open: "open" } : null,
+        },
+        el("summary", {
+          text: items.length
+            ? `查看 ${items.length} 项检查与修复命令`
+            : "查看检查项与修复命令",
+        }),
+        el(
+          "div",
+          { class: "configuration-details-body" },
+          items.length
+            ? el(
+                "ul",
+                { class: "configuration-check-list" },
+                ...items.map((item) =>
+                  el(
+                    "li",
+                    { dataset: { configurationCheckItem: item.key } },
+                    el("span", {
+                      class: "configuration-check-mark",
+                      attrs: { "aria-hidden": "true" },
+                      text: "✗",
+                    }),
+                    el("span", { text: item.label })
+                  )
                 )
               )
-            )
-          )
-        : null,
-      suggestionsNode,
-      suggestionsNode
-        ? null
-        : el("p", {
-            class: "muted small configuration-suggestions-empty",
-            text: "未检测到可用的 CI 建议命令；不会自动编造命令。请完成 CI 绑定与观测，或按配置检查项修改。",
-          }),
-      repairNode,
+            : el("p", {
+                class: "configuration-check-ok",
+                text: "未发现模板占位或缺失项；仍需完成外部步骤后才可能受保护。",
+              }),
+          optional.length
+            ? el(
+                "div",
+                { class: "configuration-check-optional" },
+                el("p", { text: "可选" }),
+                el(
+                  "ul",
+                  { class: "configuration-optional-list" },
+                  ...optional.map((item) =>
+                    el(
+                      "li",
+                      { dataset: { configurationCheckItem: item.key } },
+                      el("span", {
+                        class: "configuration-check-mark",
+                        attrs: { "aria-hidden": "true" },
+                        text: "·",
+                      }),
+                      el("span", { text: item.label })
+                    )
+                  )
+                )
+              )
+            : null,
+          suggestionsNode,
+          suggestionsNode
+            ? null
+            : el("p", {
+                class: "muted small configuration-suggestions-empty",
+                text: "未检测到可用的 CI 建议命令；不会自动编造命令。请完成 CI 绑定与观测，或按配置检查项修改。",
+              }),
+          repairNode
+        )
+      ),
       el(
         "div",
         { class: "configuration-actions" },
@@ -5109,17 +5088,23 @@
   }
 
   function renderTask(task, repoId, suppressScaffold = false) {
+    const done = task.status === "done";
     return el(
       "div",
       { class: "task" },
       el(
         "div",
         { class: "task-head" },
-        el("div", {}, el("div", { class: "task-title", text: task.title }), el("p", { class: "task-why", text: task.why })),
+        el(
+          "div",
+          {},
+          el("div", { class: "task-title", text: task.title }),
+          !done && task.why ? el("p", { class: "task-why", text: task.why }) : null
+        ),
         taskBadge(task.status)
       ),
-      task.detail ? el("p", { class: "task-detail", text: apiText(task.detail) }) : null,
-      el("div", { class: "task-actions" }, taskAction(task, repoId, suppressScaffold))
+      !done && task.detail ? el("p", { class: "task-detail", text: apiText(task.detail) }) : null,
+      done ? null : el("div", { class: "task-actions" }, taskAction(task, repoId, suppressScaffold))
     );
   }
 
@@ -5285,10 +5270,24 @@
     const labels = {
       app: "GitHub App",
       "public-key": "公钥文件",
-      environment: "admission 环境",
-      policy: "Root 策略",
+      environment: "准入环境",
+      policy: "信任根策略",
     };
-    return labels[value] || "信任元数据";
+    return labels[value] || "信任材料";
+  }
+
+  function trustItemTitle(item) {
+    const kind = String(item?.kind || "");
+    const id = String(item?.id || "").toLowerCase();
+    const name = String(item?.name || "").toLowerCase();
+    if (kind === "environment" || id.includes("environment")) return "环境密钥";
+    if (id.includes("root_policy") || name.includes("root policy")) return "信任根策略";
+    if (id.includes("trusted_evidence") || name.includes("trusted-evidence")) return "证据验证公钥";
+    if (id.includes("trusted_permit") || name.includes("trusted-permit")) return "许可验证公钥";
+    if (id.includes("trustees") || name.includes("trustees")) return "Root 托管人公钥";
+    if (kind === "app" || name.includes("github app")) return "GitHub App";
+    if (kind === "public-key") return "信任公钥";
+    return "信任材料";
   }
 
   function adoptionReasonLabel(value) {
@@ -5514,14 +5513,14 @@
           "div",
           {},
           el("h3", { text: title }),
-          el("p", { text: "只读计划；应用 required check 需要另行一次确认。" })
+          el("p", { text: "只读计划；启用必需检查需要另行一次确认。" })
         ),
         badge("只读", "info")
       ),
       coverage.check_runs === false
         ? notice(
-            "未读取远程 check-run",
-            "计划只依据本地 workflow 和 change-harness.yaml；没有匹配本地 job 的已配置 required check 会列为冲突。",
+            "未读取远程检查结果",
+            "计划只依据本地工作流和 change-harness.yaml；没有匹配本地任务的已配置必需检查会列为冲突。",
             "warn"
           )
         : null,
@@ -5542,7 +5541,7 @@
 
   function setupStepChange(phase) {
     if (phase.id === "prepare") return "确认检出与验证命令，并预览将生成的接入配置。";
-    if (phase.id === "identity") return "用主机身份适配器创建两个独立身份，再交接 admission 环境与 reviewer 公钥；浏览器不接收私钥。";
+    if (phase.id === "identity") return "创建两个独立身份，并交接运行环境与评审密钥；浏览器不接收私钥。";
     if (phase.id === "root") return "完成 root 签名、评审席位与评审策略。";
     if (phase.id === "verify") return "启用必需检查、运行正/反验证，并生成保护快照。";
     return "完成当前步骤要求的本地动作。";
@@ -8473,7 +8472,7 @@
         )
       );
     }
-    if (guidance) {
+    if (guidance && guidance.kind !== "unknown_host") {
       const isGitlabPreflight = guidance.kind === "gitlab_contract_only";
       const providerPreflight =
         (guidance.kind === "gerrit_manual_preflight" || isGitlabPreflight) &&
@@ -8579,10 +8578,15 @@
       );
     }
     children.push(
-      el("p", {
-        class: "identity-permissions",
-        text: `固定角色权限（只读）：${identityPermissionText(card)}`,
-      })
+      el(
+        "details",
+        { class: "identity-permissions-details" },
+        el("summary", { text: "固定角色权限（只读）" }),
+        el("p", {
+          class: "identity-permissions",
+          text: identityPermissionText(card),
+        })
+      )
     );
     if (host === "github") {
       children.push(
@@ -10287,18 +10291,17 @@
       el(
         "div",
         { class: "identity-wizard-head" },
-        el("h2", { id: "identity-wizard-title", text: "按顺序创建身份并完成交接" }),
+        el("h2", { id: "identity-wizard-title", text: "创建身份并完成交接" }),
         el("p", {
-          text: "先创建两个相互独立的身份（adjudicator 与 merger），再配置 admission 环境与 reviewer 部署（密钥自动生成并同步）。重新检查保护状态只重新读取快照，不会安装或登记身份。",
+          text: "先创建准入与合并两个独立身份，再完成环境与评审交接。重新检查只读取当前状态，不会安装或登记身份。",
         })
       ),
       el("div", { class: "callout", attrs: { role: "note" } }, el("strong", { text: hostNote })),
       el(
         "div",
         { class: "callout", attrs: { role: "note" } },
-        el("strong", { text: "本页不接收私钥；云 API key 通过密码字段提交到本机凭据存储，不写入计划或仓库。" }),
-        " 也不会声称保护或 R2 已完成。",
-        " adjudicator（准入 App）只写 verdict；merger（合并 App）可写内容并合并，但没有 checks:write（检查写入）；两者使用独立的 secret 引用（只保存名称，不保存密钥值）。"
+        el("strong", { text: "本页不接收私钥。" }),
+        " 云 API key 仅通过密码字段写入本机凭据存储；App 私钥、reviewer 私钥与 Root 密钥只在终端或本机处理。"
       ),
       el(
         "section",
@@ -10532,14 +10535,6 @@
       nextAction = el("div", { class: "setup-next" }, ...nextChildren);
     }
 
-    const admission = document.code_pr_admission;
-    const admissionNotice = admission
-      ? notice(
-          admission.label || (admission.status === "ready" ? "R1 / R2 全自动合库已实测可用" : "R1 / R2 自动合库待验证"),
-          admission.detail || "",
-          admission.status === "ready" ? "info" : "warn"
-        )
-      : null;
     return el(
       "section",
       {
@@ -10580,10 +10575,24 @@
         }
       }),
       el("ul", { class: "setup-progress-stats" }, ...stats),
-      admissionNotice
-        ? el("div", { class: "setup-code-admission", attrs: { "data-testid": "code-pr-admission" } }, admissionNotice)
-        : null,
       nextAction
+    );
+  }
+
+  function setupCodeAdmissionNotice(document) {
+    const admission = document?.code_pr_admission;
+    if (!admission) return null;
+    const ready = admission.status === "ready";
+    return el(
+      "div",
+      { class: "setup-code-admission", attrs: { "data-testid": "code-pr-admission" } },
+      notice(
+        ready ? "自动合库演练已通过" : "自动合库演练尚未完成",
+        ready
+          ? "该实例已通过自动合库演练，可在实例运维中查看记录。"
+          : "这不影响当前仓库接入；完成接入后可在实例运维中查看演练状态。",
+        ready ? "info" : "warn"
+      )
     );
   }
 
@@ -10642,7 +10651,7 @@
     const phases = array(document.phases);
     if (!phases.length) {
       append(view, [
-        pageHead("接入", "仓库接入", "按步骤查看已完成、已配置待确认和下一步；当前进度以本页统计为准。"),
+      pageHead("接入", "仓库接入", "完成以下 4 步，仓库才会进入受保护状态。"),
         setRepoHead(repo, [stateBadge(protection.display_state || protection.state || "in_progress")]),
         notice("接入计划暂不可用", "没有读取到接入阶段；请重新检查。", "danger"),
       ]);
@@ -10682,8 +10691,7 @@
           el("p", {
             text: placeholderPending
               ? "仍有模板占位或配置检查未通过：预览仍会展示将生成的接入配置，但生成不会替换占位符。必须先按上方“配置检查”处理占位并完成 CI 绑定，之后才会进入 R2/真实保护。"
-              : "先确认上方保护分支和自动验证配置；预览不会写入文件，确认后才生成接入配置。" +
-                "下方“可选候选生成”不是当前步骤，可以先忽略。",
+              : "确认保护分支与验证命令后生成配置；预览不会写入文件。",
           }),
           placeholderPending
             ? el("p", {
@@ -10741,20 +10749,26 @@
     );
 
     const reconcile = document.reconcile || {};
+    const reuseCount = (reconcile.reuse || []).length;
+    const repairCount = (reconcile.repair || []).length;
+    const manualCount = (reconcile.manual || []).length;
     const reconcilePanel =
-      selected.id === "prepare" && (reconcile.reuse?.length || reconcile.repair?.length || reconcile.manual?.length)
+      selected.id === "prepare" && (reuseCount || repairCount || manualCount)
         ? el(
-            "section",
-            { class: "section panel" },
+            "details",
+            { class: "section panel setup-reuse-details" },
             el(
-              "div",
-              { class: "section-head panel-head" },
+              "summary",
+              {},
               el(
-                "div",
-                {},
-                el("h3", { text: "已有配置" }),
-                el("p", { text: "已有仓库优先复用可复用的部分，不覆盖已有 App、密钥、root 或规则。" })
-              )
+                "strong",
+                {
+                  text: `已有配置：复用 ${reuseCount} 项${
+                    repairCount ? ` · 需修复 ${repairCount} 项` : ""
+                  }${manualCount ? ` · 需人工 ${manualCount} 项` : ""}`,
+                }
+              ),
+              el("span", { class: "muted small", text: "展开查看；不会覆盖已有 App、密钥、Root 或规则。" })
             ),
             el(
               "ul",
@@ -10800,6 +10814,7 @@
           )
         : null,
       setupReadOnly ? null : nextActionPanel,
+      selected.id === "prepare" && !setupReadOnly ? reconcilePanel : null,
       selected.id === "prepare" &&
       !setupReadOnly &&
       (array(document.safe_actions).includes("scaffold") ||
@@ -10848,13 +10863,17 @@
           : el(
               "div",
               {},
-              selected.id === "root" && state.rootApprovals
+              selected.id === "root" &&
+              state.rootApprovals &&
+              (array(state.rootApprovals.pending).length ||
+                ["pending", "empty"].includes(String(state.rootApprovals.state || "")))
                 ? rootApprovalsCard(state.rootApprovals)
                 : null,
+              selected.id === "verify" ? setupCodeAdmissionNotice(document) : null,
               selected.id === "verify" && selected.status === "blocked"
                 ? notice(
-                    "验证阶段当前由工具侧阻塞",
-                    "下面的 required check、正/反 canary 不需要你打开文档、复制命令或手工执行；工具侧完成授权和真实运行后，点击“重新检查”即可更新页面。",
+                    "验证步骤正在等待自动检查完成",
+                    "下面的必需检查与正反验证由本机工具完成，不需要你复制命令或手工执行；完成后点击“重新检查”即可更新页面。",
                     "warn"
                   )
                 : null,
@@ -10921,7 +10940,7 @@
         "div",
         { class: "setup-grid" },
         stepper,
-        el("div", { class: "setup-main" }, setupReadOnly ? null : reconcilePanel, stepPanel),
+        el("div", { class: "setup-main" }, stepPanel),
         mountContextRail([
           railCard("本步会改变什么", [el("p", { text: setupStepChange(selected) })]),
           railCard("不会做什么", [
@@ -11193,7 +11212,7 @@
         id: `trust-${item.id}`,
         type: "trust",
         typeLabel: "信任",
-        title: item.kind === "environment" ? "admission 环境密钥" : item.name,
+        title: trustItemTitle(item),
         detail: [baseDetail, result.note].filter(Boolean).join(" "),
         source: item.source || "信任元数据",
         observedAt: trust.generated_at,
@@ -11236,8 +11255,8 @@
     if (item.fingerprint) entries.push(["文件摘要（非密钥指纹）", el("code", { text: item.fingerprint })]);
     if (item.role) entries.push(["角色", item.role]);
     if (item.key_rotated_at) entries.push(["密钥轮换", formatTime(item.key_rotated_at)]);
-    openDrawer(item.name || "信任元数据", [
-      drawerSection("元数据", kv(entries)),
+    openDrawer(trustItemTitle(item), [
+      drawerSection("元数据", kv([["名称", item.name || "未知"], ...entries])),
       drawerSection("说明", el("p", { text: trustNote(item) })),
       drawerSection("限制", el("p", { text: "只展示元数据；控制台不读取或显示 secret、私钥或 token。" })),
     ]);
@@ -11851,15 +11870,24 @@
         el(
           "div",
           {},
-          el("h3", { text: "评审席位（Reviewer）" }),
+          el("h3", { text: "评审席位" }),
+          el("p", {
+            text:
+              assurance === "dual"
+                ? `当前为双席评审：已列出 ${seats.length} 席，${readySeats} 席已就绪。双席模式会阻止需要三席确认的审批。`
+                : `三席评审：已列出 ${seats.length} 席，${readySeats} 席已就绪。席位在“接入 → 身份与凭据”中配置。`,
+          }),
           el(
-            "p",
-            {
+            "details",
+            { class: "trust-advanced" },
+            el("summary", { text: "高级：保障模式说明" }),
+            el("p", {
+              class: "muted small",
               text:
                 assurance === "dual"
-                  ? `dual：2 个自动评审席（Provider 可选），已列出 ${seats.length} 席，${readySeats} 席已就绪；R2 最低 2 席，C0 仍需要 3 席并在 dual 下受阻。Reviewer 部署在接入步骤 2 页面完成，不自动创建 human/import 席位。`
-                  : `triple（默认）：3 个独立评审席，已列出 ${seats.length} 席，${readySeats} 席已就绪；R2 最低 2 席，C0 需要 3-of-3。Reviewer 部署在接入步骤 2 页面完成。`,
-            }
+                  ? "dual：2 个自动评审席（Provider 可选）；R2 最低 2 席，C0 需要 3 席且在 dual 下受阻。"
+                  : "triple（默认）：3 个独立评审席；R2 最低 2 席，C0 需要 3-of-3。",
+            })
           )
         ),
         el(
@@ -11869,7 +11897,7 @@
           el("button", {
             class: "btn btn-ghost btn-small",
             type: "button",
-            text: "配置 Reviewer 部署",
+            text: "配置评审部署",
             onclick: () => openSeatHandoff(null, repo.repo_id),
           })
         )
@@ -11884,7 +11912,7 @@
       seats.length < requiredSeats
         ? notice(
             "评审席位不足",
-            `当前 ${seats.length} 席；${assurance} assurance 需要 ${requiredSeats} 席。请通过接入步骤 2 的 Reviewer 部署与席位页面确认计划，完成后重新检查。`,
+            `当前 ${seats.length} 席；${assurance === "dual" ? "双席" : "三席"}评审需要 ${requiredSeats} 席。请在“接入 → 身份与凭据”确认评审计划后重新检查。`,
             "warn"
           )
         : null,
@@ -11895,7 +11923,7 @@
         el("button", {
           class: "btn btn-ghost btn-small",
           type: "button",
-          text: "打开 Reviewer 公钥与席位",
+          text: "查看评审公钥与席位",
           onclick: () => {
             if (repo.repo_id) navigate(`#/r/${repo.repo_id}/setup?step=identity`);
             else refreshCurrent();
@@ -12134,7 +12162,16 @@
             r3.live
               ? notice("R3 已声明上线", "实例报告 R3 已激活；请以实例发布记录为准。", "info")
               : notice("离线预检", "该预检不表示 R3 已上线；只读取本地实例数据，未访问网络。", "info"),
-            checks.length ? instanceCheckList(checks) : el("p", { class: "muted small", text: "没有可用的检查项。" })
+            checks.length
+              ? (() => {
+                  const otherChecks = checks.filter(
+                    (check) => !canaryChecks.includes(check) && !policyChecks.includes(check)
+                  );
+                  return otherChecks.length
+                    ? instanceCheckList(otherChecks)
+                    : el("p", { class: "muted small", text: "其他检查已按类别列在下方。" });
+                })()
+              : el("p", { class: "muted small", text: "没有可用的检查项。" })
           )
         : notice("实例就绪信息暂不可用", "请重新检查，或在终端运行 ch doctor 获取诊断。", "danger")
     );
@@ -12293,14 +12330,14 @@
   function checkLabel(value) {
     const labels = {
       profile: "验证配置",
-      "root-instance": "Root 实例",
-      "template-identity": "模板身份",
-      "live-root-identity": "Root 产物身份",
+      "root-instance": "信任根状态",
+      "template-identity": "身份模板",
+      "live-root-identity": "Root 产物",
       repository: "仓库",
       "environment-secrets": "环境密钥",
-      "ledger-branch": "账本分支",
-      "workflow-pins": "workflow 固定版本",
-      cosign: "cosign 签名",
+      "ledger-branch": "审计账本",
+      "workflow-pins": "CI 固定版本",
+      cosign: "发布签名",
     };
     const label = labels[value];
     if (label) return label;

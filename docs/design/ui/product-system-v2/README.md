@@ -1,7 +1,8 @@
 # Change Harness UI v2 — product system design
 
-Status: **implemented UI v2** (design 2026-12-11; implementation merged
-2026-12-13/14). It does not change v0.1 authority or make a true-release claim.
+Status: **implemented UI v2; productization in progress** (design 2026-12-11;
+implementation merged 2026-12-13/14; UX/visual productization audit started
+2026-12-25). It does not change v0.1 authority or make a true-release claim.
 The setup surface can write secret-free candidate files after preview + confirm;
 sensitive root/App/credential actions remain terminal handoffs.
 
@@ -55,6 +56,11 @@ and policy internals are secondary unless they directly explain a user outcome.
 - [Prototype flows](flows.md) — local first-run, blocked/fix, audit, remote
   operator, remote errors.
 - [Validation](validation.md) — heuristic/task walkthrough and acceptance.
+- [Productization audit](productization-audit.md) — 2026-12-25 UX/visual audit,
+  productization direction, implemented slices and remaining backlog.
+- [Component and state specification](component-state-spec.md) — verifiable
+  shipped contract for shell, hero, pills, stepper, evidence, drawers, notices,
+  remote panels, and their automation coverage.
 - [Penpot build and handoff](penpot.md) — Penpot Cloud file structure, frames,
   components, export, and implementation mapping.
 - [Clickable desktop prototype](prototype/README.md) — open `index.html` for the
@@ -81,7 +87,7 @@ truth.
 - Production browser gates cover Chromium plus Firefox/WebKit over a TLS
   fixture; see [validation.md](validation.md).
 - Token parity is guarded by `tests/contract/ui/test_design_tokens.py`.
-- Penpot has native tokens, 8 components with variants, 34 primary frames, and
+- Penpot has native tokens, 8 components with variants, 44 primary frames, and
   multi-role signoff.
 - v0.3.2 is a published preview, not a true release; PyPI publish is skipped.
 - Still external: real GitHub OAuth/HTTPS/TLS deployment, real-user research,
@@ -103,7 +109,7 @@ The approved primary tool is Penpot Cloud. The editable Penpot Cloud file
 exists (created 2026-12-11, `Change Harness UI v2 — Product System`). It is
 private to the signed-in owner; the file URL is recorded in the team workspace,
 not in this public document. The file now contains 10 color, 4 font-size, 3
-radius, and 3 spacing native tokens, 8 native components with variants, 34
+radius, and 3 spacing native tokens, 8 native components with variants, 44
 individual 1440×1024 page frames, and 3 review comments. This checkout contains
 the Penpot-ready specification and a clickable reference prototype. See
 [penpot.md](penpot.md) for the exact file structure, current contents, and the

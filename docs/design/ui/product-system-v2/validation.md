@@ -5,12 +5,13 @@
 Desktop-only heuristic review and task walkthrough on the clickable prototype,
 followed by implementation verification:
 
-- Local UI integration: 348 tests (latest main baseline; includes root-approval
-  audit coverage).
+- Local UI integration: 358 tests (latest main baseline; includes productization
+  slice regression checks).
 - Remote web/sanitization: 91 tests.
-- Production browser/axe: Chromium **101 passed** with the 2026-12-24
-  root-approval coverage; Firefox/WebKit 86 over a local TLS fixture (skipped on
-  ECS runners until a non-ECS runner is available).
+- Production browser/axe: Chromium **103 passed** with the 2026-12-25
+  productization + keyboard walkthrough coverage; Firefox/WebKit 86 over a
+  local TLS fixture (skipped on ECS runners until a non-ECS runner is
+  available).
 - Focused UI regressions: identity-wizard 6, reviewer-onboarding 3,
   environment-sync, self-hosted 1, root/verify Overview 2.
 - Token parity contract: `tests/contract/ui/test_design_tokens.py`.
@@ -18,7 +19,45 @@ followed by implementation verification:
   web 81, and Remote sanitization 10 passed on `18d50f8c`; latest main CI
   run `50993132701` (`5ded7b8c`) passed all jobs including `ui-browser` and
   `ui-cross-browser`. The 2026-12-24 audit re-ran Local UI 348 and production
-  Chromium 101 on `aecdfb1a` with this change set.
+  Chromium 101 on `aecdfb1a`; the 2026-12-25 productization work re-ran
+  Local UI 358 and production Chromium 103 on `078f26e2` with the changes in
+  this branch.
+- 2026-12-25 productization audit: first slice removed duplicate Overview
+  title/rail/actions and fixed the empty rail-column layout, made Setup a
+  horizontal 4-step flow with collapsible reuse details, moved the R1/R2
+  admission notice to Verify, hid root-approval inbox until relevant, and
+  reduced Identity duplication/permissions density. Second slice simplified
+  Trust reviewer copy into plain status + advanced assurance details and
+  removed duplicate canary/policy check rendering in Operations. Third slice
+  consolidated Remote Overview publication/evidence into one panel and
+  localized Remote Help copy; Remote browser 16, control-plane 81,
+  sanitization 10 pass. Fourth slice replaced technical Evidence row labels
+  with user-facing trust/check titles while preserving raw names in drawers.
+  Fifth slice compacted completed Setup checklist tasks and shortened the
+  Setup page subtitle; Setup production suites pass. Sixth slice aligned
+  Remote light/dark tokens to Local canonical values and expanded token parity
+  to 20 shared tokens in both themes. Seventh slice introduced canonical tokens
+  in `change_harness.local_ui.ui_tokens` with synchronized checked-in blocks in
+  Local/Remote stylesheets (verified byte-for-byte to keep the base trusted
+  token contract green). Eighth slice added automated Local/Remote keyboard +
+  landmark walkthrough coverage (skip link, single h1, stepper, evidence drawer,
+  remote evidence link); manual screen-reader and human task walkthrough remain
+  outstanding. The shipped component/state contract is specified in
+  [component-state-spec.md](component-state-spec.md). Penpot was updated with
+  four productized reference frames plus two root-approval frames and four
+  Tabler pilot frames (44 primary frames total): Overview, Setup
+  Prepare/Identity, Remote Overview, root-approval Overview/Setup, and Tabler
+  Overview/Setup/Evidence/Trust pilots. Setup Prepare now collapses check
+  details/repair commands behind one disclosure while keeping actions visible
+  and auto-opening on repair success/error; config-repair browser tests pass.
+  A frontend-foundation evaluation (Tabler / Carbon / Shoelace / Mantine / Ant
+  Design) is recorded in the audit; local Tabler and Carbon 1440×1024 spikes
+  were measured (gzip CSS ~96 KB vs ~110 KB) and Tabler is proposed for the
+  next vertical migration slice, with Carbon as fallback. A real-API Tabler
+  pilot now covers Overview/Setup/Evidence/Trust in PR #1322 with 9 production
+  browser tests (vendored assets, light/dark, 1280/1440, keyboard, axe).
+  Setup Verify copy now uses “自动合库演练 / 必需检查 / 正反验证” plain
+  language. See [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
   the credential callout to the Identity step, removed duplicate checkout
@@ -102,7 +141,7 @@ The design is ready for UI implementation when:
 
 1. The three high-fidelity pages pass the task walkthrough.
 2. The seven-page IA and capability matrix are approved.
-3. Design tokens, eight native components with variants, thirty-three primary frames,
+3. Design tokens, eight native components with variants, forty-four primary frames,
    and the remaining target frames are documented in [penpot.md](penpot.md).
 4. Remote read-only behavior and error states are specified.
 5. Penpot and the clickable reference were signed off by the owner after the

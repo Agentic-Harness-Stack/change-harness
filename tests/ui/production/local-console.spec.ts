@@ -87,6 +87,36 @@ test.describe("real local console", () => {
     await expectNoHorizontalScroll(page, "local overview");
   });
 
+  test("keyboard walkthrough reaches skip link, setup steps, and evidence actions", async ({
+    page
+  }) => {
+    await gotoLocalConsole(page, fixture.ready.url);
+
+    await page.keyboard.press("Tab");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent?.trim() || ""))
+      .toBe("跳到主要内容");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#view .hero")).toBeVisible();
+    await expect(page.locator("h1")).toHaveCount(1);
+
+    await openLocalArea(page, "setup");
+    await page.locator(".stepper .step").nth(1).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".step-panel")).toContainText("身份与凭据");
+
+    await openLocalArea(page, "evidence");
+    await page
+      .locator(".evidence-row:not(.head)")
+      .first()
+      .getByRole("button", { name: /查看/ })
+      .focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#drawer")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#drawer")).toBeHidden();
+  });
+
   test("drives the setup stepper", async ({ page }) => {
     await gotoLocalConsole(page, fixture.ready.url);
     await openLocalArea(page, "setup");
@@ -494,7 +524,7 @@ test.describe("real local console", () => {
     await gotoLocalConsole(page, fixture.ready.url);
     await openLocalArea(page, "trust");
 
-    await expect(page.getByRole("heading", { name: "评审席位（Reviewer）" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "评审席位", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Root 与信任锚" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "实例级策略" })).toBeVisible();
     await expect(page.getByRole("button", { name: "查看实例运维" })).toBeVisible();
@@ -502,7 +532,7 @@ test.describe("real local console", () => {
     await expect(page.locator('input[type="password"], textarea')).toHaveCount(0);
 
     await expect(page.locator(".seat-grid .seat")).toHaveCount(3);
-    await page.getByRole("button", { name: "配置 Reviewer 部署", exact: true }).click();
+    await page.getByRole("button", { name: "配置评审部署", exact: true }).click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expect(page.locator("#drawer")).not.toContainText("ch reviewer setup");
     await expect(page.locator("#drawer")).not.toContainText("ch reviewer add");

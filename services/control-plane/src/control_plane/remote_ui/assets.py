@@ -26,66 +26,138 @@ STYLESHEET_PATH = "/ui/assets/app.css"
 STYLESHEET = """\
 :root {
   color-scheme: light;
-  --bg: #f5f7f4;
+  --bg: #f7f8f5;
   --surface: #ffffff;
   --surface-2: #f8faf8;
   --surface-3: #eef2ee;
   --border: #e1e7e1;
   --border-strong: #c9d4cc;
   --text: #15201a;
+  --muted: #626d67;
   --faint: #636d66;
-  --muted: #65716a;
+  --faint-ink: #636d66;
   --accent: #0b7a52;
   --accent-strong: #075f40;
-  --accent-ink: #ffffff;
   --accent-soft: #e6f3ec;
+  --accent-ink: #ffffff;
   --ok: #176b4d;
-  --ok-soft: #e4f3ea;
+  --ok-soft: #e8f4ee;
   --warn: #8a5a00;
-  --warn-soft: #fff4dc;
+  --warn-soft: #fbf1dc;
   --danger: #a92d26;
-  --danger-soft: #fdecea;
+  --danger-soft: #fbeceb;
   --info: #1e4f9c;
-  --info-soft: #e8f0fd;
-  --shadow-soft: 0 8px 22px rgba(20, 36, 27, 0.06);
-  --shadow: 0 18px 44px rgba(20, 36, 27, 0.10);
-  --radius: 14px;
+  --info-soft: #eaf1fb;
   --radius-sm: 10px;
-  --sidebar: 244px;
+  --radius: 14px;
+  --shadow: 0 8px 22px rgba(20, 36, 27, 0.06);
+  --shadow-soft: 0 8px 22px rgba(20, 36, 27, 0.06);
+  --shadow-raised: 0 18px 44px rgba(20, 36, 27, 0.1);
+  --sidebar-width: 240px;
+  --rail-width: 292px;
+  --sidebar: 240px;
   --rail: 292px;
-  font-family: "Inter", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei",
-    ui-sans-serif, system-ui, sans-serif;
+  font-family: "Inter", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", "Noto Sans CJK SC", ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f8f5;
+  --surface: #ffffff;
+  --surface-2: #f8faf8;
+  --surface-3: #eef2ee;
+  --border: #e1e7e1;
+  --border-strong: #c9d4cc;
+  --text: #15201a;
+  --muted: #626d67;
+  --faint: #6b746e;
+  --faint-ink: #636d66;
+  --accent: #0b7a52;
+  --accent-strong: #075f40;
+  --accent-soft: #e6f3ec;
+  --accent-ink: #ffffff;
+  --ok: #176b4d;
+  --ok-soft: #e8f4ee;
+  --warn: #8a5a00;
+  --warn-soft: #fbf1dc;
+  --danger: #a92d26;
+  --danger-soft: #fbeceb;
+  --info: #1e4f9c;
+  --info-soft: #eaf1fb;
+  --radius-sm: 10px;
+  --radius: 14px;
+  --shadow: 0 8px 22px rgba(20, 36, 27, 0.06);
+  --shadow-soft: 0 8px 22px rgba(20, 36, 27, 0.06);
+  --shadow-raised: 0 18px 44px rgba(20, 36, 27, 0.1);
+  --sidebar-width: 240px;
+  --rail-width: 292px;
+  --sidebar: 240px;
+  --rail: 292px;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101612;
+  --surface: #161d18;
+  --surface-2: #1b231e;
+  --surface-3: #222c26;
+  --border: #2a352e;
+  --border-strong: #3b4a41;
+  --text: #e6ece8;
+  --muted: #a6b2ab;
+  --faint: #8b9891;
+  --faint-ink: #93a099;
+  --accent: #46c793;
+  --accent-strong: #63d7a7;
+  --accent-soft: rgba(70, 199, 147, 0.14);
+  --accent-ink: #07150f;
+  --ok: #5ecf9e;
+  --ok-soft: rgba(94, 207, 158, 0.14);
+  --warn: #e0ad57;
+  --warn-soft: rgba(224, 173, 87, 0.14);
+  --danger: #f08a7f;
+  --danger-soft: rgba(240, 138, 127, 0.14);
+  --info: #9abff0;
+  --info-soft: rgba(154, 191, 240, 0.14);
+  --shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  --shadow-soft: 0 8px 22px rgba(0, 0, 0, 0.28);
+  --shadow-raised: 0 18px 44px rgba(0, 0, 0, 0.4);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #101713;
-    --surface: #17201b;
-    --surface-2: #1c2721;
-    --surface-3: #223029;
-    --border: #2c3a32;
-    --border-strong: #3b4d43;
-    --text: #e7efe9;
-    --faint: #93a29a;
-    --muted: #a9b6ae;
-    --accent: #5fcf9f;
-    --accent-strong: #86e0ba;
+    --bg: #101612;
+    --surface: #161d18;
+    --surface-2: #1b231e;
+    --surface-3: #222c26;
+    --border: #2a352e;
+    --border-strong: #3b4a41;
+    --text: #e6ece8;
+    --muted: #a6b2ab;
+    --faint: #8b9891;
+    --faint-ink: #93a099;
+    --accent: #46c793;
+    --accent-strong: #63d7a7;
+    --accent-soft: rgba(70, 199, 147, 0.14);
     --accent-ink: #07150f;
-    --accent-soft: #17362a;
-    --ok: #7fd8ae;
-    --ok-soft: #14352a;
-    --warn: #e7bd6a;
-    --warn-soft: #3a2d12;
-    --danger: #f2a09a;
-    --danger-soft: #3b1a18;
-    --info: #9dbdf0;
-    --info-soft: #17273f;
+    --ok: #5ecf9e;
+    --ok-soft: rgba(94, 207, 158, 0.14);
+    --warn: #e0ad57;
+    --warn-soft: rgba(224, 173, 87, 0.14);
+    --danger: #f08a7f;
+    --danger-soft: rgba(240, 138, 127, 0.14);
+    --info: #9abff0;
+    --info-soft: rgba(154, 191, 240, 0.14);
+    --shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
     --shadow-soft: 0 8px 22px rgba(0, 0, 0, 0.28);
-    --shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
+    --shadow-raised: 0 18px 44px rgba(0, 0, 0, 0.4);
   }
 }
-
 * {
   box-sizing: border-box;
 }
@@ -235,7 +307,7 @@ pre,
 
 .brand-sub {
   display: block;
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 10.5px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -251,7 +323,7 @@ pre,
 .side-label {
   display: block;
   margin-bottom: 8px;
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 10px;
   font-weight: 750;
   letter-spacing: 0.1em;
@@ -272,7 +344,7 @@ pre,
 }
 
 .side-context dt {
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 10.5px;
 }
 
@@ -339,7 +411,7 @@ pre,
 }
 
 .context-kicker {
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -353,7 +425,7 @@ pre,
 }
 
 .context-meta {
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -511,6 +583,15 @@ pre,
 .panel-head p {
   margin-bottom: 0;
   font-size: 12px;
+}
+
+.panel > h3 {
+  margin: 16px 0 8px;
+  font-size: 13px;
+}
+
+.panel > h3:first-of-type {
+  margin-top: 0;
 }
 
 .panel-actions {
@@ -853,7 +934,7 @@ form.logout button:focus {
 }
 
 .error-code {
-  color: var(--faint);
+  color: var(--faint-ink);
   font-size: 11.5px;
 }
 

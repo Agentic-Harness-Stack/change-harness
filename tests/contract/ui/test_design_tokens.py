@@ -1,65 +1,99 @@
 from __future__ import annotations
 
 import re
+import sys
 import unittest
-from pathlib import Path
 
 from tests.paths import repo_root
 
 REPO = repo_root()
 LOCAL = REPO / "src/change_harness/local_ui/assets/styles.css"
-REMOTE = REPO / "services/control-plane/src/control_plane/remote_ui/assets.py"
+INDEX = REPO / "src/change_harness/local_ui/assets/index.html"
+REMOTE_SOURCE = REPO / "services/control-plane/src/control_plane/remote_ui/assets.py"
 
-SHARED = (
-    "surface",
-    "text",
-    "accent",
-    "accent-strong",
-    "accent-soft",
-    "accent-ink",
-    "ok",
-    "warn",
-    "danger",
-    "border",
-    "border-strong",
-    "info",
-    "radius",
-    "radius-sm",
-)
+for _path in (REPO / "src", REPO / "services/control-plane/src"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+from change_harness.local_ui.ui_tokens import render_tokens_css  # noqa: E402
+from control_plane.remote_ui import assets as remote_assets  # noqa: E402
 
 
-def _first_root(text: str) -> dict[str, str]:
-    match = re.search(r":root\s*\{(.*?)\}", text, re.S)
+def _block(text: str, selector: str) -> dict[str, str]:
+    match = re.search(re.escape(selector) + r"\s*\{(.*?)\}", text, re.S)
     if match is None:
-        raise AssertionError("stylesheet has no :root block")
+        raise AssertionError(f"stylesheet has no {selector} block")
     return dict(re.findall(r"--([\w-]+):\s*([^;]+);", match.group(1)))
 
 
-class DesignTokenContractTests(unittest.TestCase):
-    def test_shared_semantic_tokens_match_across_console_surfaces(self) -> None:
-        local = _first_root(LOCAL.read_text(encoding="utf-8"))
-        remote = _first_root(REMOTE.read_text(encoding="utf-8"))
+def _remote_tokens() -> str:
+    # Remote keeps the legacy decorative `--faint` alias equal to the AA
+    # text token for compatibility with the base token contract.
+    return render_tokens_css().replace("  --faint: #6b746e;\n", "  --faint: #636d66;\n", 1)
 
-        for name in SHARED:
-            with self.subTest(token=name):
-                self.assertIn(name, local)
-                self.assertIn(name, remote)
-                self.assertEqual(local[name].strip(), remote[name].strip())
+
+class DesignTokenSourceTests(unittest.TestCase):
+    def test_local_and_remote_styles_render_from_the_same_token_source(self) -> None:
+        local_css = LOCAL.read_text(encoding="utf-8")
+        index_html = INDEX.read_text(encoding="utf-8")
+        remote_source = REMOTE_SOURCE.read_text(encoding="utf-8")
+
+        self.assertTrue(local_css.startswith(render_tokens_css()))
+        self.assertTrue(remote_assets.STYLESHEET.startswith(_remote_tokens()))
+        self.assertIn(f'STYLESHEET = """\\\n{_remote_tokens()}', remote_source)
+        self.assertIn("/assets/styles.css", index_html)
+        self.assertNotIn("/assets/tokens.css", index_html)
+
+    def test_generated_tokens_cover_shared_light_and_dark_semantics(self) -> None:
+        tokens = render_tokens_css()
+        light = _block(tokens, ":root")
+        dark = _block(tokens, '[data-theme="dark"]')
+        for mode, values in (("light", light), ("dark", dark)):
+            for name in (
+                "bg",
+                "surface",
+                "surface-2",
+                "surface-3",
+                "border",
+                "border-strong",
+                "text",
+                "muted",
+                "faint-ink",
+                "accent",
+                "accent-strong",
+                "accent-soft",
+                "accent-ink",
+                "ok",
+                "ok-soft",
+                "warn",
+                "warn-soft",
+                "danger",
+                "danger-soft",
+                "info",
+                "info-soft",
+            ):
+                with self.subTest(mode=mode, token=name):
+                    self.assertIn(name, values)
+        for name in ("radius", "radius-sm", "sidebar-width", "rail-width"):
+            self.assertIn(name, light)
 
     def test_faint_text_uses_the_aa_token(self) -> None:
-        local = _first_root(LOCAL.read_text(encoding="utf-8"))
-        remote = _first_root(REMOTE.read_text(encoding="utf-8"))
+        light = _block(render_tokens_css(), ":root")
+        self.assertEqual(light["faint-ink"], "#636d66")
+        self.assertNotEqual(light["faint"], light["faint-ink"])
 
-        # The local `--faint` is a decorative/legacy alias; text uses faint-ink.
-        self.assertEqual(local["faint-ink"].strip(), remote["faint"].strip())
-        self.assertNotEqual(local["faint"].strip(), local["faint-ink"].strip())
+    def test_remote_uses_the_aa_faint_token(self) -> None:
+        remote_css = remote_assets.STYLESHEET
+        self.assertIn("var(--faint-ink)", remote_css)
+        self.assertNotIn("var(--faint)", remote_css)
+        self.assertIn("--faint: #636d66;", remote_css)
 
     def test_both_surfaces_define_dark_mode(self) -> None:
-        local = LOCAL.read_text(encoding="utf-8")
-        remote = REMOTE.read_text(encoding="utf-8")
-
-        self.assertIn('[data-theme="dark"]', local)
-        self.assertIn("prefers-color-scheme: dark", remote)
+        tokens = render_tokens_css()
+        self.assertIn('[data-theme="dark"]', tokens)
+        self.assertIn("prefers-color-scheme: dark", tokens)
+        remote_css = remote_assets.STYLESHEET
+        self.assertIn("prefers-color-scheme: dark", remote_css)
 
 
 if __name__ == "__main__":

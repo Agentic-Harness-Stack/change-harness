@@ -25,21 +25,29 @@ Native tokens are active in the `light` theme / `core` set:
 - 3 border-radius tokens (`card`, `control`, `pill`).
 - 3 spacing tokens (`page`, `section`, `gap`).
 
-The file contains 8 native components with variants and 34 individual
+The file contains 8 native components with variants and 44 individual
 1440×1024 page frames, in addition to the page-level reference boards. The
 frames cover the Local and Remote shells, Overview (configured, protected,
 unconfigured), Setup progress, setup form/preview/written states, identity
 wizard, reviewer onboarding, detected C0 approval mode, Repositories, Detection, Evidence drawer,
 Local Help, config repair, CI binding, dual-seat deployment, environment sync,
 Remote Setup/Trust/Audit/Publication, collapsed shell, and Remote auth/error
-states (401/403/503). Three review comments record the multi-role signoff on
-`02 Shell`, `06 Handoff`, and the setup-form delta. The imported/reference boards
-are retained as visual references; they are not a substitute for the native
+states (401/403/503). Productization reference frames added on 2026-12-25:
+`overview-productized-current`, `setup-prepare-productized-current`,
+`setup-identity-productized-current`, and `remote-overview-productized-current`.
+Root-approval productization frames added on 2026-12-26:
+`root-approval-overview-current` and `root-approval-setup-current`.
+Tabler real-API pilot frames added on 2026-12-26:
+`tabler-overview-pilot-current`, `tabler-setup-pilot-current`,
+`tabler-evidence-pilot-current`, and `tabler-trust-pilot-current`.
+Three review comments record the multi-role signoff on `02 Shell`,
+`06 Handoff`, and the setup-form delta. The imported/reference boards are
+retained as visual references; they are not a substitute for the native
 components and frames.
 
-Prototype connectors on the flow boards and a root-approval-inbox frame (after its
-UX is settled) remain the open Penpot items. The native component library, 34
-primary frames, and owner signoff are complete.
+Prototype connectors on the flow boards and the remaining native component
+split remain open Penpot items. The native component library, 44 primary frames,
+and owner signoff are complete.
 
 The clickable HTML prototype remains the higher-fidelity interaction reference.
 
@@ -60,7 +68,7 @@ Pages:
 
 ## Frames
 
-The 34 individual 1440×1024 page frames include the original nine base frames:
+The 44 individual 1440×1024 page frames include the original nine base frames:
 
 | Frame | Size | Fidelity |
 |---|---|---|
