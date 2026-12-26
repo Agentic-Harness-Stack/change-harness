@@ -5513,14 +5513,14 @@
           "div",
           {},
           el("h3", { text: title }),
-          el("p", { text: "只读计划；应用 required check 需要另行一次确认。" })
+          el("p", { text: "只读计划；启用必需检查需要另行一次确认。" })
         ),
         badge("只读", "info")
       ),
       coverage.check_runs === false
         ? notice(
-            "未读取远程 check-run",
-            "计划只依据本地 workflow 和 change-harness.yaml；没有匹配本地 job 的已配置 required check 会列为冲突。",
+            "未读取远程检查结果",
+            "计划只依据本地工作流和 change-harness.yaml；没有匹配本地任务的已配置必需检查会列为冲突。",
             "warn"
           )
         : null,
@@ -5541,7 +5541,7 @@
 
   function setupStepChange(phase) {
     if (phase.id === "prepare") return "确认检出与验证命令，并预览将生成的接入配置。";
-    if (phase.id === "identity") return "用主机身份适配器创建两个独立身份，再交接 admission 环境与 reviewer 公钥；浏览器不接收私钥。";
+    if (phase.id === "identity") return "创建两个独立身份，并交接运行环境与评审密钥；浏览器不接收私钥。";
     if (phase.id === "root") return "完成 root 签名、评审席位与评审策略。";
     if (phase.id === "verify") return "启用必需检查、运行正/反验证，并生成保护快照。";
     return "完成当前步骤要求的本地动作。";
@@ -10582,13 +10582,16 @@
   function setupCodeAdmissionNotice(document) {
     const admission = document?.code_pr_admission;
     if (!admission) return null;
+    const ready = admission.status === "ready";
     return el(
       "div",
       { class: "setup-code-admission", attrs: { "data-testid": "code-pr-admission" } },
       notice(
-        admission.label || (admission.status === "ready" ? "R1 / R2 全自动合库已实测可用" : "R1 / R2 自动合库待验证"),
-        admission.detail || "",
-        admission.status === "ready" ? "info" : "warn"
+        ready ? "自动合库演练已通过" : "自动合库演练尚未完成",
+        ready
+          ? "该实例已通过自动合库演练，可在实例运维中查看记录。"
+          : "这不影响当前仓库接入；完成接入后可在实例运维中查看演练状态。",
+        ready ? "info" : "warn"
       )
     );
   }
@@ -10869,8 +10872,8 @@
               selected.id === "verify" ? setupCodeAdmissionNotice(document) : null,
               selected.id === "verify" && selected.status === "blocked"
                 ? notice(
-                    "验证阶段当前由工具侧阻塞",
-                    "下面的 required check、正/反 canary 不需要你打开文档、复制命令或手工执行；工具侧完成授权和真实运行后，点击“重新检查”即可更新页面。",
+                    "验证步骤正在等待自动检查完成",
+                    "下面的必需检查与正反验证由本机工具完成，不需要你复制命令或手工执行；完成后点击“重新检查”即可更新页面。",
                     "warn"
                   )
                 : null,
