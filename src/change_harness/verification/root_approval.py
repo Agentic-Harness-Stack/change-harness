@@ -146,6 +146,12 @@ def c0_paths_digest(
     return digest({"c0": c0})
 
 
+def approval_payload_digest(document: Mapping[str, Any]) -> str:
+    """Canonical digest of the signed root-approval payload."""
+
+    return "sha256:" + hashlib.sha256(approval_signing_bytes(document)).hexdigest()
+
+
 def policy_digest(policy: PolicyRecord) -> str:
     # The gate already trust-shares this digest through the permit's
     # ``policy_digest``; recomputing it here means the approval binds the same

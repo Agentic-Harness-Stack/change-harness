@@ -698,6 +698,45 @@ class LedgerIntegrityTests(unittest.TestCase):
         )
 
 
+    def test_new_format_c0_events_require_root_binding(self) -> None:
+        permit_digest = "sha256:" + "9" * 64
+        approval = "sha256:" + "b" * 64
+        builder = LedgerBuilder()
+        fields = {
+            "risk_class": "C0",
+            "permit_digest": permit_digest,
+            "root_key_id": "root-2026-01",
+            "c0_approval_digest": approval,
+        }
+        builder.add("CONSUMED", **fields)
+        builder.add("MERGED", consumed_seq=1, **fields)
+        errors, _ = ledger.check_ledger_text(builder.text)
+        self.assertEqual(errors, [])
+        # Dropping the root binding from both events is refused for a new
+        # C0 event carrying a permit digest.
+        first, second = builder.text.split("\n", 1)
+        missing_root = (
+            first.replace(', "root_key_id": "root-2026-01"', "")
+            + "\n"
+            + second.replace(', "root_key_id": "root-2026-01"', "")
+        )
+        errors, _ = ledger.check_ledger_text(missing_root)
+        self.assertTrue(any("C0 event is missing root_key_id" in error for error in errors), errors)
+        # Dropping the field only from MERGED is an omission error.
+        merged_only = first + "\n" + second.replace(', "c0_approval_digest": "' + approval + '"', "")
+        errors, _ = ledger.check_ledger_text(merged_only)
+        self.assertTrue(
+            any("omits c0_approval_digest carried by its CONSUMED event" in error for error in errors),
+            errors,
+        )
+        # Altering the binding is a disagreement error.
+        altered = first + "\n" + second.replace(approval, "sha256:" + "c" * 64)
+        errors, _ = ledger.check_ledger_text(altered)
+        self.assertTrue(
+            any("disagrees with its CONSUMED event on c0_approval_digest" in error for error in errors),
+            errors,
+        )
+
     def test_a_signed_event_from_a_revoked_key_is_refused(self) -> None:
         key_id = "a" * 64
         builder = LedgerBuilder()

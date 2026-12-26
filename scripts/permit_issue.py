@@ -4,6 +4,8 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 
 from change_harness.custody import registry as _registry
@@ -15,7 +17,12 @@ from change_harness.verification.ledger import (
 )
 from change_harness.verification.permit import build_permit
 from change_harness.verification.r1_pilot import build_r1_pilot_permit
-from change_harness.verification.verify import admission_quorum_errors, digest
+from change_harness.verification import root_approval as approval_module
+from change_harness.verification.verify import (
+    _c0_approval_errors,
+    admission_quorum_errors,
+    digest,
+)
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 REVOCATIONS_SCHEMA = "change-harness/revocations/v0.1"
@@ -258,6 +265,23 @@ def main() -> int:
     parser.add_argument("--reviewer-seat")
     parser.add_argument("--reviewer-key-id")
     parser.add_argument("--cosign", default="cosign")
+    parser.add_argument(
+        "--root-approval",
+        type=Path,
+        help="C0 root-approval document to validate and bind into the permit",
+    )
+    parser.add_argument(
+        "--root-approval-bundle",
+        type=Path,
+        help="root-approval signature bundle sidecar for --root-approval",
+    )
+    parser.add_argument("--root-key-id")
+    parser.add_argument("--base-tree", type=Path)
+    parser.add_argument("--root-approval-policy", type=Path)
+    parser.add_argument("--root-approval-schema", type=Path)
+    parser.add_argument("--root-approval-pr")
+    parser.add_argument("--root-public-key", type=Path, default=Path("root/trustees.public.pem"))
+    parser.add_argument("--root-approval-paths", action="append", default=[])
     parser.add_argument("--app-id", type=int)
     parser.add_argument("--installation-id", type=int)
     parser.add_argument("--check-run-id", type=int, default=0)
@@ -401,6 +425,113 @@ def main() -> int:
     except ValueError as exc:
         print(json.dumps({"ok": False, "errors": [str(exc)]}, indent=2))
         return 1
+
+    if (
+        risk == "C0"
+        and getattr(args, "root_approval", None) is not None
+        and args.root_approval.is_file()
+    ):
+        approval_path = args.root_approval
+        bundle_path = getattr(args, "root_approval_bundle", None)
+        binding_errors: list[str] = []
+        document: dict | None = None
+        envelope: dict | None = None
+        try:
+            document = approval_module.read_document(approval_path)
+        except approval_module.RootApprovalError as exc:
+            binding_errors.append(f"root approval is unreadable: {exc}")
+        if bundle_path is None or not bundle_path.is_file():
+            binding_errors.append("root-approval signature bundle is missing")
+        else:
+            try:
+                envelope = json.loads(bundle_path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError) as exc:
+                binding_errors.append(f"root-approval signature bundle is unreadable: {exc}")
+        verifier = None
+        if args.root_public_key is None or not args.root_public_key.is_file():
+            binding_errors.append("root public key is missing")
+        elif shutil.which(args.cosign) is None and not Path(args.cosign).exists():
+            binding_errors.append("cosign is unavailable")
+        else:
+            verifier = cosign_verifier(args.cosign, args.root_public_key)
+
+        policy_doc = None
+        try:
+            if getattr(args, "root_approval_policy", None) is not None:
+                policy_doc = approval_module.load_policy_from_path(
+                    args.root_approval_policy
+                )
+            elif getattr(args, "base_tree", None) is not None:
+                policy_doc = approval_module.load_policy_from_tree(args.base_tree)
+        except approval_module.RootApprovalError as exc:
+            binding_errors.append(f"root approval policy is unreadable: {exc}")
+        profile = policy_doc.get("c0_profile") if isinstance(policy_doc, dict) else None
+        if profile in ("minimal", "single-owner"):
+            allow_single_owner = True
+        elif profile == "threshold":
+            allow_single_owner = False
+        elif profile == "multi-custodian" or profile is None:
+            allow_single_owner = False
+        else:
+            allow_single_owner = False
+
+        revoked_ids: list[str] = []
+        try:
+            if getattr(args, "revocations", None) is not None and args.revocations.is_file():
+                revocation_doc = json.loads(args.revocations.read_text(encoding="utf-8-sig"))
+                if isinstance(revocation_doc, dict) and isinstance(
+                    revocation_doc.get("revoked"), list
+                ):
+                    revoked_ids = [
+                        str(entry.get("key_id"))
+                        for entry in revocation_doc["revoked"]
+                        if isinstance(entry, dict) and entry.get("key_id")
+                    ]
+        except (OSError, ValueError):
+            revoked_ids = []
+
+        approval_epoch = (
+            args.epoch if args.epoch is not None else _gates_epoch(args.gates)
+        )
+        if document is not None and envelope is not None and verifier is not None:
+            binding_errors.extend(
+                _c0_approval_errors(
+                    bundle,
+                    permit,
+                    now=datetime.now(UTC),
+                    root_approval=document,
+                    root_approval_bundle=envelope,
+                    root_cosign_verifier=verifier,
+                    root_key_id=args.root_key_id,
+                    root_approval_paths=list(args.root_approval_paths or []) or None,
+                    base_tree=args.base_tree,
+                    root_approval_schema=None,
+                    root_approval_policy=None,
+                    root_approval_classify=None,
+                    root_approval_schema_path=args.root_approval_schema,
+                    root_approval_policy_path=args.root_approval_policy,
+                    root_approval_epoch=approval_epoch,
+                    root_approval_pr=args.root_approval_pr,
+                    root_approval_artifact_pr=approval_module.read_pr_binding(
+                        approval_path.parent / approval_module.PR_BINDING_NAME
+                    ),
+                    revoked_key_ids=revoked_ids,
+                    allow_single_owner=allow_single_owner,
+                )
+            )
+        if binding_errors:
+            print(
+                json.dumps(
+                    {"ok": False, "errors": binding_errors}, indent=2
+                )
+            )
+            return 1
+        assert document is not None
+        permit["root_key_id"] = document.get("root_key_id")
+        permit["c0_approval_digest"] = approval_module.approval_payload_digest(
+            document
+        )
+
     args.out.write_text(json.dumps(permit, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": True, "permit_id": permit["permit_id"], "out": str(args.out)}, indent=2))
     return 0

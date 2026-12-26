@@ -16,6 +16,18 @@ from .verification.verify import digest
 REPORT_SCHEMA = "change-harness/verify-report/v0.1"
 
 
+def _permit_c0_approval_digest(permit: dict[str, Any]) -> str | None:
+    direct = permit.get("c0_approval_digest")
+    if isinstance(direct, str) and direct:
+        return direct
+    approval = permit.get("c0_approval")
+    if isinstance(approval, dict):
+        payload = approval.get("payload_digest")
+        if isinstance(payload, str) and payload:
+            return payload
+    return None
+
+
 def _external_id(inputs: dict[str, Any]) -> str:
     material = "|".join(
         str(inputs.get(key, ""))
@@ -95,6 +107,8 @@ def build_report(
         "nonce": permit.get("nonce"),
         "app_id": permit.get("app_id"),
         "installation_id": permit.get("installation_id"),
+        "root_key_id": permit.get("root_key_id"),
+        "c0_approval_digest": _permit_c0_approval_digest(permit),
         "verdict": verdict,
         "conclusion": conclusion,
     }

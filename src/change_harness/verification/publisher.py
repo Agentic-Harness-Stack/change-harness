@@ -1048,6 +1048,17 @@ def _permit_structure_errors(permit: dict[str, Any]) -> list[str]:
         root_key_id, str
     ):
         errors.append("permit root_key_id is malformed")
+    if "c0_approval_digest" in permit:
+        c0_digest = permit.get("c0_approval_digest")
+        if not _is_digest(c0_digest):
+            errors.append("permit c0_approval_digest is malformed")
+        approval_obj = permit.get("c0_approval")
+        if isinstance(approval_obj, dict):
+            payload = approval_obj.get("payload_digest")
+            if _is_digest(payload) and payload != c0_digest:
+                errors.append(
+                    "permit c0_approval_digest does not match c0_approval payload_digest"
+                )
     for name in ("verification_digest", "artifact_digest", "test_set_digest"):
         if name in permit and not isinstance(permit.get(name), str):
             errors.append(f"permit {name} is malformed")
