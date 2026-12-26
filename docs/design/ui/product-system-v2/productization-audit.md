@@ -217,6 +217,28 @@ Until the spike decides, freeze further manual visual primitives; keep API/state
 models, copy rules, component-state spec and current validation suite as the
 migration contract.
 
+### Implemented real-API Tabler pilot (PR #1322)
+
+The Tabler path is no longer only a static mock. `ui/tabler-overview-pilot`
+vendors Tabler 1.8.6 assets + MIT license locally and serves four additive
+preview routes backed by real Local APIs:
+
+- `/preview/tabler`: Overview (workspace/overview/evidence)
+- `/preview/tabler/setup`: Setup progress, current tasks, Adjudicator/Merger
+  identity summary, compact C0 approval card
+- `/preview/tabler/evidence`: summary cards, readiness checks, user-facing
+  trust-material table
+- `/preview/tabler/trust`: real reviewer seats with plain-language labels,
+  folded assurance details, trust-material table
+
+Existing Local routes remain untouched. Production Chromium coverage is 9
+tests (real rendering, 1440/1280, light/dark, keyboard skip-link, no overflow,
+zero serious/critical axe). Two CI findings were fixed during implementation:
+theme-toggle contrast transition timing and the base trusted runner contract
+regression tracked in PR #1326. The pilot is the concrete reference for the
+next migration decision; switching production routes still requires review and
+a full production-suite migration.
+
 ## Next slices (in order)
 
 1. **Frontend foundation spike**: prototype Overview + Identity with Tabler and Carbon against real APIs/fixtures, score against the criteria above and choose one.
