@@ -152,6 +152,10 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
 
 - **Setup Prepare density**: collapsed the configuration-check list, optional items, CI suggestions and repair block behind one “查看 N 项检查与修复命令” disclosure; the action buttons stay visible, and the disclosure auto-opens when a repair error/success notice needs to be shown. Config-repair/Prepare browser tests pass.
 
+## Tenth slice (implemented)
+
+- **Setup Verify plain-language pass**: replaced `R1/R2` admission labels with “自动合库演练已通过 / 尚未完成”, replaced `required check / check-run / canary` copy with “必需检查 / 检查结果 / 正反验证”, and shortened adoption/blocked-step descriptions. API task titles remain unchanged and the step copy still explains that verification is tool-driven with a recheck action.
+
 ## Frontend foundation evaluation (2026-12-25)
 
 The current Local client is a ~12k-line vanilla SPA (`assets/app.js`) with a

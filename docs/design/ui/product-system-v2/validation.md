@@ -50,7 +50,8 @@ followed by implementation verification:
   A frontend-foundation evaluation (Tabler / Carbon / Shoelace / Mantine / Ant
   Design) is recorded in the audit; local Tabler and Carbon 1440×1024 spikes
   were measured (gzip CSS ~96 KB vs ~110 KB) and Tabler is proposed for the
-  next vertical migration slice, with Carbon as fallback. See
+  next vertical migration slice, with Carbon as fallback. Setup Verify copy
+  now uses “自动合库演练 / 必需检查 / 正反验证” plain language. See
   [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
