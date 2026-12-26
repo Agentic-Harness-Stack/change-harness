@@ -34,8 +34,8 @@ class TrustedRunnerSplitTests(unittest.TestCase):
 
     def test_trusted_jobs_use_trusted_runner(self) -> None:
         expression = "runs-on: ${{ fromJSON(inputs.trusted_runner != '' && inputs.trusted_runner || inputs.runner) }}"
-        self.assertEqual(self.text.count(expression), 5)
-        for name in ("inspect", "classify", "verify", "merge", "root-approval-upload"):
+        self.assertEqual(self.text.count(expression), 6)
+        for name in ("inspect", "classify", "verify", "merge", "reviewer-failure", "root-approval-upload"):
             with self.subTest(job=name):
                 self.assertIn(expression, job_block(self.text, name))
 
