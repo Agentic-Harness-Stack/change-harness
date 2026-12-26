@@ -41,7 +41,10 @@ _SHA = re.compile(r"[0-9a-fA-F]{40}")
 _MERGE_REQUEST_EVENTS = frozenset(
     {"merge request hook", "merge_request_hook"}
 )
-_MERGE_REQUEST_ACTIONS = frozenset({"open", "update"})
+_MERGE_REQUEST_ACTIONS = frozenset({"open", "update", "reopen"})
+_IGNORED_MERGE_REQUEST_ACTIONS = frozenset(
+    {"close", "merge", "approved", "unapproved"}
+)
 _STATES = {
     "pass": "success",
     "fail": "failed",
@@ -53,6 +56,14 @@ _MAX_TARGET_URL = 255
 
 class GitLabWebhookError(ValueError):
     """A GitLab webhook or payload is not usable by the control plane."""
+
+
+class GitLabIgnoredEvent(GitLabWebhookError):
+    """A verified GitLab lifecycle event that must be acknowledged without status write."""
+
+    def __init__(self, action: str) -> None:
+        self.action = action
+        super().__init__(f"ignored GitLab merge request action: {action}")
 
 
 class GitLabHostAdapter:
@@ -318,6 +329,8 @@ def _merge_request_action(value: object) -> str:
     action = _text(
         value, "object_attributes.action", max_length=32
     ).casefold()
+    if action in _IGNORED_MERGE_REQUEST_ACTIONS:
+        raise GitLabIgnoredEvent(action)
     if action not in _MERGE_REQUEST_ACTIONS:
         raise GitLabWebhookError(
             f"unsupported GitLab merge request action: {action}"
@@ -424,6 +437,7 @@ __all__ = [
     "GITLAB_EVENT_HEADER",
     "MERGE_REQUEST_KIND",
     "GitLabHostAdapter",
+    "GitLabIgnoredEvent",
     "GitLabWebhookError",
     "build_commit_status",
     "parse_event",
