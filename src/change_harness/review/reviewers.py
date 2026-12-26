@@ -3746,6 +3746,18 @@ def _build_provider(
     )
 
 
+_RUNNER_TRUNCATION_SUFFIX = "... [truncated]"
+
+
+def _runner_clamp_text(value: str, limit: int) -> str:
+    if len(value) <= limit:
+        return value
+    suffix = _RUNNER_TRUNCATION_SUFFIX
+    if limit <= len(suffix):
+        return suffix[:limit]
+    return value[: limit - len(suffix)] + suffix
+
+
 def _runner_normalize_finding(item: Any, index: int) -> dict[str, str]:
     if not isinstance(item, Mapping):
         raise RunnerOutputError(f"findings[{index}] must be a JSON object")
@@ -3762,9 +3774,10 @@ def _runner_normalize_finding(item: Any, index: int) -> dict[str, str]:
             raise RunnerOutputError(f"findings[{index}].{keys[0]} must be a string")
         return value.strip()
 
-    code = optional_text(("code", "rule_id", "ruleId", "id"), "finding") or "finding"
-    if len(code) > MAX_RUNNER_CODE_CHARS:
-        raise RunnerOutputError(f"findings[{index}].code is too long")
+    code = _runner_clamp_text(
+        optional_text(("code", "rule_id", "ruleId", "id"), "finding") or "finding",
+        MAX_RUNNER_CODE_CHARS,
+    )
     severity_raw = optional_text(("severity", "level"), "info")
     severity = _RUNNER_SEVERITY_ALIASES.get(severity_raw.lower())
     if severity is None:
@@ -3781,16 +3794,15 @@ def _runner_normalize_finding(item: Any, index: int) -> dict[str, str]:
         target = f"{path_value}:{line_text}" if line_text else path_value
     else:
         target = ""
-    if len(target) > MAX_RUNNER_TARGET_CHARS:
-        raise RunnerOutputError(f"findings[{index}].target is too long")
+    target = _runner_clamp_text(target, MAX_RUNNER_TARGET_CHARS)
     message = optional_text(("message", "description", "text"), "")
     if not message:
         raise RunnerOutputError(f"findings[{index}].message is required")
-    if len(message) > MAX_RUNNER_MESSAGE_CHARS:
-        raise RunnerOutputError(f"findings[{index}].message is too long")
-    fix = optional_text(("fix", "suggestion", "remediation"), "")
-    if len(fix) > MAX_RUNNER_FIX_CHARS:
-        raise RunnerOutputError(f"findings[{index}].fix is too long")
+    message = _runner_clamp_text(message, MAX_RUNNER_MESSAGE_CHARS)
+    fix = _runner_clamp_text(
+        optional_text(("fix", "suggestion", "remediation"), ""),
+        MAX_RUNNER_FIX_CHARS,
+    )
     return {
         "code": code,
         "severity": severity,

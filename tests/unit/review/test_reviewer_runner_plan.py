@@ -553,7 +553,6 @@ class RunnerFindingNormalizationTests(unittest.TestCase):
             {"verdict": "APPROVE", "findings": [{"severity": "high"}]},
             {"verdict": "APPROVE", "findings": [{"severity": "urgent", "message": "x"}]},
             {"verdict": "APPROVE", "findings": [{"severity": 1, "message": "x"}]},
-            {"verdict": "APPROVE", "findings": [{"message": "x" * 9000}]},
         ]
         for document in cases:
             with self.subTest(document=document):
