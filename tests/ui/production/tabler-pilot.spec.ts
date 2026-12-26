@@ -102,6 +102,53 @@ test.describe("Tabler overview pilot", () => {
   });
 });
 
+async function gotoTrustPilot(page: import("@playwright/test").Page): Promise<void> {
+  const base = new URL(fixture.ready.url);
+  const token = localSessionToken(fixture.ready.url);
+  await page.goto(`${base.origin}/preview/tabler/trust#token=${token}`);
+  await expect(page.locator("#app h1")).toHaveText("信任与评审");
+}
+
+test.describe("Tabler trust pilot", () => {
+  test("renders real reviewer seats and trust root materials with plain language", async ({
+    page
+  }) => {
+    await gotoTrustPilot(page);
+
+    await expect(page.locator("#app h1")).toHaveCount(1);
+    await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("信任");
+    const main = page.locator("#app");
+    await expect(main).toContainText("三席评审：已列出 3 席，0 席已就绪");
+    await expect(main).toContainText("主评审");
+    await expect(main).toContainText("对抗评审");
+    await expect(main).toContainText("Root 与信任材料");
+    await expect(main).toContainText("信任根策略");
+    await expect(main).toContainText("证据验证公钥");
+    await expect(main).toContainText("环境密钥");
+    await expect(main).not.toContainText("Reviewer");
+    await expect(main).not.toContainText("reviewer");
+    await expect(main.locator("table tbody tr")).toHaveCount(6);
+  });
+
+  test("keeps Tabler trust pilot accessible at 1440 and 1280 in light and dark", async ({
+    page
+  }) => {
+    await gotoTrustPilot(page);
+    for (const [width, height] of [
+      [1440, 1024],
+      [1280, 800]
+    ] as const) {
+      await setViewport(page, width, height);
+      await expectNoHorizontalScroll(page, `Tabler trust pilot at ${width}x${height}`);
+      await expectNoSeriousAxeViolations(page, `Tabler trust pilot at ${width}x${height}`);
+    }
+    await page.getByRole("button", { name: "切换深色", exact: true }).click();
+    await setViewport(page, 1280, 800);
+    await expectNoHorizontalScroll(page, "Tabler trust pilot dark at 1280x800");
+    await expectNoSeriousAxeViolations(page, "Tabler trust pilot dark at 1280x800");
+  });
+});
+
 test.describe("Tabler evidence pilot", () => {
   test("renders real evidence summary, readiness checks and user-facing trust materials", async ({
     page
