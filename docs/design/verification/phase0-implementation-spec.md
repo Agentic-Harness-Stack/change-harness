@@ -22,6 +22,12 @@ Implementation owner: `<to be named>`. Reviewer: root/C0 reviewer.
 
 ## 2. P0-1 C0Approval v2
 
+> Historical Phase 0 target note: this section describes the `multi-custodian`
+> C0Approval target. ADR 0053 (Accepted 2026-12-20) makes `single-owner` the
+> current default profile: owner-signed root approval verified by the verdict,
+> with no claim of independent multi-party approval. Keep the threshold target
+> for `multi-custodian`; do not treat it as the only profile.
+
 Required behavior:
 
 - replace the root-only approval path with a `C0Approval` bundle:

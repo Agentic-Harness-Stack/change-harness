@@ -223,8 +223,10 @@ Review evidence reuse:
   operator. **Target R3:** bind review to the candidate tree, or require a delta
   attestation when head_tree != candidate_tree. Current attestations are
   head-bound and author-agnostic; R2+ is blocked until the target binding exists.
-- **C0:** per-change root approval + two C0-scoped seat proofs bind the same
-  candidate/policy/epoch/C0-path/evidence; no C0 standing grant.
+- **C0 (profile-selected, ADR 0053):** `single-owner` binds per-change
+  owner-signed root approval to the same candidate/policy/epoch/C0-path/evidence;
+  `multi-custodian` binds per-change root threshold + two C0-scoped seat proofs
+  to the same subject. No C0 standing grant in either profile.
 
 ## 4. Ledger
 

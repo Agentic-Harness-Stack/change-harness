@@ -16,8 +16,10 @@ Independent reviewers should test the design, not the implementation claims:
 
 1. **Product/authority** — exact-landing wedge, OSS/Enterprise boundary, R1–C0,
    role separation, author/agent seat independence.
-2. **C0/root** — per-change root + two C0-scoped seats, verified
-   independent/security seat, no C0 grant, threshold/epoch/freeze/reissue.
+2. **C0/root** — ADR 0053 profiles: `single-owner` owner-signed root approval
+   via verdict and no separation claim; `multi-custodian` per-change root + two
+   C0-scoped seats, verified independent/security seat, no C0 grant,
+   threshold/epoch/freeze/reissue.
 3. **Evidence** — subject binding, raw/claimed/verified, executed/observed/
    unobserved, required-type matrix, self-graded test isolation, incomplete
    never passes.
