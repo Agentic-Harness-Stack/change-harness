@@ -24,6 +24,7 @@ from control_plane.gitlab_webhook_server import (  # noqa: E402
     _enrich_merge_request_body,
 )
 from control_plane.settings import Settings  # noqa: E402
+from control_plane.webhooks import dispatch_webhook  # noqa: E402
 
 DIGEST = "sha256:" + "1" * 64
 BASE = "a" * 40
@@ -107,6 +108,71 @@ class GitLabWebhookEnrichmentTests(unittest.TestCase):
             ),
             body,
         )
+
+
+class GitLabIgnoredEventTests(unittest.TestCase):
+    def test_close_and_merge_events_are_acknowledged_without_status(self) -> None:
+        for action in ("close", "merge", "approved"):
+            with self.subTest(action=action):
+                payload = {
+                    "object_kind": "merge_request",
+                    "user": {"username": "alice"},
+                    "project": {"path_with_namespace": "team/project"},
+                    "object_attributes": {
+                        "iid": 42,
+                        "action": action,
+                        "diff_refs": {"base_sha": BASE, "head_sha": HEAD},
+                        "last_commit": {"id": HEAD},
+                    },
+                }
+                settings = Settings(
+                    providers=("gitlab",),
+                    expected_project="team/project",
+                    gitlab_webhook_token="webhook-token",
+                )
+                result = dispatch_webhook(
+                    "gitlab",
+                    {
+                        "X-Gitlab-Token": "webhook-token",
+                        "X-Gitlab-Event": "Merge Request Hook",
+                    },
+                    json.dumps(payload).encode(),
+                    settings,
+                )
+                self.assertTrue(result["ok"])
+                self.assertTrue(result["ignored"])
+                self.assertIn(action, result["reason"])
+                self.assertNotIn("webhook-token", json.dumps(result))
+
+    def test_reopen_is_processed_as_status_event(self) -> None:
+        payload = {
+            "object_kind": "merge_request",
+            "user": {"username": "alice"},
+            "project": {"path_with_namespace": "team/project"},
+            "object_attributes": {
+                "iid": 42,
+                "action": "reopen",
+                "diff_refs": {"base_sha": BASE, "head_sha": HEAD},
+                "last_commit": {"id": HEAD},
+            },
+        }
+        settings = Settings(
+            providers=("gitlab",),
+            expected_project="team/project",
+            gitlab_webhook_token="webhook-token",
+        )
+        result = dispatch_webhook(
+            "gitlab",
+            {
+                "X-Gitlab-Token": "webhook-token",
+                "X-Gitlab-Event": "Merge Request Hook",
+            },
+            json.dumps(payload).encode(),
+            settings,
+        )
+        self.assertTrue(result["ok"])
+        self.assertNotIn("ignored", result)
+        self.assertEqual(result["event"]["change_id"], "42")
 
 
 class GitLabEventStoreTests(unittest.TestCase):
