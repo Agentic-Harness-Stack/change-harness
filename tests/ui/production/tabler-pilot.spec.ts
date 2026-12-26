@@ -78,6 +78,24 @@ test.describe("Tabler overview pilot", () => {
     await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("概览");
   });
 
+  test("exposes a screen-reader-usable accessibility tree", async ({ page }) => {
+    await gotoPilot(page);
+    const client = await page.context().newCDPSession(page);
+    const { nodes } = await client.send("Accessibility.getFullAXTree");
+    const live = (nodes as Array<{ ignored?: boolean; role?: { value?: string }; name?: { value?: string } }>).filter(
+      (node) => !node.ignored
+    );
+    const names = live.map((node) => node.name?.value).filter(Boolean) as string[];
+    expect(names).toContain("跳到主要内容");
+    expect(names).toContain("接入尚未完成，保护尚未生效");
+    expect(names).toContain("下一步：完成接入准备");
+    expect(names).toContain("查看证据");
+    expect(names).toContain("仓库导航");
+    const controls = live.filter((node) => ["button", "link"].includes(node.role?.value || ""));
+    expect(controls.length).toBeGreaterThan(3);
+    expect(controls.every((node) => Boolean(node.name?.value))).toBe(true);
+  });
+
   test("keeps Tabler pilot accessible in light/dark at 1440 and 1280", async ({ page }) => {
     await gotoPilot(page);
 
