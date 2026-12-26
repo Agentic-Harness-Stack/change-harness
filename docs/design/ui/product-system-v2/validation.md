@@ -8,8 +8,9 @@ followed by implementation verification:
 - Local UI integration: 358 tests (latest main baseline; includes productization
   slice regression checks).
 - Remote web/sanitization: 91 tests.
-- Production browser/axe: Chromium **103 passed** with the 2026-12-25
-  productization + keyboard walkthrough coverage; Firefox/WebKit 86 over a
+- Production browser/axe: Chromium **104 tests** (103 full-suite baseline +
+  Local screen-reader AX-tree walkthrough passing); 2026-12-25 productization +
+  keyboard/AX walkthrough coverage; Firefox/WebKit 86 over a
   local TLS fixture (skipped on ECS runners until a non-ECS runner is
   available).
 - Focused UI regressions: identity-wizard 6, reviewer-onboarding 3,
@@ -20,7 +21,7 @@ followed by implementation verification:
   run `50993132701` (`5ded7b8c`) passed all jobs including `ui-browser` and
   `ui-cross-browser`. The 2026-12-24 audit re-ran Local UI 348 and production
   Chromium 101 on `aecdfb1a`; the 2026-12-25 productization work re-ran
-  Local UI 358 and production Chromium 103 on `078f26e2` with the changes in
+  Local UI 358 and production Chromium 103 full baseline (+ Local AX tree test) on `078f26e2` with the changes in
   this branch.
 - 2026-12-25 productization audit: first slice removed duplicate Overview
   title/rail/actions and fixed the empty rail-column layout, made Setup a
@@ -41,7 +42,8 @@ followed by implementation verification:
   Local/Remote stylesheets (verified byte-for-byte to keep the base trusted
   token contract green). Eighth slice added automated Local/Remote keyboard +
   landmark walkthrough coverage (skip link, single h1, stepper, evidence drawer,
-  remote evidence link); manual screen-reader and human task walkthrough remain
+  remote evidence link) plus CDP accessibility-tree assertions for Local and
+  Tabler pilot; manual screen-reader and human task walkthrough remain
   outstanding. The shipped component/state contract is specified in
   [component-state-spec.md](component-state-spec.md). Penpot was updated with
   four productized reference frames plus two root-approval frames and four
