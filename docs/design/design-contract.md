@@ -1,9 +1,14 @@
 # Design Contract
 
-Status: **design synthesis / target contract**, 2026-12-11. This page abstracts
-the current and target design under `docs/design/` into one product → architecture
-→ module contract. It is not a live enforcement claim: code, tests, root-owned
-artifacts, and the live ruleset win over prose.
+Status: **design synthesis / target contract**, updated 2026-12-26. This page
+abstracts the current and target design under `docs/design/` into one product →
+architecture → module contract. It is not a live enforcement claim: code, tests,
+root-owned artifacts, and the live ruleset win over prose.
+
+Profile amendment: **ADR 0053 (Accepted 2026-12-20)** establishes two C0
+deployment profiles: `single-owner` (current default for the reference
+deployment) and `multi-custodian` (optional/non-live until real independence
+exists). Legacy input names `minimal`/`threshold` are aliases only.
 
 Authority:
 
@@ -179,7 +184,7 @@ That is not a promise that all are live. Launch scope is:
 | Current | R0-preview / observe / scaffold demo | must stay labeled preview |
 | Design partner | R1 single deployment with root, seat registry, isolated test evidence | registry + R1 canary; R1 accepts same-operator residual risk |
 | Later | R2/R3 with role quorum, verified independence, candidate-bound review | author/operator exclusion + trust-domain fields + evidence producers |
-| C0 | per-change root + two C0-scoped seats | root ceremony + nonce replay store + C0 drill |
+| C0 | profile-selected: `single-owner` owner-signed root approval via verdict; `multi-custodian` per-change root + two C0-scoped seats | nonce/replay + C0 drill + required verdict/no bypass; `multi-custodian` also root ceremony/independence evidence |
 | Enterprise | managed custody/HA/compliance/SLA | custody matrix + air-gap/SLA evidence |
 
 A design-complete path is not a live claim; §16 is the authoritative not-live
@@ -211,8 +216,12 @@ candidate/diff/policy/evidence/provenance/review/landing group. It excludes the
 permit envelope, expiry, root/ledger checkpoint, seat/root epoch, proofs, slot,
 and attempt; those are authorization/freshness bindings, not object identity.
 A permit and every ledger event carry the `landing_object_id`. C0 objects
-additionally carry `c0_authority_proof` with the root threshold proof and two
-C0-scoped seat proofs; a root-only approval is invalid.
+carry profile-selected authority evidence: under `single-owner`, per-change
+owner-signed root approval verified by the verdict; under `multi-custodian`,
+`c0_authority_proof` with the root threshold proof and two C0-scoped seat
+proofs. A root-only approval is invalid for `multi-custodian`; under
+`single-owner` it is the explicit owner confirmation and makes no independent
+multi-party claim.
 
 **Evidence**: a structured, subject-bound claim about a fact. It is not a log, a
 green check, or a prose statement. A test report is evidence only when it binds
@@ -334,7 +343,7 @@ and ledger.
 | R1 | Low-risk, reversible, non-critical path | 1 valid seat | verifier provenance, isolated test report, policy decision | machine p95 ≤ 2 min |
 | R2 | Material change, normal production path | 2 distinct seats; exclude author/same operator | R1 + dependency/security evidence; candidate-tree binding | machine p95 ≤ 10 min |
 | R3 | High-consequence or broad-scope change | 1 owner/domain + 1 independent/security seat; root-signed standing grant (or per-change root) | R2 + independent verifier/observer, hidden tests, runtime/e2e, SBOM/AIBOM | machine p95 ≤ 30 min |
-| C0 | Authority class for root/policy/spec/pins/workflow trust base; not a numeric risk level | per-change human/offline root + 2 C0-scoped seats; no standing grant | R3 + root approval, spec/policy diff, ceremony/C0 evidence, security review | human-bound |
+| C0 | Authority class for root/policy/spec/pins/workflow trust base; not a numeric risk level | `single-owner`: per-change owner-signed root approval verified by verdict; `multi-custodian`: per-change root threshold + 2 C0-scoped seats; no standing grant | R3 + profile-required root approval, spec/policy diff, freeze/replay checks; C0 evidence/security review as declared | human-bound |
 
 Quorum rules:
 
@@ -353,32 +362,46 @@ Quorum rules:
   evidence. Without it, R3 is `INCOMPLETE`, not silently downgraded.
 - R3 root authority may be a root-signed standing grant scoped to R3; if no
   grant, per-change root approval or block.
-- C0 is always per-change root approval plus two C0-scoped seats. The two seats
-  must be distinct principal/key, and at least one independent/security seat must
-  be `verified` as a different operator/trust domain from the author, root, and
-  the other seat. A C0-scoped standing grant or C0 grant route is rejected;
-  “C0-scoped seat” means a seat role, not a delegated C0 scope. Break-glass is explicit root action with
-  incident/freeze record.
-- `policy/roles.py` now routes C0 as per-change root + two reviewers, but no
-  shipped policy enables `c0_approval`, no active root exists, and required
-  verdict is not live. C0 remains target-only in this contract until that closes.
+- C0 approval is selected by the named deployment profile (ADR 0053):
+  - **`single-owner`** is the current default for the reference deployment:
+    protected branch + required trusted `change-harness/verdict` + no bypass +
+    per-change owner-signed root-approval artifact verified by the verdict. It
+    has no global GitHub required-review count because the sole owner may be the
+    PR author. It makes no independent multi-party approval claim.
+  - **`multi-custodian`** is optional and non-live until at least three
+    independent root custodians, a genuinely independent security seat,
+    out-of-band fingerprint publication, and an unbypassable merge path exist.
+    Every C0 scope uses a per-change root threshold plus two C0-scoped seats:
+    distinct principal/key, at least one independent/security seat `verified` as
+    a different operator/trust domain from the author, root, and the other seat.
+  - Under both profiles a C0-scoped standing grant or C0 grant route is rejected;
+    “C0-scoped seat” means a seat role, not a delegated C0 scope. Break-glass is
+    explicit root action with an incident/freeze record.
+- Live profile configuration, root keys, verdict enforcement, and protection
+  evidence are implementation/operations facts tracked in runbooks and program
+  status; this contract does not infer live C0 from code or policy alone.
 - regulated/enterprise profiles may require human seats by policy.
 - R3 with a standing grant: the grant binds scope/paths/risk/epoch/
   required_seats; the permit and seat proofs bind candidate/policy/evidence.
   Do not require the scope grant to bind a candidate it never saw. Without a
   grant, R3 uses per-change root or blocks.
-- C0: `C0Approval = {repo, base_sha, head_sha, candidate_tree,
-  root_threshold_proof, seat_threshold_proof (two C0-scoped seats; one
-  independent/security seat carries `independence: verified`),
-  policy_digest, epoch, c0_paths_digest,
-  evidence_collection_digest, evidence_summary_digest,
-  verifier_provenance_digest, nonce, approved_at, expires_at}`. Compute
-  `c0_payload_digest = sha256(JCS(C0 object excluding both proof blocks,
-  `c0_approval_digest`, `payload_digest`, and signatures))`. Both proofs carry
-  that same digest; each proof signature covers
+- **Multi-custodian C0 target:** `C0Approval = {repo, base_sha, head_sha,
+  candidate_tree, root_threshold_proof, seat_threshold_proof (two C0-scoped
+  seats; one independent/security seat carries `independence: verified`),
+  policy_digest, epoch, c0_paths_digest, evidence_collection_digest,
+  evidence_summary_digest, verifier_provenance_digest, nonce, approved_at,
+  expires_at}`. Compute `c0_payload_digest = sha256(JCS(C0 object excluding both
+  proof blocks, `c0_approval_digest`, `payload_digest`, and signatures))`. Both
+  proofs carry that same digest; each proof signature covers
   `JCS({payload_digest, role, key_ids, threshold})`. All digests are verified
-  atomically. A singleton root approval, root-only approval, one-seat approval,
-  or substituted evidence is rejected; there is no C0 standing grant.
+  atomically. Under this profile a singleton root approval, root-only approval,
+  one-seat approval, or substituted evidence is rejected; there is no C0
+  standing grant.
+- **Single-owner C0:** the owner-signed root-approval artifact is the explicit
+  human confirmation outside agent scope. It binds base/head/candidate tree,
+  policy digest, C0 paths, epoch, nonce, and expiry; it is not a claim of
+  independent multi-party approval. It must not be accepted by a deployment
+  claiming `multi-custodian`.
 
 Independence is not “a different model” or “a different prompt”. It is a
 different seat identity/key and a different operator/trust domain, proven by the
@@ -906,13 +929,18 @@ Editions (target/current):
   custody does not hold root or authorization/landing-adjacent private keys; a
   managed App is a declared vendor trust domain.
 
-Hosts: GitHub first (App/merge queue/checks). GitLab self-hosted is the second
-adapter; Gerrit remains a documented gap. `LandingPort` is provider-neutral.
+Hosts: GitHub first (App/checks/merge queue when the host supports it). Private
+GitLab and Gerrit adapters are part of the host-adapter target; GitLab/Gerrit
+host-specific coverage claims require their own tests. `LandingPort` is
+provider-neutral.
 
 Root profiles: Basic/Standard/Regulated defaults, with the security threshold
 raised, never lowered, by deployment policy. Basic must not claim separation of
-powers if gate/verifier/merger/ledger share one key; R2+ needs at least
-Standard; any C0 requires Standard or Regulated. Enterprise managed keys never become the consumer’s root.
+powers if gate/verifier/merger/ledger share one key. R2+ needs at least Standard
+in `multi-custodian` deployments; `multi-custodian` C0 requires Standard or
+Regulated. `single-owner` uses an explicitly risk-accepted owner root approval
+and claims no independent separation; it is not evidence for a threshold or
+Regulated claim. Enterprise managed keys never become the consumer’s root.
 
 ## 13. Latency and bottleneck controls
 
@@ -1060,20 +1088,17 @@ Blocked:
 
 - D5 public “constitutional” claim until root ceremony, C0 drill, and approval.
 
-Implementation status for C0 (code owner, target-only):
+C0 implementation status (design contract view):
 
-- **landed:** the target `c0_approval` branch/binding, two-seat + root routing,
-  durable nonce store, legacy `c0_delegation` rejection, and the C0-Critical
-  manifest validator (#1001/#1037/#1039/#1045/#1053/#1061);
-- **not live:** the shipped self-policy enables `c0_approval` with 2/2
-  thresholds, but missing live binding/nonce/root fails closed; root-approval/
-  lock split, root-signed manifests/registry, freeze/reissue wiring, and C0
-  drill remain target;
-- **remaining blockers:** lease/fencing, isolated test/config inputs,
-  root-pinned ledger key/default
-  signing, Decision/LandingReceipt DSSE, R1 routing, and the standing-grant
-  epoch/trust-domain gap;
-- these remain implementation blockers. This document does not claim C0 live.
+- The shipped self-policy now selects `c0_profile: single-owner`; the
+  `c0_approval` 2/2 thresholds remain available for the `multi-custodian`
+  profile and for fail-closed validation.
+- Target and landed pieces include the C0 approval binding/routing, durable
+  nonce store, legacy `c0_delegation` rejection, the C0-Critical manifest
+  validator, and the single-owner owner-signed root-approval path.
+- Live status, root custody, ruleset enforcement, and protection evidence are
+  recorded by operations runbooks and program status; this design contract does
+  not claim live C0 or live R1+.
 
 Not live (design target):
 
@@ -1087,8 +1112,9 @@ Not live (design target):
   accepted design (implementation none), ADR 0037 bootstrap current.
 - live root-signed seat registry; R2+ author/operator exclusion; R3 verified
   trust-domain independence; R3 review candidate binding.
-- C0 target path: per-change root + two C0-scoped seats. Current C0 has 0
-  reviewers; C0 standing grants are rejected.
+- C0 profile paths: `single-owner` uses owner-signed root approval verified by
+  the verdict; `multi-custodian` uses per-change root + two C0-scoped seats and
+  remains optional/non-live. C0 standing grants are rejected in both profiles.
 - EvidenceCollection/EvidencePolicy and verifier provenance enforcement;
   isolated test result channel and base-controlled test/config inputs;
   per-type max-age/coverage.

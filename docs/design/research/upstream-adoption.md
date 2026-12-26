@@ -102,7 +102,7 @@
 | R1 | 1 registered reviewer + hidden/verification | verifier + adjudicator + merger |
 | R2 | 2 reviewer seats (independence claimed; verified only with supporting evidence) | verifier + adjudicator + merger |
 | R3 | 2 reviewer seats: owner/domain + independent/security | root-signed R3 standing grant; otherwise per-change root or block |
-| C0 (all scopes) | 2 C0-scoped reviewer seats (target); current 0 | per-change root approval + two seat proofs；**no C0 standing grant** |
+| C0 (all scopes) | `single-owner`: owner root approval; `multi-custodian`: 2 C0-scoped reviewer seats (target) | profile-selected approval; `multi-custodian` per-change root + two seat proofs; **no C0 standing grant** |
 
 `role-contract.md` 的 base contract 只检查 distinct claimed principal/seat；vendor/model family/framework/context 的差异按 provenance 计入；credential/trust domain 不是当前 `Attestation` 字段，不能声称已验证。author 的身份/框架/model/context 不是 admission 输入，self-review 不在 base contract 范围内（ADR 0009）。`role-contract.md` 还指出一个 blocking P0：**repo-scoped Actions secrets 必须移到 protected environment 或 external signer，才能让 untrusted collaborators/agents 安全运行 PR workflows**。
 
@@ -458,7 +458,7 @@ upstream-watch opens task/PR
   -> run conformance/canary (profile cadence)
   -> sign evidence
   -> reviewer attestations in distinct seats (independence claimed/verified per role contract)
-  -> C0 gate: per-change root + two C0-scoped seats
+  -> C0 gate: profile-selected (`single-owner` owner root approval or `multi-custodian` per-change root + two C0-scoped seats)
   -> admission/merge
   -> post-merge canary
   -> update status/plan
@@ -613,7 +613,7 @@ upstream-watch opens task/PR
 
 ## 14. 开放问题（需 C0/root 决策）
 
-1. **R3 root authority**：R3 may use a root-signed R3 standing grant; without one it uses per-change root or blocks. C0 is always per-change root + two C0-scoped seats; C0 standing grants are rejected. This is aligned with the Design Contract.
+1. **R3 root authority**：R3 may use a root-signed R3 standing grant; without one it uses per-change root or blocks. C0 approval follows ADR 0053: `single-owner` owner-signed root approval via verdict, or `multi-custodian` per-change root + two C0-scoped seats; C0 standing grants are rejected.
 2. **OPA 迁移**：OPA 是 RFC/roadmap 目标；当前 custom classifier 是 shadow。确认迁移时间、bundle 签名、policy 分发。
 3. **DSSE/in-toto**：A1 cosign blob 是否足够 v0.1？A2/DSSE 何时必须？predicate 由谁定义？
 4. **Merge queue**：v0.1 是否接受 serial + actual tree + auto-revert 作为 exact-tree 的临时替代？还是必须上 merge queue？
