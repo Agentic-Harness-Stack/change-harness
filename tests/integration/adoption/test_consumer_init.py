@@ -931,6 +931,12 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertIn(f"ref: {ref}", config)
         self.assertEqual(config.count("REPLACE_WITH_PINNED_COMMIT_SHA"), 0)
 
+    def test_short_commit_prefix_ref_is_rejected(self) -> None:
+        result = self.init("--ref", "078f26e")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("full 40-hex commit SHA", result.stderr)
+        self.assertFalse((self.root / consumer_init.PR_WORKFLOW).exists())
+
     def test_placeholder_ref_is_rejected(self) -> None:
         result = self.init("--ref", "REPLACE_WITH_PINNED_COMMIT_SHA")
         self.assertNotEqual(result.returncode, 0)

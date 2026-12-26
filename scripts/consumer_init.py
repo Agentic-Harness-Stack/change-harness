@@ -306,10 +306,15 @@ def _unquote(text: str) -> str:
     return value
 
 
+ABBREVIATED_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,39}$")
+
+
 def _is_valid_ref(value: str) -> bool:
     if not value or value == PIN_PLACEHOLDER:
         return False
     if value.startswith("/") or value.endswith("/") or ".." in value:
+        return False
+    if ABBREVIATED_SHA_RE.fullmatch(value):
         return False
     return REF_RE.fullmatch(value) is not None
 
@@ -359,6 +364,10 @@ def _source_head_ref() -> str | None:
 def _resolve_ref(root: Path, value: str | None) -> tuple[str, str]:
     if value is not None:
         ref = value.strip()
+        if ABBREVIATED_SHA_RE.fullmatch(ref):
+            raise BootstrapError(
+                f"--ref short commit prefix {ref!r} is not allowed; pass the full 40-hex commit SHA"
+            )
         if not _is_valid_ref(ref):
             raise BootstrapError(
                 "--ref must be a Git commit SHA or ref name, not a placeholder"
@@ -369,6 +378,10 @@ def _resolve_ref(root: Path, value: str | None) -> tuple[str, str]:
         return existing, "config"
     env = os.environ.get(REF_ENV, "").strip()
     if env:
+        if ABBREVIATED_SHA_RE.fullmatch(env):
+            raise BootstrapError(
+                f"{REF_ENV} short commit prefix {env!r} is not allowed; pass the full 40-hex commit SHA"
+            )
         if not _is_valid_ref(env):
             raise BootstrapError(
                 f"{REF_ENV} must be a Git commit SHA or ref name, not a placeholder"
