@@ -245,6 +245,14 @@ body {
   --tblr-btn-color: #fff;
 }
 
+#theme,
+#theme:hover,
+#theme:focus-visible {
+  color: var(--sp-text);
+  background: var(--sp-surface);
+  border-color: var(--sp-border);
+}
+
 @media (prefers-color-scheme: dark) {
   html:not([data-bs-theme="light"]) {
     --tblr-primary: #46c793;
