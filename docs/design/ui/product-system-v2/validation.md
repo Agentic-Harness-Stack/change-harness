@@ -44,9 +44,10 @@ followed by implementation verification:
   remote evidence link); manual screen-reader and human task walkthrough remain
   outstanding. The shipped component/state contract is specified in
   [component-state-spec.md](component-state-spec.md). Penpot was updated with
-  four productized reference frames plus two root-approval frames (40 primary
-  frames total): Overview, Setup Prepare/Identity, Remote Overview,
-  root-approval Overview summary and Setup Root details. Setup Prepare now collapses check
+  four productized reference frames plus two root-approval frames and four
+  Tabler pilot frames (44 primary frames total): Overview, Setup
+  Prepare/Identity, Remote Overview, root-approval Overview/Setup, and Tabler
+  Overview/Setup/Evidence/Trust pilots. Setup Prepare now collapses check
   details/repair commands behind one disclosure while keeping actions visible
   and auto-opening on repair success/error; config-repair browser tests pass.
   A frontend-foundation evaluation (Tabler / Carbon / Shoelace / Mantine / Ant
@@ -140,7 +141,7 @@ The design is ready for UI implementation when:
 
 1. The three high-fidelity pages pass the task walkthrough.
 2. The seven-page IA and capability matrix are approved.
-3. Design tokens, eight native components with variants, forty primary frames,
+3. Design tokens, eight native components with variants, forty-four primary frames,
    and the remaining target frames are documented in [penpot.md](penpot.md).
 4. Remote read-only behavior and error states are specified.
 5. Penpot and the clickable reference were signed off by the owner after the
