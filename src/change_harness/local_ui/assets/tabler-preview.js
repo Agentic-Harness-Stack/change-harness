@@ -5,6 +5,7 @@
   const THEME_KEY = "ch_ui_theme";
   const setupMode = window.location.pathname.endsWith("/setup");
   const evidenceMode = window.location.pathname.endsWith("/evidence");
+  const trustMode = window.location.pathname.endsWith("/trust");
   const state = { token: "", theme: "light" };
 
   function hashToken() {
@@ -138,10 +139,10 @@
       ["概览", "/preview/tabler"],
       ["接入", "/preview/tabler/setup"],
       ["证据", "/preview/tabler/evidence"],
-      ["信任", `/#/r/${repoId}/trust`],
+      ["信任", "/preview/tabler/trust"],
       ["实例运维", `/#/r/${repoId}/operations`],
     ];
-    const activeLabel = setupMode ? "接入" : evidenceMode ? "证据" : "概览";
+    const activeLabel = setupMode ? "接入" : evidenceMode ? "证据" : trustMode ? "信任" : "概览";
     for (const [label, href] of items) {
       const link = el("a", "", label);
       link.href = href;
@@ -617,6 +618,140 @@
     app.append(row);
   }
 
+  function seatLabel(seat) {
+    return String(seat.label || seat.seat || "评审席")
+      .replace(/\s*reviewer/gi, "评审")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function seatBadge(seat) {
+    if (seat.valid || seat.state === "ready") return badge("已就绪", "ok");
+    if (seat.state === "error" || seat.state === "invalid") return badge("需要处理", "danger");
+    if (seat.present) return badge("待验证", "warn");
+    return badge("待配置", "muted");
+  }
+
+  function renderTrust(overview, trust, setup) {
+    const repo = overview.repo || trust.repo || {};
+    const repoId = repo.repo_id || "";
+    const meta = metaFor(overview.display_state || overview.state || "in_progress");
+    const contextStatus = document.getElementById("context-status");
+    contextStatus.className = `badge sp-badge sp-badge-${meta.tone}`;
+    contextStatus.textContent = meta.label;
+    const checked = overview.last_checked ? `最近检查：${overview.last_checked}` : "尚未生成保护快照";
+    document.getElementById("context-meta").textContent = `${repo.full_name || repo.display_name || ""} · ${checked}`;
+    document.getElementById("repo-name").textContent = repo.full_name || repo.display_name || "仓库";
+    document.getElementById("repo-meta").textContent = checked;
+    navigation(repoId);
+    document.title = "信任与评审 · Change Harness";
+
+    const app = document.getElementById("app");
+    app.replaceChildren();
+    const headCard = el("section", "card sp-card mb-3");
+    const headBody = el("div", "card-body p-4");
+    headBody.append(
+      el("h1", "h3 mb-1", "信任与评审"),
+      el("p", "sp-muted mb-0", "评审席位、信任材料与保护前提；高级保障模式放在折叠说明中。")
+    );
+    headCard.append(headBody);
+    app.append(headCard);
+
+    const row = el("div", "row row-cards");
+    const left = el("div", "col-lg-7");
+    const reviewers = setup.reviewers || {};
+    const seats = Array.isArray(reviewers.seats) ? reviewers.seats : [];
+    const readySeats = seats.filter((seat) => seat.valid || seat.state === "ready").length;
+    const assurance = reviewers.assurance === "dual" ? "dual" : "triple";
+    const reviewCard = el("section", "card sp-card mb-3");
+    const reviewHead = el("div", "card-header");
+    reviewHead.append(
+      el("h2", "card-title", "评审席位"),
+      badge(`${seats.length} 席`, seats.length ? "warn" : "muted")
+    );
+    const reviewBody = el("div", "card-body pb-0");
+    reviewBody.append(
+      el(
+        "p",
+        "small sp-muted",
+        assurance === "dual"
+          ? `当前为双席评审：已列出 ${seats.length} 席，${readySeats} 席已就绪。双席模式会阻止需要三席确认的审批。`
+          : `三席评审：已列出 ${seats.length} 席，${readySeats} 席已就绪。席位在“接入 → 身份与凭据”中配置。`
+      )
+    );
+    const adv = el("details");
+    adv.append(
+      el("summary", "small sp-muted", "高级：保障模式说明"),
+      el(
+        "p",
+        "small sp-muted mt-2 mb-0",
+        assurance === "dual"
+          ? "双席模式提供两个自动评审席；需要三席确认的审批在双席下受阻。"
+          : "默认三席评审（triple）：三个独立评审席，需要三席全体确认的审批才能继续。"
+      )
+    );
+    reviewBody.append(adv);
+    const seatList = el("div", "list-group list-group-flush");
+    if (!seats.length) seatList.append(el("div", "list-group-item sp-muted", "尚未读取评审席位。"));
+    for (const seat of seats) {
+      const rowItem = el("div", "list-group-item sp-list-row");
+      const copy = el("div");
+      copy.append(el("strong", "", seatLabel(seat)));
+      if (seat.key_present) copy.append(el("div", "small sp-muted", "评审密钥已生成"));
+      rowItem.append(copy, seatBadge(seat));
+      seatList.append(rowItem);
+    }
+    reviewCard.append(reviewHead, reviewBody, seatList);
+    left.append(reviewCard);
+
+    const trustItems = Array.isArray(trust.items) ? trust.items : [];
+    const trustCard = el("section", "card sp-card");
+    const trustHead = el("div", "card-header");
+    trustHead.append(el("h2", "card-title", "Root 与信任材料"), badge(`${trustItems.length} 项`, "muted"));
+    const tableWrap = el("div", "table-responsive");
+    const table = el("table", "table table-vcenter card-table");
+    table.innerHTML = '<thead><tr><th scope="col">材料</th><th scope="col">状态</th><th scope="col">来源</th></tr></thead>';
+    const tbody = el("tbody");
+    if (!trustItems.length) {
+      const emptyRow = el("tr");
+      const td = el("td", "sp-muted", "尚未读取信任材料。");
+      td.colSpan = 3;
+      emptyRow.append(td);
+      tbody.append(emptyRow);
+    }
+    for (const item of trustItems) {
+      const tr = el("tr");
+      const statusCell = el("td");
+      statusCell.append(trustBadge(item.status));
+      const sourceCell = el("td");
+      sourceCell.append(el("code", "small", item.source || "—"));
+      tr.append(el("td", "", trustTitle(item)), statusCell, sourceCell);
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    tableWrap.append(table);
+    trustCard.append(trustHead, tableWrap);
+    left.append(trustCard);
+    row.append(left);
+
+    const side = el("div", "col-lg-5");
+    const helpCard = el("section", "card sp-card");
+    const helpBody = el("div", "card-body");
+    helpBody.append(
+      el("h2", "h5", "在哪里配置"),
+      el("p", "small sp-muted", "评审席位与密钥在“接入 → 身份与凭据”配置；Root 签名与策略由所有者在本机终端完成。"),
+      (() => {
+        const link = el("a", "btn btn-primary btn-sm", "打开完整接入页");
+        link.href = `/#/r/${repoId}/setup`;
+        return link;
+      })()
+    );
+    helpCard.append(helpBody);
+    side.append(helpCard);
+    row.append(side);
+    app.append(row);
+  }
+
   async function load() {
     if (!state.token) {
       renderError("缺少本地会话令牌，请重新运行 ch ui 并打开终端打印的 URL。");
@@ -645,6 +780,15 @@
           api(`/api/v1/repos/${repoId}/evidence`),
         ]);
         renderEvidence(overview, evidence);
+        return;
+      }
+      if (trustMode) {
+        const [overview, trust, setup] = await Promise.all([
+          api(`/api/v1/repos/${repoId}/overview`),
+          api(`/api/v1/repos/${repoId}/trust`),
+          api(`/api/v1/repos/${repoId}/setup`),
+        ]);
+        renderTrust(overview, trust, setup);
         return;
       }
       const [overview, evidence] = await Promise.all([

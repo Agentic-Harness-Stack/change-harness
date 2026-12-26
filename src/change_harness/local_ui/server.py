@@ -122,6 +122,7 @@ STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/preview/tabler": ("tabler-preview.html", "text/html; charset=utf-8"),
     "/preview/tabler/setup": ("tabler-preview.html", "text/html; charset=utf-8"),
     "/preview/tabler/evidence": ("tabler-preview.html", "text/html; charset=utf-8"),
+    "/preview/tabler/trust": ("tabler-preview.html", "text/html; charset=utf-8"),
     "/assets/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/assets/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/assets/tabler/tabler.min.css": (
