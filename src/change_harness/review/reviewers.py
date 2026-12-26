@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -1571,6 +1572,14 @@ class RunnerOutputError(ReviewerRunnerError):
         self.retryable = retryable
 
 
+def _runner_attempt_summary(entry: Mapping[str, Any]) -> str:
+    return (
+        f"attempt {entry['attempt']}/{entry['attempts']} outcome={entry['outcome']} "
+        f"elapsed={entry['elapsed_seconds']:.3f}s limit={entry['limit_seconds']:.3f}s "
+        f"detail={entry['detail']}"
+    )
+
+
 class RunnerBindingError(ReviewerRunnerError):
     code = "REV-BINDING-MISMATCH"
     exit_code = 4
@@ -2643,6 +2652,40 @@ class _RunnerNoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _runner_http_read_with_limit(
+    request: urllib.request.Request,
+    *,
+    timeout: float,
+    name: str,
+) -> bytes:
+    opener = urllib.request.build_opener(_RunnerNoRedirect())
+    outcome: dict[str, Any] = {}
+
+    def perform() -> None:
+        try:
+            with opener.open(request, timeout=max(0.001, timeout)) as response:
+                outcome["raw"] = response.read(MAX_RUNNER_JSON_BYTES + 1)
+        except BaseException as exc:  # noqa: BLE001 - re-raised in the calling thread
+            outcome["error"] = exc
+
+    worker = threading.Thread(
+        target=perform,
+        name="change-harness-reviewer-http",
+        daemon=True,
+    )
+    worker.start()
+    worker.join(max(0.001, timeout))
+    if worker.is_alive():
+        raise RunnerTimeout(f"{name} timed out")
+    error = outcome.get("error")
+    if isinstance(error, BaseException):
+        raise error
+    raw = outcome.get("raw")
+    if not isinstance(raw, bytes):
+        raise RunnerTimeout(f"{name} timed out")
+    return raw
+
+
 def _runner_http_post(
     url: str,
     body: Mapping[str, Any],
@@ -2660,10 +2703,8 @@ def _runner_http_post(
         headers={"Content-Type": "application/json", "Accept": "application/json", **headers},
         method="POST",
     )
-    opener = urllib.request.build_opener(_RunnerNoRedirect())
     try:
-        with opener.open(request, timeout=timeout) as response:
-            raw = response.read(MAX_RUNNER_JSON_BYTES + 1)
+        raw = _runner_http_read_with_limit(request, timeout=timeout, name=name)
     except urllib.error.HTTPError as exc:
         status = exc.code
         try:
@@ -2719,10 +2760,8 @@ def _runner_http_get(
         headers={"Accept": "application/json", **headers},
         method="GET",
     )
-    opener = urllib.request.build_opener(_RunnerNoRedirect())
     try:
-        with opener.open(request, timeout=timeout) as response:
-            raw = response.read(MAX_RUNNER_JSON_BYTES + 1)
+        raw = _runner_http_read_with_limit(request, timeout=timeout, name=name)
     except urllib.error.HTTPError as exc:
         status = exc.code
         try:
@@ -4326,6 +4365,7 @@ def run_reviewer_seat(
     coze_bot_id: str | None = None,
     coze_base_url: str | None = None,
     coze_user_id: str | None = None,
+    attempt_observer: Callable[[dict[str, Any]], None] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
@@ -4428,15 +4468,53 @@ def run_reviewer_seat(
         if per_attempt is None and attempts > 1:
             per_attempt = max(0.001, timeout_value / attempts)
         attempt = 0
+        attempt_records: list[dict[str, Any]] = []
+
+        def record_attempt(
+            *,
+            outcome: str,
+            elapsed: float,
+            limit: float,
+            detail: str,
+        ) -> None:
+            entry = {
+                "attempt": attempt,
+                "attempts": attempts,
+                "outcome": outcome,
+                "elapsed_seconds": round(max(0.0, elapsed), 3),
+                "limit_seconds": round(max(0.0, limit), 3),
+                "detail": _runner_redact(detail, secrets),
+            }
+            attempt_records.append(entry)
+            if attempt_observer is not None:
+                try:
+                    attempt_observer(dict(entry))
+                except Exception:  # noqa: BLE001 - diagnostics must not alter the verdict
+                    pass
+
+        def annotate_attempts(exc: ReviewerRunnerError) -> ReviewerRunnerError:
+            if attempt_records:
+                summary = "; ".join(
+                    _runner_attempt_summary(entry) for entry in attempt_records
+                )
+                exc.message = f"{exc.message}; attempts=[{summary}]"
+                exc.args = (exc.message,)
+            return exc
+
         response: dict[str, Any] | None = None
         result_document: dict[str, Any] | None = None
         while True:
             remaining = deadline - clock()
             if remaining <= 0:
-                raise RunnerTimeout("reviewer provider timed out")
+                raise annotate_attempts(
+                    RunnerTimeout("reviewer provider timed out")
+                )
+            attempt += 1
             provider_timeout = (
                 remaining if per_attempt is None else min(remaining, per_attempt)
             )
+            budget_limited = per_attempt is not None and provider_timeout < remaining
+            started = clock()
             try:
                 response = provider_adapter.complete(request, metadata, provider_timeout)
                 if response is None:
@@ -4444,17 +4522,33 @@ def run_reviewer_seat(
                 result_document = normalize_runner_findings(
                     response, request, secrets=secrets
                 )
-                break
             except ReviewerRunnerError as exc:
-                if exc.retryable and attempt + 1 < attempts:
+                elapsed = clock() - started
+                if isinstance(exc, RunnerTimeout):
+                    outcome = "attempt_timeout" if budget_limited else "total_timeout"
+                else:
+                    outcome = "error"
+                record_attempt(
+                    outcome=outcome,
+                    elapsed=elapsed,
+                    limit=provider_timeout,
+                    detail=f"{exc.code}: {exc.message}",
+                )
+                if exc.retryable and attempt < attempts:
                     remaining = deadline - clock()
                     if remaining > 0:
-                        delay = min(retry_delay * (2**attempt), remaining)
+                        delay = min(retry_delay * (2 ** (attempt - 1)), remaining)
                         if delay > 0:
                             sleep(delay)
-                        attempt += 1
                         continue
-                raise
+                raise annotate_attempts(exc) from None
+            record_attempt(
+                outcome="success",
+                elapsed=clock() - started,
+                limit=provider_timeout,
+                detail="accepted result",
+            )
+            break
         if result_document is None:
             raise RunnerProviderError("reviewer provider returned no response")
         verdict = str(result_document["verdict"])
@@ -4537,6 +4631,15 @@ def run_reviewer_command(
     """CLI entry point for ``ch reviewer run``."""
 
     resolved = resolve_reviewer_run(args, env)
+
+    def observe_attempt(entry: dict[str, Any]) -> None:
+        if getattr(args, "json", False):
+            return
+        print(
+            f"reviewer {_runner_attempt_summary(entry)}",
+            file=sys.stderr,
+        )
+
     return run_reviewer_seat(
         seat=resolved.metadata.seat,
         provider=resolved.provider,
@@ -4564,6 +4667,7 @@ def run_reviewer_command(
         coze_bot_id=resolved.coze_bot_id,
         coze_base_url=resolved.coze_base_url,
         coze_user_id=resolved.coze_user_id,
+        attempt_observer=observe_attempt,
     )
 
 
