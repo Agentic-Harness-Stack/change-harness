@@ -118,10 +118,11 @@ jobs:
           set -euo pipefail
           python -m pip install --quiet --upgrade pip
           if [ -f base/pyproject.toml ]; then
-            if ! python -m pip install --quiet -e "base[test]"; then
-              if ! python -m pip install --quiet -e "base[dev]"; then
-                python -m pip install --quiet -e base
-              fi
+            EXTRAS=$(python3 -c "import tomllib; from pathlib import Path; data=tomllib.loads(Path('base/pyproject.toml').read_text(encoding='utf-8')); optional=data.get('project', {}).get('optional-dependencies', {}); print(','.join(name for name in ('dev', 'test') if name in optional))")
+            if [ -n "$EXTRAS" ]; then
+              python -m pip install --quiet -e "base[$EXTRAS]"
+            else
+              python -m pip install --quiet -e base
             fi
           elif [ -f base/requirements-dev.txt ]; then
             python -m pip install --quiet -r base/requirements-dev.txt
