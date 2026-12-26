@@ -48,8 +48,9 @@ followed by implementation verification:
   details/repair commands behind one disclosure while keeping actions visible
   and auto-opening on repair success/error; config-repair browser tests pass.
   A frontend-foundation evaluation (Tabler / Carbon / Shoelace / Mantine / Ant
-  Design) is recorded in the audit; a time-boxed spike is the next decision
-  gate before further visual primitive work. See
+  Design) is recorded in the audit; local Tabler and Carbon 1440×1024 spikes
+  were measured (gzip CSS ~96 KB vs ~110 KB) and Tabler is proposed for the
+  next vertical migration slice, with Carbon as fallback. See
   [productization-audit.md](productization-audit.md).
 - 2026-12-21 UI state audit: removed the duplicate Overview primary action,
   replaced the technical trust summary with user-facing trust readiness, moved
