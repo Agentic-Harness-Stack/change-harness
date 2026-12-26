@@ -4,6 +4,7 @@
   const TOKEN_KEY = "ch_ui_token";
   const THEME_KEY = "ch_ui_theme";
   const setupMode = window.location.pathname.endsWith("/setup");
+  const evidenceMode = window.location.pathname.endsWith("/evidence");
   const state = { token: "", theme: "light" };
 
   function hashToken() {
@@ -136,11 +137,11 @@
     const items = [
       ["概览", "/preview/tabler"],
       ["接入", "/preview/tabler/setup"],
-      ["证据", `/#/r/${repoId}/evidence`],
+      ["证据", "/preview/tabler/evidence"],
       ["信任", `/#/r/${repoId}/trust`],
       ["实例运维", `/#/r/${repoId}/operations`],
     ];
-    const activeLabel = setupMode ? "接入" : "概览";
+    const activeLabel = setupMode ? "接入" : evidenceMode ? "证据" : "概览";
     for (const [label, href] of items) {
       const link = el("a", "", label);
       link.href = href;
@@ -448,6 +449,174 @@
     app.append(row);
   }
 
+  const CHECK_NAMES = {
+    profile: "验证配置",
+    "root-instance": "信任根状态",
+    "template-identity": "身份模板",
+    "live-root-identity": "Root 产物",
+    repository: "仓库",
+    "environment-secrets": "环境密钥",
+    "ledger-branch": "审计账本",
+    "workflow-pins": "CI 固定版本",
+    cosign: "发布签名",
+  };
+
+  const TRUST_TITLES = {
+    "app:inventory": "GitHub App",
+    "root:policy": "信任根策略",
+  };
+
+  function checkName(check) {
+    return CHECK_NAMES[check.name] || check.name || "检查项";
+  }
+
+  function checkBadge(status) {
+    const value = String(status || "").toUpperCase();
+    if (value === "PASS") return badge("通过", "ok");
+    if (value === "FAIL") return badge("失败", "danger");
+    if (value === "WARN") return badge("需注意", "warn");
+    return badge("已跳过", "muted");
+  }
+
+  function trustTitle(item) {
+    if (TRUST_TITLES[item.id]) return TRUST_TITLES[item.id];
+    const id = String(item.id || "");
+    const name = String(item.name || "").toLowerCase();
+    if (id.startsWith("pubkey:") || name.includes("trusted-evidence")) return "证据验证公钥";
+    if (name.includes("trusted-permit")) return "许可验证公钥";
+    if (name.includes("trustees")) return "Root 托管人公钥";
+    if (item.kind === "app" || name.includes("github apps")) return "GitHub App";
+    if (id.includes("secret") || name.includes("secret") || name.includes("环境")) return "环境密钥";
+    if (name.includes("policy")) return "信任根策略";
+    return "信任材料";
+  }
+
+  function trustBadge(status) {
+    if (status === "present" || status === "verified") return badge("已就绪", "ok");
+    if (status === "blocked" || status === "danger") return badge("受阻", "danger");
+    if (status === "attention") return badge("需注意", "warn");
+    return badge("未就绪", "muted");
+  }
+
+  function renderEvidence(overview, evidence) {
+    const repo = overview.repo || evidence.repo || {};
+    const repoId = repo.repo_id || "";
+    const meta = metaFor(overview.display_state || overview.state || "in_progress");
+    const contextStatus = document.getElementById("context-status");
+    contextStatus.className = `badge sp-badge sp-badge-${meta.tone}`;
+    contextStatus.textContent = meta.label;
+    const checked = overview.last_checked ? `最近检查：${overview.last_checked}` : "尚未生成保护快照";
+    document.getElementById("context-meta").textContent = `${repo.full_name || repo.display_name || ""} · ${checked}`;
+    document.getElementById("repo-name").textContent = repo.full_name || repo.display_name || "仓库";
+    document.getElementById("repo-meta").textContent = checked;
+    navigation(repoId);
+    document.title = "证据与验证 · Change Harness";
+
+    const app = document.getElementById("app");
+    app.replaceChildren();
+
+    const headCard = el("section", "card sp-card mb-3");
+    const headBody = el("div", "card-body p-4");
+    headBody.append(
+      el("h1", "h3 mb-1", "证据与验证"),
+      el("p", "sp-muted mb-0", "查看支持保护结论的新鲜证据与当前缺口；原始来源保留在明细中。")
+    );
+    headCard.append(headBody);
+    app.append(headCard);
+
+    const summaryItems = Array.isArray(evidence.summary) ? evidence.summary : [];
+    const summaryRow = el("div", "row row-cards mb-3");
+    for (const item of summaryItems) {
+      const col = el("div", "col-md-4");
+      const card = el("div", "card sp-card h-100");
+      const body = el("div", "card-body");
+      const rowHead = el("div", "d-flex justify-content-between align-items-center mb-2");
+      rowHead.append(el("span", "sp-summary-label", item.label || item.id));
+      const tone = item.status === "pass" ? "ok" : item.status === "fail" ? "danger" : item.status === "attention" ? "warn" : "muted";
+      rowHead.append(badge(statusText(item.status).label, tone));
+      body.append(rowHead, el("div", "sp-summary-value", item.detail || "尚未检查"), el("p", "small sp-muted mb-0", `更新：${item.observed_at || "尚未检查"}`));
+      card.append(body);
+      col.append(card);
+      summaryRow.append(col);
+    }
+    app.append(summaryRow);
+
+    const row = el("div", "row row-cards");
+    const left = el("div", "col-lg-7");
+    const readiness = evidence.readiness || {};
+    const readinessCard = el("section", "card sp-card mb-3");
+    const readinessHead = el("div", "card-header");
+    const counts = readiness.counts || {};
+    readinessHead.append(
+      el("h2", "card-title", "就绪检查"),
+      badge(`${Number(counts.pass || 0)} 通过`, "ok")
+    );
+    const readinessList = el("div", "list-group list-group-flush");
+    const checks = Array.isArray(readiness.checks) ? readiness.checks : [];
+    if (!checks.length) readinessList.append(el("div", "list-group-item sp-muted", "尚未读取就绪检查。"));
+    for (const check of checks) {
+      const rowItem = el("div", "list-group-item sp-list-row");
+      const copy = el("div");
+      copy.append(el("strong", "", checkName(check)));
+      if (check.reason) {
+        const details = el("details");
+        details.append(el("summary", "small sp-muted", "查看检查依据"), el("p", "small sp-muted mt-1 mb-0", check.reason));
+        copy.append(details);
+      }
+      rowItem.append(copy, checkBadge(check.status));
+      readinessList.append(rowItem);
+    }
+    readinessCard.append(readinessHead, readinessList);
+    left.append(readinessCard);
+
+    const admissionsCard = el("section", "card sp-card mb-3");
+    const admissionsHead = el("div", "card-header");
+    admissionsHead.append(el("h2", "card-title", "最近裁决"));
+    const admissionsBody = el("div", "card-body");
+    const admissions = evidence.admissions || {};
+    const events = Array.isArray(admissions.events) ? admissions.events : [];
+    admissionsBody.append(
+      el("p", "small sp-muted mb-0", events.length ? `已记录 ${events.length} 条裁决事件。` : "尚无可展示的裁决事件；完成接入后再查看。")
+    );
+    admissionsCard.append(admissionsHead, admissionsBody);
+    left.append(admissionsCard);
+    row.append(left);
+
+    const right = el("div", "col-lg-5");
+    const trust = evidence.trust || {};
+    const items = Array.isArray(trust.items) ? trust.items : [];
+    const trustCard = el("section", "card sp-card mb-3");
+    const trustHead = el("div", "card-header");
+    trustHead.append(el("h2", "card-title", "信任材料"), badge(`${items.length} 项`, "muted"));
+    const tableWrap = el("div", "table-responsive");
+    const table = el("table", "table table-vcenter card-table");
+    table.innerHTML = '<thead><tr><th scope="col">材料</th><th scope="col">状态</th><th scope="col">来源</th></tr></thead>';
+    const tbody = el("tbody");
+    if (!items.length) {
+      const emptyRow = el("tr");
+      const td = el("td", "sp-muted", "尚未读取信任材料。");
+      td.colSpan = 3;
+      emptyRow.append(td);
+      tbody.append(emptyRow);
+    }
+    for (const item of items) {
+      const tr = el("tr");
+      const statusCell = el("td");
+      statusCell.append(trustBadge(item.status));
+      tr.append(el("td", "", trustTitle(item)), statusCell);
+      const sourceCell = el("td");
+      sourceCell.append(el("code", "small", item.source || "—"));
+      tr.append(sourceCell);
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    tableWrap.append(table);
+    trustCard.append(trustHead, tableWrap);
+    right.append(trustCard);
+    row.append(right);
+    app.append(row);
+  }
+
   async function load() {
     if (!state.token) {
       renderError("缺少本地会话令牌，请重新运行 ch ui 并打开终端打印的 URL。");
@@ -468,6 +637,14 @@
           api(`/api/v1/repos/${repoId}/setup`),
         ]);
         renderSetup(overview, setup);
+        return;
+      }
+      if (evidenceMode) {
+        const [overview, evidence] = await Promise.all([
+          api(`/api/v1/repos/${repoId}/overview`),
+          api(`/api/v1/repos/${repoId}/evidence`),
+        ]);
+        renderEvidence(overview, evidence);
         return;
       }
       const [overview, evidence] = await Promise.all([
