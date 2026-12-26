@@ -145,8 +145,8 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
 
 ## Design source sync
 
-- Penpot updated with four productized reference frames (`overview-productized-current`, `setup-prepare-productized-current`, `setup-identity-productized-current`, `remote-overview-productized-current`) plus two root-approval frames (`root-approval-overview-current`, `root-approval-setup-current`), bringing the file to 40 primary frames.
-- Native component split for the productized surfaces, Tabler pilot reference frames, and flow connectors remain open.
+- Penpot updated with four productized reference frames (`overview-productized-current`, `setup-prepare-productized-current`, `setup-identity-productized-current`, `remote-overview-productized-current`), two root-approval frames (`root-approval-overview-current`, `root-approval-setup-current`), and four Tabler real-API pilot frames (`tabler-overview-pilot-current`, `tabler-setup-pilot-current`, `tabler-evidence-pilot-current`, `tabler-trust-pilot-current`), bringing the file to 44 primary frames.
+- Native component split for the productized surfaces and flow connectors remain open.
 
 ## Ninth slice (implemented)
 
