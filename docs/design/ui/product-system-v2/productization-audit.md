@@ -129,11 +129,11 @@ Examples from the live screens: `C0 审批方式`, `R1 / R2`, `admission 环境`
 
 ## Seventh slice (implemented)
 
-- **Single runtime token source**: added `src/change_harness/local_ui/ui_tokens.py` as the canonical Light/Dark token source.
-  - Local Console serves `/assets/tokens.css` from `render_tokens_css()` and loads it before `styles.css`; duplicated token blocks were removed from `styles.css`.
-  - Remote Console embeds `render_tokens_css()` at the start of its stylesheet and uses the AA `--faint-ink` token.
-  - The contract test now verifies both surfaces render from the same source, that local CSS no longer duplicates tokens, and that shared light/dark semantic tokens exist.
-- Local/Remote token contract, Local UI server 47, Remote web 81, sanitization 10, Remote a11y/overflow 3, and Local a11y/overflow/axe 4 pass.
+- **Canonical token source**: added `src/change_harness/local_ui/ui_tokens.py` as the canonical Light/Dark token definition.
+  - Local `styles.css` and Remote `STYLESHEET` include literal token blocks synchronized byte-for-byte with the canonical renderer; this keeps the base trusted token contract (which reads `:root` blocks directly from both files) green.
+  - Remote keeps the legacy `--faint: #636d66` alias for the base contract, while both surfaces use the AA `--faint-ink` token for text.
+  - The contract test now verifies canonical-source synchronization, Remote's legacy alias, and expanded light/dark semantic tokens.
+  - Note: a true single runtime source (no checked-in copies) is blocked by the base trusted tests expecting literal token blocks in both files; keeping checked-in copies under contract verification is the compatible approach unless the base trusted contract is changed.
 
 ## Eighth slice (implemented)
 
