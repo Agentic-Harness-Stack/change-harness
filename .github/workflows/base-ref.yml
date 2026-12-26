@@ -118,16 +118,7 @@ jobs:
           set -euo pipefail
           python -m pip install --quiet --upgrade pip
           if [ -f base/pyproject.toml ]; then
-            EXTRAS=$(python3 - <<'PYTOML'
-import tomllib
-from pathlib import Path
-
-data = tomllib.loads(Path("base/pyproject.toml").read_text(encoding="utf-8"))
-optional = data.get("project", {}).get("optional-dependencies", {})
-chosen = [name for name in ("dev", "test") if name in optional]
-print(",".join(chosen))
-PYTOML
-)
+            EXTRAS=$(python3 -c "import tomllib; from pathlib import Path; data=tomllib.loads(Path('base/pyproject.toml').read_text(encoding='utf-8')); optional=data.get('project', {}).get('optional-dependencies', {}); print(','.join(name for name in ('dev', 'test') if name in optional))")
             if [ -n "$EXTRAS" ]; then
               python -m pip install --quiet -e "base[$EXTRAS]"
             else

@@ -16,8 +16,8 @@ class BaseRefExtrasProbeTests(unittest.TestCase):
         for path in (WORKFLOW, TEMPLATE):
             text = path.read_text(encoding="utf-8")
             with self.subTest(path=str(path)):
-                self.assertIn('tomllib.loads(Path("base/pyproject.toml")', text)
-                self.assertIn('for name in ("dev", "test")', text)
+                self.assertIn("tomllib.loads(Path('base/pyproject.toml')", text)
+                self.assertIn("for name in ('dev', 'test')", text)
                 self.assertIn('base[$EXTRAS]', text)
                 self.assertNotIn('if ! python -m pip install --quiet -e "base[test]"', text)
 
