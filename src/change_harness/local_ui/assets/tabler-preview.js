@@ -3,6 +3,7 @@
 
   const TOKEN_KEY = "ch_ui_token";
   const THEME_KEY = "ch_ui_theme";
+  const setupMode = window.location.pathname.endsWith("/setup");
   const state = { token: "", theme: "light" };
 
   function hashToken() {
@@ -133,16 +134,17 @@
     const nav = document.getElementById("area-nav");
     nav.replaceChildren();
     const items = [
-      ["概览", `/#/r/${repoId}`],
-      ["接入", `/#/r/${repoId}/setup`],
+      ["概览", "/preview/tabler"],
+      ["接入", "/preview/tabler/setup"],
       ["证据", `/#/r/${repoId}/evidence`],
       ["信任", `/#/r/${repoId}/trust`],
       ["实例运维", `/#/r/${repoId}/operations`],
     ];
+    const activeLabel = setupMode ? "接入" : "概览";
     for (const [label, href] of items) {
       const link = el("a", "", label);
       link.href = href;
-      if (label === "概览") link.setAttribute("aria-current", "page");
+      if (label === activeLabel) link.setAttribute("aria-current", "page");
       nav.append(link);
     }
   }
@@ -239,6 +241,213 @@
     app.append(contentRow);
   }
 
+  const TASK_STATUS = {
+    done: { label: "已完成", tone: "ok" },
+    doing: { label: "进行中", tone: "info" },
+    needs_operator: { label: "需要你操作", tone: "warn" },
+    pending_verification: { label: "待自动验证", tone: "warn" },
+    blocked: { label: "受阻", tone: "danger" },
+    todo: { label: "待开始", tone: "muted" },
+  };
+
+  const APP_STATUS = {
+    missing: { label: "未创建", tone: "muted" },
+    created: { label: "已创建", tone: "ok" },
+    registered: { label: "已登记", tone: "info" },
+    installed: { label: "已安装", tone: "ok" },
+    verified: { label: "已验证", tone: "ok" },
+    template: { label: "模板", tone: "muted" },
+    error: { label: "需要处理", tone: "danger" },
+    consent_pending: { label: "待授权", tone: "warn" },
+  };
+
+  const C0_STATE = {
+    blocked: { label: "受阻", tone: "danger" },
+    needs_verification: { label: "待验证", tone: "warn" },
+    needs_operator: { label: "待操作", tone: "warn" },
+  };
+
+  function taskStatus(status) {
+    return TASK_STATUS[status] || { label: "待开始", tone: "muted" };
+  }
+
+  function appStatus(status) {
+    return APP_STATUS[status] || { label: status || "未知", tone: "muted" };
+  }
+
+  function c0State(status) {
+    return C0_STATE[status] || { label: "状态未知", tone: "muted" };
+  }
+
+  function c0Summary(c0) {
+    if (c0.mode === "single-owner") {
+      return "仓库所有者需要在 Agent 凭据之外确认；Agent 必须使用独立 GitHub 身份，不能与所有者共用审批凭据。";
+    }
+    if (c0.mode === "multi-custodian") {
+      return "需要达到阈值的 Root 签名与独立安全席位复核。";
+    }
+    return c0.summary || "尚未读取审批配置。";
+  }
+
+  function renderSetup(overview, setup) {
+    const repo = overview.repo || setup.repo || {};
+    const repoId = repo.repo_id || "";
+    const displayState = overview.display_state || setup.protection?.display_state || "in_progress";
+    const meta = metaFor(displayState);
+    const contextStatus = document.getElementById("context-status");
+    contextStatus.className = `badge sp-badge sp-badge-${meta.tone}`;
+    contextStatus.textContent = meta.label;
+    const checked = overview.last_checked ? `最近检查：${overview.last_checked}` : "尚未生成保护快照";
+    document.getElementById("context-meta").textContent = `${repo.full_name || repo.display_name || ""} · ${checked}`;
+    document.getElementById("repo-name").textContent = repo.full_name || repo.display_name || "仓库";
+    document.getElementById("repo-meta").textContent = checked;
+    navigation(repoId);
+    document.title = "接入 · Change Harness";
+
+    const app = document.getElementById("app");
+    app.replaceChildren();
+    const progress = setup.progress || {};
+    const counts = progress.counts || {};
+    const total = Number(counts.total || 0);
+    const done = Number(counts.done || 0);
+    const percent = total > 0 ? Math.round((done / total) * 100) : 0;
+
+    const heroCard = el("section", "card sp-card sp-hero mb-3");
+    const heroBody = el("div", "card-body p-4");
+    const statusLine = el("div", "d-flex flex-wrap align-items-center gap-2 mb-2");
+    statusLine.append(badge("接入尚未完成", "info"), el("span", "small sp-muted", checked));
+    heroBody.append(statusLine, el("h1", "", progress.label || "接入尚未完成"));
+    heroBody.append(el("p", "sp-muted", progress.summary || "完成以下步骤后，仓库才会进入受保护状态。"));
+    const bar = el("div", "sp-progress");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-label", "接入完成度");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", String(total));
+    bar.setAttribute("aria-valuenow", String(done));
+    const barFill = el("span");
+    barFill.style.width = `${percent}%`;
+    bar.append(barFill);
+    heroBody.append(bar);
+    const next = progress.next_step || {};
+    const actions = el("div", "d-flex flex-wrap align-items-center gap-2");
+    const nextLink = el("a", "btn btn-primary", `继续接入：${next.title || "下一步"}`);
+    nextLink.href = `/#/r/${repoId}/setup`;
+    actions.append(nextLink, el("span", "small sp-muted", next.detail || "在完整接入页完成当前步骤。"));
+    heroBody.append(actions);
+    heroCard.append(heroBody);
+    app.append(heroCard);
+
+    const phases = Array.isArray(setup.phases) ? setup.phases : [];
+    const stepper = el("ol", "sp-stepper");
+    stepper.setAttribute("aria-label", "接入步骤");
+    phases.forEach((phase, index) => {
+      const item = el("li", "sp-step");
+      if (phase.id === setup.current_phase) item.setAttribute("aria-current", "step");
+      const st = taskStatus(phase.status === "doing" ? "doing" : phase.status);
+      item.append(el("strong", "", `${index + 1}. ${phase.title || phase.id}`), el("small", "", st.label));
+      stepper.append(item);
+    });
+    app.append(stepper);
+
+    const row = el("div", "row row-cards");
+    const phaseCol = el("div", "col-lg-7");
+    const currentPhase = phases.find((phase) => phase.id === setup.current_phase) || phases[0] || { tasks: [] };
+    const phaseCard = el("section", "card sp-card h-100");
+    const phaseHead = el("div", "card-header");
+    phaseHead.append(el("h2", "card-title", `本步：${currentPhase.title || "准备"}`));
+    const tasks = Array.isArray(currentPhase.tasks) ? currentPhase.tasks : [];
+    const phaseBody = el("div", "list-group list-group-flush");
+    for (const task of tasks) {
+      const st = taskStatus(task.status);
+      const rowItem = el("div", "list-group-item sp-list-row");
+      const copy = el("div");
+      copy.append(el("strong", "", task.title || task.id));
+      if (task.status !== "done" && task.why) copy.append(el("div", "small sp-muted", task.why));
+      rowItem.append(copy, badge(st.label, st.tone));
+      phaseBody.append(rowItem);
+    }
+    phaseCard.append(phaseHead, phaseBody);
+    phaseCol.append(phaseCard);
+    row.append(phaseCol);
+
+    const sideCol = el("div", "col-lg-5");
+    const identity = setup.identity || {};
+    const apps = Array.isArray(identity.apps) ? identity.apps : [];
+    const identityCard = el("section", "card sp-card mb-3");
+    const identityHead = el("div", "card-header");
+    identityHead.append(el("h2", "card-title", "身份与凭据"));
+    const identityList = el("div", "list-group list-group-flush");
+    if (!apps.length) identityList.append(el("div", "list-group-item sp-muted", "尚未读取到身份配置。"));
+    for (const appItem of apps) {
+      const st = appStatus(appItem.status);
+      const rowItem = el("div", "list-group-item sp-list-row");
+      rowItem.append(el("span", "", appItem.title || appItem.role), badge(st.label, st.tone));
+      identityList.append(rowItem);
+    }
+    identityCard.append(identityHead, identityList);
+    sideCol.append(identityCard);
+
+    const c0 = setup.c0_approval || null;
+    if (c0) {
+      const c0Card = el("section", "card sp-card mb-3");
+      const c0Head = el("div", "card-header");
+      const c0Meta = c0State(c0.state);
+      c0Head.append(el("h2", "card-title", "审批方式"), badge(c0Meta.label, c0Meta.tone));
+      const c0Body = el("div", "card-body");
+      c0Body.append(el("strong", "d-block mb-1", c0.label || "审批方式"), el("p", "small sp-muted", c0Summary(c0)));
+      const reqs = Array.isArray(c0.requirements) ? c0.requirements : [];
+      const blockers = Array.isArray(c0.blockers) ? c0.blockers : [];
+      if (reqs.length || blockers.length) {
+        const details = el("details");
+        details.append(el("summary", "small", "查看启用要求与当前阻塞"));
+        if (reqs.length) {
+          details.append(el("p", "small sp-muted mt-2 mb-1", "启用前要求"));
+          const ul = el("ul", "small sp-muted mb-1");
+          reqs.forEach((item) => ul.append(el("li", "", item)));
+          details.append(ul);
+        }
+        if (blockers.length) {
+          details.append(el("p", "small sp-muted mt-2 mb-1", "当前阻塞"));
+          const ul = el("ul", "small sp-muted mb-0");
+          blockers.forEach((item) => ul.append(el("li", "", item)));
+          details.append(ul);
+        }
+        c0Body.append(details);
+      }
+      c0Card.append(c0Head, c0Body);
+      sideCol.append(c0Card);
+    }
+
+    const admission = setup.code_pr_admission;
+    if (admission) {
+      const ready = admission.status === "ready";
+      const noticeCard = el("section", "card sp-card mb-3");
+      const noticeBody = el("div", "card-body");
+      noticeBody.append(
+        el("strong", "d-block mb-1", ready ? "自动合库演练已通过" : "自动合库演练尚未完成"),
+        el("p", "small sp-muted mb-0", ready ? "该实例已通过自动合库演练，可在实例运维中查看记录。" : "这不影响当前仓库接入；完成接入后可在实例运维中查看演练状态。")
+      );
+      noticeCard.append(noticeBody);
+      sideCol.append(noticeCard);
+    }
+
+    const fullCard = el("section", "card sp-card");
+    const fullBody = el("div", "card-body");
+    fullBody.append(
+      el("p", "small sp-muted mb-2", "这是 Tabler 迁移原型，完整编辑、预览确认与重新检查仍在现有控制台。"),
+      (() => {
+        const link = el("a", "btn btn-outline-secondary btn-sm", "打开完整接入页");
+        link.href = `/#/r/${repoId}/setup`;
+        return link;
+      })()
+    );
+    fullCard.append(fullBody);
+    sideCol.append(fullCard);
+
+    row.append(sideCol);
+    app.append(row);
+  }
+
   async function load() {
     if (!state.token) {
       renderError("缺少本地会话令牌，请重新运行 ch ui 并打开终端打印的 URL。");
@@ -251,6 +460,14 @@
       const repoId = activeId || (repos[0] && repos[0].repo_id);
       if (!repoId) {
         renderError("当前工作区还没有仓库；请先在现有控制台中添加仓库。");
+        return;
+      }
+      if (setupMode) {
+        const [overview, setup] = await Promise.all([
+          api(`/api/v1/repos/${repoId}/overview`),
+          api(`/api/v1/repos/${repoId}/setup`),
+        ]);
+        renderSetup(overview, setup);
         return;
       }
       const [overview, evidence] = await Promise.all([
