@@ -1821,7 +1821,7 @@ def render_verdict_workflow(
         "",
         "jobs:",
         "  change-harness-enforce:",
-        "    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'",
+        "    if: github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion == 'success' || (github.event.workflow_run.name == 'reviewer-evidence' && github.event.workflow_run.conclusion == 'failure'))",
         f"    uses: {enforce_ref}",
         "    with:",
         f"      mode: {_yaml_scalar(args.mode)}",

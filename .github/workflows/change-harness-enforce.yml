@@ -159,7 +159,7 @@ permissions:
 
 jobs:
   draft:
-    if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload
+    if: (github.event.workflow_run.conclusion == 'success' || (github.event.workflow_run.name == 'reviewer-evidence' && github.event.workflow_run.conclusion == 'failure')) && !inputs.root_approval_upload
     runs-on: ${{ fromJSON(inputs.runner) }}
     permissions:
       actions: read
@@ -301,7 +301,7 @@ jobs:
 
   classify:
     needs: draft
-    if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload && needs.draft.outputs.is_draft != 'true'
+    if: (github.event.workflow_run.conclusion == 'success' || (github.event.workflow_run.name == 'reviewer-evidence' && github.event.workflow_run.conclusion == 'failure')) && !inputs.root_approval_upload && needs.draft.outputs.is_draft != 'true'
     runs-on: ${{ fromJSON(inputs.trusted_runner != '' && inputs.trusted_runner || inputs.runner) }}
     outputs:
       risk: ${{ steps.verify_inputs.outputs.risk }}
@@ -1782,7 +1782,7 @@ jobs:
     # only ever saw the signer's file-not-found (LegacyPilot #291). Every step that
     # actually merges is still gated on `steps.verdict.outputs.conclusion ==
     # 'success'`, and this job only reads `needs.verify.outputs.pr`.
-    if: "!cancelled() && !inputs.root_approval_upload && needs.draft.outputs.is_draft != 'true'"
+    if: "!cancelled() && !inputs.root_approval_upload && needs.draft.outputs.is_draft != 'true' && !(github.event.workflow_run.name == 'reviewer-evidence' && github.event.workflow_run.conclusion != 'success')"
     runs-on: ${{ fromJSON(inputs.trusted_runner != '' && inputs.trusted_runner || inputs.runner) }}
     environment: admission
     permissions:
@@ -1949,6 +1949,145 @@ jobs:
         run: |
           REPORT="$RUNNER_TEMP/verdict-report/report.json"
           node .change-harness-runtime/gate/github/merge_pr.mjs --repo "${{ github.repository }}" --pr "${{ needs.verify.outputs.pr }}" --report "$REPORT" --permit "$RUNNER_TEMP/verdict-report/permit.json"
+
+  reviewer-failure:
+    needs: [draft, classify]
+    # A failed reviewer-evidence run is a terminal verdict for R1/R2/R3 PRs:
+    # publish a fail-closed report/check and notify the author instead of
+    # leaving the PR blocked without a verdict. C0 keeps the awaiting-root
+    # behavior and never publishes a pre-approval failure verdict here.
+    if: always() && !cancelled() && !inputs.root_approval_upload && github.event_name == 'workflow_run' && github.event.workflow_run.name == 'reviewer-evidence' && github.event.workflow_run.conclusion == 'failure' && needs.draft.result == 'success' && needs.draft.outputs.is_draft != 'true' && needs.classify.result == 'success' && (needs.classify.outputs.risk == 'R1' || needs.classify.outputs.risk == 'R2' || needs.classify.outputs.risk == 'R3')
+    runs-on: ${{ fromJSON(inputs.trusted_runner != '' && inputs.trusted_runner || inputs.runner) }}
+    environment: admission
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+      checks: write
+    env:
+      ONBOARD_APP_ID: ${{ secrets.onboard_app_id }}
+      ONBOARD_APP_PRIVATE_KEY: ${{ secrets.onboard_app_private_key }}
+    steps:
+      - name: Resolve the harness repository owner and name
+        id: harness-repo
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          owner="${WORKFLOW_REPOSITORY%%/*}"
+          name="${WORKFLOW_REPOSITORY##*/}"
+          if [ -z "$owner" ] || [ -z "$name" ] || [ "$owner" = "$name" ]; then
+            echo "job.workflow_repository is not owner/name: $WORKFLOW_REPOSITORY" >&2
+            exit 1
+          fi
+          echo "owner=$owner" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Mint a token that can read the harness
+        id: harness-token
+        if: env.ONBOARD_APP_ID != '' && env.ONBOARD_APP_PRIVATE_KEY != '' && github.event_name != 'pull_request'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          app-id: ${{ secrets.onboard_app_id }}
+          private-key: ${{ secrets.onboard_app_private_key }}
+          owner: ${{ steps.harness-repo.outputs.owner }}
+          repositories: ${{ steps.harness-repo.outputs.name }}
+          permission-contents: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .change-harness-runtime
+          fetch-depth: 1
+          token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ inputs.python_version }}
+      - name: Install pinned cosign
+        run: |
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 10 --max-time 120 -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  /tmp/cosign" | sha256sum -c -
+          chmod +x /tmp/cosign
+      - name: Publish failure verdict for failed reviewer evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
+          EVIDENCE_KEY: ${{ secrets.CHANGE_HARNESS_EVIDENCE_KEY }}
+          APP_KEY: ${{ secrets.CHANGE_HARNESS_APP_PRIVATE_KEY }}
+          GH_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
+          GH_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
+          REPO: ${{ github.repository }}
+          EVENT_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          REVIEWER_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$APP_KEY" > "$RUNNER_TEMP/app.pem"
+          printf '%s' "$EVIDENCE_KEY" > "$RUNNER_TEMP/evidence.key"
+          PR_NUMBER="${EVENT_PR_NUMBER:-}"
+          if [ -z "$PR_NUMBER" ]; then echo "reviewer-evidence failure event has no PR number; cannot publish failure verdict" >&2; exit 1; fi
+          # Resolve base/head from the live PR API, never the event payload:
+          # this privileged job carries admission secrets (boundary policy).
+          pair=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.base["sha"], .head["sha"]] | @tsv')
+          IFS=$'\t' read -r BASE_SHA PR_SHA <<< "$pair"
+          if [ -z "$BASE_SHA" ] || [ -z "$PR_SHA" ]; then echo "cannot resolve PR base/head for failed reviewer-evidence run" >&2; exit 1; fi
+          REPORT="$RUNNER_TEMP/report.json"
+          PYTHONPATH=.change-harness-runtime/src:.change-harness-runtime/scripts python3 - "$REPORT" "$REPO" "$PR_SHA" "$BASE_SHA" "${GH_APP_ID:-0}" "${GH_INSTALLATION_ID:-0}" "$REVIEWER_RUN_ID" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          import trusted_evidence as te
+          path, repo, head, base, app_id, install, run_id = sys.argv[1:]
+          reason = (
+              f"reviewer-evidence workflow failed (run {run_id}) for this PR; the required "
+              "reviewer quorum/attestations are incomplete. Inspect the failed "
+              "reviewer-evidence run, fix the reviewer failure, and re-run."
+          )
+          report = te.failure_report(
+              repo,
+              head,
+              base,
+              [reason],
+              app_id=int(app_id) if int(app_id) > 0 else None,
+              installation_id=int(install) if int(install) > 0 else None,
+          )
+          Path(path).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+          PY
+          EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
+          /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/report-signing-config.json" >/dev/null
+          COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/report.bundle" --signing-config "$RUNNER_TEMP/report-signing-config.json" "$REPORT"
+          GH_REPO="$REPO" GH_HEAD_SHA="$PR_SHA" node .change-harness-runtime/gate/github/check_run.mjs --report "$REPORT"
+          echo "PR_NUMBER=$PR_NUMBER" >> "$GITHUB_ENV"
+          echo "PR_HEAD_SHA=$PR_SHA" >> "$GITHUB_ENV"
+      - name: Notify author when blocked
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f "$RUNNER_TEMP/report.json" ] || exit 0
+          CONCLUSION=$(jq -r '.conclusion' "$RUNNER_TEMP/report.json")
+          [ "$CONCLUSION" = "success" ] && exit 0
+          [ -n "${PR_NUMBER:-}" ] || exit 0
+          MARKER="<!-- change-harness:needs-author:${PR_HEAD_SHA} -->"
+          if gh pr view "$PR_NUMBER" --json comments --jq '.comments[].body' | grep -qF "$MARKER"; then exit 0; fi
+          ERRORS=$(jq -r '.verification.errors[]?' "$RUNNER_TEMP/report.json" | head -20)
+          [ -n "$ERRORS" ] || ERRORS="blocked by change-harness verdict"
+          {
+            printf '%s\n\n' "$MARKER"
+            printf 'Change Harness could not admit this change yet (head `%s`).\n\n' "$PR_HEAD_SHA"
+            printf 'Please update the PR or provide the missing evidence.\n\n'
+            printf 'Reasons:\n```\n%s\n```\n' "$ERRORS"
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/comment.md"
+      - name: Fail closed on reviewer-evidence failure
+        if: always()
+        run: |
+          REPORT="$RUNNER_TEMP/report.json"
+          if [ ! -s "$REPORT" ]; then echo "no failure verdict report was produced" >&2; exit 1; fi
+          CONCLUSION=$(jq -r '.conclusion // empty' "$REPORT")
+          if [ "$CONCLUSION" = "success" ]; then echo "unexpected success report on reviewer failure" >&2; exit 1; fi
+          echo "reviewer-evidence failure verdict published: ${CONCLUSION:-missing}; failing closed" >&2
+          exit 1
 
   # ADR 0013 §6 upload half, reusable form. The caller's workflow_dispatch is
   # the trigger; this job is the only thing it does. Two files in, one artifact

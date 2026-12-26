@@ -251,7 +251,9 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertIn("root_approval_upload: true", verdict)
         self.assertIn(
             "if: github.event_name == 'workflow_run' && "
-            "github.event.workflow_run.conclusion == 'success'",
+            "(github.event.workflow_run.conclusion == 'success' || "
+            "(github.event.workflow_run.name == 'reviewer-evidence' && "
+            "github.event.workflow_run.conclusion == 'failure'))",
             verdict,
         )
         self.assertIn(
