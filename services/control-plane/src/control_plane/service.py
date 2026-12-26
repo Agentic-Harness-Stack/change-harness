@@ -95,6 +95,8 @@ class ControlPlaneService:
         )
         if not dispatched.get("ok"):
             return dispatched
+        if dispatched.get("ignored"):
+            return dispatched
         try:
             raw_event = dispatched["event"]
             event = (
