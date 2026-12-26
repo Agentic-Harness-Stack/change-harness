@@ -180,6 +180,8 @@ class _Base(unittest.TestCase):
                 return base
             elif args[:1] == ("diff",):
                 return "".join(path + "\0" for path in paths)
+            elif args[:1] == ("show",):
+                raise bra.BuildError("base blob unavailable")
             raise RuntimeError(f"unexpected git call: {args}")
 
         return fake
@@ -513,7 +515,10 @@ class BuildGuardTests(_Base):
     def test_git_call_sequence_is_head_base_tree_diff(self) -> None:
         result = self._build()
         commands = [call.args[1] for call in result.mocks["git"].call_args_list]
-        self.assertEqual(commands, ["rev-parse", "merge-base", "rev-parse", "diff"])
+        self.assertEqual(
+            commands,
+            ["rev-parse", "merge-base", "rev-parse", "show", "diff"],
+        )
         tree_call = result.mocks["git"].call_args_list[2]
         self.assertEqual(tree_call.args[2], f"{_HEAD}^{{tree}}")
 

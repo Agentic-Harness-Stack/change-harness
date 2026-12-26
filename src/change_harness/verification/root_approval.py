@@ -82,19 +82,23 @@ def load_schema(path: Path) -> dict[str, Any]:
     return document
 
 
-def load_policy_from_tree(base_tree: Path) -> dict[str, Any]:
+def load_policy_from_tree(
+    base_tree: Path, *, builtin_dir: Path | None = None
+) -> dict[str, Any]:
     """Load ``policies/change-harness.policy.json`` from the base tree."""
 
     policy_path = Path(base_tree) / "policies" / "change-harness.policy.json"
     if not policy_path.is_file():
         raise RootApprovalError(f"base-tree policy is missing: {policy_path}")
     try:
-        return load_policy(policy_path)
+        return load_policy(policy_path, builtin_dir=builtin_dir)
     except (PolicyError, OSError, ValueError) as exc:
         raise RootApprovalError(f"base-tree policy is unreadable: {exc}") from exc
 
 
-def load_policy_from_path(policy_path: Path) -> dict[str, Any]:
+def load_policy_from_path(
+    policy_path: Path, *, builtin_dir: Path | None = None
+) -> dict[str, Any]:
     """Load an arbitrary effective policy file (including a consumer overlay).
 
     The lightweight layout keeps its real classifier in an overlay that extends
@@ -105,7 +109,7 @@ def load_policy_from_path(policy_path: Path) -> dict[str, Any]:
     if not Path(policy_path).is_file():
         raise RootApprovalError(f"root-approval policy is missing: {policy_path}")
     try:
-        return load_policy(policy_path)
+        return load_policy(policy_path, builtin_dir=builtin_dir)
     except (PolicyError, OSError, ValueError) as exc:
         raise RootApprovalError(f"root-approval policy is unreadable: {exc}") from exc
 
