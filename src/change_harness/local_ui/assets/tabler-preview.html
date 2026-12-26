@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>概览 · Change Harness</title>
+  <link rel="stylesheet" href="/assets/tabler/tabler.min.css">
+  <link rel="stylesheet" href="/assets/tabler-preview.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <div class="page">
+    <header class="navbar navbar-expand-md bg-body border-bottom d-print-none">
+      <div class="container-xl">
+        <div class="navbar-brand fw-bold">Change Harness</div>
+        <div class="navbar-nav ms-auto flex-row align-items-center gap-2">
+          <span id="context-status" class="badge sp-badge sp-badge-muted">加载中</span>
+          <span id="context-meta" class="small text-secondary d-none d-md-inline">正在读取本地状态…</span>
+          <button id="theme" class="btn btn-sm btn-outline-secondary" type="button" aria-pressed="false">
+            切换深色
+          </button>
+        </div>
+      </div>
+    </header>
+    <div class="sp-shell">
+      <aside class="sp-sidebar" aria-label="仓库区域">
+        <div class="sp-repo-name">
+          <span class="small text-secondary">仓库</span>
+          <strong id="repo-name">…</strong>
+          <span id="repo-meta" class="small text-secondary"></span>
+        </div>
+        <nav id="area-nav" class="sp-nav" aria-label="仓库导航"></nav>
+      </aside>
+      <main id="main" class="sp-main" tabindex="-1">
+        <div id="app" class="container-xl py-4" aria-live="polite">
+          <div class="text-secondary">正在加载保护状态…</div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script src="/assets/tabler/tabler.min.js" defer></script>
+  <script src="/assets/tabler-preview.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,251 @@
+import {
+  expect,
+  expectNoHorizontalScroll,
+  expectNoSeriousAxeViolations,
+  localSessionToken,
+  setViewport,
+  startPythonFixture,
+  test,
+  type StartedFixture
+} from "../fixtures/production";
+
+let fixture: StartedFixture;
+
+test.beforeAll(async () => {
+  fixture = await startPythonFixture("local_ui_fixture.py", ["--scenario", "configured"]);
+});
+
+test.afterAll(async () => {
+  await fixture?.stop();
+});
+
+async function gotoPilot(page: import("@playwright/test").Page): Promise<void> {
+  const base = new URL(fixture.ready.url);
+  const token = localSessionToken(fixture.ready.url);
+  await page.goto(`${base.origin}/preview/tabler#token=${token}`);
+  await expect(page.locator("#app .sp-hero")).toBeVisible();
+}
+
+async function gotoSetupPilot(page: import("@playwright/test").Page): Promise<void> {
+  const base = new URL(fixture.ready.url);
+  const token = localSessionToken(fixture.ready.url);
+  await page.goto(`${base.origin}/preview/tabler/setup#token=${token}`);
+  await expect(page.locator("#app .sp-hero")).toBeVisible();
+}
+
+async function gotoEvidencePilot(page: import("@playwright/test").Page): Promise<void> {
+  const base = new URL(fixture.ready.url);
+  const token = localSessionToken(fixture.ready.url);
+  await page.goto(`${base.origin}/preview/tabler/evidence#token=${token}`);
+  await expect(page.locator("#app h1")).toHaveText("证据与验证");
+}
+
+test.describe("Tabler overview pilot", () => {
+  test("renders the real Local API overview with Tabler components", async ({ page }) => {
+    await gotoPilot(page);
+
+    await expect(page.locator("#context-status")).toHaveText("配置中");
+    await expect(page.locator("#repo-name")).toHaveText("acme/demo");
+    await expect(page.locator("#app h1")).toHaveCount(1);
+    await expect(page.locator("#app h1")).toHaveText("接入尚未完成，保护尚未生效");
+    await expect(page.locator("#app .sp-hero")).toContainText("先确认验证命令并生成接入配置");
+    await expect(page.locator("#app .list-group-item.sp-list-row")).toHaveCount(6);
+    await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("概览");
+
+    const primary = page.locator("#app .sp-hero a.btn-primary");
+    await expect(primary).toHaveText("下一步：完成接入准备");
+    await expect(primary).toHaveAttribute("href", /\/#\/r\/r-[^/]+\/setup$/);
+    await expect(page.locator("#app .sp-hero a.btn-outline-secondary")).toHaveAttribute(
+      "href",
+      /\/#\/r\/r-[^/]+\/evidence$/
+    );
+  });
+
+  test("keyboard walkthrough reaches skip link, main, and theme toggle", async ({ page }) => {
+    await gotoPilot(page);
+    await expect(page.locator("h1")).toHaveCount(1);
+
+    await page.keyboard.press("Tab");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent?.trim() || ""))
+      .toBe("跳到主要内容");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#main")).toBeFocused();
+
+    await page.getByRole("button", { name: "切换深色", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "dark");
+    await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("概览");
+  });
+
+  test("exposes a screen-reader-usable accessibility tree", async ({ page }) => {
+    await gotoPilot(page);
+    const client = await page.context().newCDPSession(page);
+    const { nodes } = await client.send("Accessibility.getFullAXTree");
+    const live = (nodes as Array<{ ignored?: boolean; role?: { value?: string }; name?: { value?: string } }>).filter(
+      (node) => !node.ignored
+    );
+    const names = live.map((node) => node.name?.value).filter(Boolean) as string[];
+    expect(names).toContain("跳到主要内容");
+    expect(names).toContain("接入尚未完成，保护尚未生效");
+    expect(names).toContain("下一步：完成接入准备");
+    expect(names).toContain("查看证据");
+    expect(names).toContain("仓库导航");
+    const controls = live.filter((node) => ["button", "link"].includes(node.role?.value || ""));
+    expect(controls.length).toBeGreaterThan(3);
+    expect(controls.every((node) => Boolean(node.name?.value))).toBe(true);
+  });
+
+  test("keeps Tabler pilot accessible in light/dark at 1440 and 1280", async ({ page }) => {
+    await gotoPilot(page);
+
+    for (const [width, height] of [
+      [1440, 1024],
+      [1280, 800]
+    ] as const) {
+      await setViewport(page, width, height);
+      await expectNoHorizontalScroll(page, `Tabler pilot at ${width}x${height}`);
+      await expectNoSeriousAxeViolations(page, `Tabler pilot at ${width}x${height}`);
+    }
+
+    await page.getByRole("button", { name: "切换深色", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "dark");
+    await expect(page.getByRole("button", { name: "切换浅色", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await setViewport(page, 1280, 800);
+    await expectNoHorizontalScroll(page, "Tabler pilot dark at 1280x800");
+    await expectNoSeriousAxeViolations(page, "Tabler pilot dark at 1280x800");
+  });
+});
+
+async function gotoTrustPilot(page: import("@playwright/test").Page): Promise<void> {
+  const base = new URL(fixture.ready.url);
+  const token = localSessionToken(fixture.ready.url);
+  await page.goto(`${base.origin}/preview/tabler/trust#token=${token}`);
+  await expect(page.locator("#app h1")).toHaveText("信任与评审");
+}
+
+test.describe("Tabler trust pilot", () => {
+  test("renders real reviewer seats and trust root materials with plain language", async ({
+    page
+  }) => {
+    await gotoTrustPilot(page);
+
+    await expect(page.locator("#app h1")).toHaveCount(1);
+    await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("信任");
+    const main = page.locator("#app");
+    await expect(main).toContainText("三席评审：已列出 3 席，0 席已就绪");
+    await expect(main).toContainText("主评审");
+    await expect(main).toContainText("对抗评审");
+    await expect(main).toContainText("Root 与信任材料");
+    await expect(main).toContainText("信任根策略");
+    await expect(main).toContainText("证据验证公钥");
+    await expect(main).toContainText("环境密钥");
+    await expect(main).not.toContainText("Reviewer");
+    await expect(main).not.toContainText("reviewer");
+    await expect(main.locator("table tbody tr")).toHaveCount(6);
+  });
+
+  test("keeps Tabler trust pilot accessible at 1440 and 1280 in light and dark", async ({
+    page
+  }) => {
+    await gotoTrustPilot(page);
+    for (const [width, height] of [
+      [1440, 1024],
+      [1280, 800]
+    ] as const) {
+      await setViewport(page, width, height);
+      await expectNoHorizontalScroll(page, `Tabler trust pilot at ${width}x${height}`);
+      await expectNoSeriousAxeViolations(page, `Tabler trust pilot at ${width}x${height}`);
+    }
+    await page.getByRole("button", { name: "切换深色", exact: true }).click();
+    await setViewport(page, 1280, 800);
+    await expectNoHorizontalScroll(page, "Tabler trust pilot dark at 1280x800");
+    await expectNoSeriousAxeViolations(page, "Tabler trust pilot dark at 1280x800");
+  });
+});
+
+test.describe("Tabler evidence pilot", () => {
+  test("renders real evidence summary, readiness checks and user-facing trust materials", async ({
+    page
+  }) => {
+    await gotoEvidencePilot(page);
+
+    await expect(page.locator("#app h1")).toHaveCount(1);
+    await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("证据");
+    const main = page.locator("#app");
+    await expect(main).toContainText("裁决");
+    await expect(main).toContainText("就绪");
+    await expect(main).toContainText("信任");
+    await expect(main).toContainText("0 条账本事件");
+    await expect(main).toContainText("就绪检查");
+    await expect(main).toContainText("验证配置");
+    await expect(main).toContainText("Root 产物");
+    await expect(main).toContainText("信任材料");
+    await expect(main).toContainText("信任根策略");
+    await expect(main).toContainText("证据验证公钥");
+    await expect(main).toContainText("Root 托管人公钥");
+    await expect(main).toContainText("环境密钥");
+    await expect(main).not.toContainText("root policy");
+    await expect(main).not.toContainText("admission environment secrets");
+    await expect(main.locator("table tbody tr")).toHaveCount(6);
+  });
+
+  test("keeps Tabler evidence pilot accessible at 1440 and 1280 in light and dark", async ({
+    page
+  }) => {
+    await gotoEvidencePilot(page);
+    for (const [width, height] of [
+      [1440, 1024],
+      [1280, 800]
+    ] as const) {
+      await setViewport(page, width, height);
+      await expectNoHorizontalScroll(page, `Tabler evidence pilot at ${width}x${height}`);
+      await expectNoSeriousAxeViolations(page, `Tabler evidence pilot at ${width}x${height}`);
+    }
+    await page.getByRole("button", { name: "切换深色", exact: true }).click();
+    await setViewport(page, 1280, 800);
+    await expectNoHorizontalScroll(page, "Tabler evidence pilot dark at 1280x800");
+    await expectNoSeriousAxeViolations(page, "Tabler evidence pilot dark at 1280x800");
+  });
+});
+
+test.describe("Tabler setup pilot", () => {
+  test("renders real setup progress, tasks, identity and approval summary", async ({ page }) => {
+    await gotoSetupPilot(page);
+
+    await expect(page.locator("#app h1")).toHaveCount(1);
+    await expect(page.locator("#app h1")).toHaveText("接入尚未完成");
+    await expect(page.locator("#app .sp-hero")).toContainText("已完成 2 / 13 项");
+    await expect(page.locator("#app .sp-step")).toHaveCount(4);
+    await expect(page.locator("#app .sp-step[aria-current='step']")).toContainText("1. 准备");
+    await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("接入");
+
+    const main = page.locator("#app");
+    await expect(main).toContainText("本步：准备");
+    await expect(main).toContainText("Adjudicator App");
+    await expect(main).toContainText("Merger App");
+    await expect(main).toContainText("审批方式");
+    await expect(main).toContainText("单所有者审批");
+    await expect(main).toContainText("待操作");
+    await expect(main).toContainText("查看启用要求与当前阻塞");
+    await expect(main).not.toContainText("could not be read");
+  });
+
+  test("keeps Tabler setup pilot accessible at 1440 and 1280 in dark mode", async ({ page }) => {
+    await gotoSetupPilot(page);
+    await page.getByRole("button", { name: "切换深色", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "dark");
+
+    for (const [width, height] of [
+      [1440, 1024],
+      [1280, 800]
+    ] as const) {
+      await setViewport(page, width, height);
+      await expectNoHorizontalScroll(page, `Tabler setup pilot dark at ${width}x${height}`);
+      await expectNoSeriousAxeViolations(page, `Tabler setup pilot dark at ${width}x${height}`);
+    }
+  });
+});
