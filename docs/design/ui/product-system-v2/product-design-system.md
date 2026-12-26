@@ -31,16 +31,17 @@ Status must be expressed by **icon/text + color**, never color alone. The
 documented `--faint` `#667069` stays >=4.5:1 on the prototype/Remote background
 `#f5f7f4` (4.77:1) and surface `#ffffff` (5.14:1) for small text.
 
-### Canonical runtime token source
+### Canonical token source with synchronized stylesheet copies
 
-`src/change_harness/local_ui/ui_tokens.py` is now the single runtime source for the
-Local and Remote token stylesheet. Local serves it at `/assets/tokens.css`
-before `styles.css`; Remote embeds the same generated CSS at the start of its
-stylesheet. `--faint` is decorative/legacy; `--faint-ink: #636d66` is the AA
-text token and both surfaces use it for small metadata text. The contract test
-`tests/contract/ui/test_design_tokens.py` verifies the shared source and its
-light/dark semantic tokens; the standalone prototype remains a visual
-reference.
+`src/change_harness/local_ui/ui_tokens.py` defines the canonical Light/Dark
+token values. Local `styles.css` and the Remote stylesheet contain checked-in
+token blocks that must stay byte-for-byte synchronized with that source; the
+base trusted token contract requires literal `:root` blocks in both files, so
+the contract test `tests/contract/ui/test_design_tokens.py` now verifies the
+synchronization and the expanded 20-token light/dark semantics. `--faint` is
+decorative/legacy on Local; Remote keeps the legacy `--faint: #636d66` alias
+for the base contract and styles small text with the AA `--faint-ink: #636d66`
+token on both surfaces. The standalone prototype remains a visual reference.
 
 Dark counterparts preserve the same semantic roles; use lighter text and
 slightly lifted surfaces, not pure black/white.

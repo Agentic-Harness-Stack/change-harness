@@ -36,9 +36,10 @@ followed by implementation verification:
   Fifth slice compacted completed Setup checklist tasks and shortened the
   Setup page subtitle; Setup production suites pass. Sixth slice aligned
   Remote light/dark tokens to Local canonical values and expanded token parity
-  to 20 shared tokens in both themes. Seventh slice introduced one runtime
-  token source (`change_harness.local_ui.ui_tokens`) served by Local as `/assets/tokens.css`
-  and embedded by Remote. Eighth slice added automated Local/Remote keyboard +
+  to 20 shared tokens in both themes. Seventh slice introduced canonical tokens
+  in `change_harness.local_ui.ui_tokens` with synchronized checked-in blocks in
+  Local/Remote stylesheets (verified byte-for-byte to keep the base trusted
+  token contract green). Eighth slice added automated Local/Remote keyboard +
   landmark walkthrough coverage (skip link, single h1, stepper, evidence drawer,
   remote evidence link); manual screen-reader and human task walkthrough remain
   outstanding. The shipped component/state contract is specified in

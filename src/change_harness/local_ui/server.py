@@ -557,7 +557,7 @@ class UiHandler(BaseHTTPRequestHandler):
         if path == "/favicon.ico":
             self._send_bytes(HTTPStatus.NO_CONTENT, "image/x-icon", b"")
             return
-        if path == "/assets/tokens.css" or path in STATIC_ASSETS:
+        if path in STATIC_ASSETS:
             self._send_asset(path)
             return
         if path.startswith("/api/"):
@@ -2731,15 +2731,6 @@ class UiHandler(BaseHTTPRequestHandler):
         )
 
     def _send_asset(self, path: str) -> None:
-        if path == "/assets/tokens.css":
-            from change_harness.local_ui.ui_tokens import render_tokens_css
-
-            self._send_bytes(
-                HTTPStatus.OK,
-                "text/css; charset=utf-8",
-                render_tokens_css().encode("utf-8"),
-            )
-            return
         name, content_type = STATIC_ASSETS[path]
         try:
             body = (ASSETS / name).read_bytes()

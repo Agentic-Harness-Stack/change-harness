@@ -35,7 +35,7 @@ class LocalUiAccessibilityStaticTests(unittest.TestCase):
         tokens_css = render_tokens_css()
         self.assertGreaterEqual(tokens_css.count("--faint: #6b746e;"), 2)
         self.assertGreaterEqual(contrast("#6b746e", "#fafaf8"), 4.5)
-        self.assertNotIn("--bg:", read("styles.css"))
+        self.assertTrue(read("styles.css").startswith(tokens_css))
 
     def test_phase_accordion_exposes_expanded_state(self) -> None:
         script = read("app.js")

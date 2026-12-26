@@ -9,10 +9,12 @@ describes **shipped behavior**, not aspirational screens.
 
 ## Foundations
 
-- **Single token source**: `src/change_harness/local_ui/ui_tokens.py` renders the
-  Light/Dark token stylesheet. Local serves it at `/assets/tokens.css`; Remote
-  embeds the same output at the start of `/ui/assets/app.css`. No surface keeps
-  a second hand-maintained token block.
+- **Canonical token source**: `src/change_harness/local_ui/ui_tokens.py` defines
+  the Light/Dark token stylesheet. Local `styles.css` and the Remote stylesheet
+  include checked-in copies verified byte-for-byte by
+  `tests/contract/ui/test_design_tokens.py`; the Remote copy maps the legacy
+  `--faint` alias to the AA text value for compatibility with the base token
+  contract.
 - **Contrast roles**: `--faint` is decorative; `--faint-ink` is the AA text
   token. Both surfaces use `--faint-ink` for small metadata text.
 - **Layout**: 4/8px spacing base, radius 10/14, soft/raised shadows, 2px accent

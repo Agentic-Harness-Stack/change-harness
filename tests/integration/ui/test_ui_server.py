@@ -931,15 +931,6 @@ class UiServerTests(unittest.TestCase):
         css = (ui_server.ASSETS / "styles.css").read_text(encoding="utf-8")
         self.assertNotIn("url(http", css)
 
-    def test_design_tokens_are_served_from_the_shared_source(self) -> None:
-        status, headers, body = self.request("/assets/tokens.css")
-        self.assertEqual(status, 200)
-        self.assertIn("text/css", headers.get("Content-Type", ""))
-        css = body.decode("utf-8")
-        self.assertIn("--bg: #f7f8f5;", css)
-        self.assertIn('[data-theme="dark"]', css)
-        self.assertIn("prefers-color-scheme: dark", css)
-
 
 if __name__ == "__main__":
     unittest.main()
