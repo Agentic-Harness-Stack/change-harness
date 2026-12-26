@@ -4,8 +4,8 @@ created_at: "2026-11-25T16:40:48Z"
 root:
   trustees: root/trustees.yaml
   public_key: root/trustees.public.pem
-  fingerprint: "c6:6f:23:29:34:d0:b9:a9:d7:45:0e:e7:0e:90:95:14:94:18:44:f9:b0:fc:b7:48:57:49:c3:50:7d:60:a3:75"
-  public_key_digest: sha256:65b3f18b865c41f647cb90fe0dbfd948ccc28d0a3732018523db431eaeb244ca
+  fingerprint: "b3:02:ee:ef:2f:e1:d3:46:ba:db:4d:25:40:46:21:52:1c:db:f2:7b:53:e6:60:1d:43:88:29:48:b0:96:eb:8e"
+  public_key_digest: sha256:7c67fb40bd5764a0b5dbe9f395bd1d018b340968313903ef2f4faf29bca73a8b
 app:
   slug: change-harness-bot
   app_id: 5871655
@@ -23,7 +23,7 @@ schemas:
   policy-decision: sha256:a5e3e4df127a84e4e059585e3ab6757d5366eedf0f78e15cb0d61b40325803da
   receipt: sha256:b3008dc01439d07b60bec661db7e4839643ce67994121db15d784809dfb88496
   root-approval: sha256:ea8ccd578069430242dfb5fa3c92b1f456b9b612eabb21ca87494b7ce49d7693
-  public-key: sha256:65b3f18b865c41f647cb90fe0dbfd948ccc28d0a3732018523db431eaeb244ca
+  public-key: sha256:7c67fb40bd5764a0b5dbe9f395bd1d018b340968313903ef2f4faf29bca73a8b
 
 trust:
   evidence_public_key: root/trusted-evidence.pub
