@@ -269,12 +269,24 @@ class EvidenceStepTests(unittest.TestCase):
                     "steps.quorum-inputs.outputs.quorum_args", evidence
                 )
                 # The verdict produced by the resolve step is handed to
-                # trusted_evidence.py as its flag, on the same line shape that
-                # carries the resolved quorum arguments.
-                self.assertRegex(
+                # trusted_evidence.py only through the guarded array append;
+                # an empty/skipped output must never become a path argument.
+                self.assertIn(
+                    "QUORUM_ADMISSION_INPUTS: ${{ steps.quorum-inputs.outputs.admission_inputs }}",
                     evidence,
-                    '(?m)^\\s*--admission-inputs '
-                    '"\\$\\{\\{ steps\\.quorum-inputs\\.outputs\\.admission_inputs \\}\\}"\\s*$',
+                )
+                self.assertIn(
+                    'ADMISSION_ARGS+=(--admission-inputs "$QUORUM_ADMISSION_INPUTS")',
+                    evidence,
+                )
+                self.assertIn(
+                    'if [ -z "${QUORUM_ADMISSION_INPUTS:-}" ]; then',
+                    evidence,
+                )
+                self.assertIn('if [ ! -f "$QUORUM_ADMISSION_INPUTS" ]; then', evidence)
+                self.assertNotIn(
+                    '--admission-inputs "${{ steps.quorum-inputs.outputs.admission_inputs }}"',
+                    evidence,
                 )
 
     def test_no_risk_passes_an_empty_admission_path(self) -> None:
