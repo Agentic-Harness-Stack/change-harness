@@ -305,15 +305,16 @@ def _pr_verdict_summary(repo: str, head_sha: str) -> dict[str, Any] | None:
     )
     if not isinstance(data, dict):
         return None
-    runs = [
-        run
+    runs: list[dict[str, Any]] = [
+        dict(run)
         for run in data.get("check_runs", [])
         if isinstance(run, dict) and run.get("name") == "change-harness/verdict"
     ]
     if not runs:
         return None
     latest = max(runs, key=lambda item: str(item.get("started_at") or item.get("completed_at") or ""))
-    output = latest.get("output") if isinstance(latest.get("output"), dict) else {}
+    raw_output = latest.get("output")
+    output: dict[str, Any] = raw_output if isinstance(raw_output, dict) else {}
     reasons: list[str] = []
     raw_text = output.get("text")
     if isinstance(raw_text, str):

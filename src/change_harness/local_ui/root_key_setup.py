@@ -227,9 +227,9 @@ def status(root: Path, state_dir: Path) -> dict[str, Any]:
         "local_key": {
             "present": local_present,
             "fingerprint": local_fingerprint if local_present else None,
-            "key_id": metadata.get("key_id") if local_present else None,
+            "key_id": (metadata or {}).get("key_id") if local_present else None,
             "matches_anchor": matches_anchor,
-            "source": metadata.get("source") if local_present else None,
+            "source": (metadata or {}).get("source") if local_present else None,
             "path": str(key_path) if local_present else None,
         },
         "artifacts": {
@@ -429,11 +429,12 @@ def generate_key(
         and fingerprint
         and _normalise_fingerprint(anchor.get("fingerprint")) == _normalise_fingerprint(fingerprint)
     )
-    new_key_id = (
-        f"root-local-{datetime.now(timezone.utc).strftime('%Y%m%d')}"
-        if replace_anchor
-        else (anchor.get("key_id") if matches_anchor and anchor else f"root-{str(fingerprint or '').replace(':', '')[:16]}")
-    )
+    if replace_anchor:
+        new_key_id = f"root-local-{datetime.now(timezone.utc).strftime('%Y%m%d')}"
+    elif matches_anchor and anchor and anchor.get("key_id"):
+        new_key_id = str(anchor.get("key_id"))
+    else:
+        new_key_id = f"root-{str(fingerprint or '').replace(':', '')[:16]}"
     metadata = {
         "schema": "change-harness/local-root-key/v0.1",
         "fingerprint": fingerprint,
