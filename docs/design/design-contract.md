@@ -206,6 +206,7 @@ permit_envelope: (landing_object_id, seat_registry_digest/version/epoch,
                   root_manifest_digest/epoch, root_checkpoint seq/digest/state,
                   freeze_seq/digest, ledger_checkpoint seq/digest,
                   decision_receipt_digest, audience,
+                  root_key_id, c0_approval_digest,
                   threshold_proof, c0_authority_proof,
                   evidence/provenance expiry, nonce, issued_at, expires_at,
                   consumption_slot, attempt)
@@ -221,7 +222,9 @@ owner-signed root approval verified by the verdict; under `multi-custodian`,
 `c0_authority_proof` with the root threshold proof and two C0-scoped seat
 proofs. A root-only approval is invalid for `multi-custodian`; under
 `single-owner` it is the explicit owner confirmation and makes no independent
-multi-party claim.
+multi-party claim. C0 approval digest and root key id are persisted in the
+permit and C0 ledger events; policy/C0 scope is derived from the base tree and
+base harness, never from a head-authored policy.
 
 **Evidence**: a structured, subject-bound claim about a fact. It is not a log, a
 green check, or a prose statement. A test report is evidence only when it binds

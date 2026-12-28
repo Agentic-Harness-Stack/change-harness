@@ -119,15 +119,16 @@ Under `multi-custodian`, the target gate verifies:
   candidate/policy/epoch/C0-paths/evidence;
 - `c0_paths_digest` matches the base-tree C0 list;
 - `result_tree_sha` matches the candidate tree;
-- `policy_digest` matches the policy in force;
+- `policy_digest` matches the policy in force, derived from the PR base tree
+  and base harness (never a head-authored policy);
 - `epoch` matches the current `RootManifest.epoch` and the `root/gates.lock`
   epoch; the approval binds the manifest digest, so a split-source epoch is
   invalid. `root/revocations.json` carries the same counter as metadata.
 - every root/seat key is not revoked and the threshold is not rolled back;
 - TTL is valid;
-- nonce is recorded and checked. The replay store/check is **not implemented**
-  in `verification/root_approval.py` (only the schema requires a nonce); C0 is
-  target-only until it exists.
+- nonce is recorded and checked; replay protection is mandatory for every C0
+  profile. Live implementation/operational status is tracked outside this
+  design model.
 
 Both threshold proofs must carry the same `payload_digest`, equal to
 `sha256(JCS(C0Approval without both proof blocks, c0_approval_digest,
@@ -136,8 +137,10 @@ payload_digest, and signatures))`; each proof signature covers
 singleton root approval, root-only approval, one-seat approval, or an approval
 whose evidence digest differs from the permit is denied. Under `single-owner`, a
 singleton owner root approval is the explicit profile and is accepted only with
-exact base/head/candidate/policy/C0-path/epoch binding, nonce/replay, expiry, and
-the active required verdict; it is never evidence of independent separation.
+exact base/head/candidate/policy/C0-path/epoch binding, nonce/replay, expiry,
+base-tree/base-harness policy provenance, and the active required verdict. Its
+approval digest and root key id are persisted in the permit and C0 ledger events;
+it is never evidence of independent separation.
 
 Permit verification with `--ledger-dir` also rejects a permit or live anchor
 whose epoch is below the highest epoch recorded by a consumed permit. That is
