@@ -27,6 +27,7 @@ permit_envelope (authorization/freshness):
   freeze_seq, freeze_record_digest,
   ledger_checkpoint_seq, ledger_checkpoint_digest,
   decision_receipt_digest, audience,
+  root_key_id, c0_approval_digest,
   threshold_proof: {role, payload_digest, key_ids, signatures},
   c0_authority_proof: {c0_approval_digest, expires_at,
                        root_threshold_proof, seat_threshold_proof (2 seats)} | null,
@@ -44,6 +45,13 @@ proofs, slot/attempt) are excluded; the permit carries them. A freshness
 refresh or proof re-sign must not change the object identity. A permit/attempt
 envelope must not change it either. The canonical schema is normative; the
 permit, merger, ledger, and DecisionReceipt reference it.
+
+For C0, the root-approval artifact's `c0_approval_digest` and `root_key_id` are
+persisted in the permit and carried into ledger events (C0 `CONSUMED`/`MERGED`
+must include `risk_class: C0`, `root_key_id`, and `c0_approval_digest`). The
+root-approval builder and verifier MUST derive the policy/C0 scope from the PR
+base tree and base harness, not a head-supplied policy, so an authored change
+cannot redefine which paths or policy it is approved against.
 
 Rules:
 
@@ -223,8 +231,10 @@ Review evidence reuse:
   operator. **Target R3:** bind review to the candidate tree, or require a delta
   attestation when head_tree != candidate_tree. Current attestations are
   head-bound and author-agnostic; R2+ is blocked until the target binding exists.
-- **C0:** per-change root approval + two C0-scoped seat proofs bind the same
-  candidate/policy/epoch/C0-path/evidence; no C0 standing grant.
+- **C0 (profile-selected, ADR 0053):** `single-owner` binds per-change
+  owner-signed root approval to the same candidate/policy/epoch/C0-path/evidence;
+  `multi-custodian` binds per-change root threshold + two C0-scoped seat proofs
+  to the same subject. No C0 standing grant in either profile.
 
 ## 4. Ledger
 

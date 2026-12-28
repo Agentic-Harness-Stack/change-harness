@@ -284,11 +284,13 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 
 ## 10. Integration
 
-- **C0 approval**: carries a root threshold proof and a two-seat C0-scoped
-  threshold proof, C0 paths digest, policy digest, candidate/result tree,
-  evidence collection/summary/provenance digests, TTL, nonce. A singleton root
-  approval or root-only approval is rejected; any C0 requires at least
-  Standard profile.
+- **C0 approval**: profile-selected (ADR 0053). Under `multi-custodian`, it
+  carries a root threshold proof and a two-seat C0-scoped threshold proof, C0
+  paths digest, policy digest, candidate/result tree, evidence
+  collection/summary/provenance digests, TTL, nonce; a singleton/root-only
+  approval is rejected and C0 requires at least Standard. Under `single-owner`,
+  the per-change owner-signed root approval binds the same subject, TTL, nonce,
+  policy/C0 paths and candidate tree; it claims no independent separation.
 - **Standing grants**: root-signed, carry epoch/scope; R3 only; never C0;
   invalid after rotation.
 - **Permit**: carries `root_manifest_digest`, `epoch`, `root_checkpoint_seq`,

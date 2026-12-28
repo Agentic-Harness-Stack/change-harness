@@ -38,20 +38,29 @@ stable" below.
 
 - The intended ledger is a protected `ledger` branch with `ledger/events.jsonl`; write protection is generated and audited by the ruleset tooling and must be applied during consumer onboarding.
 - The merger App creates the branch from `main` if absent.
-- It writes `CONSUMED` before the merge, then `MERGED` or `FAILED` after the merge attempt; events carry `seq`, `prev` hash, state, PR, permit, head/base, result tree, report/evidence digests, the published `check_run_id`, and timestamp. `MERGED` names `merge_style` so a single-parent squash/rebase commit can still be bound to the reviewed head.
+- Historical v0.1 preview: it wrote `CONSUMED` before the merge, then `MERGED` or
+  `FAILED` after the merge attempt. Target ordering (P0-3) is
+  `LEASE_ACQUIRED` before the forge call and `CONSUMED` only after forge
+  confirmation/reconciliation; `MERGED` names `merge_style`. Events carry
+  `seq`, `prev` hash, state, PR, permit, head/base, result tree, report/evidence
+  digests, published `check_run_id`, `risk_class`, `root_key_id`,
+  `c0_approval_digest` (required for C0 `CONSUMED`/`MERGED`), and timestamp.
 - Contents API `sha` provides compare-and-swap; conflicts retry up to 5 times.
 - The file is append-only by convention; ledger ruleset write protection is required before stable v0.1.
 
 ## Event schema
 
 ```json
-{"schema":"change-harness/ledger-event/v0.1","seq":2,"prev":"sha256:...","type":"MERGED","state":"MERGED","consumed_seq":1,"permit_digest":"sha256:...","consumption_slot":"...","root_key_id":"...","repo":"...","pr":1,"permit_id":"...","check_run_id":123456,"merge_style":"squash","base_sha":"...","head_sha":"...","result_tree_sha":"...","merge_commit_sha":"...","report_digest":"sha256:...","evidence_bundle_digest":"sha256:...","at":"..."}
+{"schema":"change-harness/ledger-event/v0.1","seq":2,"prev":"sha256:...","type":"MERGED","state":"MERGED","consumed_seq":1,"permit_digest":"sha256:...","consumption_slot":"...","risk_class":"C0","root_key_id":"...","c0_approval_digest":"sha256:...","repo":"...","pr":1,"permit_id":"...","check_run_id":123456,"merge_style":"squash","base_sha":"...","head_sha":"...","result_tree_sha":"...","merge_commit_sha":"...","report_digest":"sha256:...","evidence_bundle_digest":"sha256:...","at":"..."}
 ```
 
 `permit_digest` and `consumption_slot` bind the event to the exact permit
 document, not only its id. `check_ledger_text` requires a `MERGED`/`FAILED`
 event to agree with its `CONSUMED` event on every identity field present on
-both. They are optional for legacy events.
+both, and rejects a terminal event that omits a non-null field carried by
+`CONSUMED`. C0 `CONSUMED`/`MERGED` events must carry `risk_class`,
+`root_key_id`, and `c0_approval_digest`; these are optional only for legacy
+non-C0 events.
 
 In the current v0.1 gate path, `result_tree_sha` is the **PR head tree**, not a
 candidate/landing tree. v0.2 permits can carry `candidate_tree_sha`, but the

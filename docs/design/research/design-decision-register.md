@@ -1,6 +1,6 @@
 # Design decision register
 
-Status: **research/governance decision register**, 2026-12-11. V3 closure
+Status: **research/governance decision register**, updated 2026-12-26. V3 closure
 resolved the architecture/security defaults; product/standards/external choices
 remain open where marked. This is the single
 place for open/recommended/deferred design decisions that were duplicated across
@@ -25,7 +25,7 @@ deployments may raise, not lower, the security threshold without a C0.
 | D9 | Adapter vs port for Chainloop/Skylos/Bernstein/Cordum | decided | Integration | Adapter first; Cordum BUSL design-only; no code copy | external register |
 | D10 | Ledger anchor: signed checkpoint in Git tag/release vs Rekor | decided | Ledger | v0.1 local/manual Git-tag checkpoint; Rekor deferred | ADR 0046, ledger |
 | D11 | Observe receipt ephemeral signature | decided | Evidence | Optional, clearly non-authoritative, never an enforce input | competitor adoption |
-| D12 | Root profiles, thresholds, custody defaults | decided | Security/Root | Basic/Standard/Regulated defaults per deployment type | root lifecycle |
+| D12 | Root profiles, thresholds, custody defaults | decided | Security/Root | Basic/Standard/Regulated defaults per deployment type; `multi-custodian` C0 requires at least Standard; `single-owner` is explicit risk-accepted owner approval with no separation claim | root lifecycle, ADR 0053 |
 | D13 | TUF-backed root vs RootManifest lite | decided | Root | Prove RootManifest lite first; TUF runtime only with a consumer | ADR 0046 |
 | D14 | Checkpoint cadence, max-staleness, anchor | decided | Root/Ledger | Pick cadence and freshness bound; anchor tied to D10 | root lifecycle |
 | D15 | Successor activation model | decided | Root | Time-locked vs quorum-signed vs ceremony-only | root lifecycle |
@@ -60,11 +60,12 @@ deployments may raise, not lower, the security threshold without a C0.
 | D44 | Evidence automation, isolation, and minimum sets | decided | Evidence/Security | Machine evidence is automatic; only review attestations and C0 root approval need human/agent action; R1–C0 minimum matrix; test results are verified only with an isolated result channel; policy may raise only | design contract, evidence collection |
 | D45 | Agent review seats and independence | decided | Admission | R1–R3 may use registered agent seats; R2 excludes author/same operator and allows claimed independence with distinct keys; R3's independent/security seat must be verified as a different operator/trust domain; R3 review binds candidate; root remains human/offline | design contract, seat registry |
 | D46 | Enforce latency budgets | decided | Architecture | Machine-only p95 R1 ≤2m, R2 ≤10m, R3 ≤30m; publish end-to-end separately; C0 human-bound; permit TTL must cover freshness+queue; requires parallel/cache/prewarm/fail-fast | design contract |
-| D47 | C0 approval path | decided | Security/Root | Every C0 scope: per-change root approval + two C0-scoped seats; C0 standing grants rejected; break-glass only by explicit root action with incident/freeze record | design contract, root lifecycle |
+| D47 | C0 approval path | decided | Security/Root | Profile-selected: `single-owner` uses per-change owner-signed root approval verified by the verdict; `multi-custodian` uses per-change root threshold + two C0-scoped seats. C0 standing grants rejected; break-glass only by explicit root action with incident/freeze record | design contract, c0-definition, ADR 0053 |
 | D48 | OSS / Enterprise boundary | decided | Product | OSS is the complete single-deployment proof; Enterprise adds managed custody, HA, multi-tenancy, compliance, retention, SLA, support; same trust invariants | design contract |
 | D49 | First 60-second workflow | decided | Product | Local exact-landing refusal demo with stale base/candidate mismatch/replay/forged authorization; ephemeral keys are non-authoritative; no root/network/App | design contract, first-value |
 | D50 | Test result channel isolation | decided | Verification | A test report is `verified` only when its result channel is outside candidate-controlled code; otherwise it is `claimed` and cannot satisfy R2+ required test | design contract, verifier provenance, evidence collection |
 | D51 | Author/operator and review-subject binding | decided | Admission | R2+ excludes author and same-operator seats; R3 review binds candidate or requires delta attestation when head_tree != candidate_tree; base admission must enforce before R2+ is unblocked | design contract, role contract, landing authority |
+| D52 | C0 deployment profiles and canonical names | decided | Security/Product | Two profiles: `single-owner` (current reference default; protected branch + required verdict + no bypass + owner-signed root approval; no claim of independent multi-party approval) and `multi-custodian` (optional/non-live until independent custodians/security seat/out-of-band fingerprints/unbypassable path exist). Legacy `minimal`/`threshold` are input aliases only | ADR 0053, c0-definition, authorization runbook |
 
 ## V3 resolved defaults
 
@@ -73,7 +74,7 @@ security thresholds; lowering them needs a C0.
 
 | Area | Default |
 |---|---|
-| Root profiles | Basic 1-of-1 (risk acceptance), Standard 2-of-3, Regulated 3-of-5; any C0 requires at least Standard |
+| Root profiles | Basic 1-of-1 (risk acceptance), Standard 2-of-3, Regulated 3-of-5; `multi-custodian` C0 requires at least Standard; `single-owner` is explicit risk-accepted owner root approval and makes no separation-of-powers claim |
 | Root checkpoint | signed RootCheckpoint every ≤15 min, max staleness 30 min, anchored as a signed Git tag/release asset; Rekor deferred |
 | Root lifecycle scope | RootManifest lite in v0.1; no TUF runtime/snapshot/targets; successor recovery uses ceremony + external establishment record |
 | Verifier provenance | separate main-controlled observer; deployment URI + OIDC workflow/certificate constraints; SLSA v1; hosted image `observed`, self-hosted/R2+ digest-required |
@@ -81,7 +82,7 @@ security thresholds; lowering them needs a C0.
 | Evidence storage | CAS/OCI first; graph index deferred; no evidence warehouse |
 | Evidence multiplicity | explicit min/max per type; required types need `verified`; duplicate/conflict is INCOMPLETE unless policy allows multiplicity |
 | Landing | serial v0.1; batch envelope target-only; cache only while base unchanged; pin Git/merge-tree versions; conformance vectors in T7 |
-| Seat registry | policy-role threshold signs, root for genesis/rotation; R1 1 seat, R2 2 distinct, R3 owner+independent/security, C0 all scopes root+2; expiry tied to root checkpoint; offline last-known with digest/epoch |
+| Seat registry | policy-role threshold signs, root for genesis/rotation; R1 1 seat, R2 2 distinct, R3 owner+independent/security; `multi-custodian` C0 root+2 seats, `single-owner` C0 owner root approval; expiry tied to root checkpoint; offline last-known with digest/epoch |
 | Reviewer onboarding | local UI primary, TUI secondary; secret-free plan may be committed, generated runners local; wizard must not force 3 seats for R1; no adapter allowlist until core loads adapter code |
 | Observe receipts | optional ephemeral signature for local replay; always non-authoritative and never an enforce input |
 | Standards/ACA | use existing in-toto/SLSA/Sigstore/DSSE/Git AI/OIDC; no custom envelope; ACA neutral home remains open |
@@ -91,7 +92,7 @@ security thresholds; lowering them needs a C0.
 | Evidence automation | machine evidence automatic; only review seat and C0 root need human/agent action; R1–C0 minimum matrix; test results verified only with an isolated result channel |
 | Review seats | agent seats allowed R1–R3; R2 excludes author/same operator and allows claimed independence; R3 independent/security verified and candidate-bound; root human/offline |
 | Latency | machine-only p95 R1 ≤2m, R2 ≤10m, R3 ≤30m; publish end-to-end separately; C0 human-bound; permit TTL covers freshness+queue |
-| C0 | per-change root approval + two scoped seats; no standing grant; break-glass with incident/freeze record |
+| C0 | profile-selected: `single-owner` owner-signed root approval verified by verdict; `multi-custodian` per-change root + two C0-scoped seats; no standing grant; break-glass with incident/freeze record |
 
 ## V3 recommendations (external/product)
 

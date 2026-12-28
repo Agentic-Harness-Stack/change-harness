@@ -5,9 +5,10 @@ root lifecycle and re-adoption. It consolidates the root model from
 [ADR 0046](../../adr/0046-root-lifecycle.md), the external-establishment concept
 from ADR 0033, and the no-root bootstrap limitation in ADR 0037.
 
-It is not a live-root claim. The reference repository has a historical 1-of-1
-root public key but **no active root private key**; ADR 0037's bootstrap
-exception is current until a real root lifecycle is installed.
+It is not a live-root claim. Deployment root custody and bootstrap status are
+tracked operationally; this page defines the continuity, rotation, revocation,
+and re-adoption requirements, including the ADR 0053 `single-owner` profile and
+the optional `multi-custodian` threshold profile.
 
 ## 1. First principle
 
@@ -45,7 +46,7 @@ threshold is unavailable or compromised.
 | Key lost, ledger cannot prove non-use | New deployment root + external record + incident review | **No**; residual risk stated | Explicit re-adoption |
 | Never held a root | Genesis/new deployment | **No** prior identity | First adoption |
 | Root compromised | Freeze, revoke, incident, new clean root with external record | **No** guarantee old approvals were not forged | Re-adopt; re-verify in-flight work |
-| 1-of-1 root lost | New deployment root; 1-of-1 cannot recover C0 | **No** | Re-adopt after upgrade to Standard |
+| 1-of-1 root lost | New deployment root; 1-of-1 cannot recover `multi-custodian` C0 | **No** | Re-adopt; upgrade to Standard for `multi-custodian` C0 |
 
 ## 4. Invariants
 
@@ -66,8 +67,12 @@ threshold is unavailable or compromised.
    A repository-contained `root/trust-policy.json` is not an external anchor.
 6. **Consumers fail closed on root change.** A fingerprint change requires an
    explicit `adopt-root`/re-onboarding operation; no automatic trust rollover.
-7. **C0 changes are per-change root + two C0-scoped seats (one verified independent/security).** There is no C0
-   standing grant. Root lifecycle changes are C0-C.
+7. **C0 approval is profile-selected (ADR 0053).** `single-owner` uses
+   per-change owner-signed root approval verified by the verdict and claims no
+   independent multi-party approval; `multi-custodian` uses per-change root +
+   two C0-scoped seats (one verified independent/security) and requires real
+   independent custody. There is no C0 standing grant. Root lifecycle changes
+   are C0-C.
 8. **External establishment is outside the admitted change.** The record cannot
    be written by the PR it authorizes; the reviewer verifies the old known use,
    the new fingerprint, the one-installation boundary and the residual risk.
@@ -77,8 +82,9 @@ threshold is unavailable or compromised.
 10. **Transparency and revocation.** Root changes publish a transcript,
     fingerprint, incident/rotation record and revocation state; old approvals
     are invalid after epoch bump.
-11. **1-of-1 is never "verified separation."** It may be used for R0/pilot with
-    a recorded risk acceptance; it cannot be the C0 production profile.
+11. **1-of-1 is never "verified separation."** It may be used for R0/pilot, and
+    for the explicit `single-owner` C0 profile under ADR 0053 with a recorded
+    risk acceptance; it must never back a `multi-custodian` or Regulated claim.
 12. **No silent new root.** A new root must be a new deployment or a proven
     successor; there is no "just generate a new key and continue" path.
 
@@ -129,23 +135,19 @@ Current output: `state=historical-root-no-active-signer`, fingerprint
 bootstrap state, not a live root.
 
 
-- Historical root: `root/trustees.public.pem` and `root/trust-policy.json`
-  (fingerprint `c6:6f:...:75`, solo 1-of-1, signed 2026-11-22).
-- Private key: **not active/available**; no holder can sign.
-- ADR 0037: no-root bootstrap is current; C0 merges use owner review and normal
-  CI, not root approval.
-- ADR 0028/0029/0033/0034: Deferred/Experimental; establishment code is
-  quarantined and audited records are empty.
-- ADR 0046: accepted design target; implementation is none.
-- `change-harness/verdict` is not a live required check; no active root, no C0
-  drill, no 2-of-3 profile.
-- Therefore the current repository **does not implement this continuity
-  design**; it is a target with explicit bootstrap status.
+- Live root custody, owner approval artifacts, protection evidence, and any
+  bootstrap exception are tracked in `docs/program-status.md` and the C0
+  approval runbook, not inferred from this target design.
+- The reference deployment does not claim independent `multi-custodian`
+  threshold root custody merely because code supports rotation/approval paths;
+  ADR 0053 profile selection and operational evidence govern live claims.
 
 ## 8. Migration plan
 
-1. Decide the target profile: Basic pilot or Standard 2-of-3. C0 production
-   requires Standard.
+1. Decide the target profile: Basic pilot, `single-owner` C0 (explicit
+   risk-accepted owner approval, no separation claim), or `multi-custodian`
+   Standard/Regulated. `multi-custodian` C0 production requires at least
+   Standard.
 2. Recover the old private threshold or declare a new deployment root. Do not
    reuse the old fingerprint after loss.
 3. Publish an out-of-band fingerprint anchor and consumer re-adoption path.
@@ -163,11 +165,15 @@ bootstrap state, not a live root.
 - A lost-key path without an external establishment record fails.
 - A new root cannot be accepted by the repository alone; consumer fingerprint
   mismatch fails closed.
-- 1-of-1 cannot process C0-C; C0 requires Standard or Regulated.
+- 1-of-1 cannot process `multi-custodian` C0; that profile requires Standard or
+  Regulated. The `single-owner` C0 profile is explicit risk-accepted owner
+  approval and makes no separation claim.
 - Compromise freezes, revokes and invalidates old approvals; it does not
   "recover" by signing with a compromised threshold.
 - Root fingerprint is pinned outside the repository and re-adoption is explicit.
-- All root changes are C0-C, per-change root + two C0-scoped seats (one verified independent/security).
+- All root changes are C0-C; approval follows the selected profile
+  (`single-owner` owner-signed root approval, or `multi-custodian` root + two
+  C0-scoped seats with one verified independent/security seat).
 - Drills produce transcripts and negative-test evidence.
 
 ## 10. Relationship to existing ADRs

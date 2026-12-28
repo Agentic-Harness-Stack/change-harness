@@ -58,9 +58,11 @@ forbidden_paths:
   operator/trust-domain independence. A `claimed` independence result is
   INCOMPLETE, not a pass. Also require no test-file changes (target; not
   structurally enforced yet), signed evidence, and a valid report.
-- **C0 target:** never matches a grant. Requires per-change root approval + two
-  C0-scoped seats (one verified independent/security); missing either is denied. C0-critical and C0-scoped use the
-  same per-change root requirement.
+- **C0 target:** never matches a grant. `single-owner` requires per-change
+  owner-signed root approval verified by the verdict; `multi-custodian` requires
+  per-change root approval + two C0-scoped seats (one verified
+  independent/security); missing required evidence is denied. C0-critical and
+  C0-scoped use the same profile-selected per-change path.
 
 ## Why
 

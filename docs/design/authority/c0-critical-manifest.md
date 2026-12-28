@@ -17,13 +17,14 @@ authority.
   hidden oracle.
 - Make R2 pin updates independent of root authority.
 - Make a missing, stale, or inconsistent manifest fail closed.
-- Keep C0-S policy/schema changes on the per-change root + two C0-scoped seat
-  approval path; C0-S is not in the C0-C manifest.
+- C0-S is not in the C0-C manifest; its policy/schema changes use the
+  profile-selected C0 approval path (`single-owner` owner-signed root approval
+  via verdict; `multi-custodian` per-change root + two C0-scoped seats).
 
 ## 2. Manifest shape
 
 The target is a canonical JSON document (a YAML rendering may be accepted but
-must serialize to the same canonical JSON). C0 is never a 1-of-1 profile; the
+must serialize to the same canonical JSON). In the `multi-custodian` profile C0 is never a 1-of-1 profile; the
 example uses Standard 2-of-3 and Basic cannot process C0:
 
 ```json
@@ -81,7 +82,8 @@ Required fields and invariants:
 - `c0_paths` is sorted, unique, and contains exact hashes. `kind` is one of
   `root`, `invariant`, `kernel`, `merge`, `oracle`.
 - `signature` is a root-threshold bundle over the canonical payload without
-  `signature`; a singleton/root-only approval is invalid.
+  `signature`; a singleton/root-only approval is invalid for the
+  `multi-custodian` profile, which requires real independent custodians.
 
 C0-S policy/schema paths are **not** in `c0_paths`. They are governed by the
 C0-S per-change approval path and the root-signed policy envelope.
@@ -221,7 +223,9 @@ The preview is a design aid, not a manifest. It must not be copied into
 - Exact kernel boundary and entrypoint.
 - Hidden oracle runner/image ownership.
 - R2 lock location and signing/update owner.
-- Root threshold: 2-of-3 minimum for any C0; Basic/1-of-1 cannot process C0.
+- Root threshold for `multi-custodian` C0: 2-of-3 minimum; Basic/1-of-1 cannot
+  process that profile. `single-owner` uses explicit owner-signed root approval
+  and makes no separation claim.
 - Whether C0-S policy/schema can share the C0-C manifest transaction or must
   be a separate policy envelope.
 

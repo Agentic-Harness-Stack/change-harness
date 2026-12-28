@@ -1,18 +1,16 @@
 # C0 definition (canonical)
 
-Status: **normative model for the optional threshold profile**, owner consensus
-2026-12-11. **ADR 0053 (Accepted 2026-12-20)** makes the minimal single-owner C0
-profile the current default for this reference deployment: protected `main`,
-required trusted `change-harness/verdict`, human approval by a principal outside
-the agent's write/approval scope, and no bypass. The root-threshold + two
-C0-scoped-seat model below applies only when a deployment has at least three
-independent root custodians, a genuinely independent security seat, out-of-band
-fingerprints, and an unbypassable merge path; otherwise it is optional and
-non-live. The reference repository remains the ADR 0040 no-root preview, and
-the current implementation is mapped in
-[Current implementation status](#current-implementation-status-2026-12-11);
-until migration/enforcement lands, the policy/pin configuration remains
-authoritative.
+Status: **normative model**, updated 2026-12-26. **ADR 0053 (Accepted
+2026-12-20)** defines two C0 profiles: `single-owner` (current default for this
+reference deployment: protected `main`, required trusted
+`change-harness/verdict`, per-change owner-signed root approval, and no bypass;
+no claim of independent multi-party approval) and `multi-custodian` (optional/
+non-live until at least three independent root custodians, a genuinely
+independent security seat, out-of-band fingerprints, and an unbypassable merge
+path exist). Legacy `minimal`/`threshold` are input aliases only. The
+root-threshold + two C0-scoped-seat model below is normative for the
+`multi-custodian` profile; the current implementation status is mapped at
+[Current implementation status](#current-implementation-status-2026-12-11).
 
 ## First principle
 
@@ -172,17 +170,20 @@ authority and does not make the canonical C0-C/C0-S migration live.
 
 This section is deliberately explicit; it is not the normative target.
 
-- **Single-owner profile routing (ADR 0053):** the shipped self-policy sets
-  `c0_profile: single-owner` (legacy input alias `minimal`; canonical names are
-  `single-owner` and `multi-custodian`). In that profile the trusted verifier still checks the
-  full evidence/permit subject but does not require a root-approval artifact;
-  `verdict.yml` skips the root-approval upload only for this profile. Human
-  approval outside agent scope and the required `change-harness/verdict` check
-  remain protected-branch/ruleset controls and are not yet live. The threshold
-  profile retains the root/seat approval path and remains optional/non-live.
-- `policies/change-harness.policy.json` currently classifies exactly
-  `root/**`, `spec/**`, and `.github/workflows/**` as C0, with
-  `default_risk: C0`.
+- **Single-owner profile routing (ADR 0053, updated by the single-owner
+  approval design):** the shipped self-policy sets `c0_profile: single-owner`
+  (legacy input alias `minimal`; canonical names are `single-owner` and
+  `multi-custodian`). In this profile `change-harness/verdict` verifies the
+  exact C0 subject and requires a per-change root-approval artifact signed
+  offline by the owner root key; this owner confirmation works even when the
+  sole owner is also the PR author and no global GitHub required-review count is
+  set. It is not a claim of independent multi-party approval. The
+  `multi-custodian` profile retains per-change root threshold + two C0-scoped
+  seats and remains optional/non-live. Live enforcement and protection evidence
+  are tracked in the operations runbook and program status.
+- The shipped self-policy also carries `c0_approval` thresholds (2/2) as the
+  `multi-custodian` validation configuration; profile selection is authoritative
+  for routing, and `multi-custodian` remains fail-closed without live bindings.
 - `policies/universal.policy.json` is the consumer floor and has a larger C0
   list, including `gate/**` and verifier-core modules.
 - The monolithic `root/gates.lock` pins `GATE_SCRIPT_FILES` and
@@ -192,17 +193,11 @@ This section is deliberately explicit; it is not the normative target.
 - `src/change_harness/root/grants.py` has a separate non-delegable
   `PROTECTED_PATH_PATTERNS` barrier; it does not yet equal the canonical C0-C
   manifest.
-- `policy/roles.py` now routes `C0` with 2 reviewers + per-change root and
-  verifier/adjudicator/merger roles; there is no separate C0-Scoped profile.
-  The shipped self-policy now declares `c0_approval` with root_threshold=2 and
-  seat_threshold=2; without a verified live binding and nonce store it fails
-  closed. The legacy `c0_delegation` branch is guarded off and does not
-  independently verify signatures/quorum. The live C0 path still lacks an
-  active root and required verdict, so C0 is not live.
-- The live ruleset requires only `test`, `test-311`, and `ledger-integrity`;
-  it does not require the verdict/root-approval check and still has an
-  `always` bypass. C0 is therefore a **declared** control, not live
-  enforcement, until #672-style authority is applied.
+- `policy/roles.py` routes `C0` according to the selected profile: owner
+  root-approval for `single-owner`, or per-change root + two reviewers for
+  `multi-custodian`. The legacy `c0_delegation` branch is rejected. Code
+  capabilities do not establish live C0; live status and protection evidence
+  are maintained by the implementation/operations owners.
 - The trusted install/test closure is incomplete: test/import startup hooks
   and configuration (root `setup.py`, `setup.cfg`, `conftest.py`, `.pth`,
   `sitecustomize`/`usercustomize`, `pytest.ini`, `tox.ini`, `pyproject.toml`)
@@ -226,20 +221,25 @@ grants. The critical review found and resolved these design inconsistencies:
   not a delegated C0 authority path. The rings differ by scope and invariant
   checks, not by a lower approval bar. Autonomy for non-C0 changes remains
   R3/standing-grant and R0-R2.
-- **Open implementation gaps** (not resolved by the model): root-threshold and
-  seat-proof nonce replay, the root-signed C0-C manifest, the lock split,
-  required verdict/docs-only coverage, and D-13 local key custody.
+- **Open design/implementation gaps** (not resolved by this model): nonce
+  replay for every profile, the root-signed C0-C manifest and lock split for
+  `multi-custodian`, and deployment-specific custody/live enforcement evidence.
+  Profile configuration, root custody, and live status are tracked in program
+  status and the C0 approval runbook; this model does not assert live C0.
 
 Acceptance for the design: no C0 standing grant is accepted; C0-S cannot expand
-C0-C or lower `default_risk`; R3 grants cannot cover C0; a C0 change without
-the per-change root threshold plus two distinct C0-scoped seats fails closed.
+C0-C or lower `default_risk`; R3 grants cannot cover C0; C0 changes fail closed
+unless they satisfy the selected profile (`single-owner`: per-change
+owner-signed root approval verified by the verdict; `multi-custodian`:
+per-change root threshold plus two distinct C0-scoped seats with required
+independence evidence).
 
-`src/change_harness/root/c0_approval.py` contains the per-change approval rules
-(two root proofs, two distinct C0-scoped seats with at least one verified
-independent/security seat, verifier provenance digest binding, expiry, nonce
-replay, wrong payload). `verify.py` has a `c0_approval` policy branch that requires a verified
-live binding; the shipped self-policy declares it with 2/2 thresholds, but no
-root-signed manifest/seat registry/live verdict exists. It is not live C0.
+`src/change_harness/root/c0_approval.py` and the verifier implement the
+`multi-custodian` threshold rules (root proofs, two distinct C0-scoped seats
+with at least one verified independent/security seat, provenance binding,
+expiry, nonce replay, wrong payload), while the `single-owner` path verifies
+per-change owner-signed root approval. Code presence does not establish live
+enforcement; protection and canary evidence remain operational requirements.
 
 ## Migration order
 
