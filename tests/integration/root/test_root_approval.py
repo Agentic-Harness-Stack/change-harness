@@ -229,6 +229,25 @@ class C0ApprovalTests(unittest.TestCase):
             any("signature bundle is required" in item for item in errors), errors
         )
 
+    def test_recorded_c0_binding_must_match_verified_approval(self) -> None:
+        bundle, permit, document, envelope = make_c0_case()
+        permit["root_key_id"] = KEY_ID
+        permit["c0_approval_digest"] = root_approval.approval_payload_digest(document)
+        self.assertEqual(c0_errors(bundle, permit, document, envelope), [])
+        permit["c0_approval_digest"] = "sha256:" + "0" * 64
+        errors = c0_errors(bundle, permit, document, envelope)
+        self.assertIn(
+            "permit c0_approval_digest does not match the verified root approval",
+            errors,
+        )
+        permit["c0_approval_digest"] = root_approval.approval_payload_digest(document)
+        permit["root_key_id"] = "root-other"
+        errors = c0_errors(bundle, permit, document, envelope)
+        self.assertIn(
+            "permit root_key_id does not match the verified root approval",
+            errors,
+        )
+
     def test_c0_approval_for_another_head_fails(self) -> None:
         """Vector 2: one character off the head must fail closed."""
 

@@ -32,9 +32,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import secrets
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -79,6 +81,136 @@ def _changed_paths(repo: Path, base: str, head: str) -> list[str]:
 
     out = git(repo, "diff", "--name-only", "-z", "--no-renames", base, head)
     return [line for line in out.split("\0") if line]
+
+
+_HARNESS_REF_LINE = re.compile(
+    r"^\s*harness-ref:\s*['\"]?([0-9a-f]{40})['\"]?\s*(?:#.*)?$",
+    re.MULTILINE,
+)
+_HARNESS_USES_LINE = re.compile(
+    r"^\s*uses:\s*\S*change-harness\S*@([0-9a-f]{40})\s*(?:#.*)?$",
+    re.MULTILINE,
+)
+_BUILTIN_NAMES = ("universal", "default", "change-harness")
+
+
+def _repo_relative(path: Path, repo: Path) -> str | None:
+    try:
+        return path.resolve().relative_to(repo.resolve()).as_posix()
+    except ValueError:
+        return None
+
+
+def _git_show_optional(repo: Path, spec: str) -> str | None:
+    try:
+        return git(repo, "show", spec)
+    except BuildError:
+        return None
+
+
+def _base_harness_refs(repo: Path, base: str) -> set[str]:
+    try:
+        listing = git(
+            repo, "ls-tree", "-r", "--name-only", base, ".github/workflows"
+        )
+    except BuildError:
+        return set()
+    refs: set[str] = set()
+    for path in listing.splitlines():
+        if not path.endswith((".yml", ".yaml")):
+            continue
+        text = _git_show_optional(repo, f"{base}:{path}")
+        if text is None:
+            continue
+        for pattern in (_HARNESS_REF_LINE, _HARNESS_USES_LINE):
+            refs.update(match.group(1) for match in pattern.finditer(text))
+    return refs
+
+
+def _base_harness_ref(
+    args: argparse.Namespace, repo: Path, base: str
+) -> str | None:
+    explicit = getattr(args, "base_harness_ref", None)
+    if explicit:
+        return explicit.strip()
+    refs = _base_harness_refs(repo, base)
+    if len(refs) > 1:
+        raise BuildError(
+            "base tree workflows pin multiple change-harness refs ("
+            + ", ".join(sorted(refs))
+            + "); pass --base-harness-ref with the verifier's change-harness commit"
+        )
+    if len(refs) == 1:
+        return next(iter(refs))
+    if _git_show_optional(repo, f"{base}:policies/universal.policy.json") is not None:
+        return base
+    return None
+
+
+def _harness_repo_for_ref(
+    args: argparse.Namespace, repo: Path, ref: str
+) -> Path:
+    candidates: list[Path] = []
+    if getattr(args, "base_repo", None):
+        candidates.append(args.base_repo.resolve())
+    candidates.extend([repo, REPO.resolve()])
+    for candidate in candidates:
+        if _git_show_optional(
+            candidate, f"{ref}:policies/universal.policy.json"
+        ) is not None:
+            return candidate
+    raise BuildError(
+        f"base harness ref {ref} is unavailable in "
+        + ", ".join(str(candidate) for candidate in candidates)
+        + "; fetch that change-harness commit and point --base-repo at a "
+        "change-harness checkout that contains it"
+    )
+
+
+def _extract_builtin_policies(
+    harness_repo: Path,
+    ref: str,
+    policy_document: dict,
+    destination: Path,
+) -> None:
+    names = set(_BUILTIN_NAMES)
+    extends = policy_document.get("extends")
+    values = [extends] if isinstance(extends, str) else extends if isinstance(extends, list) else []
+    for value in values:
+        if isinstance(value, str) and "/" not in value and "\\" not in value:
+            name = value[:-5] if value.endswith(".json") else value
+            if name.endswith(".policy"):
+                name = name[:-7]
+            if name:
+                names.add(name)
+    written = 0
+    for name in names:
+        for filename in (f"{name}.policy.json", f"{name}.json"):
+            text = _git_show_optional(harness_repo, f"{ref}:policies/{filename}")
+            if text is not None:
+                (destination / filename).write_text(text + "\n", encoding="utf-8")
+                written += 1
+                break
+    if written == 0:
+        raise BuildError(
+            f"base harness policies are unavailable at {ref} in {harness_repo}; "
+            "check out/fetch the verifier's change-harness commit and point "
+            "--base-repo at that change-harness checkout, or pass "
+            "--base-harness-ref <40-char commit> when --base-repo is not the "
+            "change-harness repository"
+        )
+
+
+def _load_policy_text(
+    text: str,
+    relative_path: str,
+    builtin_dir: Path | None,
+) -> dict:
+    with tempfile.TemporaryDirectory(prefix="ch-policy-text-") as raw:
+        path = Path(raw) / Path(relative_path).name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return load_policy_from_path(path, builtin_dir=builtin_dir)
 
 
 def _read_epoch(path: Path, name: str) -> int:
@@ -129,34 +261,147 @@ def build(args: argparse.Namespace) -> tuple[dict, dict[str, object]]:
     tree = git(repo, "rev-parse", f"{args.head}^{{tree}}")
 
     base_repo = args.base_repo.resolve() if args.base_repo else repo
+    base_policy_arg = getattr(args, "base_policy", None)
     effective_policy = getattr(args, "policy", None)
-    if effective_policy is not None:
-        # A lightweight consumer tree keeps its effective classifier in an
-        # overlay (it extends the base policy and may add path-specific risks).
-        # The verifier loads that same overlay, so the approval must be built
-        # over it rather than a base policy the consumer tree does not carry.
-        policy = load_policy_from_path(effective_policy.resolve())
-    else:
-        policy_path = base_repo / POLICY_RELATIVE
+    supplied_policy_path: Path | None = None
+    supplied_policy_text: str | None = None
+    policy_text: str | None = None
+    base_policy_path = ""
+    base_policy_display = ""
+    base_harness_ref: str | None = None
+    policy_loaded_from_tree = False
+
+    if base_policy_arg is not None:
+        base_file = Path(base_policy_arg).resolve()
         try:
-            policy = load_policy_from_tree(base_repo)
-        except RootApprovalError as exc:
-            if policy_path.is_file():
-                raise
-            # The path in the low-level message is right but not actionable: a
-            # consumer tree never carries this file (onboarding treats
-            # `policies` as root-owned), so the usual cause is a missing
-            # `--base-repo` (or a missing `--policy` for a lightweight tree).
-            raise RootApprovalError(
-                f"base-tree policy is missing: {policy_path}\n"
-                "A consumer checkout does not create this file; the risk "
-                "policy lives in the harness checkout that owns the root. "
-                "Point at it with --base-repo <path to the change-harness "
-                "checkout>, or pass --policy <path to the consumer overlay> "
-                "for a lightweight tree, or place a policy for this tree at "
-                "that path if the consumer is meant to own its own "
-                "classification."
-            ) from exc
+            policy_text = base_file.read_text(encoding="utf-8-sig")
+        except OSError as exc:
+            raise BuildError(f"--base-policy is unreadable: {exc}") from exc
+        relative = _repo_relative(base_file, repo)
+        base_policy_path = relative or str(base_file)
+        base_policy_display = str(base_file)
+        if effective_policy is not None:
+            supplied_policy_path = Path(effective_policy).resolve()
+            try:
+                supplied_policy_text = supplied_policy_path.read_text(
+                    encoding="utf-8-sig"
+                )
+            except OSError as exc:
+                raise BuildError(f"--policy is unreadable: {exc}") from exc
+    elif effective_policy is not None:
+        supplied_policy_path = Path(effective_policy).resolve()
+        try:
+            supplied_policy_text = supplied_policy_path.read_text(encoding="utf-8-sig")
+        except OSError as exc:
+            raise BuildError(f"--policy is unreadable: {exc}") from exc
+        relative = _repo_relative(supplied_policy_path, repo)
+        if relative is None:
+            raise BuildError(
+                f"--policy {supplied_policy_path} is outside --repo-dir {repo}; "
+                "an approval must bind the policy from the PR base tree. Pass "
+                "--base-policy <base-tree policy file> explicitly or use a path "
+                "inside the checkout whose base commit is being approved."
+            )
+        base_policy_path = relative
+        base_policy_display = str((repo / relative).resolve())
+        policy_text = _git_show_optional(repo, f"{args.base}:{relative}")
+        if policy_text is None:
+            raise BuildError(
+                f"base-tree policy is missing at {args.base}:{relative}; "
+                f"--policy {supplied_policy_path} cannot be verified against the base commit"
+            )
+    else:
+        base_policy_path = POLICY_RELATIVE.as_posix()
+        base_policy_display = str(base_repo / POLICY_RELATIVE)
+        policy_text = _git_show_optional(repo, f"{args.base}:{base_policy_path}")
+        if policy_text is None:
+            policy_path = base_repo / POLICY_RELATIVE
+            try:
+                policy = load_policy_from_tree(base_repo)
+            except RootApprovalError as exc:
+                if policy_path.is_file():
+                    raise
+                raise RootApprovalError(
+                    f"base-tree policy is missing: {policy_path}\n"
+                    "A consumer checkout does not create this file; the risk "
+                    "policy lives in the harness checkout that owns the root. "
+                    "Point at it with --base-repo <path to the change-harness "
+                    "checkout>, or pass --policy <path to the consumer overlay> "
+                    "for a lightweight tree, or place a policy for this tree at "
+                    "that path if the consumer is meant to own its own "
+                    "classification."
+                ) from exc
+            policy_loaded_from_tree = True
+
+    if not policy_loaded_from_tree:
+        try:
+            policy_document = json.loads((policy_text or "").lstrip("\ufeff"))
+        except ValueError:
+            policy_document = {}
+        extends_present = isinstance(policy_document, dict) and "extends" in policy_document
+        if extends_present or getattr(args, "base_harness_ref", None):
+            base_harness_ref = _base_harness_ref(args, repo, args.base)
+            if not base_harness_ref:
+                raise BuildError(
+                    "cannot determine the base workflow's change-harness universal "
+                    f"policy for {base_policy_display}: the base tree pins no "
+                    "change-harness ref. Pass --base-harness-ref <40-char commit> "
+                    "(with --base-repo pointing at a change-harness checkout that "
+                    "contains it) so the expected verifier policy_digest can be "
+                    "resolved before signing."
+                )
+            harness_repo = _harness_repo_for_ref(args, repo, base_harness_ref)
+            with tempfile.TemporaryDirectory(prefix="ch-base-builtin-") as raw_builtin:
+                builtin_dir = Path(raw_builtin)
+                _extract_builtin_policies(
+                    harness_repo,
+                    base_harness_ref,
+                    policy_document if isinstance(policy_document, dict) else {},
+                    builtin_dir,
+                )
+                policy = _load_policy_text(
+                    policy_text or "", base_policy_path, builtin_dir
+                )
+                expected_policy_digest = policy_digest(policy)
+                if supplied_policy_text is not None:
+                    actual_policy = _load_policy_text(
+                        supplied_policy_text, base_policy_path, builtin_dir
+                    )
+                    actual_policy_digest = policy_digest(actual_policy)
+                    if actual_policy_digest != expected_policy_digest:
+                        raise BuildError(
+                            f"--policy {supplied_policy_path} differs from the base-tree "
+                            f"policy at {args.base}:{base_policy_path} "
+                            f"(base policy path: {base_policy_display}); expected "
+                            f"policy_digest {expected_policy_digest} (base policy resolved "
+                            f"with change-harness {base_harness_ref}), actual "
+                            f"policy_digest {actual_policy_digest}. Build from the base "
+                            "policy or pass --base-policy pointing at the base-tree policy; "
+                            "a PR may not approve under a policy it changes."
+                        )
+        else:
+            policy = _load_policy_text(
+                policy_text or "", base_policy_path, None
+            )
+            expected_policy_digest = policy_digest(policy)
+            if supplied_policy_text is not None:
+                actual_policy = _load_policy_text(
+                    supplied_policy_text, base_policy_path, None
+                )
+                actual_policy_digest = policy_digest(actual_policy)
+                if actual_policy_digest != expected_policy_digest:
+                    raise BuildError(
+                        f"--policy {supplied_policy_path} differs from the base-tree "
+                        f"policy at {args.base}:{base_policy_path} "
+                        f"(base policy path: {base_policy_display}); expected "
+                        f"policy_digest {expected_policy_digest}, actual policy_digest "
+                        f"{actual_policy_digest}. Build from the base policy or pass "
+                        "--base-policy pointing at the base-tree policy; a PR may not "
+                        "approve under a policy it changes."
+                    )
+    else:
+        expected_policy_digest = policy_digest(policy)
+
     classify = default_classifier(policy)
     paths = _changed_paths(repo, args.base, args.head)
 
@@ -201,7 +446,7 @@ def build(args: argparse.Namespace) -> tuple[dict, dict[str, object]]:
         "head_sha": args.head,
         "result_tree_sha": tree,
         "c0_paths_digest": c0_paths_digest(policy, classify, paths),
-        "policy_digest": policy_digest(policy),
+        "policy_digest": expected_policy_digest,
         "epoch": epoch,
         "nonce": secrets.token_hex(16),
         "approved_at": _timestamp(now),
@@ -212,10 +457,10 @@ def build(args: argparse.Namespace) -> tuple[dict, dict[str, object]]:
         # file for a signed one.
         "signature": {"alg": "cosign-ecdsa-sha2-384", "sig": "UNSIGNED"},
     }, {
-        "base_policy": (
-            str(effective_policy.resolve()) if effective_policy is not None
-            else str(policy_path)
-        ),
+        "base_policy": base_policy_display,
+        "base_policy_path": base_policy_path,
+        "base_harness_ref": base_harness_ref,
+        "policy_digest": expected_policy_digest,
         "changed_paths": len(paths),
         "c0_paths": sum(1 for path in paths if classify(path) == "C0"),
     }
@@ -246,6 +491,22 @@ def main(argv: list[str] | None = None) -> int:
             "effective policy file (e.g. a consumer overlay that extends the "
             "base policy). Required for a lightweight tree; the verifier "
             "loads this same file, so the approval is built over it."
+        ),
+    )
+    parser.add_argument(
+        "--base-policy", type=Path, default=None,
+        help=(
+            "explicit policy file from the PR base tree. When omitted, the "
+            "policy is read from --base:--policy (or policies/change-harness.policy.json) "
+            "using git; --policy is rejected if it differs from that base blob."
+        ),
+    )
+    parser.add_argument(
+        "--base-harness-ref", default=None,
+        help=(
+            "change-harness commit whose bundled universal policy the base verifier "
+            "uses. Derived from base-tree workflow harness-ref/uses pins when omitted; "
+            "overlays extending a builtin require it (or an unambiguous pin)."
         ),
     )
     parser.add_argument("--main", default="origin/main", help="main ref (default: origin/main)")

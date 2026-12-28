@@ -161,6 +161,47 @@ def http_server(
         server.server_close()
 
 
+@contextlib.contextmanager
+def delayed_http_server(
+    *,
+    header_delay: float,
+    body_delay: float,
+    payload: str,
+):
+    requests: list[int] = []
+    payload_bytes = payload.encode("utf-8")
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            self.rfile.read(length)
+            requests.append(1)
+            time.sleep(header_delay)
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload_bytes)))
+                self.end_headers()
+                self.wfile.flush()
+                time.sleep(body_delay)
+                self.wfile.write(payload_bytes)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_address[1], requests
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def result_document(
     *,
     verdict: str = "APPROVE",
@@ -806,6 +847,79 @@ output.write_text(json.dumps(document))
                 )
         self.assertNotIn(KILO_KEY, str(raised.exception))
         self.assertFalse((self.tmp / "kilo-bad-output" / "findings.json").exists())
+
+    def test_kilo_cloud_timeout_retries_with_per_attempt_diagnostics(self) -> None:
+        def stalled(_call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
+            time.sleep(0.25)
+            return 200, {
+                "choices": [
+                    {"message": {"content": json.dumps(result_document())}}
+                ]
+            }
+
+        stderr = io.StringIO()
+        started = time.monotonic()
+        with http_server(stalled) as (port, requests):
+            args = self.runner_args(
+                provider="kilo-cloud",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                timeout=0.25,
+                attempt_timeout=0.05,
+                retries=2,
+                retry_delay=0.0,
+                output_dir=self.tmp / "kilo-timeout-output",
+            )
+            with contextlib.redirect_stderr(stderr):
+                with self.assertRaises(reviewers.RunnerTimeout) as raised:
+                    reviewers.run_reviewer_command(
+                        args,
+                        env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY),
+                    )
+        elapsed = time.monotonic() - started
+        self.assertEqual(raised.exception.code, "REV-TIMEOUT")
+        self.assertEqual(len(requests), 3)
+        self.assertLess(elapsed, 1.5)
+        message = raised.exception.message
+        for attempt in (1, 2, 3):
+            self.assertIn(f"attempt {attempt}/3 outcome=attempt_timeout", message)
+            self.assertIn(f"reviewer attempt {attempt}/3 outcome=attempt_timeout", stderr.getvalue())
+        self.assertIn("REV-TIMEOUT: Kilo Cloud reviewer timed out", message)
+        self.assertIn("elapsed=", message)
+        self.assertNotIn(KILO_KEY, message)
+        self.assertNotIn(KILO_KEY, stderr.getvalue())
+        self.assertFalse((self.tmp / "kilo-timeout-output" / "findings.json").exists())
+
+    def test_kilo_cloud_http_timeout_covers_headers_and_body(self) -> None:
+        payload = json.dumps(
+            {
+                "choices": [
+                    {"message": {"content": json.dumps(result_document())}}
+                ]
+            }
+        )
+        with delayed_http_server(
+            header_delay=0.3,
+            body_delay=0.3,
+            payload=payload,
+        ) as (port, requests):
+            args = self.runner_args(
+                provider="kilo-cloud",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                timeout=0.5,
+                attempt_timeout=None,
+                retries=0,
+                output_dir=self.tmp / "kilo-slow-read-output",
+            )
+            started = time.monotonic()
+            with self.assertRaises(reviewers.RunnerTimeout) as raised:
+                reviewers.run_reviewer_command(
+                    args,
+                    env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY),
+                )
+        self.assertLess(time.monotonic() - started, 0.9)
+        self.assertEqual(raised.exception.code, "REV-TIMEOUT")
+        self.assertEqual(len(requests), 1)
+        self.assertIn("outcome=total_timeout", raised.exception.message)
 
     def test_kilo_cloud_gateway_default_model_is_deepseek_v41_flash_1214(self) -> None:
         def responder(_call: int, raw: bytes) -> tuple[int, dict[str, Any]]:

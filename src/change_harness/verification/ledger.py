@@ -27,6 +27,18 @@ _TREE_RE = re.compile(r"^[0-9a-f]{40}$")
 CHECKPOINT_SCHEMA = "change-harness/ledger-checkpoint/v0.1"
 
 
+def _permit_c0_approval_digest(permit: Mapping[str, Any]) -> str | None:
+    direct = permit.get("c0_approval_digest")
+    if isinstance(direct, str) and direct:
+        return direct
+    approval = permit.get("c0_approval")
+    if isinstance(approval, Mapping):
+        payload = approval.get("payload_digest")
+        if isinstance(payload, str) and payload:
+            return payload
+    return None
+
+
 @dataclass(frozen=True)
 class LedgerResult:
     ok: bool
@@ -322,11 +334,7 @@ class LocalLedger:
             "candidate_tree_sha": candidate_tree_sha,
             "epoch": permit.get("epoch"),
             "decision_receipt_digest": permit.get("decision_receipt_digest"),
-            "c0_approval_digest": (
-                permit.get("c0_approval", {}).get("payload_digest")
-                if isinstance(permit.get("c0_approval"), Mapping)
-                else None
-            ),
+            "c0_approval_digest": _permit_c0_approval_digest(permit),
             "consumed_at": current.isoformat().replace("+00:00", "Z"),
             "state": "CONSUMED",
         }
@@ -601,11 +609,7 @@ class LocalLedger:
             return LedgerResult(False, state, signature_errors[0])
         if record.get("permit_digest") != digest(permit):
             return LedgerResult(False, "BINDING_MISMATCH", "ledger record permit digest mismatch")
-        expected_c0_digest = (
-            permit.get("c0_approval", {}).get("payload_digest")
-            if isinstance(permit.get("c0_approval"), Mapping)
-            else None
-        )
+        expected_c0_digest = _permit_c0_approval_digest(permit)
         for field, expected in (
             ("repo", permit.get("repo")),
             ("head_sha", permit.get("head_sha")),
@@ -636,11 +640,7 @@ class LocalLedger:
             return LedgerResult(False, state, signature_errors[0], existing)
         if existing.get("permit_digest") != digest(permit):
             return LedgerResult(False, "BINDING_MISMATCH", "existing permit digest mismatch", existing)
-        expected_c0_digest = (
-            permit.get("c0_approval", {}).get("payload_digest")
-            if isinstance(permit.get("c0_approval"), Mapping)
-            else None
-        )
+        expected_c0_digest = _permit_c0_approval_digest(permit)
         for field, expected in (
             ("repo", permit.get("repo")),
             ("head_sha", permit.get("head_sha")),
@@ -1024,6 +1024,23 @@ def check_ledger_text(
                 or re.fullmatch(r"sha256:[0-9a-f]{64}", value) is None
             ):
                 errors.append(f"line {index} has a malformed {field}")
+        risk_class = event.get("risk_class")
+        if risk_class is not None and risk_class not in {"R0", "R1", "R2", "R3", "C0"}:
+            errors.append(f"line {index} has an unknown risk_class {risk_class!r}")
+        root_key_id = event.get("root_key_id")
+        if root_key_id is not None and (
+            not isinstance(root_key_id, str) or not root_key_id.strip()
+        ):
+            errors.append(f"line {index} has a malformed root_key_id")
+        if (
+            risk_class == "C0"
+            and event_type in {"CONSUMED", "MERGED"}
+            and event.get("permit_digest") is not None
+        ):
+            if root_key_id is None:
+                errors.append(f"line {index} C0 event is missing root_key_id")
+            if event.get("c0_approval_digest") is None:
+                errors.append(f"line {index} C0 event is missing c0_approval_digest")
         if event_type == "LEASE_ACQUIRED":
             owner = event.get("lease_owner")
             if not isinstance(owner, str) or not owner.strip():
@@ -1100,7 +1117,12 @@ def check_ledger_text(
                             f"line {index} references a CONSUMED event for another permit"
                         )
                     for field in LINK_FIELDS:
-                        if (
+                        if field in reference_event and field not in event:
+                            if reference_event[field] is not None:
+                                errors.append(
+                                    f"line {index} omits {field} carried by its CONSUMED event"
+                                )
+                        elif (
                             field in reference_event
                             and field in event
                             and reference_event[field] != event[field]

@@ -99,6 +99,16 @@ because `ch root sign` records the file name and the verifier compares it.
 `root/trustees.yaml`, not the trustee `id`. Getting this wrong produces a
 document that fails on `root_key_id` much later, at the verifier.
 
+The builder always binds the policy resolved at the PR **base commit**, not the
+working tree. It reads the base policy blob from `--base`, derives the base
+harness version from the base workflows' `harness-ref:` / `uses: ...@<sha>`
+pins (or an explicit `--base-harness-ref`), and resolves the same bundled
+universal policy the verifier will use. A `--policy` file that differs from the
+base-tree policy is rejected before writing, with both expected and actual
+`policy_digest` values. Pass `--base-policy <base file>` to name the base
+policy explicitly; `--base-repo` must point at a change-harness checkout that
+contains the pinned commit's universal policy (default: the running checkout).
+
 Success looks like:
 
 ```json
@@ -107,6 +117,9 @@ Success looks like:
   "head_sha": "…",
   "result_tree_sha": "…",
   "base_policy": "<abs>/policies/change-harness.policy.json",
+  "base_policy_path": "policies/change-harness.policy.json",
+  "base_harness_ref": "<40-hex> or null",
+  "policy_digest": "sha256:... (expected verifier digest)",
   "changed_paths": 7,
   "c0_paths": 2,
   "note": "unsigned; sign with `ch root sign --document ...`"

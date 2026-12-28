@@ -557,6 +557,26 @@ export function validateReportAndPermit(
   if (permit.result_tree_sha !== report.inputs?.result_tree_sha) refuse("permit result tree does not match");
   if (permit.head_tree_sha !== report.inputs?.head_tree_sha) refuse("permit head tree does not match report");
   if (permit.evidence_bundle_digest !== report.inputs?.evidence_bundle_digest) refuse("permit evidence digest does not match");
+  const permitC0Digest = permit.c0_approval_digest ??
+    (permit.c0_approval !== null && typeof permit.c0_approval === "object"
+      ? (permit.c0_approval.payload_digest ?? null)
+      : null);
+  if (
+    report.inputs !== null &&
+    typeof report.inputs === "object" &&
+    Object.prototype.hasOwnProperty.call(report.inputs, "c0_approval_digest") &&
+    (report.inputs.c0_approval_digest ?? null) !== permitC0Digest
+  ) {
+    refuse("report c0_approval_digest does not match the permit");
+  }
+  if (
+    report.inputs !== null &&
+    typeof report.inputs === "object" &&
+    Object.prototype.hasOwnProperty.call(report.inputs, "root_key_id") &&
+    (report.inputs.root_key_id ?? null) !== (permit.root_key_id ?? null)
+  ) {
+    refuse("report root_key_id does not match the permit");
+  }
   if (permit.policy_digest !== report.inputs?.policy_digest) refuse("permit policy digest does not match");
   if (report.inputs?.permit_digest !== undefined) {
     if (canonicalDocumentDigest(permit) !== report.inputs.permit_digest) {
@@ -1095,9 +1115,10 @@ async function main() {
         evidence_bundle_digest: permit.evidence_bundle_digest,
         decision_receipt_digest: permit.decision_receipt_digest ?? null,
         c0_approval_digest:
-          permit.c0_approval !== null && typeof permit.c0_approval === "object"
+          permit.c0_approval_digest ??
+          (permit.c0_approval !== null && typeof permit.c0_approval === "object"
             ? (permit.c0_approval.payload_digest ?? null)
-            : null,
+            : null),
         // The published check-run id, not the permit's optional copy. Old
         // permits carry 0, but the merge still records which verdict ran.
         check_run_id: verdictCheckRunId,
@@ -1107,6 +1128,7 @@ async function main() {
         // null (no root was needed) from a missing key (the event predates the
         // field, so the answer is unknowable).
         root_key_id: permit.root_key_id ?? null,
+        risk_class: riskClass,
         at: new Date().toISOString(),
         ...leaseExtra,
         ...extra,

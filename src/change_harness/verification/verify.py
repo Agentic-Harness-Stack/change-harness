@@ -2008,6 +2008,20 @@ def _c0_approval_errors(
     except approval_module.RootApprovalError as exc:
         specific = [f"root approval cannot be evaluated: {exc}"]
     if not specific:
+        expected_digest = approval_module.approval_payload_digest(root_approval)
+        recorded_digest = permit.get("c0_approval_digest")
+        if recorded_digest is not None and recorded_digest != expected_digest:
+            return [
+                C0_APPROVAL_ERROR,
+                "permit c0_approval_digest does not match the verified root approval",
+            ]
+        approval_key = root_approval.get("root_key_id")
+        recorded_key = permit.get("root_key_id")
+        if recorded_key is not None and recorded_key != approval_key:
+            return [
+                C0_APPROVAL_ERROR,
+                "permit root_key_id does not match the verified root approval",
+            ]
         return []
 
     # Root approval was supplied but did not admit this change. It is still
