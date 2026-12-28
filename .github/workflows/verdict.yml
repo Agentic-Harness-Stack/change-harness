@@ -768,6 +768,7 @@ jobs:
       - name: Recompute trusted evidence
         env:
           EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
+          QUORUM_ADMISSION_INPUTS: ${{ steps.quorum-inputs.outputs.admission_inputs }}
           GH_TOKEN: ${{ github.token }}
           RISK: ${{ needs.test.outputs.risk }}
           ADJUDICATOR_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
@@ -842,8 +843,16 @@ jobs:
               # then rejects the R1+ change instead of this workflow guessing.
               ADMISSION_ARGS=(
                 ${{ steps.quorum-inputs.outputs.quorum_args }}
-                --admission-inputs "${{ steps.quorum-inputs.outputs.admission_inputs }}"
               )
+              if [ -z "${QUORUM_ADMISSION_INPUTS:-}" ]; then
+                echo "admission inputs path is missing or empty: quorum-inputs produced no output for $RISK" >&2
+                exit 1
+              fi
+              if [ ! -f "$QUORUM_ADMISSION_INPUTS" ]; then
+                echo "admission inputs path is not a regular file: $QUORUM_ADMISSION_INPUTS" >&2
+                exit 1
+              fi
+              ADMISSION_ARGS+=(--admission-inputs "$QUORUM_ADMISSION_INPUTS")
               ;;
             C0)
               ;;
