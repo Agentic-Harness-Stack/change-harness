@@ -127,6 +127,50 @@ async function gotoTrustPilot(page: import("@playwright/test").Page): Promise<vo
   await expect(page.locator("#app h1")).toHaveText("信任与评审");
 }
 
+test.describe("Tabler root approval handoff", () => {
+  test("shows pending owner approval as a summary and terminal command handoff", async ({
+    page
+  }) => {
+    await page.route("**/api/v1/repos/*/root-approvals", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          state: "pending",
+          available: true,
+          pending: [
+            {
+              pr: 42,
+              title: "Update deploy policy",
+              c0_paths: ["ops/deploy.yaml"],
+              approve_command: "ch root approve 42"
+            }
+          ]
+        })
+      })
+    );
+    await gotoPilot(page);
+    await expect(page.locator("#app")).toContainText("有 1 个变更等待所有者批准");
+    await expect(page.locator("#app")).toContainText("签名与上传只在终端完成");
+    const link = page.getByRole("link", { name: "查看 Root 审批步骤", exact: true });
+    await expect(link).toBeVisible();
+    await link.click();
+
+    const card = page.locator("#root-approvals-card");
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("等待所有者批准的变更");
+    await expect(card).toContainText("#42 · Update deploy policy");
+    await expect(card).toContainText("涉及路径：ops/deploy.yaml");
+    await expect(card).toContainText("ch root approve 42");
+    await expect(card.getByRole("button", { name: "复制命令", exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: /批准/ })).toHaveCount(0);
+
+    await setViewport(page, 1280, 800);
+    await expectNoHorizontalScroll(page, "Tabler root approval handoff");
+    await expectNoSeriousAxeViolations(page, "Tabler root approval handoff");
+  });
+});
+
 test.describe("Tabler trust pilot", () => {
   test("renders real reviewer seats and trust root materials with plain language", async ({
     page

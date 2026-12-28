@@ -151,7 +151,66 @@
     }
   }
 
-  function renderOverview(overview, evidence) {
+  function pendingRootApprovals(document) {
+    if (!document || !Array.isArray(document.pending)) return [];
+    return document.pending;
+  }
+
+  function rootApprovalSummaryCard(rootApprovals) {
+    const pending = pendingRootApprovals(rootApprovals);
+    if (!pending.length) return null;
+    const card = el("section", "card sp-card mb-3");
+    const head = el("div", "card-header");
+    head.append(el("h2", "card-title", `有 ${pending.length} 个变更等待所有者批准`), badge(`${pending.length} 个待审批`, "warn"));
+    const body = el("div", "card-body");
+    body.append(el("p", "small sp-muted mb-3", "改动保护路径的 PR 需要所有者确认；签名与上传只在终端完成，页面不会批准或上传。"));
+    const link = el("a", "btn btn-outline-secondary btn-sm", "查看 Root 审批步骤");
+    link.href = "/preview/tabler/setup#root-approvals";
+    body.append(link);
+    card.append(head, body);
+    return card;
+  }
+
+  function rootApprovalDetailCard(rootApprovals) {
+    const pending = pendingRootApprovals(rootApprovals);
+    if (!pending.length) return null;
+    const card = el("section", "card sp-card mb-3");
+    card.id = "root-approvals-card";
+    const head = el("div", "card-header");
+    head.append(el("h2", "card-title", "等待所有者批准的变更"), badge(`${pending.length} 个待审批`, "warn"));
+    const body = el("div", "card-body");
+    body.append(el("p", "small sp-muted", "以下 PR 改动保护路径；缺少所有者批准前不会获得裁决。"));
+    card.append(head);
+    const list = el("div", "list-group list-group-flush");
+    for (const item of pending) {
+      const row = el("div", "list-group-item");
+      row.append(el("strong", "d-block", `#${item.pr} · ${item.title || "保护路径变更"}`));
+      const paths = Array.isArray(item.c0_paths) ? item.c0_paths : [];
+      if (paths.length) row.append(el("p", "small sp-muted mb-1", `涉及路径：${paths.join("、")}`));
+      const command = item.approve_command || `ch root approve ${item.pr}`;
+      const code = el("code", "d-block p-2 rounded mb-2", command);
+      const status = el("span", "small sp-muted ms-2");
+      status.setAttribute("aria-live", "polite");
+      const copy = el("button", "btn btn-outline-secondary btn-sm", "复制命令");
+      copy.type = "button";
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(command);
+          status.textContent = "已复制，请在终端运行";
+        } catch {
+          status.textContent = "复制失败，请手动选择命令";
+        }
+      });
+      const rowActions = el("div", "d-flex align-items-center gap-2");
+      rowActions.append(copy, status);
+      row.append(code, rowActions);
+      list.append(row);
+    }
+    card.append(list);
+    return card;
+  }
+
+  function renderOverview(overview, evidence, rootApprovals = null) {
     const repo = overview.repo || {};
     const repoId = repo.repo_id || "";
     const meta = metaFor(overview.display_state || overview.state);
@@ -184,6 +243,8 @@
     heroBody.append(statusLine, headline, reason, actions);
     heroCard.append(heroBody);
     app.append(heroCard);
+    const approvalSummary = rootApprovalSummaryCard(rootApprovals);
+    if (approvalSummary) app.append(approvalSummary);
 
     const row = el("div", "row row-cards");
     const summaryItems = Array.isArray(evidence && evidence.summary) ? evidence.summary : [];
@@ -291,7 +352,7 @@
     return c0.summary || "尚未读取审批配置。";
   }
 
-  function renderSetup(overview, setup) {
+  function renderSetup(overview, setup, rootApprovals = null) {
     const repo = overview.repo || setup.repo || {};
     const repoId = repo.repo_id || "";
     const displayState = overview.display_state || setup.protection?.display_state || "in_progress";
@@ -433,6 +494,9 @@
       sideCol.append(noticeCard);
     }
 
+    const approvalsCard = rootApprovalDetailCard(rootApprovals);
+    if (approvalsCard) sideCol.append(approvalsCard);
+
     const fullCard = el("section", "card sp-card");
     const fullBody = el("div", "card-body");
     fullBody.append(
@@ -448,6 +512,9 @@
 
     row.append(sideCol);
     app.append(row);
+    if (approvalsCard && window.location.hash === "#root-approvals") {
+      approvalsCard.scrollIntoView({ block: "start" });
+    }
   }
 
   const CHECK_NAMES = {
@@ -767,11 +834,12 @@
         return;
       }
       if (setupMode) {
-        const [overview, setup] = await Promise.all([
+        const [overview, setup, rootApprovals] = await Promise.all([
           api(`/api/v1/repos/${repoId}/overview`),
           api(`/api/v1/repos/${repoId}/setup`),
+          api(`/api/v1/repos/${repoId}/root-approvals`).catch(() => null),
         ]);
-        renderSetup(overview, setup);
+        renderSetup(overview, setup, rootApprovals);
         return;
       }
       if (evidenceMode) {
@@ -791,11 +859,12 @@
         renderTrust(overview, trust, setup);
         return;
       }
-      const [overview, evidence] = await Promise.all([
+      const [overview, evidence, rootApprovals] = await Promise.all([
         api(`/api/v1/repos/${repoId}/overview`),
         api(`/api/v1/repos/${repoId}/evidence`).catch(() => null),
+        api(`/api/v1/repos/${repoId}/root-approvals`).catch(() => null),
       ]);
-      renderOverview(overview, evidence);
+      renderOverview(overview, evidence, rootApprovals);
     } catch (error) {
       renderError(error instanceof Error ? error.message : String(error));
     }
