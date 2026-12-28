@@ -25,7 +25,7 @@ from change_harness.host_contract import (
 )
 from change_harness.hosts.gerrit import GerritWebhookError
 from change_harness.hosts.github import GitHubWebhookError
-from change_harness.hosts.gitlab import GitLabWebhookError
+from change_harness.hosts.gitlab import GitLabIgnoredEvent, GitLabWebhookError
 from change_harness.hosts.webhook import (
     GERRIT_GATEWAY_TOKEN_HEADER,
     WebhookVerificationError,
@@ -215,7 +215,15 @@ def dispatch_webhook(
             status = adapter.build_check_run(event, chosen)
         elif name == "gitlab":
             adapter = config.gitlab_adapter()
-            event = adapter.parse_event(header_map, raw_body)
+            try:
+                event = adapter.parse_event(header_map, raw_body)
+            except GitLabIgnoredEvent as exc:
+                return {
+                    "ok": True,
+                    "provider": "gitlab",
+                    "ignored": True,
+                    "reason": str(exc),
+                }
             status = adapter.build_commit_status(event, chosen)
         else:
             selected = config.gerrit_adapter()
