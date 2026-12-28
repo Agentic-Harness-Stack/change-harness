@@ -2001,12 +2001,22 @@ jobs:
           owner: ${{ steps.harness-repo.outputs.owner }}
           repositories: ${{ steps.harness-repo.outputs.name }}
           permission-contents: read
+      - name: Warn when the harness checkout falls back off the App token
+        if: env.ONBOARD_APP_ID == '' || env.ONBOARD_APP_PRIVATE_KEY == ''
+        env:
+          MECHANISM_TOKEN: ${{ secrets.mechanism_token }}
+        run: |
+          if [ -n "$MECHANISM_TOKEN" ]; then
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses mechanism_token. A private harness needs the App, because a plain token may not carry its contents:read permission."
+          else
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token; a private harness cannot be read with it."
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .change-harness-runtime
-          fetch-depth: 1
+          fetch-depth: 0
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
