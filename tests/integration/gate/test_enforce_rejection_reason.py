@@ -527,7 +527,7 @@ class RejectionPathTests(unittest.TestCase):
         # permit_issue.py is replaced by `false` so the guard's decision is
         # what runs, not the real gate.
         guard = _permit_guard_shell(step).replace("$RUNNER_TEMP", self.posix_tmp)
-        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
+        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\nROOT_KEY_ID=root-test\nPR=1\n' + guard)
         self.assertEqual(result.returncode, 1)
         self.assertIn("no permit was issued", result.stderr)
 
@@ -536,7 +536,7 @@ class RejectionPathTests(unittest.TestCase):
         guard = _permit_guard_shell(step).replace("if ! false", "if ! true", 1)
         guard = guard.replace("$RUNNER_TEMP", self.posix_tmp)
         (self.tmp / "permit.json").unlink(missing_ok=True)
-        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
+        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\nROOT_KEY_ID=root-test\nPR=1\n' + guard)
         self.assertEqual(result.returncode, 1)
         self.assertIn("wrote no permit.json", result.stderr)
 
@@ -550,7 +550,7 @@ class RejectionPathTests(unittest.TestCase):
         guard = _permit_guard_passing(step).replace("$RUNNER_TEMP", self.posix_tmp)
         (self.tmp / "permit.json").write_text('{"schema": "x"}', encoding="utf-8")
         (self.tmp / "permit.bundle").write_text("", encoding="utf-8")
-        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
+        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\nROOT_KEY_ID=root-test\nPR=1\n' + guard)
         self.assertEqual(result.returncode, 1, msg=result.stdout + result.stderr)
         self.assertIn("permit signature bundle is missing", result.stderr)
 
@@ -561,7 +561,7 @@ class RejectionPathTests(unittest.TestCase):
         guard = _permit_guard_passing(step).replace("$RUNNER_TEMP", self.posix_tmp)
         (self.tmp / "permit.json").write_text('{"schema": "x"}', encoding="utf-8")
         (self.tmp / "permit.bundle").write_text("bundle-bytes", encoding="utf-8")
-        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
+        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\nROOT_KEY_ID=root-test\nPR=1\n' + guard)
         # The guard chain ends here; anything past this is cosign/cli territory
         # and is stubbed out by _permit_guard's slice, so a clean exit means
         # the bundle check passed.
