@@ -6456,10 +6456,9 @@
         { class: "deployment-summary-actions" },
         el("button", {
           id: "reviewer-preview",
-          class: "btn btn-primary",
+          class: "btn btn-secondary",
           type: "submit",
           text: "下一步：预览并继续",
-          attrs: { "aria-label": "预览并继续" },
         })
       ),
       el("p", {
@@ -11512,7 +11511,7 @@
                 "div",
                 { class: "callout" },
                 el("strong", { text: "维护者实例：评审配置" }),
-                " 本页开放评审席位、本机密钥、模型凭据和 Root 本机签名；Root 席位注册表与评审策略由所有者用 Root 密钥签名，环境变量与密钥通过 ch quorum check 核对。"
+                " 本页开放评审席位、本机密钥、模型凭据和 Root 本机签名；Root 席位注册表与评审策略需由所有者用离线 Root 密钥（或本机 Root 密钥）签名，环境变量与密钥通过 ch quorum check 核对。"
               ),
               rootKeyCard(document.root_key, repo),
               quorumStatusCard(state.quorumStatus, repo),

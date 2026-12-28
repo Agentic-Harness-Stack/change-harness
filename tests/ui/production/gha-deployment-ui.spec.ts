@@ -200,7 +200,7 @@ test.describe("minimal GitHub Actions deployment UI", () => {
     await expect(summary).toContainText("契约评审 · 本地 / 自托管 Agent 框架");
     await expect(summary).toContainText("Kilo API key、WorkBuddy API key");
     await expect(summary).toContainText("自动生成并同步 reviewer 密钥");
-    await expect(summary.getByRole("button", { name: "预览并继续", exact: true })).toBeVisible();
+    await expect(summary.getByRole("button", { name: "下一步：预览并继续", exact: true })).toBeVisible();
 
     await expect(summary).not.toContainText(
       /保护已生效|已受保护|R2 已启用|已启用 R2/
@@ -241,7 +241,7 @@ test.describe("minimal GitHub Actions deployment UI", () => {
         requests.push(request.postData() ?? "");
       }
     });
-    await page.getByRole("button", { name: "预览并继续", exact: true }).click();
+    await page.getByRole("button", { name: "下一步：预览并继续", exact: true }).click();
     await expect(page.locator("#reviewer-form-error")).toBeVisible();
     await expect(page.locator("#reviewer-form-error")).toContainText("Kilo API key");
     expect(requests).toEqual([]);
@@ -279,7 +279,7 @@ test.describe("minimal GitHub Actions deployment UI", () => {
       }
     });
 
-    await page.getByRole("button", { name: "预览并继续", exact: true }).click();
+    await page.getByRole("button", { name: "下一步：预览并继续", exact: true }).click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expect.poll(() => reviewerRequests.length).toBe(1);
     expect(credentialRequests).toHaveLength(2);
@@ -342,7 +342,7 @@ test.describe("minimal GitHub Actions deployment UI", () => {
     // Generated keys are reused on a second preview without extra keygen calls.
     await page.keyboard.press("Escape");
     await expect(page.locator("#drawer")).toBeHidden();
-    await page.getByRole("button", { name: "预览并继续", exact: true }).click();
+    await page.getByRole("button", { name: "下一步：预览并继续", exact: true }).click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expect.poll(() => reviewerRequests.length).toBe(2);
     expect(keygenRequests).toHaveLength(3);
@@ -388,7 +388,7 @@ test.describe("minimal GitHub Actions deployment UI", () => {
       })
     );
 
-    await page.getByRole("button", { name: "预览并继续", exact: true }).click();
+    await page.getByRole("button", { name: "下一步：预览并继续", exact: true }).click();
     await expect(page.locator("#reviewer-form-error")).toBeVisible();
     await expect(page.locator("#reviewer-form-error")).toContainText("保存失败");
     await expect(page.locator("#reviewer-form-error")).toContainText("已停止预览");
@@ -402,7 +402,7 @@ test.describe("minimal GitHub Actions deployment UI", () => {
     });
     expect(reviewerRequests).toEqual([]);
     expect(keygenRequests).toEqual([]);
-    await expect(page.getByRole("button", { name: "预览并继续", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "下一步：预览并继续", exact: true })).toBeEnabled();
     expect(await page.locator("body").innerText()).not.toContain(kiloSecret);
     expect(await page.locator("body").innerText()).not.toContain(workbuddySecret);
     expect(await page.content()).not.toContain(kiloSecret);

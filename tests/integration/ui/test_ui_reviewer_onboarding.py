@@ -940,7 +940,6 @@ class ReviewerUiAssetContractTests(unittest.TestCase):
             "下一步：预览并继续",
             'ready_for_root: "待 root 签名"',
             "填写完后点击页面底部“下一步：预览并继续”，再在弹窗中确认写入。",
-            'attrs: { "aria-label": "预览并继续" }',
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.script)
