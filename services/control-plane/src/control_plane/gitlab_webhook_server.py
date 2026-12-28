@@ -159,6 +159,9 @@ class _Handler(BaseHTTPRequestHandler):
             } else 400
             self._write(status, dispatched)
             return
+        if dispatched.get("ignored"):
+            self._write(200, dispatched)
+            return
         try:
             raw_event = dispatched["event"]
             event = (

@@ -12,7 +12,6 @@ import json
 import re
 import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
 ROOT = repo_root()
@@ -459,8 +458,8 @@ class GitLabWebhookTests(unittest.TestCase):
             ),
         )
 
-    def test_accepts_open_and_update_actions(self) -> None:
-        for action in ("open", "update", "Update"):
+    def test_accepts_open_update_and_reopen_actions(self) -> None:
+        for action in ("open", "update", "Update", "reopen"):
             with self.subTest(action=action):
                 payload = merge_request_payload()
                 payload["object_attributes"]["action"] = action  # type: ignore[index]
@@ -523,7 +522,7 @@ class GitLabWebhookTests(unittest.TestCase):
         payload = merge_request_payload()
         del payload["object_attributes"]["action"]  # type: ignore[index]
         payloads.append(payload)
-        for action in ("merge", "close", "approved", "reopen", 1):
+        for action in ("merge", "close", "approved", 1):
             payload = merge_request_payload()
             payload["object_attributes"]["action"] = action  # type: ignore[index]
             payloads.append(payload)
