@@ -119,8 +119,26 @@ ASSETS = Path(__file__).with_name("assets")
 STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/preview/tabler": ("tabler-preview.html", "text/html; charset=utf-8"),
+    "/preview/tabler/setup": ("tabler-preview.html", "text/html; charset=utf-8"),
+    "/preview/tabler/evidence": ("tabler-preview.html", "text/html; charset=utf-8"),
+    "/preview/tabler/trust": ("tabler-preview.html", "text/html; charset=utf-8"),
     "/assets/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/assets/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "/assets/tabler/tabler.min.css": (
+        "vendor/tabler/tabler.min.css",
+        "text/css; charset=utf-8",
+    ),
+    "/assets/tabler/tabler.min.js": (
+        "vendor/tabler/tabler.min.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/tabler/LICENSE": ("vendor/tabler/LICENSE", "text/plain; charset=utf-8"),
+    "/assets/tabler-preview.css": ("tabler-preview.css", "text/css; charset=utf-8"),
+    "/assets/tabler-preview.js": (
+        "tabler-preview.js",
+        "text/javascript; charset=utf-8",
+    ),
 }
 
 
