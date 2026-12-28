@@ -241,6 +241,61 @@ def build_subject_evidence(
     }
 
 
+def reviewer_binding_payload(
+    *,
+    repo: str,
+    change_id: str,
+    base_sha: str,
+    head_sha: str,
+    subject: dict,
+) -> dict:
+    """The canonical subject binding that reviewer attestations quote.
+
+    Mirrors the ``EVIDENCE_BUNDLE_DIGEST`` binding in the enforce workflow:
+    the changed paths (including rename sources) come from the subject evidence
+    computed against the merge-base, while the base/head commit ids are the
+    requested PR commits.
+    """
+
+    paths: list[str] = []
+    for item in subject.get("files", []):
+        if not isinstance(item, dict):
+            continue
+        for key in ("path", "previous_filename"):
+            value = item.get(key)
+            if isinstance(value, str) and value:
+                paths.append(value)
+    return {
+        "repo": repo,
+        "change_id": str(change_id),
+        "base_sha": base_sha,
+        "head_sha": head_sha,
+        "tree_sha": subject.get("tree_sha"),
+        "paths": paths,
+    }
+
+
+def reviewer_evidence_digest(
+    *,
+    repo: str,
+    change_id: str,
+    base_sha: str,
+    head_sha: str,
+    subject: dict,
+) -> str:
+    binding = reviewer_binding_payload(
+        repo=repo,
+        change_id=change_id,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        subject=subject,
+    )
+    raw = json.dumps(
+        binding, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="subject-evidence")
     parser.add_argument("--repo", required=True, type=Path)
@@ -257,6 +312,11 @@ def main(argv: list[str] | None = None) -> int:
             "base...head changed_files count"
         ),
     )
+    parser.add_argument("--reviewer-binding-out", type=Path)
+    parser.add_argument("--binding-repo")
+    parser.add_argument("--binding-change-id")
+    parser.add_argument("--binding-base-sha")
+    parser.add_argument("--binding-head-sha")
     args = parser.parse_args(argv)
 
     try:
@@ -266,6 +326,40 @@ def main(argv: list[str] | None = None) -> int:
         payload = (json.dumps(evidence, indent=2, sort_keys=True) + "\n").encode("utf-8")
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_bytes(payload)
+        if args.reviewer_binding_out is not None:
+            if not args.binding_repo or not args.binding_change_id:
+                raise SubjectEvidenceError(
+                    "--reviewer-binding-out requires --binding-repo and --binding-change-id"
+                )
+            base_ref = args.binding_base_sha or evidence["base_input_sha"]
+            head_ref = args.binding_head_sha or evidence["head_sha"]
+            binding = reviewer_binding_payload(
+                repo=args.binding_repo,
+                change_id=args.binding_change_id,
+                base_sha=base_ref,
+                head_sha=head_ref,
+                subject=evidence,
+            )
+            args.reviewer_binding_out.parent.mkdir(parents=True, exist_ok=True)
+            args.reviewer_binding_out.write_text(
+                json.dumps(
+                    {
+                        "schema": "change-harness/reviewer-binding/v0.1",
+                        "binding": binding,
+                        "evidence_bundle_digest": reviewer_evidence_digest(
+                            repo=args.binding_repo,
+                            change_id=args.binding_change_id,
+                            base_sha=base_ref,
+                            head_sha=head_ref,
+                            subject=evidence,
+                        ),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
     except (OSError, SubjectEvidenceError) as exc:
         print(f"subject-evidence: {exc}", file=sys.stderr)
         return 1

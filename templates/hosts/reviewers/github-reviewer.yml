@@ -81,13 +81,26 @@ jobs:
           POLICY_DIGEST=$(PYTHONPATH="$GITHUB_WORKSPACE/change-harness-tools/src" python3 -c 'import sys; from change_harness.policy import load_policy; from change_harness.verification.verify import digest; print(digest(load_policy(sys.argv[1])))' "$CONSUMER/$POLICY_PATH")
           export TREE_SHA POLICY_DIGEST
           mkdir -p "$RUNNER_TEMP/review-request"
+          python3 "$GITHUB_WORKSPACE/change-harness-tools/scripts/subject_evidence.py" \
+            --repo "$CONSUMER" \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --baseline merge-base \
+            --out "$RUNNER_TEMP/subject-evidence.json" \
+            --reviewer-binding-out "$RUNNER_TEMP/reviewer-binding.json" \
+            --binding-repo "$REPO" \
+            --binding-change-id "$PR_NUMBER" \
+            --binding-base-sha "$BASE_SHA" \
+            --binding-head-sha "$HEAD_SHA"
           git -C "$CONSUMER" diff --no-ext-diff --no-textconv --binary \
             "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/review-request/change.diff"
-          python3 - "$RUNNER_TEMP/review-request/request.json" <<'PY'
+          python3 - "$RUNNER_TEMP/review-request/request.json" "$RUNNER_TEMP/reviewer-binding.json" <<'PY'
           import json
           import os
           import sys
 
+          with open(sys.argv[2], encoding="utf-8") as handle:
+              binding = json.load(handle)
           document = {
               "schema": "change-harness/reviewer-request/v0.1",
               "repo": os.environ["REPO"],
@@ -96,6 +109,7 @@ jobs:
               "head_sha": os.environ["HEAD_SHA"],
               "tree_sha": os.environ["TREE_SHA"],
               "policy_digest": os.environ["POLICY_DIGEST"],
+              "evidence_bundle_digest": binding["evidence_bundle_digest"],
           }
           with open(sys.argv[1], "w", encoding="utf-8") as handle:
               json.dump(document, handle, indent=2, sort_keys=True)
@@ -199,6 +213,36 @@ jobs:
             --cosign /tmp/cosign \
             --signing-backend node
 
+      - name: Normalize signed reviewer evidence
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/reviewer-output/attestation.json" <<'PY'
+          import base64
+          import json
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          raw = json.loads(path.read_text(encoding="utf-8"))
+          if isinstance(raw, dict) and raw.get("payloadType") and raw.get("payload"):
+              payload = json.loads(base64.b64decode(raw["payload"], validate=True))
+              signatures = raw.get("signatures")
+              if not isinstance(signatures, list) or not signatures:
+                  raise SystemExit("signed attestation envelope has no signature")
+              signature = signatures[0]
+              payload["signature"] = signature.get("sig", "")
+              if signature.get("keyid"):
+                  payload["key_id"] = signature["keyid"]
+              document = [payload]
+          elif isinstance(raw, list):
+              document = raw
+          else:
+              raise SystemExit("unsupported reviewer attestation shape")
+          path.write_text(
+              json.dumps(document, sort_keys=True, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
       - name: Upload signed reviewer evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -307,6 +351,36 @@ jobs:
             --cosign /tmp/cosign \
             --signing-backend node
 
+      - name: Normalize signed reviewer evidence
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/reviewer-output/attestation.json" <<'PY'
+          import base64
+          import json
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          raw = json.loads(path.read_text(encoding="utf-8"))
+          if isinstance(raw, dict) and raw.get("payloadType") and raw.get("payload"):
+              payload = json.loads(base64.b64decode(raw["payload"], validate=True))
+              signatures = raw.get("signatures")
+              if not isinstance(signatures, list) or not signatures:
+                  raise SystemExit("signed attestation envelope has no signature")
+              signature = signatures[0]
+              payload["signature"] = signature.get("sig", "")
+              if signature.get("keyid"):
+                  payload["key_id"] = signature["keyid"]
+              document = [payload]
+          elif isinstance(raw, list):
+              document = raw
+          else:
+              raise SystemExit("unsupported reviewer attestation shape")
+          path.write_text(
+              json.dumps(document, sort_keys=True, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
       - name: Upload signed reviewer evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -415,6 +489,36 @@ jobs:
             --cosign /tmp/cosign \
             --signing-backend node
 
+      - name: Normalize signed reviewer evidence
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/reviewer-output/attestation.json" <<'PY'
+          import base64
+          import json
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          raw = json.loads(path.read_text(encoding="utf-8"))
+          if isinstance(raw, dict) and raw.get("payloadType") and raw.get("payload"):
+              payload = json.loads(base64.b64decode(raw["payload"], validate=True))
+              signatures = raw.get("signatures")
+              if not isinstance(signatures, list) or not signatures:
+                  raise SystemExit("signed attestation envelope has no signature")
+              signature = signatures[0]
+              payload["signature"] = signature.get("sig", "")
+              if signature.get("keyid"):
+                  payload["key_id"] = signature["keyid"]
+              document = [payload]
+          elif isinstance(raw, list):
+              document = raw
+          else:
+              raise SystemExit("unsupported reviewer attestation shape")
+          path.write_text(
+              json.dumps(document, sort_keys=True, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
       - name: Upload signed reviewer evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

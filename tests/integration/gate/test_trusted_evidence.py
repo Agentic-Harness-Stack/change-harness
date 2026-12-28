@@ -1608,6 +1608,24 @@ class AdmissionInputsBindingTests(unittest.TestCase):
         self.assertEqual(payload["accepted_principals"], ["agent:alpha"])
         self.assertTrue(payload["verdict_digest"].startswith("sha256:"))
 
+    def test_directory_path_is_rejected_with_clear_diagnostic(self) -> None:
+        errors, payload = self.load(Path("."))
+        self.assertTrue(
+            any("path is a directory" in error and "admission inputs invalid" in error for error in errors),
+            errors,
+        )
+        self.assertFalse(any("Errno" in error or "Is a directory" in error for error in errors), errors)
+        self.assertIsNone(payload)
+
+    def test_missing_file_path_is_rejected_with_clear_diagnostic(self) -> None:
+        missing = self.root / "missing-admission-inputs.json"
+        errors, payload = self.load(missing)
+        self.assertTrue(
+            any("path is missing" in error and str(missing) in error for error in errors),
+            errors,
+        )
+        self.assertIsNone(payload)
+
     def test_missing_input_fails_when_required(self) -> None:
         errors, payload = self.load(None, required=True)
         self.assertTrue(errors)

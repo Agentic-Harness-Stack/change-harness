@@ -966,26 +966,23 @@ jobs:
       - name: Compute evidence bundle digest
         run: |
           set -euo pipefail
-          python3 - "$RUNNER_TEMP/subject-evidence/subject-evidence.json" "$GITHUB_REPOSITORY" "$PR" "$BASE" "$PR_HEAD_SHA" >> "$GITHUB_ENV" <<'PY'
-          import hashlib, json, sys
-          subject = json.load(open(sys.argv[1], encoding="utf-8"))
-          paths = []
-          for item in subject.get("files", []):
-              if isinstance(item, dict):
-                  for key in ("path", "previous_filename"):
-                      value = item.get(key)
-                      if isinstance(value, str) and value:
-                          paths.append(value)
-          binding = {
-              "repo": sys.argv[2],
-              "change_id": sys.argv[3],
-              "base_sha": sys.argv[4],
-              "head_sha": sys.argv[5],
-              "tree_sha": subject.get("tree_sha"),
-              "paths": paths,
-          }
-          raw = json.dumps(binding, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-          print("EVIDENCE_BUNDLE_DIGEST=sha256:" + hashlib.sha256(raw).hexdigest())
+          PYTHONPATH=.change-harness-runtime/scripts python3 - "$RUNNER_TEMP/subject-evidence/subject-evidence.json" "$GITHUB_REPOSITORY" "$PR" "$BASE" "$PR_HEAD_SHA" >> "$GITHUB_ENV" <<'PY'
+          import json
+          import sys
+          import subject_evidence
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              subject = json.load(handle)
+          print(
+              "EVIDENCE_BUNDLE_DIGEST="
+              + subject_evidence.reviewer_evidence_digest(
+                  repo=sys.argv[2],
+                  change_id=sys.argv[3],
+                  base_sha=sys.argv[4],
+                  head_sha=sys.argv[5],
+                  subject=subject,
+              )
+          )
           PY
 
       - name: Check whether reviewer-evidence is still running
@@ -1264,6 +1261,7 @@ jobs:
       - name: Recompute trusted evidence
         env:
           EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
+          QUORUM_ADMISSION_INPUTS: ${{ steps.quorum-inputs.outputs.admission_inputs }}
           # Used only to ask the API whether this run's actor is the
           # repository owner (ADR 0028). Added here rather than in a later
           # step because ESTABLISHMENT_ARGS is built in this one.
@@ -1315,8 +1313,16 @@ jobs:
               # then rejects the R1+ change instead of this workflow guessing.
               ADMISSION_ARGS=(
                 ${{ steps.quorum-inputs.outputs.quorum_args }}
-                --admission-inputs "${{ steps.quorum-inputs.outputs.admission_inputs }}"
               )
+              if [ -z "${QUORUM_ADMISSION_INPUTS:-}" ]; then
+                echo "admission inputs path is missing or empty: quorum-inputs produced no output for $RISK" >&2
+                exit 1
+              fi
+              if [ ! -f "$QUORUM_ADMISSION_INPUTS" ]; then
+                echo "admission inputs path is not a regular file: $QUORUM_ADMISSION_INPUTS" >&2
+                exit 1
+              fi
+              ADMISSION_ARGS+=(--admission-inputs "$QUORUM_ADMISSION_INPUTS")
               ;;
             R0)
               # R0 is docs, tests and provenance-carrying dependency updates: the
