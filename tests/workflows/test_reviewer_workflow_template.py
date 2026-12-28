@@ -137,6 +137,32 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
         self.assertNotIn('"- [${.severity', self.text)
         self.assertIn("::warning title=Reviewer findings summary failed", self.text)
 
+    def test_prepare_binds_evidence_bundle_digest_via_subject_evidence(self) -> None:
+        self.assertIn('scripts/subject_evidence.py', self.text)
+        self.assertIn('--baseline merge-base', self.text)
+        self.assertIn('--reviewer-binding-out "$RUNNER_TEMP/reviewer-binding.json"', self.text)
+        self.assertIn('--binding-repo "$REPO"', self.text)
+        self.assertIn('--binding-change-id "$PR_NUMBER"', self.text)
+        self.assertIn('--binding-base-sha "$BASE_SHA"', self.text)
+        self.assertIn('--binding-head-sha "$HEAD_SHA"', self.text)
+        self.assertIn(
+            '"evidence_bundle_digest": binding["evidence_bundle_digest"]',
+            self.text,
+        )
+
+    def test_uploads_normalized_flat_attestations(self) -> None:
+        self.assertEqual(self.text.count("name: Normalize signed reviewer evidence"), len(SEATS))
+        self.assertEqual(
+            self.text.count('payload["signature"] = signature.get("sig", "")'), len(SEATS)
+        )
+        self.assertEqual(
+            self.text.count('payload["key_id"] = signature["keyid"]'), len(SEATS)
+        )
+        self.assertIn(
+            'json.dumps(document, sort_keys=True, indent=2)',
+            self.text,
+        )
+
     def test_prepare_uses_canonical_policy_digest(self) -> None:
         self.assertIn("from change_harness.policy import load_policy", self.text)
         self.assertIn("from change_harness.verification.verify import digest", self.text)

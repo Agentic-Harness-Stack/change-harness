@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -37,6 +38,7 @@ from change_harness.verification.verification_report import (
     verify_report_signature,
 )
 from change_harness.verification.verify import digest
+from change_harness.evidence.dsse import PAYLOAD_TYPE as DSSE_PAYLOAD_TYPE
 
 ADMISSION_SCHEMA = "change-harness/admission-shadow/v0.1"
 ADMISSION_INPUTS_SCHEMA = "change-harness/admission-inputs/v0.1"
@@ -731,9 +733,16 @@ def load_admission_inputs(
         if required:
             return ["admission quorum inputs are required for this risk class"], None
         return [], None
+    target = Path(path)
+    if target.is_dir():
+        return [f"admission inputs invalid: path is a directory: {target}"], None
+    if not target.is_file():
+        return [f"admission inputs invalid: path is missing: {target}"], None
     try:
-        document = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
+        document = json.loads(target.read_text(encoding="utf-8-sig"))
+    except OSError:
+        return [f"admission inputs invalid: path is unreadable: {target}"], None
+    except ValueError as exc:
         return [f"admission inputs invalid: {exc}"], None
     errors = validate_admission_inputs(
         document,
@@ -1046,6 +1055,42 @@ def _derive_reviewers(attestations: Iterable[Attestation]) -> tuple[Reviewer, ..
     return tuple(reviewers.values())
 
 
+def _normalize_attestation_item(item: object) -> dict:
+    if not isinstance(item, dict):
+        raise ValueError("not an object")
+    if "payloadType" not in item and "payload" not in item:
+        return item
+    if item.get("payloadType") != DSSE_PAYLOAD_TYPE:
+        raise ValueError("DSSE payloadType is not supported")
+    payload = item.get("payload")
+    if not isinstance(payload, str):
+        raise ValueError("DSSE payload is missing")
+    try:
+        decoded = base64.b64decode(payload, validate=True)
+        document = json.loads(decoded)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"DSSE payload is invalid: {exc}") from exc
+    if not isinstance(document, dict):
+        raise ValueError("DSSE payload must be an object")
+    signatures = item.get("signatures")
+    if not isinstance(signatures, list) or len(signatures) != 1:
+        raise ValueError("DSSE envelope must carry exactly one signature")
+    signature = signatures[0]
+    if not isinstance(signature, dict):
+        raise ValueError("DSSE envelope signature must be an object")
+    sig = signature.get("sig")
+    if not isinstance(sig, str) or not sig:
+        raise ValueError("DSSE envelope signature is empty")
+    document = dict(document)
+    document["signature"] = sig
+    keyid = signature.get("keyid")
+    if isinstance(keyid, str) and keyid:
+        document["key_id"] = keyid
+    if document.get("schema") == "change-harness/attestation/v0.1":
+        document.pop("schema")
+    return document
+
+
 def load_attestations(
     path: Path | str,
 ) -> tuple[list[str], tuple[Attestation, ...]]:
@@ -1075,14 +1120,19 @@ def load_attestations(
         if not isinstance(item, dict):
             errors.append(f"attestations[{index}] is not an object")
             continue
-        unknown = sorted(set(item) - allowed)
+        try:
+            document = _normalize_attestation_item(item)
+        except ValueError as exc:
+            errors.append(f"attestations[{index}] is invalid: {exc}")
+            continue
+        unknown = sorted(set(document) - allowed)
         if unknown:
             errors.append(
                 f"attestations[{index}] has unknown fields: {', '.join(unknown)}"
             )
             continue
         try:
-            attestations.append(Attestation(**item))
+            attestations.append(Attestation(**document))
         except (TypeError, ValueError) as exc:
             errors.append(f"attestations[{index}] is invalid: {exc}")
     if errors:

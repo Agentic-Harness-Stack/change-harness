@@ -11,6 +11,7 @@ fails closed when required inputs are missing or malformed.
 from __future__ import annotations
 
 import argparse
+import base64
 import io
 import json
 import os
@@ -25,6 +26,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 DEFAULT_WORKFLOW = "reviewer-evidence.yml"
 DEFAULT_ARTIFACT_PREFIX = "reviewer-evidence-"
+DSSE_PAYLOAD_TYPE = "application/vnd.in-toto+json"
 ALLOWED_JSON_NAMES = frozenset({"attestation.json", "attestations.json", "findings.json"})
 MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 MAX_ATTESTATION_BYTES = 10 * 1024 * 1024
@@ -192,6 +194,40 @@ def _parse_json_file(path: Path) -> Any:
         raise CollectorError(f"reviewer artifact file {path.name} is not valid JSON: {exc}") from exc
 
 
+def _normalize_attestation_item(item: dict[str, Any], *, source: str) -> dict[str, Any]:
+    if "payloadType" not in item and "payload" not in item:
+        return item
+    if item.get("payloadType") != DSSE_PAYLOAD_TYPE:
+        raise CollectorError(f"reviewer attestation file {source} has unsupported DSSE payloadType")
+    payload = item.get("payload")
+    if not isinstance(payload, str):
+        raise CollectorError(f"reviewer attestation file {source} has no DSSE payload")
+    try:
+        decoded = base64.b64decode(payload, validate=True)
+        document = json.loads(decoded)
+    except (ValueError, TypeError) as exc:
+        raise CollectorError(f"reviewer attestation file {source} has an invalid DSSE payload: {exc}") from exc
+    if not isinstance(document, dict):
+        raise CollectorError(f"reviewer attestation file {source} DSSE payload must be an object")
+    signatures = item.get("signatures")
+    if not isinstance(signatures, list) or len(signatures) != 1:
+        raise CollectorError(f"reviewer attestation file {source} DSSE envelope must carry exactly one signature")
+    signature = signatures[0]
+    if not isinstance(signature, dict):
+        raise CollectorError(f"reviewer attestation file {source} DSSE signature must be an object")
+    sig = signature.get("sig")
+    if not isinstance(sig, str) or not sig:
+        raise CollectorError(f"reviewer attestation file {source} DSSE signature is empty")
+    document = dict(document)
+    document["signature"] = sig
+    keyid = signature.get("keyid")
+    if isinstance(keyid, str) and keyid:
+        document["key_id"] = keyid
+    if document.get("schema") == "change-harness/attestation/v0.1":
+        document.pop("schema")
+    return document
+
+
 def _extract_attestations(data: Any, *, source: str) -> list[dict[str, Any]]:
     if isinstance(data, list):
         items = data
@@ -208,7 +244,7 @@ def _extract_attestations(data: Any, *, source: str) -> list[dict[str, Any]]:
     for item in items:
         if not isinstance(item, dict):
             raise CollectorError(f"reviewer attestation file {source} contains a non-object attestation")
-        attestations.append(item)
+        attestations.append(_normalize_attestation_item(item, source=source))
     return attestations
 
 
