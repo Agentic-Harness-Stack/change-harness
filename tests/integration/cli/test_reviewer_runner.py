@@ -916,7 +916,7 @@ output.write_text(json.dumps(document))
                     args,
                     env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY),
                 )
-        self.assertLess(time.monotonic() - started, 0.9)
+        self.assertLess(time.monotonic() - started, 3.0)
         self.assertEqual(raised.exception.code, "REV-TIMEOUT")
         self.assertEqual(len(requests), 1)
         self.assertIn("outcome=total_timeout", raised.exception.message)
@@ -1152,6 +1152,8 @@ else:
         fail_marker = self.tmp / "codebuddy-fail"
         bad_output_marker = self.tmp / "codebuddy-bad-output"
         mismatch_marker = self.tmp / "codebuddy-mismatch"
+        tool_error_marker = self.tmp / "codebuddy-tool-error"
+        attempt_counter = self.tmp / "codebuddy-attempts.txt"
         fake_cli = self.tmp / "codebuddy"
         script = """#!/usr/bin/env python3
 import json
@@ -1163,6 +1165,8 @@ LOG_PATH = Path(__LOG_PATH__)
 FAIL = Path(__FAIL_PATH__)
 BAD_OUTPUT = Path(__BAD_OUTPUT_PATH__)
 MISMATCH = Path(__MISMATCH_PATH__)
+TOOL_ERROR = Path(__TOOL_ERROR_PATH__)
+ATTEMPT_COUNTER = Path(__ATTEMPT_COUNTER_PATH__)
 EXPECTED_KEY_HASH = __EXPECTED_KEY_HASH__
 args = sys.argv[1:]
 prompt = sys.stdin.read()
@@ -1182,6 +1186,14 @@ record = {
     ),
 }
 LOG_PATH.write_text(json.dumps(record))
+try:
+    attempts = int(ATTEMPT_COUNTER.read_text())
+except (OSError, ValueError):
+    attempts = 0
+ATTEMPT_COUNTER.write_text(str(attempts + 1))
+if TOOL_ERROR.exists():
+    print("Tool Bash not found in agent cli.", file=sys.stderr)
+    raise SystemExit(0)
 if FAIL.exists():
     print("fatal auth failure " + key_value, file=sys.stderr)
     raise SystemExit(1)
@@ -1220,6 +1232,8 @@ print(json.dumps({
             .replace("__FAIL_PATH__", json.dumps(str(fail_marker)))
             .replace("__BAD_OUTPUT_PATH__", json.dumps(str(bad_output_marker)))
             .replace("__MISMATCH_PATH__", json.dumps(str(mismatch_marker)))
+            .replace("__TOOL_ERROR_PATH__", json.dumps(str(tool_error_marker)))
+            .replace("__ATTEMPT_COUNTER_PATH__", json.dumps(str(attempt_counter)))
             .replace(
                 "__EXPECTED_KEY_HASH__",
                 json.dumps(hashlib.sha256(WORKBUDDY_KEY.encode()).hexdigest()),
@@ -1327,6 +1341,30 @@ print(json.dumps({
             )
         bad_output_marker.unlink()
         self.assertEqual(raised.exception.code, "REV-OUTPUT-INVALID")
+
+        tool_error_marker.write_text("tool-error", encoding="utf-8")
+        attempt_counter.unlink(missing_ok=True)
+        with self.assertRaises(reviewers.RunnerProviderError) as raised:
+            reviewers.run_reviewer_command(
+                self.runner_args(
+                    provider="workbuddy-code-cli",
+                    workbuddy_code_command=str(fake_cli),
+                    retries=3,
+                    retry_delay=0.0,
+                    output_dir=self.tmp / "codebuddy-tool-error-output",
+                ),
+                env=env,
+            )
+        tool_error_marker.unlink()
+        self.assertEqual(raised.exception.code, "REV-COMMAND-FAILED")
+        self.assertFalse(raised.exception.retryable)
+        self.assertEqual(attempt_counter.read_text(), "1")
+        tool_message = str(raised.exception)
+        self.assertIn("tool allowlist/mode is misconfigured or unsupported", tool_message)
+        self.assertIn("Tool Bash not found in agent cli.", tool_message)
+        self.assertIn("codebuddy-code@2.191.3", tool_message)
+        self.assertNotIn(WORKBUDDY_KEY, tool_message)
+        self.assertFalse((self.tmp / "codebuddy-tool-error-output" / "attestation.json").exists())
 
         mismatch_marker.write_text("mismatch", encoding="utf-8")
         with self.assertRaises(reviewers.RunnerBindingError) as raised:

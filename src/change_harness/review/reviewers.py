@@ -1443,6 +1443,9 @@ MAX_RUNNER_TTL_MINUTES = 1440
 DEFAULT_KILO_API_URL = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
 DEFAULT_KILO_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 MAX_KILO_DIAGNOSTIC_EXCERPT_CHARS = 240
+_WORKBUDDY_CODE_TOOL_NOT_FOUND = re.compile(
+    r"Tool\s+([A-Za-z0-9_]+)\s+not found in agent cli\.?", re.IGNORECASE
+)
 RUNNER_WORKBUDDY_BRIDGE_RELATIVE = (
     Path("examples") / "community" / "workbuddy" / "workbuddy_bridge.py"
 )
@@ -3150,7 +3153,12 @@ class WorkBuddyCodeCliReviewerProvider:
             "--setting-sources",
             "user",
         ]
-        prompt = _RUNNER_SYSTEM_PROMPT + "\n" + _runner_review_user_message(request)
+        prompt = (
+            _RUNNER_SYSTEM_PROMPT
+            + "\nDo not invoke Bash or any shell tool; the diff is already in this "
+            "prompt. Answer directly with the JSON object without calling tools.\n"
+            + _runner_review_user_message(request)
+        )
         with tempfile.TemporaryDirectory(prefix="ch-workbuddy-code-") as raw_tmp:
             try:
                 completed = subprocess.run(
@@ -3185,6 +3193,24 @@ class WorkBuddyCodeCliReviewerProvider:
             )
         stdout = completed.stdout or ""
         secrets = [*self.secrets, self.api_key]
+        if not stdout.strip():
+            stderr_detail = _runner_redact(completed.stderr or "", secrets).strip()
+            tool_match = _WORKBUDDY_CODE_TOOL_NOT_FOUND.search(stderr_detail)
+            if tool_match is not None:
+                tool = tool_match.group(1)
+                detail = " ".join(stderr_detail.split())
+                if len(detail) > 240:
+                    detail = detail[:240]
+                raise RunnerProviderError(
+                    f"WorkBuddy Code CLI exited 0 with empty output after reporting "
+                    f"tool error ({detail!r}): the CLI tool allowlist/mode is "
+                    f"misconfigured or unsupported for {WORKBUDDY_CODE_CLI_PACKAGE}"
+                    f"@{WORKBUDDY_CODE_CLI_VERSION} (disallowed tool {tool!r} was "
+                    "requested). Align the --tools/--allowedTools/--disallowedTools "
+                    "flags with the pinned CLI or select another provider such as "
+                    "kilo-cloud/http-json/coze.",
+                    retryable=False,
+                )
         try:
             document = self._parse_output(stdout, secrets)
             if isinstance(document, list):
