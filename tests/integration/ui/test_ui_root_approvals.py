@@ -202,9 +202,9 @@ class UiRootApprovalsTests(unittest.TestCase):
             document["layout"],
             {"kind": "lightweight", "key_id": "root-2026", "epoch": 7, "ttl_seconds": 86400},
         )
-        self.assertEqual(document["next_action"]["kind"], "terminal")
+        self.assertEqual(document["next_action"]["kind"], "ui")
         self.assertEqual(document["next_action"]["command"], "ch root approve 42")
-        self.assertIn("不接收 root 密钥或口令", document["note"])
+        self.assertIn("可在本机 UI 输入 Root 口令后签名上传审批", document["note"])
         self.assertNotIn("BEGIN", json.dumps(document))
 
     def test_empty_inbox_and_auth_required(self) -> None:
@@ -266,26 +266,38 @@ class RootApprovalsAssetContractTests(unittest.TestCase):
             "/root-approvals",
             "rootApprovalsCard",
             "rootApprovalsSummary",
-            "等待所有者批准的变更",
-            "ch root approve",
-            "只读列出等待 root 审批的变更 PR",
+            "C0 需要所有者做的事：Root 审批",
+            "root-approval-approve-${row.pr}",
+            "root-approval-merge-${row.pr}",
+            "async function mergeRootPr",
+            "/actions/root-approval/merge",
+            "function rootApprovalNextStep",
+            "你现在需要做什么",
+            "root-approvals-action-guide",
+            "下一步：",
+            "root-approval-passphrase",
             "root-approvals-card",
             "root-approvals-summary",
             "root-approvals-refresh",
             "刷新待审批",
+            "function renderRootApprovalsPage",
+            "Root 审批监控",
+            'parsed.area === "root-approvals"',
         ):
             self.assertIn(needle, self.script)
         self.assertNotIn("rootApprovalSign", self.script)
         self.assertNotIn("rootPassphrase", self.script)
         self.assertNotIn("rootPrivateKey", self.script)
 
-    def test_root_approvals_ui_does_not_add_secret_inputs(self) -> None:
-        start = self.script.index("function rootApprovalsCard(document) {")
-        end = self.script.index("\n  function ", start + len("function rootApprovalsCard(document) {"))
+    def test_root_approvals_ui_requires_explicit_root_passphrase_input(self) -> None:
+        start = self.script.index("function rootApprovalsCard(document, repoId) {")
+        end = self.script.index("\n  function ", start + len("function rootApprovalsCard(document, repoId) {"))
         segment = self.script[start:end]
-        self.assertNotIn('type: "password"', segment)
+        self.assertIn('type: "password"', segment)
+        self.assertIn('id: "root-approval-passphrase"', segment)
         self.assertNotIn("<textarea", segment)
         self.assertNotIn("api_key", segment)
+        self.assertIn("approveRootPr", self.script)
 
 
 if __name__ == "__main__":

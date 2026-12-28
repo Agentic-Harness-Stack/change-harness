@@ -2432,6 +2432,7 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
     )
     test_parser.add_argument(
         "--command",
+        dest="reviewer_test_command",
         default=None,
         help=(
             "reviewer-owned shell command; it receives CH_REVIEW_* and must "
@@ -2737,7 +2738,7 @@ def _run_reviewer(args: argparse.Namespace) -> int:
             document = reviewer_testing.run_fixture_test(
                 args.root,
                 seat=args.seat,
-                command=args.command,
+                command=args.reviewer_test_command,
                 url=args.url,
                 token_env=args.token_env,
                 attestation=args.attestation,

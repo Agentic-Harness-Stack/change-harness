@@ -918,6 +918,79 @@ class ReviewerUiAssetContractTests(unittest.TestCase):
         self.assertNotIn("ch reviewer add", self.script)
         self.assertNotIn('name: "private', self.script)
 
+    def test_reviewer_provider_credentials_show_acquisition_help_and_links(self) -> None:
+        for needle in (
+            "credentialHelp:",
+            "function reviewerCredentialHelpNode",
+            "reviewer-credential-help",
+            "reviewer-credential-help-links",
+            "https://app.kilo.ai/profile",
+            "kilo-gateway:inference",
+            "https://kilo.ai/docs/getting-started/setup-authentication#kilo-gateway-api-key",
+            "https://copilot.tencent.com/profile/",
+            "https://codebuddy.ai/profile/keys",
+            "CODEBUDDY_INTERNET_ENVIRONMENT=internal",
+            "https://lite.trae.cn/open/oauth/pats",
+            "chat、getChat、listMessage",
+            "各 Provider 下方有 API key 获取步骤和链接。",
+            "const helpId = options.helpId",
+            "[hintId, statusId, helpId]",
+            "help: reviewerCredentialHelpNode(reviewer.provider)",
+            "deployment-summary-next",
+            "下一步：预览并继续",
+            'ready_for_root: "待 root 签名"',
+            "填写完后点击页面底部“下一步：预览并继续”，再在弹窗中确认写入。",
+            'attrs: { "aria-label": "预览并继续" }',
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.script)
+        self.assertIn(".reviewer-credential-help", self.styles)
+        self.assertIn(".reviewer-credential-help-links a", self.styles)
+
+    def test_root_key_card_exposes_local_generate_import_and_sign_actions(self) -> None:
+        for needle in (
+            "function rootKeyCard",
+            "async function rootKeyAction",
+            "Root 密钥与本机签名",
+            "生成 Root 密钥",
+            "导入 Root 密钥",
+            "用本机 Root 签名并生成 Quorum 产物",
+            "/actions/root-key/${endpointAction}",
+            "root-key-generate",
+            "root-key-import",
+            "root-key-sign",
+            "root-key-rotate",
+            "root-key-rotate-confirm",
+            "生成新 Root、启用锚点并签名",
+            "root-key-passphrase",
+            "root-key-confirm",
+            "root-key-show-passphrase",
+            "再次输入 Root 密钥口令",
+            "两次输入不一致",
+            "这是你为本机 Root 私钥设置的保护口令，不是 API key",
+            "rootKeyCard(document.root_key, repo)",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.script)
+        self.assertIn("#root-key-card .form-grid", self.styles)
+
+    def test_c0_root_approval_card_is_actionable_in_self_hosted_ui(self) -> None:
+        for needle in (
+            "async function approveRootPr",
+            "C0 需要所有者做的事：Root 审批",
+            "用本机 Root 审批 PR #${row.pr}",
+            "/actions/root-approval/approve",
+            "root-approval-passphrase",
+            "timeoutMs: 240000",
+            "function renderRootApprovalsPage",
+            "function rootApprovalsMonitorLink",
+            "C0 审批已移至独立监控页",
+            "打开 C0 审批监控",
+            'parsed.area === "root-approvals"',
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.script)
+
     def test_reviewer_preview_confirm_flow_and_api_endpoint_are_wired(self) -> None:
         for needle in (
             "/actions/reviewers",

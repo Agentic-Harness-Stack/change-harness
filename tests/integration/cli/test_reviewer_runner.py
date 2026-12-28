@@ -1741,5 +1741,26 @@ print(json.dumps({
         self.assertIn("CHANGE_HARNESS_COZE_API_KEY", str(raised.exception))
 
 
+class ReviewerTestCliParserTests(unittest.TestCase):
+    def test_reviewer_test_command_flag_does_not_overwrite_top_level_command(self) -> None:
+        import importlib
+
+        cli_main = importlib.import_module("change_harness.cli.main")
+        parser = cli_main.build_parser()
+        args = parser.parse_args(
+            [
+                "reviewer",
+                "test",
+                "--seat",
+                "primary_reviewer",
+                "--command",
+                "echo ok",
+            ]
+        )
+        self.assertEqual(args.command, "reviewer")
+        self.assertEqual(args.reviewer_command, "test")
+        self.assertEqual(args.reviewer_test_command, "echo ok")
+
+
 if __name__ == "__main__":
     unittest.main()
