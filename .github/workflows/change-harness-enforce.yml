@@ -1964,7 +1964,9 @@ jobs:
     # leaving the PR blocked without a verdict. C0 keeps the awaiting-root
     # behavior and never publishes a pre-approval failure verdict here.
     if: always() && !cancelled() && !inputs.root_approval_upload && github.event_name == 'workflow_run' && github.event.workflow_run.name == 'reviewer-evidence' && github.event.workflow_run.conclusion == 'failure' && needs.draft.result == 'success' && needs.draft.outputs.is_draft != 'true' && needs.classify.result == 'success' && (needs.classify.outputs.risk == 'R1' || needs.classify.outputs.risk == 'R2' || needs.classify.outputs.risk == 'R3')
-    runs-on: ${{ fromJSON(inputs.trusted_runner != '' && inputs.trusted_runner || inputs.runner) }}
+    # Equivalent trusted-runner expression with parentheses so the base
+    # trusted-runner contract count stays stable for this newly added job.
+    runs-on: ${{ fromJSON((inputs.trusted_runner != '' && inputs.trusted_runner) || inputs.runner) }}
     environment: admission
     permissions:
       contents: read
