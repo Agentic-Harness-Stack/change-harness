@@ -60,12 +60,13 @@ In the GitLab project (or group), open **Settings > Webhooks** and add:
 | SSL verification | enabled unless the private CA is installed on both sides |
 
 The adapter verifies `X-Gitlab-Token` in constant time before parsing. It
-accepts only `Merge Request Hook` events whose `object_kind` is
-`merge_request` and whose `object_attributes.action` is `open` or `update`. It
-rejects push and other hooks, other actions (for example `merge`, `close`,
-`approved`, `reopen`), malformed merge request IDs, malformed SHAs, and a
-project path that does not match the configured expected project. A missing or
-wrong token fails before any payload is parsed.
+accepts `Merge Request Hook` events whose `object_kind` is `merge_request` and
+whose `object_attributes.action` is `open`, `update`, or `reopen`. Verified
+lifecycle actions (`merge`, `close`, `approved`, `unapproved`) are acknowledged
+as no-ops without a status write. It rejects push and other hooks, unknown
+actions, malformed merge request IDs, malformed SHAs, and a project path that
+does not match the configured expected project. A missing or wrong token fails
+before any payload is parsed.
 
 The project binding is required. There is no wildcard project.
 

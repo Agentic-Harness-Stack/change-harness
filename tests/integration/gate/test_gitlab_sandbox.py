@@ -90,7 +90,7 @@ class GitLabSandboxTests(unittest.TestCase):
                 self.assertNotIn("wrong-sandbox-token", message)
 
     def test_webhook_header_and_action_validation(self) -> None:
-        for action in ("open", "update"):
+        for action in ("open", "update", "reopen"):
             payload = self.module._merge_request_payload()
             payload["object_attributes"]["action"] = action
             event = self.module.parse_webhook(
@@ -101,21 +101,31 @@ class GitLabSandboxTests(unittest.TestCase):
             )
             self.assertEqual(event.head_sha, self.module.FIXTURE_HEAD_SHA)
 
+        for action in ("merge", "close", "approved", "unapproved"):
+            payload = self.module._merge_request_payload()
+            payload["object_attributes"]["action"] = action
+            with self.subTest(ignored=action):
+                event = self.module.parse_webhook(
+                    self.module._merge_request_headers(),
+                    self.body(payload),
+                    self.module.FIXTURE_TOKEN,
+                    expected_project=self.module.FIXTURE_PROJECT,
+                )
+                self.assertTrue(event.ignored)
+                self.assertEqual(event.action, action)
+
         missing = self.module._merge_request_headers()
         missing.pop("X-Gitlab-Event")
+        unknown = self.module._merge_request_payload()
+        unknown["object_attributes"]["action"] = "not_a_lifecycle_action"
         rejected = [
             (missing, self.body()),
             (
                 self.module._merge_request_headers(event="Push Hook"),
                 self.body(),
             ),
+            (self.module._merge_request_headers(), self.body(unknown)),
         ]
-        for action in ("merge", "close", "approved", "reopen"):
-            payload = self.module._merge_request_payload()
-            payload["object_attributes"]["action"] = action
-            rejected.append(
-                (self.module._merge_request_headers(), self.body(payload))
-            )
         for headers, body in rejected:
             with self.subTest(headers=headers, body=body[:20]):
                 with self.assertRaises(self.module.GitLabSandboxError):

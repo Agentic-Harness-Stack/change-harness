@@ -78,7 +78,8 @@ test.describe("Tabler overview pilot", () => {
     await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("概览");
   });
 
-  test("exposes a screen-reader-usable accessibility tree", async ({ page }) => {
+  test("exposes a screen-reader-usable accessibility tree", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "CDP accessibility tree requires Chromium");
     await gotoPilot(page);
     const client = await page.context().newCDPSession(page);
     const { nodes } = await client.send("Accessibility.getFullAXTree");
