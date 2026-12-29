@@ -222,7 +222,21 @@
     const card = el("section", "card sp-card mb-3");
     card.id = "root-approvals-card";
     const head = el("div", "card-header");
-    head.append(el("h2", "card-title", "等待所有者批准的变更"), badge(`${pending.length} 个待审批`, "warn"));
+    const refresh = el("button", "btn btn-outline-secondary btn-sm", "刷新状态");
+    refresh.type = "button";
+    refresh.id = "refresh-root-approvals";
+    refresh.addEventListener("click", async () => {
+      refresh.disabled = true;
+      try {
+        await load();
+        toast("已刷新待审批状态");
+      } finally {
+        refresh.disabled = false;
+      }
+    });
+    const headActions = el("div", "d-flex align-items-center gap-2");
+    headActions.append(badge(`${pending.length} 个待审批`, "warn"), refresh);
+    head.append(el("h2", "card-title", "等待所有者批准的变更"), headActions);
     const body = el("div", "card-body");
     body.append(el("p", "small sp-muted", "以下 PR 改动保护路径；缺少所有者批准前不会获得裁决。"));
     card.append(head);
