@@ -47,6 +47,19 @@ class ReviewerFailureVerdictTests(unittest.TestCase):
         self.assertIn("Notify author when blocked", block)
         self.assertIn("exit 1", block)
 
+    def test_reviewer_failure_publishes_with_app_key_and_marker(self) -> None:
+        start = self.text.index("  reviewer-failure:\n")
+        end = self.text.index("  root-approval-upload:\n", start)
+        block = self.text[start:end]
+        self.assertIn("GH_APP_KEY: ${{ runner.temp }}/app.pem", block)
+        export = block.index('echo "PR_NUMBER=$PR_NUMBER" >> "$GITHUB_ENV"')
+        node = block.index("node .change-harness-runtime/gate/github/check_run.mjs")
+        marker = block.index('> "$RUNNER_TEMP/verdict-published"')
+        self.assertLess(export, node)
+        self.assertLess(node, marker)
+        self.assertIn('if [ ! -s "$RUNNER_TEMP/verdict-published" ]; then', block)
+        self.assertIn("failure verdict was NOT published", block)
+
     def test_merge_is_skipped_for_reviewer_evidence_failure(self) -> None:
         start = self.text.index("  merge:\n")
         end = self.text.index("  reviewer-failure:\n", start)

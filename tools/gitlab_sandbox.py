@@ -114,6 +114,14 @@ _BASE_CONTRACT = (
 _HEAD_TEST = "print('head test weakened')\n"
 
 
+class IgnoredWebhookEvent:
+    """A verified GitLab lifecycle event acknowledged without a status write."""
+
+    def __init__(self, action: str) -> None:
+        self.ignored = True
+        self.action = action
+
+
 class GitLabSandboxError(ValueError):
     """The local GitLab simulation input or evidence is not usable."""
 
@@ -233,6 +241,8 @@ def parse_webhook(
             token, expected_project=expected_project
         )
         return adapter.parse_event(headers, body)
+    except modules.gitlab.GitLabIgnoredEvent as exc:
+        return IgnoredWebhookEvent(exc.action)
     except (
         modules.webhook.WebhookVerificationError,
         modules.gitlab.GitLabWebhookError,
@@ -727,7 +737,7 @@ def _matrix_cases(
     )
 
     header_checks: dict[str, bool] = {}
-    for action in ("open", "update"):
+    for action in ("open", "update", "reopen"):
         payload = _merge_request_payload()
         payload["object_attributes"]["action"] = action
         try:
@@ -750,24 +760,46 @@ def _matrix_cases(
     header_checks["reject_push_hook"] = _rejects(
         _merge_request_headers(event="Push Hook"), body
     )
-    for action in ("merge", "close", "approved", "reopen"):
+    unknown = _merge_request_payload()
+    unknown["object_attributes"]["action"] = "not_a_lifecycle_action"
+    header_checks["reject_unknown_action"] = _rejects(
+        headers, _json_body(unknown)
+    )
+    for action in ("merge", "close", "approved", "unapproved"):
         payload = _merge_request_payload()
         payload["object_attributes"]["action"] = action
-        header_checks[f"reject_action_{action}"] = _rejects(
-            headers, _json_body(payload)
-        )
+        try:
+            parsed = parse_webhook(
+                headers,
+                _json_body(payload),
+                FIXTURE_TOKEN,
+                expected_project=FIXTURE_PROJECT,
+            )
+            header_checks[f"acknowledge_ignored_{action}"] = bool(
+                getattr(parsed, "ignored", False)
+            )
+        except GitLabSandboxError:
+            header_checks[f"acknowledge_ignored_{action}"] = False
     cases.append(
         _case_from_checks(
             "webhook_header_and_action",
             "webhook",
-            "accepted-open-update-rejected-others",
+            "accepts-open-update-reopen-acknowledges-lifecycle",
             header_checks,
             evidence={
                 "body_digest": body_sha,
-                "actions": ["open", "update", "merge", "close", "approved", "reopen"],
+                "actions": [
+                    "open",
+                    "update",
+                    "reopen",
+                    "merge",
+                    "close",
+                    "approved",
+                    "unapproved",
+                ],
             },
             observed=(
-                "accepted-open-update-rejected-others"
+                "accepts-open-update-reopen-acknowledges-lifecycle"
                 if all(header_checks.values())
                 else "validation-mismatch"
             ),
