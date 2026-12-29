@@ -272,6 +272,8 @@ test.describe("Tabler setup pilot", () => {
     await expect(main).toContainText("本步：准备");
     await expect(main).toContainText("Adjudicator App");
     await expect(main).toContainText("Merger App");
+    await expect(page.locator(".sp-identity-warning")).toHaveCount(1);
+    await expect(page.locator(".sp-identity-warning")).toContainText("请先为当前仓库配置 git remote");
     await expect(main).toContainText("审批方式");
     await expect(main).toContainText("单所有者审批");
     await expect(main).toContainText("待操作");

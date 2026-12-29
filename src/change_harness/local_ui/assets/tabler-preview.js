@@ -647,6 +647,15 @@
       rowItem.append(el("span", "", appItem.title || appItem.role), badge(st.label, st.tone));
       identityList.append(rowItem);
     }
+    if (String(identity.host || "unknown") === "unknown" && apps.length) {
+      identityCard.append(
+        el(
+          "p",
+          "small sp-muted px-3 pt-3 mb-0 sp-identity-warning",
+          "当前检出未识别到托管平台；请先为当前仓库配置 git remote，再创建准入与合并 App。"
+        )
+      );
+    }
     identityCard.append(identityHead, identityList);
     sideCol.append(identityCard);
 
