@@ -60,8 +60,9 @@ from .identity_provisioner import (
     LocalSecretStore,
     default_identity_state_dir,
 )
-from .reviewer_keys import ReviewerKeyError, ReviewerKeyService
-from .root_key_setup import (
+from .reviewer_keys import (
+    ReviewerKeyError,
+    ReviewerKeyService,
     RootKeyError,
     generate_key as root_key_generate,
     import_key as root_key_import,

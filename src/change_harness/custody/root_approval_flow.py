@@ -730,7 +730,6 @@ def approve_pr(
                 gh=gh,
                 after=dispatch_started,
                 timeout_seconds=180,
-                work=work,
             )
             approval_sha = "sha256:" + hashlib.sha256(document_path.read_bytes()).hexdigest()
             record_approval(
@@ -759,22 +758,6 @@ def approve_pr(
             )
 
 
-def _triggering_workflow_names(work: Path, workflow: str) -> list[str]:
-    workflow_path = work / ".github" / "workflows" / workflow
-    try:
-        text = workflow_path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    match = re.search(r"(?m)^\s*workflows:\s*\[([^\]]*)\]", text)
-    if not match:
-        return []
-    return [
-        item.strip().strip('"').strip("'")
-        for item in match.group(1).split(",")
-        if item.strip().strip('"').strip("'")
-    ]
-
-
 def _trigger_verdict_rerun(
     *,
     repo: str,
@@ -783,9 +766,8 @@ def _trigger_verdict_rerun(
     gh: str,
     after: datetime,
     timeout_seconds: int,
-    work: Path | None = None,
 ) -> dict[str, Any]:
-    """Wait for the upload dispatch run, then rerun the PR workflow that triggers verdict."""
+    """Wait for the upload dispatch run, then rerun the PR's workflow_run verdict."""
     deadline = time.monotonic() + timeout_seconds
     upload_run: int | None = None
     while time.monotonic() < deadline:
@@ -823,33 +805,28 @@ def _trigger_verdict_rerun(
             f"root-approval upload dispatch did not complete within {timeout_seconds}s; "
             f"inspect `gh run list --repo {repo} --workflow {workflow}` and rerun verdict manually"
         )
-    names = _triggering_workflow_names(work, workflow) if work is not None else []
-    if not names:
-        names = ["evidence"]
     proc = subprocess.run(
-        [gh, "api", f"repos/{repo}/actions/runs?head_sha={head}&event=pull_request&per_page=100"],
+        [gh, "api", f"repos/{repo}/actions/runs?head_sha={head}&per_page=50"],
         capture_output=True,
         text=True,
         encoding="utf-8",
         check=False,
     )
     if proc.returncode != 0:
-        raise FlowError(f"cannot list PR verification runs: {proc.stderr.strip()}")
+        raise FlowError(f"cannot list verdict runs: {proc.stderr.strip()}")
     data = json.loads(proc.stdout)
-    lowered = {name.casefold() for name in names}
     runs = [
         run for run in data.get("workflow_runs", [])
-        if str(run.get("name") or "").casefold() in lowered
-        and str(run.get("status")) == "completed"
-        and str(run.get("conclusion")) == "success"
+        if str(run.get("event")) == "workflow_run"
+        and str(run.get("path", "")).endswith("/" + workflow)
+        and run.get("status") == "completed"
     ]
     if not runs:
         raise FlowError(
-            f"approval uploaded in run {upload_run}, but no completed successful "
-            f"{', '.join(names)} run exists for PR head {head}; "
-            "push a no-op commit or rerun the PR verification workflow"
+            f"approval uploaded in run {upload_run}, but no completed verdict workflow_run exists "
+            "for this PR head; push a no-op commit or rerun the PR verification workflow"
         )
-    latest = max(runs, key=lambda run: str(run.get("updated_at") or run.get("created_at") or ""))
+    latest = max(runs, key=lambda run: str(run.get("created_at", "")))
     rerun_id = int(latest["id"])
     proc = subprocess.run(
         [gh, "run", "rerun", str(rerun_id), "--repo", repo],
@@ -859,5 +836,5 @@ def _trigger_verdict_rerun(
         check=False,
     )
     if proc.returncode != 0:
-        raise FlowError(f"verification rerun {rerun_id} failed: {proc.stderr.strip()}")
-    return {"upload_run_id": upload_run, "trigger_run_id": rerun_id, "trigger_workflows": names}
+        raise FlowError(f"verdict rerun {rerun_id} failed: {proc.stderr.strip()}")
+    return {"upload_run_id": upload_run, "verdict_run_id": rerun_id}

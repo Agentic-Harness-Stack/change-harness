@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from change_harness.local_ui import root_key_setup
+from change_harness.local_ui import reviewer_keys as root_key_setup
 
 PASSPHRASE = "root-key-test-passphrase-123456"
 COSIGN = shutil.which("cosign")
