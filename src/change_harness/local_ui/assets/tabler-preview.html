@@ -16,6 +16,7 @@
         <div class="navbar-nav ms-auto flex-row align-items-center gap-2">
           <span id="context-status" class="badge sp-badge sp-badge-muted">加载中</span>
           <span id="context-meta" class="small text-secondary d-none d-md-inline">正在读取本地状态…</span>
+          <button id="refresh" class="btn btn-sm btn-outline-secondary" type="button">刷新</button>
           <button id="theme" class="btn btn-sm btn-outline-secondary" type="button" aria-pressed="false">
             切换深色
           </button>
@@ -38,6 +39,8 @@
       </main>
     </div>
   </div>
+  <div id="toast" class="sp-toast" role="status" aria-live="polite" hidden></div>
+  <dialog id="app-dialog" class="sp-dialog" aria-labelledby="app-dialog-title"></dialog>
   <script src="/assets/tabler/tabler.min.js" defer></script>
   <script src="/assets/tabler-preview.js" defer></script>
 </body>

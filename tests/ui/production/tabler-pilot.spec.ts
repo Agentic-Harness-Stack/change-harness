@@ -54,10 +54,10 @@ test.describe("Tabler overview pilot", () => {
 
     const primary = page.locator("#app .sp-hero a.btn-primary");
     await expect(primary).toHaveText("下一步：完成接入准备");
-    await expect(primary).toHaveAttribute("href", /\/#\/r\/r-[^/]+\/setup$/);
+    await expect(primary).toHaveAttribute("href", /\/preview\/tabler\/setup$/);
     await expect(page.locator("#app .sp-hero a.btn-outline-secondary")).toHaveAttribute(
       "href",
-      /\/#\/r\/r-[^/]+\/evidence$/
+      /\/preview\/tabler\/evidence$/
     );
   });
 
@@ -292,5 +292,41 @@ test.describe("Tabler setup pilot", () => {
       await expectNoHorizontalScroll(page, `Tabler setup pilot dark at ${width}x${height}`);
       await expectNoSeriousAxeViolations(page, `Tabler setup pilot dark at ${width}x${height}`);
     }
+  });
+});
+
+async function gotoV2(page: import("@playwright/test").Page, suffix = ""): Promise<void> {
+  const base = new URL(fixture.ready.url);
+  const token = localSessionToken(fixture.ready.url);
+  await page.goto(`${base.origin}/v2${suffix}#token=${token}`);
+  await expect(page.locator("#app .sp-hero")).toBeVisible();
+}
+
+test.describe("UI reset Phase 1 v2 slice", () => {
+  test("refreshes overview and performs real setup scaffold preview and confirm", async ({
+    page
+  }) => {
+    await gotoV2(page);
+    await expect(page.locator("#app h1")).toHaveText("接入尚未完成，保护尚未生效");
+    await page.getByRole("button", { name: "刷新", exact: true }).click();
+    await expect(page.locator("#toast")).toContainText("已刷新当前状态");
+    await page.locator("#app .sp-hero a.btn-primary").click();
+
+    const prepare = page.locator("#setup-prepare-panel");
+    await expect(prepare).toBeVisible();
+    await expect(page.locator("#setup-branch")).toHaveValue("main");
+    await prepare.getByRole("button", { name: "预览将生成的配置", exact: true }).click();
+
+    const dialog = page.locator("#app-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("确认接入配置");
+    await expect(dialog).toContainText("change-harness.yaml");
+    await dialog.getByRole("button", { name: "确认生成接入配置", exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.locator("#toast")).toContainText("接入配置已生成");
+
+    await setViewport(page, 1280, 800);
+    await expectNoHorizontalScroll(page, "v2 setup after scaffold");
+    await expectNoSeriousAxeViolations(page, "v2 setup after scaffold");
   });
 });
