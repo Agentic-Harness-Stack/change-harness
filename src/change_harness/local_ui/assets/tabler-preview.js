@@ -5,7 +5,7 @@
   const THEME_KEY = "ch_ui_theme";
   const setupMode = window.location.pathname.endsWith("/setup");
   const evidenceMode = window.location.pathname.endsWith("/evidence");
-  const trustMode = window.location.pathname.endsWith("/trust");
+  const trustMode = window.location.pathname.endsWith("/trust") || window.location.pathname.endsWith("/settings");
   const isV2 = window.location.pathname === "/v2" || window.location.pathname.startsWith("/v2/");
   const BASE_PATH = isV2 ? "/v2" : "/preview/tabler";
   const state = { token: "", theme: "light", preview: null };
@@ -184,10 +184,10 @@
       ["概览", BASE_PATH],
       ["接入", `${BASE_PATH}/setup`],
       ["证据", `${BASE_PATH}/evidence`],
-      ["信任", `${BASE_PATH}/trust`],
+      [isV2 ? "设置" : "信任", `${BASE_PATH}${isV2 ? "/settings" : "/trust"}`],
       ["实例运维", `/#/r/${repoId}/operations`],
     ];
-    const activeLabel = setupMode ? "接入" : evidenceMode ? "证据" : trustMode ? "信任" : "概览";
+    const activeLabel = setupMode ? "接入" : evidenceMode ? "证据" : trustMode ? (isV2 ? "设置" : "信任") : "概览";
     for (const [label, href] of items) {
       const link = el("a", "", label);
       link.href = href;
@@ -908,7 +908,7 @@
     return badge("待配置", "muted");
   }
 
-  function renderTrust(overview, trust, setup) {
+  function renderTrust(overview, trust, setup, rootApprovals = null) {
     const repo = overview.repo || trust.repo || {};
     const repoId = repo.repo_id || "";
     const meta = metaFor(overview.display_state || overview.state || "in_progress");
@@ -920,21 +920,29 @@
     document.getElementById("repo-name").textContent = repo.full_name || repo.display_name || "仓库";
     document.getElementById("repo-meta").textContent = checked;
     navigation(repoId);
-    document.title = "信任与评审 · Change Harness";
+    document.title = `${isV2 ? "设置" : "信任与评审"} · Change Harness`;
 
     const app = document.getElementById("app");
     app.replaceChildren();
     const headCard = el("section", "card sp-card mb-3");
     const headBody = el("div", "card-body p-4");
     headBody.append(
-      el("h1", "h3 mb-1", "信任与评审"),
-      el("p", "sp-muted mb-0", "评审席位、信任材料与保护前提；高级保障模式放在折叠说明中。")
+      el("h1", "h3 mb-1", isV2 ? "设置" : "信任与评审"),
+      el(
+        "p",
+        "sp-muted mb-0",
+        isV2
+          ? "身份、评审席位、所有者批准与信任材料；高级模式与诊断放在折叠说明中。"
+          : "评审席位、信任材料与保护前提；高级保障模式放在折叠说明中。"
+      )
     );
     headCard.append(headBody);
     app.append(headCard);
 
     const row = el("div", "row row-cards");
     const left = el("div", "col-lg-7");
+    const approvalsCard = rootApprovalDetailCard(rootApprovals);
+    if (approvalsCard) left.append(approvalsCard);
     const reviewers = setup.reviewers || {};
     const seats = Array.isArray(reviewers.seats) ? reviewers.seats : [];
     const readySeats = seats.filter((seat) => seat.valid || seat.state === "ready").length;
@@ -1060,12 +1068,13 @@
         return;
       }
       if (trustMode) {
-        const [overview, trust, setup] = await Promise.all([
+        const [overview, trust, setup, rootApprovals] = await Promise.all([
           api(`/api/v1/repos/${repoId}/overview`),
           api(`/api/v1/repos/${repoId}/trust`),
           api(`/api/v1/repos/${repoId}/setup`),
+          api(`/api/v1/repos/${repoId}/root-approvals`).catch(() => null),
         ]);
-        renderTrust(overview, trust, setup);
+        renderTrust(overview, trust, setup, rootApprovals);
         return;
       }
       const [overview, evidence, rootApprovals] = await Promise.all([

@@ -332,3 +332,51 @@ test.describe("UI reset Phase 1 v2 slice", () => {
     await expectNoSeriousAxeViolations(page, "v2 setup after scaffold");
   });
 });
+
+test.describe("UI reset Phase 1 v2 settings", () => {
+  test("consolidates reviewer seats, trust materials and pending owner approvals", async ({
+    page
+  }) => {
+    await page.route("**/api/v1/repos/*/root-approvals", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          state: "pending",
+          available: true,
+          pending: [
+            {
+              pr: 42,
+              title: "Update deploy policy",
+              c0_paths: ["ops/deploy.yaml"],
+              approve_command: "ch root approve 42"
+            }
+          ]
+        })
+      })
+    );
+    const base = new URL(fixture.ready.url);
+    const token = localSessionToken(fixture.ready.url);
+    await page.goto(`${base.origin}/v2/settings#token=${token}`);
+    await expect(page.locator("#app h1")).toHaveText("设置");
+    await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("设置");
+
+    const main = page.locator("#app");
+    await expect(main).toContainText("三席评审：已列出 3 席");
+    await expect(main).toContainText("主评审");
+    await expect(main).toContainText("Root 与信任材料");
+    await expect(main).not.toContainText("Reviewer");
+
+    const approvalCard = page.locator("#root-approvals-card");
+    await expect(approvalCard).toBeVisible();
+    await expect(approvalCard).toContainText("#42 · Update deploy policy");
+    await expect(approvalCard).toContainText("ch root approve 42");
+    await approvalCard.getByRole("button", { name: "刷新状态", exact: true }).click();
+    await expect(page.locator("#toast")).toContainText("已刷新待审批状态");
+    await expect(page.locator("#root-approvals-card")).toBeVisible();
+
+    await setViewport(page, 1280, 800);
+    await expectNoHorizontalScroll(page, "v2 settings");
+    await expectNoSeriousAxeViolations(page, "v2 settings");
+  });
+});
