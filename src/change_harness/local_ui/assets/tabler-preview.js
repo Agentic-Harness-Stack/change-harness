@@ -843,6 +843,38 @@
     return badge("未就绪", "muted");
   }
 
+  function showTrustItemDetail(item) {
+    openDialog(
+      trustTitle(item),
+      (body) => {
+        body.append(
+          el("p", "", "状态"),
+          el("p", "mb-2", trustBadge(item.status) ? (item.status === "present" || item.status === "verified" ? "已就绪" : "未就绪") : "未知"),
+          el("p", "", "来源"),
+          el("p", "mb-2", item.source || "未提供"),
+          el("p", "", "说明"),
+          el("p", "small sp-muted mb-0", item.note || "只展示元数据；控制台不读取或显示 secret、私钥或 token。")
+        );
+      },
+      [
+        (() => {
+          const close = el("button", "btn btn-primary", "关闭");
+          close.type = "button";
+          close.addEventListener("click", closeDialog);
+          return close;
+        })(),
+      ]
+    );
+  }
+
+  function trustDetailButton(item) {
+    const button = el("button", "btn btn-outline-secondary btn-sm", "查看");
+    button.type = "button";
+    button.setAttribute("aria-label", `查看 ${trustTitle(item)} 详情`);
+    button.addEventListener("click", () => showTrustItemDetail(item));
+    return button;
+  }
+
   function renderEvidence(overview, evidence) {
     const repo = overview.repo || evidence.repo || {};
     const repoId = repo.repo_id || "";
@@ -935,7 +967,7 @@
     trustHead.append(el("h2", "card-title", "信任材料"), badge(`${items.length} 项`, "muted"));
     const tableWrap = el("div", "table-responsive");
     const table = el("table", "table table-vcenter card-table");
-    table.innerHTML = '<thead><tr><th scope="col">材料</th><th scope="col">状态</th><th scope="col">来源</th></tr></thead>';
+    table.innerHTML = '<thead><tr><th scope="col">材料</th><th scope="col">状态</th><th scope="col">来源</th><th scope="col">详情</th></tr></thead>';
     const tbody = el("tbody");
     if (!items.length) {
       const emptyRow = el("tr");
@@ -948,10 +980,11 @@
       const tr = el("tr");
       const statusCell = el("td");
       statusCell.append(trustBadge(item.status));
-      tr.append(el("td", "", trustTitle(item)), statusCell);
       const sourceCell = el("td");
       sourceCell.append(el("code", "small", item.source || "—"));
-      tr.append(sourceCell);
+      const detailCell = el("td");
+      detailCell.append(trustDetailButton(item));
+      tr.append(el("td", "", trustTitle(item)), statusCell, sourceCell, detailCell);
       tbody.append(tr);
     }
     table.append(tbody);
@@ -1062,7 +1095,7 @@
     trustHead.append(el("h2", "card-title", "Root 与信任材料"), badge(`${trustItems.length} 项`, "muted"));
     const tableWrap = el("div", "table-responsive");
     const table = el("table", "table table-vcenter card-table");
-    table.innerHTML = '<thead><tr><th scope="col">材料</th><th scope="col">状态</th><th scope="col">来源</th></tr></thead>';
+    table.innerHTML = '<thead><tr><th scope="col">材料</th><th scope="col">状态</th><th scope="col">来源</th><th scope="col">详情</th></tr></thead>';
     const tbody = el("tbody");
     if (!trustItems.length) {
       const emptyRow = el("tr");
@@ -1077,7 +1110,9 @@
       statusCell.append(trustBadge(item.status));
       const sourceCell = el("td");
       sourceCell.append(el("code", "small", item.source || "—"));
-      tr.append(el("td", "", trustTitle(item)), statusCell, sourceCell);
+      const detailCell = el("td");
+      detailCell.append(trustDetailButton(item));
+      tr.append(el("td", "", trustTitle(item)), statusCell, sourceCell, detailCell);
       tbody.append(tr);
     }
     table.append(tbody);

@@ -238,6 +238,12 @@ test.describe("Tabler evidence pilot", () => {
     await expect(main).not.toContainText("root policy");
     await expect(main).not.toContainText("admission environment secrets");
     await expect(main.locator("table tbody tr")).toHaveCount(6);
+    await main.locator("table tbody tr").first().getByRole("button", { name: /查看/ }).click();
+    await expect(page.locator("#app-dialog")).toBeVisible();
+    await expect(page.locator("#app-dialog")).toContainText("GitHub App");
+    await expect(page.locator("#app-dialog")).toContainText("root/apps.yaml");
+    await page.locator("#app-dialog").getByRole("button", { name: "关闭", exact: true }).last().click();
+    await expect(page.locator("#app-dialog")).not.toBeVisible();
   });
 
   test("keeps Tabler evidence pilot accessible at 1440 and 1280 in light and dark", async ({
