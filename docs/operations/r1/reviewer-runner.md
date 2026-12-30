@@ -513,7 +513,9 @@ For every provider the runner:
    `ch reviewer test` and the verdict attestation path, plus duplicated
    top-level `payloadType`/`payload`/`signatures` fields so
    `check_admission_inputs.load_attestations` can consume the file directly;
-   then prints a JSON summary. Error codes match the bridge contract: `REV-RUNNER-MISSING` (2),
+   then writes `attempts.json` (`change-harness/reviewer-attempts/v0.1`) with
+   per-attempt model, outcome, failure class/code, elapsed and limit, including
+   on failure; then prints a JSON summary. Error codes match the bridge contract: `REV-RUNNER-MISSING` (2),
    `REV-COMMAND-FAILED` (3), `REV-OUTPUT-INVALID` / `REV-BINDING-MISMATCH` /
    `REV-KEY-MISMATCH` / `REV-ATTESTATION-BAD` (4), `REV-TIMEOUT` (5), and
    `REV-KEY-MISSING` (2).
@@ -597,10 +599,17 @@ environment secrets are `CHANGE_HARNESS_REVIEWER_<SEAT>_PRIVATE_KEY`,
 | status exit `1` with shared dimensions | Use independent vendor/model/framework/context values, or record an explicit `R3` waiver in the review policy. |
 | `signed registry present` | The candidate path is already root-signed. Root must promote a new candidate through the offline ceremony; the wizard will not overwrite it. |
 | `REV-RUNNER-MISSING` / exit `2` | Missing seat metadata, request/diff, provider URL, or credential environment variable; no provider call was accepted as evidence. |
-| `REV-COMMAND-FAILED` / exit `3` | Provider transport, HTTP status, or CLI failure; retryable 429/5xx failures are bounded by `--retries` and `--timeout`. |
+| `REV-COMMAND-FAILED` / exit `3` | Provider transport, HTTP status, or CLI failure; retryable 429/5xx failures are bounded by `--retries`, jittered backoff, and `--timeout`; final diagnostics retain all attempt failure classes (`provider_unavailable`, `timeout`, etc.). |
 | `REV-OUTPUT-INVALID` / `REV-BINDING-MISMATCH` / exit `4` | Provider returned non-strict JSON, invalid findings/verdict, a mismatched repo/base/head/tree binding, or secret material. Retryable invalid output is retried up to `--retries`; binding mismatches and secret material fail immediately. |
 | `REV-KEY-MISSING` / `REV-KEY-MISMATCH` / `REV-ATTESTATION-BAD` / exit `2` or `4` | Reviewer private key/password missing, key does not match the public key/key_id, or DSSE signing failed. |
-| `REV-TIMEOUT` / exit `5` | Overall provider deadline elapsed; no signed evidence is written. |
+| `REV-TIMEOUT` / exit `5` | Overall provider deadline elapsed; no signed evidence is written. `attempts.json` is still written and uploaded by the GitHub template's always-run diagnostics step. |
+
+The GitHub reviewer template also supports a `kilo-cloud` fallback model
+(`CHANGE_HARNESS_REVIEWER_FALLBACK_MODEL_<SEAT>` / `--fallback-model`) used
+after the first failed attempt. It stays on the same provider and must preserve
+the seat's declared model-family and independence; cross-provider fallback and
+cross-run provider health remain follow-ups under ADR 0056. Seat jobs have a
+15-minute workflow ceiling in addition to `--timeout`.
 
 ## Remaining gaps
 

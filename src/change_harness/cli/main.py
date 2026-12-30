@@ -2564,6 +2564,15 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
         "--model", default=None, help="Kilo model name override"
     )
     run_parser.add_argument(
+        "--fallback-model",
+        default=None,
+        help=(
+            "Kilo fallback model used after the first failed attempt "
+            "(same provider; must preserve seat independence metadata; "
+            "fallback: CHANGE_HARNESS_KILO_FALLBACK_MODEL)"
+        ),
+    )
+    run_parser.add_argument(
         "--kilo-api-url",
         default=None,
         help="override Kilo Gateway chat completions URL",

@@ -297,6 +297,7 @@ class ReviewerRunnerIntegrationTests(unittest.TestCase):
             "url": None,
             "token_env": None,
             "model": None,
+            "fallback_model": None,
             "kilo_api_url": None,
             "kilo_cloud_command": None,
             "workbuddy_bridge": None,
@@ -974,6 +975,74 @@ output.write_text(json.dumps(document))
         self.assertEqual(summary["verdict"], "REJECT")
         self.assertEqual(len(requests), 1)
 
+    def test_kilo_cloud_fallback_model_and_attempts_telemetry(self) -> None:
+        bodies: list[dict[str, Any]] = []
+
+        def responder(call: int, raw: bytes) -> tuple[int, dict[str, Any]]:
+            bodies.append(json.loads(raw))
+            if call == 1:
+                return 503, {"error": "upstream"}
+            return 200, {
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": json.dumps(result_document())},
+                    }
+                ]
+            }
+
+        output_dir = self.tmp / "kilo-fallback-output"
+        with http_server(responder) as (port, _requests):
+            args = self.runner_args(
+                provider="kilo-cloud",
+                model="primary-model",
+                fallback_model="fallback-model",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                timeout=1.0,
+                attempt_timeout=0.5,
+                retries=1,
+                retry_delay=0.0,
+                output_dir=output_dir,
+            )
+            summary = reviewers.run_reviewer_command(
+                args,
+                env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY),
+            )
+        self.assertTrue(summary["ok"])
+        self.assertEqual(
+            [body["model"] for body in bodies], ["primary-model", "fallback-model"]
+        )
+        attempts_path = output_dir / "attempts.json"
+        self.assertEqual(summary["attempts_path"], str(attempts_path))
+        telemetry = json.loads(attempts_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            telemetry["schema"], "change-harness/reviewer-attempts/v0.1"
+        )
+        self.assertTrue(telemetry["ok"])
+        self.assertEqual(telemetry["failure_codes"], {"REV-COMMAND-FAILED": 1})
+        self.assertEqual(len(telemetry["attempts"]), 2)
+        first, second = telemetry["attempts"]
+        self.assertEqual(first["failure_class"], "provider_unavailable")
+        self.assertEqual(first["model"], "primary-model")
+        self.assertEqual(first["outcome"], "error")
+        self.assertEqual(second["failure_class"], "success")
+        self.assertEqual(second["model"], "fallback-model")
+        self.assertNotIn(KILO_KEY, attempts_path.read_text(encoding="utf-8"))
+
+    def test_fallback_model_is_rejected_for_non_kilo_provider(self) -> None:
+        args = self.runner_args(
+            provider="http-json",
+            fallback_model="fallback-model",
+            url="http://127.0.0.1:1/unused",
+        )
+        with self.assertRaises(reviewers.RunnerConfigError) as raised:
+            reviewers.run_reviewer_command(
+                args,
+                env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY),
+            )
+        self.assertEqual(raised.exception.code, "REV-RUNNER-MISSING")
+        self.assertIn("only supported for the kilo-cloud provider", str(raised.exception))
+
     def test_kilo_cloud_provider_error_survives_later_timeout_attempts(self) -> None:
         calls = 0
 
@@ -1011,6 +1080,26 @@ output.write_text(json.dumps(document))
         self.assertIn("failure_codes=[REV-COMMAND-FAILED=1, REV-TIMEOUT=2]", message)
         self.assertIn("attempt 1/3", message)
         self.assertIn("attempt 3/3", message)
+        telemetry = json.loads(
+            (self.tmp / "kilo-mixed-failures-output" / "attempts.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertFalse(telemetry["ok"])
+        self.assertEqual(
+            telemetry["failure_codes"],
+            {"REV-COMMAND-FAILED": 1, "REV-TIMEOUT": 2},
+        )
+        self.assertEqual(
+            [item["failure_class"] for item in telemetry["attempts"]],
+            ["provider_unavailable", "timeout", "timeout"],
+        )
+        self.assertNotIn(
+            KILO_KEY,
+            (self.tmp / "kilo-mixed-failures-output" / "attempts.json").read_text(
+                encoding="utf-8"
+            ),
+        )
 
     def test_kilo_cloud_http_timeout_covers_headers_and_body(self) -> None:
         payload = json.dumps(

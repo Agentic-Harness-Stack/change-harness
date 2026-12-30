@@ -1389,6 +1389,7 @@ connector_attestations = collect_connector_attestations
 RUNNER_REQUEST_SCHEMA = "change-harness/reviewer-request/v0.1"
 RUNNER_RESULT_SCHEMA = "change-harness/reviewer-result/v0.1"
 RUNNER_SUMMARY_SCHEMA = "change-harness/reviewer-run/v0.1"
+RUNNER_ATTEMPTS_SCHEMA = "change-harness/reviewer-attempts/v0.1"
 RUNNER_PROVIDERS = ("http-json", "workbuddy", "workbuddy-code-cli", "kilo-cloud", "coze")
 DEFAULT_COZE_BASE_URL = "https://api.coze.cn"
 RUNNER_SIGNING_BACKENDS = ("auto", "node", "cosign")
@@ -1575,6 +1576,22 @@ class RunnerOutputError(ReviewerRunnerError):
     def __init__(self, message: str, *, retryable: bool = True) -> None:
         super().__init__(message)
         self.retryable = retryable
+
+
+def _runner_failure_class(exc: ReviewerRunnerError) -> str:
+    if isinstance(exc, RunnerTimeout):
+        return "timeout"
+    if isinstance(exc, RunnerOutputError):
+        return "output_invalid"
+    if isinstance(exc, RunnerProviderError):
+        return "provider_unavailable" if exc.retryable else "provider_error"
+    if isinstance(exc, RunnerConfigError):
+        return "config"
+    if isinstance(exc, RunnerBindingError):
+        return "binding"
+    if isinstance(exc, RunnerKeyError):
+        return "key"
+    return "runner_error"
 
 
 def _runner_attempt_summary(entry: Mapping[str, Any]) -> str:
@@ -2140,6 +2157,7 @@ class ResolvedReviewerRun:
     coze_base_url: str | None = None
     coze_user_id: str | None = None
     attempt_timeout: float | None = None
+    fallback_model: str | None = None
 
 
 def _runner_load_public_key(
@@ -2607,6 +2625,19 @@ def resolve_reviewer_run(
     model = _runner_first_text(
         getattr(args, "model", None), environment.get("CHANGE_HARNESS_KILO_MODEL")
     )
+    fallback_model = _runner_first_text(
+        getattr(args, "fallback_model", None),
+        environment.get("CHANGE_HARNESS_KILO_FALLBACK_MODEL"),
+    )
+    if fallback_model is not None:
+        if provider != "kilo-cloud":
+            raise RunnerConfigError(
+                "--fallback-model is only supported for the kilo-cloud provider"
+            )
+        if not _RUNNER_MODEL_NAME.fullmatch(fallback_model):
+            raise RunnerConfigError(
+                "Kilo fallback model name contains unsupported characters"
+            )
     kilo_api_url = _runner_first_text(
         getattr(args, "kilo_api_url", None),
         environment.get("CHANGE_HARNESS_KILO_API_URL"),
@@ -2672,6 +2703,7 @@ def resolve_reviewer_run(
         coze_base_url=coze_base_url,
         coze_user_id=coze_user_id,
         attempt_timeout=attempt_timeout,
+        fallback_model=fallback_model,
     )
 
 
@@ -2683,6 +2715,7 @@ class ReviewerProvider(Protocol):
         timeout: float,
         *,
         retry_feedback: str | None = None,
+        attempt_index: int = 1,
     ) -> dict[str, Any]: ...
 
 
@@ -2945,8 +2978,9 @@ class HttpJsonReviewerProvider:
         timeout: float,
         *,
         retry_feedback: str | None = None,
+        attempt_index: int = 1,
     ) -> dict[str, Any]:
-        del retry_feedback
+        del retry_feedback, attempt_index
         document = request.to_document()
         document["reviewer"] = metadata.to_document()
         headers: dict[str, str] = {
@@ -2987,8 +3021,9 @@ class WorkBuddyReviewerProvider:
         timeout: float,
         *,
         retry_feedback: str | None = None,
+        attempt_index: int = 1,
     ) -> dict[str, Any]:
-        del metadata, retry_feedback
+        del metadata, retry_feedback, attempt_index
         if timeout <= 0:
             raise RunnerTimeout("WorkBuddy bridge timed out")
         with tempfile.TemporaryDirectory(prefix="ch-workbuddy-") as raw_tmp:
@@ -3193,8 +3228,9 @@ class WorkBuddyCodeCliReviewerProvider:
         timeout: float,
         *,
         retry_feedback: str | None = None,
+        attempt_index: int = 1,
     ) -> dict[str, Any]:
-        del metadata
+        del metadata, attempt_index
         if timeout <= 0:
             raise RunnerTimeout("WorkBuddy Code CLI timed out")
         command = [
@@ -3393,6 +3429,7 @@ class KiloCloudReviewerProvider:
         secrets: Iterable[str],
         api_url: str | None = None,
         model: str | None = None,
+        fallback_model: str | None = None,
         org_id: str | None = None,
         cloud_command: str | None = None,
         branch: str | None = None,
@@ -3417,8 +3454,20 @@ class KiloCloudReviewerProvider:
         if not _RUNNER_MODEL_NAME.fullmatch(model_value):
             raise RunnerConfigError("Kilo model name contains unsupported characters")
         self.model = model_value
+        if fallback_model is not None and not _RUNNER_MODEL_NAME.fullmatch(
+            fallback_model
+        ):
+            raise RunnerConfigError(
+                "Kilo fallback model name contains unsupported characters"
+            )
+        self.fallback_model = fallback_model
         if self.branch is not None:
             self.branch = _runner_required_text(self.branch, "Kilo branch")
+
+    def _model_for_attempt(self, attempt_index: int) -> str:
+        if self.fallback_model and attempt_index > 1:
+            return self.fallback_model
+        return self.model
 
     def _child_env(self) -> dict[str, str]:
         prefixes = ("KILO_", "XDG_")
@@ -3434,11 +3483,13 @@ class KiloCloudReviewerProvider:
         timeout: float,
         *,
         retry_feedback: str | None = None,
+        attempt_index: int = 1,
     ) -> dict[str, Any]:
         if self.url is None:
             raise RunnerConfigError("Kilo Cloud API URL is required")
+        model = self._model_for_attempt(attempt_index)
         body: dict[str, Any] = {
-            "model": self.model,
+            "model": model,
             "messages": [
                 {"role": "system", "content": _RUNNER_SYSTEM_PROMPT},
                 {
@@ -3464,14 +3515,14 @@ class KiloCloudReviewerProvider:
         choices = response.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], Mapping):
             diagnostics = _kilo_response_diagnostics(
-                response, None, self.model, secrets
+                response, None, model, secrets
             )
             raise RunnerOutputError(
                 f"Kilo Cloud response has no choices; {diagnostics}"
             )
         choice = choices[0]
         diagnostics = _kilo_response_diagnostics(
-            response, choice, self.model, secrets
+            response, choice, model, secrets
         )
         message = choice.get("message")
         if not isinstance(message, Mapping):
@@ -3532,10 +3583,12 @@ class KiloCloudReviewerProvider:
         timeout: float,
         *,
         retry_feedback: str | None = None,
+        attempt_index: int = 1,
     ) -> dict[str, Any]:
         if self.cloud_command is None:
             raise RunnerConfigError("Kilo Cloud CLI command is required")
         deadline = time.monotonic() + timeout
+        model = self._model_for_attempt(attempt_index)
         prompt = (
             _RUNNER_SYSTEM_PROMPT
             + "\n"
@@ -3555,8 +3608,8 @@ class KiloCloudReviewerProvider:
             ]
             if self.branch:
                 start_command.extend(["--branch", self.branch])
-            if self.model:
-                start_command.extend(["--model", self.model])
+            if model:
+                start_command.extend(["--model", model])
             started = _runner_run_json_command(
                 start_command,
                 name="Kilo Cloud start",
@@ -3649,14 +3702,21 @@ class KiloCloudReviewerProvider:
         timeout: float,
         *,
         retry_feedback: str | None = None,
+        attempt_index: int = 1,
     ) -> dict[str, Any]:
         del metadata
         if self.mode == "cli":
             return self._complete_cli(
-                request, timeout, retry_feedback=retry_feedback
+                request,
+                timeout,
+                retry_feedback=retry_feedback,
+                attempt_index=attempt_index,
             )
         return self._complete_gateway(
-            request, timeout, retry_feedback=retry_feedback
+            request,
+            timeout,
+            retry_feedback=retry_feedback,
+            attempt_index=attempt_index,
         )
 
 
@@ -3688,8 +3748,9 @@ class CozeReviewerProvider:
         timeout: float,
         *,
         retry_feedback: str | None = None,
+        attempt_index: int = 1,
     ) -> dict[str, Any]:
-        del metadata
+        del metadata, attempt_index
         prompt = (
             _RUNNER_SYSTEM_PROMPT
             + "\n"
@@ -3894,6 +3955,8 @@ def _build_provider(
             secrets=secrets,
             api_url=api_url,
             model=model,
+            fallback_model=resolved.fallback_model
+            or _runner_first_text(env.get("CHANGE_HARNESS_KILO_FALLBACK_MODEL")),
             org_id=org_id,
             cloud_command=cloud_command,
             branch=branch,
@@ -4491,16 +4554,12 @@ def _runner_write_json(path: Path, document: Mapping[str, Any]) -> None:
                 pass
 
 
-def _runner_provider_supports_feedback(provider: object) -> bool:
+def _runner_provider_parameters(provider: object) -> set[str]:
     try:
         signature = inspect.signature(getattr(provider, "complete"))
     except (TypeError, ValueError):
-        return False
-    parameters = signature.parameters
-    return "retry_feedback" in parameters or any(
-        parameter.kind is inspect.Parameter.VAR_KEYWORD
-        for parameter in parameters.values()
-    )
+        return set()
+    return set(signature.parameters)
 
 
 def _runner_complete_provider(
@@ -4509,13 +4568,20 @@ def _runner_complete_provider(
     metadata: ReviewerSeatMetadata,
     timeout: float,
     feedback: str | None,
+    attempt_index: int = 1,
 ) -> dict[str, Any]:
     complete = getattr(provider, "complete")
-    if feedback and _runner_provider_supports_feedback(provider):
-        return complete(
-            request, metadata, timeout, retry_feedback=feedback
-        )
-    return complete(request, metadata, timeout)
+    parameters = _runner_provider_parameters(provider)
+    supports_kwargs = any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in inspect.signature(complete).parameters.values()
+    ) if parameters else False
+    kwargs: dict[str, Any] = {}
+    if feedback and ("retry_feedback" in parameters or supports_kwargs):
+        kwargs["retry_feedback"] = feedback
+    if "attempt_index" in parameters or supports_kwargs:
+        kwargs["attempt_index"] = attempt_index
+    return complete(request, metadata, timeout, **kwargs)
 
 
 def run_reviewer_seat(
@@ -4544,6 +4610,7 @@ def run_reviewer_seat(
     kilo_cloud_command: str | None = None,
     workbuddy_bridge: Path | str | None = None,
     workbuddy_code_command: str | None = None,
+    fallback_model: str | None = None,
     coze_bot_id: str | None = None,
     coze_base_url: str | None = None,
     coze_user_id: str | None = None,
@@ -4591,10 +4658,14 @@ def run_reviewer_seat(
             if attestation_path is not None
             else out_dir / "attestation.json"
         )
+        attempts_path = out_dir / "attempts.json"
         if findings == attestation:
             raise RunnerConfigError("findings and attestation paths must differ")
+        if attempts_path in (findings, attestation):
+            raise RunnerConfigError("reviewer telemetry path must differ from outputs")
         _runner_clear_output(findings, "findings output")
         _runner_clear_output(attestation, "attestation output")
+        _runner_clear_output(attempts_path, "attempts output")
 
         private_key_bytes, _key_env_name = _runner_private_key_material(
             environment, seat
@@ -4632,6 +4703,7 @@ def run_reviewer_seat(
             coze_bot_id=coze_bot_id,
             coze_base_url=coze_base_url,
             coze_user_id=coze_user_id,
+            fallback_model=fallback_model,
         )
         if resolved.signing_backend not in RUNNER_SIGNING_BACKENDS:
             raise RunnerConfigError(
@@ -4654,6 +4726,21 @@ def run_reviewer_seat(
         failures: list[ReviewerRunnerError] = []
         retry_feedback: str | None = None
 
+        def attempt_model(attempt_number: int) -> str | None:
+            if provider == "kilo-cloud":
+                configured = (
+                    model
+                    or environment.get("CHANGE_HARNESS_KILO_MODEL")
+                    or DEFAULT_KILO_MODEL
+                )
+                fallback = fallback_model or environment.get(
+                    "CHANGE_HARNESS_KILO_FALLBACK_MODEL"
+                )
+                if fallback and attempt_number > 1:
+                    return fallback
+                return configured
+            return model
+
         def record_attempt(
             *,
             outcome: str,
@@ -4661,11 +4748,14 @@ def run_reviewer_seat(
             limit: float,
             detail: str,
             code: str | None = None,
+            failure_class: str | None = None,
         ) -> None:
             entry = {
                 "attempt": attempt,
                 "attempts": attempts,
                 "outcome": outcome,
+                "failure_class": failure_class or "success",
+                "model": attempt_model(attempt),
                 "elapsed_seconds": round(max(0.0, elapsed), 3),
                 "limit_seconds": round(max(0.0, limit), 3),
                 "detail": _runner_redact(detail, secrets),
@@ -4678,19 +4768,42 @@ def run_reviewer_seat(
                 except Exception:  # noqa: BLE001 - diagnostics must not alter the verdict
                     pass
 
+        def failure_counts() -> dict[str, int]:
+            counts: dict[str, int] = {}
+            for entry in attempt_records:
+                if entry["outcome"] == "success":
+                    continue
+                code = entry.get("code") or str(entry["detail"]).split(":", 1)[0]
+                counts[code] = counts.get(code, 0) + 1
+            return counts
+
+        def attempts_document(ok: bool) -> dict[str, Any]:
+            return {
+                "schema": RUNNER_ATTEMPTS_SCHEMA,
+                "seat": seat,
+                "provider": provider,
+                "ok": ok,
+                "failure_codes": failure_counts(),
+                "attempts": [dict(entry) for entry in attempt_records],
+            }
+
+        def write_attempts(ok: bool, *, best_effort: bool = False) -> bool:
+            try:
+                _runner_write_json(attempts_path, attempts_document(ok))
+                return True
+            except ReviewerRunnerError:
+                if best_effort:
+                    return False
+                raise
+
         def annotate_attempts(exc: ReviewerRunnerError) -> ReviewerRunnerError:
             if attempt_records:
                 summary = "; ".join(
                     _runner_attempt_summary(entry) for entry in attempt_records
                 )
-                failure_counts: dict[str, int] = {}
-                for entry in attempt_records:
-                    if entry["outcome"] == "success":
-                        continue
-                    code = entry.get("code") or str(entry["detail"]).split(":", 1)[0]
-                    failure_counts[code] = failure_counts.get(code, 0) + 1
+                counts = failure_counts()
                 failure_summary = ", ".join(
-                    f"{code}={count}" for code, count in sorted(failure_counts.items())
+                    f"{code}={count}" for code, count in sorted(counts.items())
                 )
                 exc.message = (
                     f"{exc.message}; failure_codes=[{failure_summary}]; "
@@ -4719,7 +4832,9 @@ def run_reviewer_seat(
         while True:
             remaining = deadline - clock()
             if remaining <= 0:
-                raise annotate_attempts(select_final_failure())
+                annotated = annotate_attempts(select_final_failure())
+                write_attempts(False, best_effort=True)
+                raise annotated from None
             attempt += 1
             provider_timeout = (
                 remaining if per_attempt is None else min(remaining, per_attempt)
@@ -4733,6 +4848,7 @@ def run_reviewer_seat(
                     metadata,
                     provider_timeout,
                     retry_feedback,
+                    attempt_index=attempt,
                 )
                 if response is None:
                     raise RunnerProviderError("reviewer provider returned no response")
@@ -4752,6 +4868,7 @@ def run_reviewer_seat(
                     limit=provider_timeout,
                     detail=f"{exc.code}: {exc.message}",
                     code=exc.code,
+                    failure_class=_runner_failure_class(exc),
                 )
                 if isinstance(exc, RunnerOutputError):
                     retry_feedback = (
@@ -4773,13 +4890,16 @@ def run_reviewer_seat(
                             )
                             sleep(delay)
                         continue
-                raise annotate_attempts(select_final_failure(exc)) from None
+                annotated = annotate_attempts(select_final_failure(exc))
+                write_attempts(False, best_effort=True)
+                raise annotated from None
             record_attempt(
                 outcome="success",
                 elapsed=clock() - started,
                 limit=provider_timeout,
                 detail="accepted result",
                 code=None,
+                failure_class="success",
             )
             break
         if result_document is None:
@@ -4816,6 +4936,8 @@ def run_reviewer_seat(
         try:
             _runner_write_json(findings, result_document)
             _runner_write_json(attestation, attestation_document)
+            if not write_attempts(True):
+                raise RunnerOutputError("reviewer attempt telemetry could not be written")
         except ReviewerRunnerError:
             for path in (findings, attestation):
                 try:
@@ -4846,6 +4968,7 @@ def run_reviewer_seat(
             "attestation_id": attestation_id if isinstance(attestation_id, str) else "",
             "findings_path": str(findings),
             "attestation_path": str(attestation),
+            "attempts_path": str(attempts_path),
         }
     except ReviewerRunnerError as exc:
         message = _runner_redact(exc.message, secrets)
@@ -4900,6 +5023,7 @@ def run_reviewer_command(
         coze_bot_id=resolved.coze_bot_id,
         coze_base_url=resolved.coze_base_url,
         coze_user_id=resolved.coze_user_id,
+        fallback_model=resolved.fallback_model,
         attempt_observer=observe_attempt,
     )
 
