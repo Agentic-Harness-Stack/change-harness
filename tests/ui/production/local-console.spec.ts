@@ -167,15 +167,15 @@ test.describe("real local console", () => {
     await expect(summary).toBeVisible();
     await expect(summary).toContainText("有 1 个变更等待所有者批准");
     await expect(summary).not.toContainText("C0 路径");
-    await summary.getByRole("button", { name: "查看 Root 审批步骤", exact: true }).click();
+    await summary.getByRole("button", { name: "打开 C0 审批监控", exact: true }).click();
 
     const card = page.locator("#root-approvals-card");
     await expect(card).toBeVisible();
-    await expect(card).toContainText("等待所有者批准的变更");
+    await expect(card).toContainText("C0 需要所有者做的事：Root 审批");
     await expect(card).toContainText("#42 · Update deploy");
     await expect(card).toContainText("涉及路径：ops/deploy.yaml");
     await expect(card).not.toContainText("C0 路径");
-    await expect(card).toContainText("ch root approve 42");
+    await expect(card).toContainText("下一步：");
 
     for (const [width, height] of [
       [1440, 1024],

@@ -154,7 +154,7 @@ test.describe("reviewer deployment onboarding UI", () => {
       }
     });
 
-    await page.getByRole("button", { name: "预览并继续", exact: true }).click();
+    await page.getByRole("button", { name: "下一步：预览并继续", exact: true }).click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expect.poll(() => reviewerRequests.length).toBe(1);
     expect(credentialRequests).toEqual([
@@ -359,7 +359,7 @@ test.describe("reviewer deployment onboarding UI", () => {
       }
     });
 
-    await page.getByRole("button", { name: "预览并继续", exact: true }).click();
+    await page.getByRole("button", { name: "下一步：预览并继续", exact: true }).click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expect.poll(() => reviewerRequests.length).toBe(1);
     expect(keygenRequests).toHaveLength(2);
@@ -371,7 +371,7 @@ test.describe("reviewer deployment onboarding UI", () => {
     await page.keyboard.press("Escape");
     await expect(page.locator("#drawer")).toBeHidden();
 
-    await page.getByRole("button", { name: "预览并继续", exact: true }).click();
+    await page.getByRole("button", { name: "下一步：预览并继续", exact: true }).click();
     await expect(page.locator("#drawer")).toBeVisible();
     await expect.poll(() => reviewerRequests.length).toBe(2);
     expect(keygenRequests).toHaveLength(2);

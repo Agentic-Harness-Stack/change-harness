@@ -29,11 +29,15 @@ Design constraints:
 
 from __future__ import annotations
 
+import base64
 import hmac
+import io
 import json
+import os
 import re
 import secrets
 import shutil
+import subprocess
 from datetime import UTC, datetime
 import sys
 import threading
@@ -56,7 +60,16 @@ from .identity_provisioner import (
     LocalSecretStore,
     default_identity_state_dir,
 )
-from .reviewer_keys import ReviewerKeyError, ReviewerKeyService
+from .reviewer_keys import (
+    ReviewerKeyError,
+    ReviewerKeyService,
+    RootKeyError,
+    generate_key as root_key_generate,
+    import_key as root_key_import,
+    sign_registry as root_key_sign_registry,
+    status as root_key_status,
+    verify_key_passphrase as root_key_verify_passphrase,
+)
 from .api import (
     ERROR_SCHEMA,
     AppRegistrationError,
@@ -187,6 +200,16 @@ PROTECTION_REFRESH_ROUTE = re.compile(
 REVIEWER_VERIFY_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/reviewers/verify$"
 )
+ROOT_KEY_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/root-key/(generate|import|sign)$"
+)
+ROOT_APPROVAL_ACTION_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/root-approval/approve$"
+)
+ROOT_APPROVAL_MERGE_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/root-approval/merge$"
+)
+ROOT_APPROVAL_ENV_LOCK = threading.Lock()
 IDENTITY_BEGIN_ROUTE = re.compile(
     r"^/api/v1/repos/([A-Za-z0-9_.-]+)/identity/begin$"
 )
@@ -224,9 +247,91 @@ SECURITY_HEADERS = {
 
 ROOT_APPROVALS_SCHEMA = "change-harness/root-approvals/v0.1"
 ROOT_APPROVAL_SIGNING_NOTE = (
-    "UI 只读列出等待 root 审批的变更 PR，不接收 root 密钥或口令，也不在页面内签名或上传。"
-    "请在终端使用 ch root approve <PR> 完成交互式确认、签名、上传和重跑裁决。"
+    "以下变更改动保护路径，需要所有者确认。可在本机 UI 输入 Root 口令后签名上传审批；"
+    "页面不会保存口令，也不会把 Root 私钥发送到浏览器。"
 )
+
+
+def _root_approval_gh_json(args: list[str]) -> Any | None:
+    gh = shutil.which("gh")
+    if not gh:
+        return None
+    try:
+        completed = subprocess.run(
+            [gh, "api", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    try:
+        return json.loads(completed.stdout)
+    except ValueError:
+        return None
+
+
+def _pr_head_root_key_id(repo: str, head_sha: str) -> str | None:
+    if not head_sha:
+        return None
+    payload = _root_approval_gh_json(
+        [f"repos/{repo}/contents/root/trustees.yaml?ref={head_sha}"]
+    )
+    if not isinstance(payload, dict):
+        return None
+    raw = payload.get("content")
+    if not isinstance(raw, str):
+        return None
+    try:
+        text = base64.b64decode("".join(raw.split())).decode("utf-8", errors="replace")
+    except (ValueError, TypeError):
+        return None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("key_id:"):
+            value = stripped.split(":", 1)[1].strip().strip('"').strip("'")
+            return value or None
+    return None
+
+
+def _pr_verdict_summary(repo: str, head_sha: str) -> dict[str, Any] | None:
+    if not head_sha:
+        return None
+    data = _root_approval_gh_json(
+        [f"repos/{repo}/commits/{head_sha}/check-runs?per_page=100"]
+    )
+    if not isinstance(data, dict):
+        return None
+    runs: list[dict[str, Any]] = [
+        dict(run)
+        for run in data.get("check_runs", [])
+        if isinstance(run, dict) and run.get("name") == "change-harness/verdict"
+    ]
+    if not runs:
+        return None
+    latest = max(runs, key=lambda item: str(item.get("started_at") or item.get("completed_at") or ""))
+    raw_output = latest.get("output")
+    output: dict[str, Any] = raw_output if isinstance(raw_output, dict) else {}
+    reasons: list[str] = []
+    raw_text = output.get("text")
+    if isinstance(raw_text, str):
+        try:
+            parsed = json.loads(raw_text)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict):
+            reasons = [str(item) for item in parsed.get("reasons", []) if item][:5]
+    return {
+        "status": str(latest.get("status") or ""),
+        "conclusion": str(latest.get("conclusion") or ""),
+        "summary": str(output.get("summary") or "")[:500],
+        "reasons": reasons,
+        "completed_at": latest.get("completed_at"),
+    }
 
 
 def _safe_root_approval_error(exc: Exception) -> str:
@@ -329,7 +434,7 @@ def build_root_approvals(
             head_sha=str(row.get("head_sha") or ""),
         )
         state_value = str(row.get("state") or "awaiting-root-approval")
-        state_detail = "等待 root 在终端确认并签名。"
+        state_detail = "等待所有者在本机 UI 输入 Root 口令确认并签名。"
         row_next_action = command
         if approval is not None:
             state_value = str(approval.get("state") or state_value)
@@ -342,6 +447,32 @@ def build_root_approvals(
             elif state_value == "approved-awaiting-verdict":
                 state_detail = "已有有效 root approval，等待 verdict 重新运行。"
                 row_next_action = "wait for verdict rerun"
+        head_root_key_id = (
+            _pr_head_root_key_id(repo, str(row.get("head_sha") or ""))
+            if forge is None
+            else None
+        )
+        root_key_matches = bool(
+            not head_root_key_id or head_root_key_id == layout.key_id
+        )
+        verdict_summary = (
+            _pr_verdict_summary(repo, str(row.get("head_sha") or ""))
+            if forge is None
+            else None
+        )
+        if not root_key_matches:
+            state_detail = (
+                f"PR head 使用 Root 锚点 {head_root_key_id}，与当前仓库 Root {layout.key_id} 不匹配；"
+                "需先更新/变基该 PR，或导入与该 PR 锚点匹配的 Root 密钥。"
+            )
+        elif verdict_summary and state_value == "approved-awaiting-verdict":
+            conclusion = str(verdict_summary.get("conclusion") or "").lower()
+            if conclusion == "success":
+                state_detail = "Root 审批有效，verdict 已通过。"
+            elif conclusion in {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}:
+                state_detail = "Root 审批有效，但 verdict 未通过；请查看 PR 检查原因。"
+            elif conclusion:
+                state_detail = "Root 审批有效，verdict 正在运行或等待结果。"
         created_at = str(row.get("created_at") or "")
         updated_at = str(row.get("updated_at") or "")
         age_seconds = None
@@ -371,6 +502,9 @@ def build_root_approvals(
                 "approved_at": (approval or {}).get("approved_at"),
                 "expires_at": (approval or {}).get("expires_at"),
                 "approved_head_sha": (approval or {}).get("head_sha"),
+                "head_root_key_id": head_root_key_id,
+                "root_key_matches": root_key_matches,
+                "verdict": verdict_summary,
                 "pr_url": f"https://github.com/{repo}/pull/{pr}",
             }
         )
@@ -391,12 +525,11 @@ def build_root_approvals(
     if pending:
         first = pending[0]
         document["next_action"] = {
-            "kind": "terminal",
-            "label": "在终端确认并签名",
+            "kind": "ui",
+            "label": "在接入页确认并签名",
             "command": first["approve_command"],
             "note": (
-                "需要本机离线 root 私钥、cosign、gh 登录和交互式终端确认；"
-                "页面不会执行签名或上传。"
+                "需要本机 Root 密钥与口令、cosign 和 gh 登录；可在本机 UI 输入口令后签名并上传，口令不会保存。"
             ),
         }
     return document
@@ -713,6 +846,17 @@ class UiHandler(BaseHTTPRequestHandler):
                 identity_records=self.ui_server.identity_records(entry),
                 environment_sync=self.ui_server.environment_sync_status(entry),
             )
+            try:
+                document["root_key"] = root_key_status(
+                    Path(entry.path),
+                    self.ui_server.identity.state_dir,
+                )
+            except Exception:  # noqa: BLE001 - keep setup readable if custody fails
+                document["root_key"] = {
+                    "schema": "change-harness/local-root-key/v0.1",
+                    "available": False,
+                    "error": "Root key custody status is unavailable",
+                }
         elif section == "evidence":
             document = build_evidence(entry)
         elif section == "protection":
@@ -894,6 +1038,18 @@ class UiHandler(BaseHTTPRequestHandler):
         if reviewer_verify is not None:
             self._post_reviewer_verify(reviewer_verify.group(1))
             return
+        root_key = ROOT_KEY_ROUTE.fullmatch(path)
+        if root_key is not None:
+            self._post_root_key(root_key.group(1), root_key.group(2))
+            return
+        root_approval_action = ROOT_APPROVAL_ACTION_ROUTE.fullmatch(path)
+        if root_approval_action is not None:
+            self._post_root_approval_approve(root_approval_action.group(1))
+            return
+        root_approval_merge = ROOT_APPROVAL_MERGE_ROUTE.fullmatch(path)
+        if root_approval_merge is not None:
+            self._post_root_approval_merge(root_approval_merge.group(1))
+            return
         action = ACTION_ROUTE.fullmatch(path)
         if action is not None:
             if action.group(2) == "setup":
@@ -1023,6 +1179,318 @@ class UiHandler(BaseHTTPRequestHandler):
             )
             return
         self._send_json(HTTPStatus.OK, document)
+
+    def _post_root_key(self, repo_id: str, action: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_key.invalid_body", "Root 密钥请求必须是 JSON 对象"),
+            )
+            return
+        allowed = {
+            "generate": {"passphrase", "replace", "replace_anchor", "sign_registry"},
+            "import": {"passphrase", "key_text", "replace", "sign_registry"},
+            "sign": {"passphrase", "required_seats"},
+        }.get(action)
+        if allowed is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.root_key.unknown_action", "未知的 Root 密钥操作"),
+            )
+            return
+        unknown = set(body) - allowed
+        if unknown:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_key.invalid_body", "Root 密钥请求包含不支持的字段"),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        root = Path(entry.path)
+        state_dir = self.ui_server.identity.state_dir
+        try:
+            if action == "generate":
+                document = root_key_generate(
+                    root,
+                    state_dir,
+                    passphrase=body.get("passphrase"),
+                    replace=body.get("replace", False) is True,
+                    replace_anchor=body.get("replace_anchor", False) is True,
+                    sign_registry_after=body.get("sign_registry", False) is True,
+                )
+            elif action == "import":
+                document = root_key_import(
+                    root,
+                    state_dir,
+                    key_text=body.get("key_text"),
+                    passphrase=body.get("passphrase"),
+                    replace=body.get("replace", False) is True,
+                    sign_registry_after=body.get("sign_registry", False) is True,
+                )
+            else:
+                seats = body.get("required_seats", 2)
+                if not isinstance(seats, int) or isinstance(seats, bool):
+                    raise RootKeyError(
+                        "root_key.invalid_required_seats",
+                        "required_seats 必须是整数",
+                    )
+                document = root_key_sign_registry(
+                    root,
+                    state_dir,
+                    passphrase=body.get("passphrase"),
+                    required_seats=seats,
+                )
+        except RootKeyError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - local custody boundary
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_key.failed", "Root 密钥操作失败"),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
+    def _post_root_approval_approve(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.invalid_body", "Root 审批请求必须是 JSON 对象"),
+            )
+            return
+        unknown = set(body) - {"pr", "passphrase"}
+        if unknown:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.invalid_body", "Root 审批请求包含不支持的字段"),
+            )
+            return
+        pr = body.get("pr")
+        if isinstance(pr, bool) or not isinstance(pr, int) or pr <= 0:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.invalid_pr", "缺少有效的 PR 编号"),
+            )
+            return
+        passphrase = body.get("passphrase")
+        if not isinstance(passphrase, str) or not passphrase:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.passphrase_required", "请输入 Root 密钥口令"),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        root = Path(entry.path)
+        state_dir = self.ui_server.identity.state_dir
+        cosign = shutil.which("cosign") or "cosign"
+        try:
+            document = root_key_verify_passphrase(
+                root,
+                state_dir,
+                passphrase=passphrase,
+                cosign=cosign,
+            )
+            key_path = Path(str(document["local_key"]["path"]))
+            repo_name = str(entry.full_name or "")
+            from ..custody import root_approval_upload as upload_module
+            from ..root import root_sign
+
+            out = io.StringIO()
+            with ROOT_APPROVAL_ENV_LOCK:
+                previous_passphrase = os.environ.get("COSIGN_PASSWORD")
+                os.environ["COSIGN_PASSWORD"] = passphrase
+                try:
+                    result = root_flow.approve_pr(
+                        pr,
+                        repo=repo_name,
+                        root=root,
+                        key=key_path,
+                        cosign=cosign,
+                        workflow=None,
+                        dry_run=False,
+                        confirm=lambda _prompt: True,
+                        out=out,
+                    )
+                finally:
+                    if previous_passphrase is None:
+                        os.environ.pop("COSIGN_PASSWORD", None)
+                    else:
+                        os.environ["COSIGN_PASSWORD"] = previous_passphrase
+        except RootKeyError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except (root_flow.FlowError, root_sign.RootSignError, upload_module.UploadError, OSError) as exc:
+            raw_message = str(exc).replace(passphrase, "***")
+            if "did not verify with the supplied public key" in raw_message or "signature did not verify" in raw_message:
+                message = (
+                    f"PR #{pr} 当前 head 的 Root 公钥与本机 Root 密钥不一致。"
+                    "该 PR 可能仍使用旧 Root 锚点，或尚未变基到当前包含新 Root 的主分支；"
+                    "请先更新/变基该 PR，或导入与该 PR 锚点匹配的 Root 密钥。"
+                )
+            else:
+                message = raw_message[:500]
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.failed", message),
+            )
+            return
+        except Exception:  # noqa: BLE001 - safe local boundary
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.failed", "Root 审批失败"),
+            )
+            return
+        self._send_json(HTTPStatus.OK, {"ok": True, **result})
+
+    def _post_root_approval_merge(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.invalid_body", "合并请求必须是 JSON 对象"),
+            )
+            return
+        unknown = set(body) - {"pr", "head_sha"}
+        if unknown:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.invalid_body", "合并请求包含不支持的字段"),
+            )
+            return
+        pr = body.get("pr")
+        if isinstance(pr, bool) or not isinstance(pr, int) or pr <= 0:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.invalid_pr", "缺少有效的 PR 编号"),
+            )
+            return
+        head_sha = body.get("head_sha")
+        if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{7,64}", head_sha):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.invalid_head", "缺少有效的 PR head SHA"),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        repo_name = str(entry.full_name or "")
+        try:
+            approval = root_flow.approval_state(repo_name, pr, head_sha=head_sha)
+        except Exception:  # noqa: BLE001
+            approval = None
+        if not approval or approval.get("state") != "approved-awaiting-verdict":
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.root_approval.not_approved",
+                    "该 PR 还没有有效的 Root 审批，不能通过 UI 合并",
+                ),
+            )
+            return
+        gh = shutil.which("gh")
+        if not gh:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.gh_missing", "未找到本机 gh，无法合并 PR"),
+            )
+            return
+        try:
+            completed = subprocess.run(
+                [
+                    gh,
+                    "pr",
+                    "merge",
+                    str(pr),
+                    "--repo",
+                    repo_name,
+                    "--squash",
+                    "--match-head-commit",
+                    head_sha,
+                ],
+                cwd=str(entry.path),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=120,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.merge_timeout", "GitHub 合并请求超时"),
+            )
+            return
+        except OSError:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.root_approval.merge_failed", "无法执行 gh pr merge"),
+            )
+            return
+        if completed.returncode != 0:
+            message = (completed.stderr or completed.stdout or "").strip()[:500]
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.root_approval.merge_failed",
+                    f"PR #{pr} 合并失败：{message or 'GitHub 拒绝了合并'}",
+                ),
+            )
+            return
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "pr": pr,
+                "head_sha": head_sha,
+                "output": (completed.stdout or "").strip()[:500],
+            },
+        )
 
     def _post_prune(self) -> None:
         if not self._origin_allowed():

@@ -25,6 +25,7 @@
     detection: "检测",
     setup: "接入",
     evidence: "证据",
+    "root-approvals": "C0 审批",
     trust: "信任与权限",
     operations: "实例运维",
   };
@@ -84,6 +85,18 @@
         label: "Kilo API key",
         envName: "CHANGE_HARNESS_KILO_API_KEY",
       },
+      credentialHelp: {
+        text:
+          "怎么获取：登录 Kilo 后打开 Profile → Personal access tokens → New token，" +
+          "勾选 kilo-gateway:inference，复制 kilo_pat_...（或旧版 API key）粘贴到上方。",
+        links: [
+          ["打开 Kilo Profile", "https://app.kilo.ai/profile"],
+          [
+            "Kilo 认证文档",
+            "https://kilo.ai/docs/getting-started/setup-authentication#kilo-gateway-api-key",
+          ],
+        ],
+      },
       advancedFields: ["kilo_org", "kilo_model"],
       agent: "kilo-cloud-{role}",
       principal: "agent:kilo-cloud-{role}",
@@ -106,6 +119,16 @@
         key: "workbuddy",
         label: "WorkBuddy API key",
         envName: "CHANGE_HARNESS_WORKBUDDY_API_KEY",
+      },
+      credentialHelp: {
+        text:
+          "怎么获取：登录 WorkBuddy/CodeBuddy 个人资料页创建并复制 API Key（个人版通常为 ck_...），" +
+          "粘贴到上方。本 Provider 默认使用中国版端点（CODEBUDDY_INTERNET_ENVIRONMENT=internal）。",
+        links: [
+          ["WorkBuddy 中国版 API Key", "https://copilot.tencent.com/profile/"],
+          ["CodeBuddy 海外版 API Key", "https://codebuddy.ai/profile/keys"],
+          ["WorkBuddy IAM 文档", "https://www.workbuddy.cn/docs/cli/iam"],
+        ],
       },
       agent: "workbuddy-personal-{role}",
       principal: "agent:workbuddy-personal-{role}",
@@ -146,6 +169,15 @@
         key: "coze",
         label: "Coze API Token",
         envName: "CHANGE_HARNESS_COZE_API_KEY",
+      },
+      credentialHelp: {
+        text:
+          "怎么获取：在 TRAE 轻量版创建智能体并发布到 API 渠道，Bot ID 是智能体 URL 中的数字；" +
+          "再到 API 管理 → 授权 → 个人访问令牌创建 PAT（勾选 chat、getChat、listMessage，最长 30 天）。",
+        links: [
+          ["打开个人访问令牌", "https://lite.trae.cn/open/oauth/pats"],
+          ["PAT 文档", "https://docs-lite.trae.cn/developer_guides/pat"],
+        ],
       },
       advancedFields: ["bot_id", "base_url", "user_id"],
       providerFields: ["bot_id", "base_url", "user_id"],
@@ -934,15 +966,17 @@
 
   async function apiRequest(path, options = {}) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
+    const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000;
+    const { timeoutMs: _timeoutMs, ...requestOptions } = options;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response;
     try {
       response = await fetch(path, {
-        ...options,
+        ...requestOptions,
         headers: {
           Authorization: `Bearer ${state.token}`,
           Accept: "application/json",
-          ...(options.headers || {}),
+          ...(requestOptions.headers || {}),
         },
         cache: "no-store",
         signal: controller.signal,
@@ -5157,7 +5191,7 @@
           {},
           el("h3", { text: `有 ${pending.length} 个变更等待所有者批准` }),
           el("p", {
-            text: "改动保护路径的 PR 需要所有者确认；缺少审批前不会继续裁决。签名与上传只在终端完成。",
+            text: "改动保护路径的 PR 需要所有者确认；可在 Root 审批卡片中用本机 Root 密钥签名并上传。",
           })
         ),
         badge(`${pending.length} 个待审批`, "warn")
@@ -5168,20 +5202,151 @@
         el("button", {
           class: "btn btn-secondary btn-small",
           type: "button",
-          text: "查看 Root 审批步骤",
-          onclick: () => navigate(`#/r/${repoId}/setup?step=root`),
+          text: "打开 C0 审批监控",
+          onclick: () => navigate(`#/r/${repoId}/root-approvals`),
         }),
         el("span", {
           class: "muted small",
-          text: "在终端运行 ch root approve <PR> 完成确认；页面不签名。",
+          text: "在独立监控页查看待审批 PR 并用本机 Root 密钥完成审批。",
         })
       )
     );
   }
 
-  function rootApprovalRow(row) {
+  function setRootApprovalFeedback(text, stateValue = "") {
+    const node = document.getElementById("root-approval-feedback");
+    if (!node) return;
+    node.textContent = text || "";
+    node.dataset.state = stateValue;
+  }
+
+  async function approveRootPr(repoId, pr, button = null) {
+    const passphraseField = document.getElementById("root-approval-passphrase");
+    const passphrase = passphraseField ? passphraseField.value : "";
+    if (!passphrase) {
+      toast("请先输入 Root 密钥口令");
+      if (passphraseField) passphraseField.focus();
+      return;
+    }
+    const original = button ? button.textContent : "";
+    setRootApprovalFeedback(`正在为 PR #${pr} 签名、上传 Root 审批并触发裁决重跑，请稍候…`, "pending");
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在签名并上传审批…";
+    }
+    try {
+      await apiRequest(`/api/v1/repos/${repoId}/actions/root-approval/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        timeoutMs: 240000,
+        body: JSON.stringify({ pr, passphrase }),
+      });
+      setRootApprovalFeedback(`PR #${pr} 的 Root 审批已上传，并已触发裁决重跑。`, "ok");
+      toast(`PR #${pr} 的 Root 审批已上传，并已触发裁决重跑`);
+      await refreshCurrent();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setRootApprovalFeedback(`Root 审批失败：${message}`, "bad");
+      toast(`Root 审批失败：${message}`);
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
+  async function mergeRootPr(repoId, pr, headSha, button = null) {
+    const original = button ? button.textContent : "";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在合并 PR…";
+    }
+    try {
+      await apiRequest(`/api/v1/repos/${repoId}/actions/root-approval/merge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        timeoutMs: 120000,
+        body: JSON.stringify({ pr, head_sha: headSha }),
+      });
+      toast(`PR #${pr} 已合并`);
+      await refreshCurrent();
+    } catch (error) {
+      toast(`PR #${pr} 合并失败：${error instanceof Error ? error.message : String(error)}`);
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
+  function rootApprovalsMonitorLink(document, repoId) {
+    const pending = array(document?.pending);
+    return el(
+      "div",
+      { class: "inline-actions" },
+      el("button", {
+        class: "btn btn-secondary btn-small",
+        type: "button",
+        text: "打开 C0 审批监控",
+        onclick: () => navigate(`#/r/${repoId}/root-approvals`),
+      }),
+      el("span", {
+        class: "muted small",
+        text: pending.length
+          ? `当前有 ${pending.length} 个 C0 变更等待/跟踪 Root 审批。`
+          : "当前没有待审批的 C0 变更。",
+      })
+    );
+  }
+
+  function rootApprovalNextStep(row) {
+    const rootKeyMismatch = row?.root_key_matches === false;
+    const verdict = row?.verdict && typeof row.verdict === "object" ? row.verdict : null;
+    const verdictConclusion = String(verdict?.conclusion || "").toLowerCase();
+    const verdictPassed = verdictConclusion === "success";
+    const verdictFailed = ["failure", "timed_out", "cancelled", "action_required", "startup_failure"].includes(
+      verdictConclusion
+    );
+    const approved = row?.state === "approved-awaiting-verdict";
+    if (rootKeyMismatch) {
+      return (
+        `当前 PR 的 Root 锚点是 ${row.head_root_key_id || "旧 Root"}，与当前仓库 Root 不一致；` +
+        "不能直接用本机 Root 密钥审批。请先解决 Root 锚点问题，再将该 PR 变基到包含当前 Root 的主分支。"
+      );
+    }
+    if (approved) {
+      if (verdictPassed) return "Root 审批有效且 verdict 已通过，可以点击「合并 PR」。";
+      if (verdictFailed) {
+        return "verdict 未通过，当前不能合并。请按失败原因修复；Root 轮换 PR 必须由主分支当前信任的旧 Root 批准，或按新部署 Root 流程处理。";
+      }
+      return "Root 审批已上传，等待 verdict 重跑和 required checks 完成；稍后点击「刷新待审批」。";
+    }
+    if (row?.state === "head-moved") return "PR head 已变化，请核对变更后重新输入 Root 口令审批。";
+    if (row?.state === "expired") return "此前 Root 审批已过期，请重新输入 Root 口令审批。";
+    return `输入本机 Root 口令后，点击「用本机 Root 审批 PR #${row.pr}」。`;
+  }
+
+  function rootApprovalRow(row, repoId) {
     const c0Paths = array(row.c0_paths);
-    const canApprove = !["approved-awaiting-verdict"].includes(row?.state);
+    const rootKeyMismatch = row?.root_key_matches === false;
+    const verdict = row?.verdict && typeof row.verdict === "object" ? row.verdict : null;
+    const verdictConclusion = String(verdict?.conclusion || "").toLowerCase();
+    const verdictPassed = verdictConclusion === "success";
+    const verdictFailed = ["failure", "timed_out", "cancelled", "action_required", "startup_failure"].includes(
+      verdictConclusion
+    );
+    const approved = row?.state === "approved-awaiting-verdict";
+    const canApprove = !approved && !rootKeyMismatch;
+    const canMerge = approved && verdictPassed;
+    const badgeLabel = rootKeyMismatch
+      ? "Root 锚点不匹配"
+      : verdictFailed
+        ? "verdict 未通过"
+        : verdictPassed && approved
+          ? "verdict 已通过"
+          : rootApprovalStateLabel(row);
+    const badgeTone = rootKeyMismatch || verdictFailed ? "fail" : verdictPassed && approved ? "ok" : "warn";
+    const verdictReasons = array(verdict?.reasons).slice(0, 5);
     return el(
       "div",
       { class: "task", dataset: { rootApprovalPr: String(row.pr || "") } },
@@ -5194,12 +5359,41 @@
           el("div", { class: "task-title", text: `#${row.pr} · ${row.title || "保护路径变更"}` }),
           el("p", { class: "task-why", text: "该 PR 改动保护路径，缺少所有者审批前不会获得裁决。" })
         ),
-        el("span", { class: "badge", text: rootApprovalStateLabel(row) })
+        badge(badgeLabel, badgeTone)
       ),
       el("p", { class: "task-why", text: row.state_detail || rootApprovalStateLabel(row) }),
-      c0Paths.length
-        ? el("p", { class: "task-detail", text: `涉及路径：${c0Paths.join("、")}` })
+      verdictFailed
+        ? el(
+            "div",
+            { class: "root-approval-verdict-failed" },
+            el("p", {
+              class: "root-approval-warning",
+              text: `GitHub verdict 失败原因（${verdictConclusion || "unknown"}）：`,
+            }),
+            verdictReasons.length
+              ? el("ul", { class: "check-list compact" }, ...verdictReasons.map((reason) => el("li", { text: reason })))
+              : null
+          )
         : null,
+      verdictPassed
+        ? el("p", { class: "muted small", text: "GitHub verdict 检查已通过。" })
+        : approved && !verdict
+          ? el("p", { class: "muted small", text: "等待 verdict 重跑结果；通过后才会显示合并按钮。" })
+          : null,
+      el(
+        "p",
+        { class: "root-approval-next-step" },
+        el("strong", { text: "下一步：" }),
+        rootApprovalNextStep(row)
+      ),
+      c0Paths.length <= 4
+        ? el("p", { class: "task-detail", text: `涉及路径：${c0Paths.join("、")}` })
+        : el(
+            "details",
+            { class: "task-detail root-approval-paths" },
+            el("summary", { text: `涉及路径：${c0Paths.length} 个保护文件` }),
+            el("p", { text: c0Paths.join("、") })
+          ),
       el(
         "p",
         { class: "muted small" },
@@ -5211,20 +5405,61 @@
             : ""
         }`
       ),
-      canApprove
-        ? el("div", { class: "task-actions" }, commandBlock(row.approve_command || `ch root approve ${row.pr}`))
+      row.pr_url
+        ? el("p", { class: "muted small" }, el("a", {
+            href: row.pr_url,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            text: `打开 PR #${row.pr}`,
+          }))
         : null,
-      row.preview_command
-        ? el("p", { class: "muted small", text: `只预览、不签名：${row.preview_command}` })
+      canApprove
+        ? el("div", { class: "task-actions" },
+            el("button", {
+              id: `root-approval-approve-${row.pr}`,
+              class: "btn btn-primary",
+              type: "button",
+              text: `用本机 Root 审批 PR #${row.pr}`,
+              onclick: (event) => approveRootPr(repoId, row.pr, event.currentTarget),
+            })
+          )
+        : rootKeyMismatch
+          ? el("p", { class: "muted small", text: "当前 PR 锚点不匹配，已禁用审批按钮。" })
+          : null,
+      canMerge
+        ? el("div", { class: "task-actions" },
+            el("button", {
+              id: `root-approval-merge-${row.pr}`,
+              class: "btn btn-primary",
+              type: "button",
+              text: `合并 PR #${row.pr}`,
+              onclick: (event) => mergeRootPr(repoId, row.pr, row.head_sha, event.currentTarget),
+            })
+          )
         : null
     );
   }
 
-  function rootApprovalsCard(document) {
-    const title = "等待所有者批准的变更";
+  function rootApprovalsCard(document, repoId) {
+    const title = "C0 需要所有者做的事：Root 审批";
     const stateValue = String(document?.state || "unavailable");
     const pending = array(document?.pending);
     const errors = array(document?.errors);
+    const passphraseInput = el("input", {
+      id: "root-approval-passphrase",
+      class: "input",
+      type: "password",
+      autocomplete: "new-password",
+      spellcheck: "false",
+      placeholder: "输入本机 Root 密钥口令；只用于本次审批",
+    });
+    const showToggle = el("input", {
+      id: "root-approval-show-passphrase",
+      type: "checkbox",
+      onchange: (event) => {
+        passphraseInput.type = event.currentTarget.checked ? "text" : "password";
+      },
+    });
     const badgeSpec =
       stateValue === "pending"
         ? badge(`${pending.length} 个待审批`, "warn")
@@ -5241,7 +5476,7 @@
           "div",
           {},
           el("h3", { text: title }),
-          el("p", { text: "以下变更改动保护路径；签名与上传只在终端完成。" })
+          el("p", { text: "以下变更改动保护路径；输入 Root 口令后点击按钮即可在本机 UI 中签名、上传审批并触发裁决重跑。" })
         ),
         el(
           "div",
@@ -5260,8 +5495,34 @@
         class: "muted small",
         text:
           document?.note ||
-          "UI 只读列出等待 root 审批的变更 PR，不接收 root 密钥或口令，也不在页面内签名或上传。请在终端使用 ch root approve <PR>。",
+          "Root 口令只在本次本机审批请求中使用，不写入仓库、日志或页面响应。",
       }),
+      el("p", {
+        id: "root-approval-feedback",
+        class: "root-approval-feedback",
+        attrs: { "aria-live": "polite" },
+      }),
+      stateValue === "pending"
+        ? el(
+            "div",
+            { class: "form-grid" },
+            [
+              el(
+                "label",
+                { class: "field setup-field", attrs: { for: "root-approval-passphrase" } },
+                el("span", { class: "field-label" }, "Root 密钥口令"),
+                passphraseInput,
+                el("small", { class: "muted small setup-hint", text: "口令只在本次本机审批请求中使用，不写入仓库、日志或页面响应。" })
+              ),
+              el(
+                "label",
+                { class: "checkbox-row", attrs: { for: "root-approval-show-passphrase" } },
+                showToggle,
+                el("span", { text: "显示口令" })
+              ),
+            ]
+          )
+        : null,
       stateValue === "blocked" || stateValue === "unavailable"
         ? notice(
             "待审批列表暂不可用",
@@ -5270,7 +5531,7 @@
           )
         : stateValue === "empty"
           ? el("p", { class: "muted", text: "当前没有等待所有者批准的变更。" })
-          : el("div", { class: "task-list" }, ...pending.map(rootApprovalRow)),
+          : el("div", { class: "task-list" }, ...pending.map((row) => rootApprovalRow(row, repoId))),
       document?.next_action?.note
         ? el("p", { class: "muted small", text: document.next_action.note })
         : null
@@ -5306,6 +5567,7 @@
       identity_pending: "待公钥",
       test_pending: "待测试",
       test_failed: "测试失败",
+      ready_for_root: "待 root 签名",
       registry_pending: "待 root 签名",
       canary_pending: "待 live canary",
       canary_failed: "canary 失败",
@@ -5935,6 +6197,33 @@
     }
   }
 
+  function reviewerCredentialHelpNode(providerId) {
+    const preset = reviewerProviderPreset(providerId);
+    const help = preset?.credentialHelp;
+    if (!help || typeof help !== "object") return null;
+    const links = array(help.links)
+      .filter((item) => Array.isArray(item) && item[0] && item[1])
+      .map(([label, href]) =>
+        el("a", {
+          href: String(href),
+          target: "_blank",
+          rel: "noopener noreferrer",
+          text: String(label),
+        })
+      );
+    if (!links.length) return String(help.text || "");
+    const linkLine = [];
+    links.forEach((link, index) => {
+      if (index) linkLine.push(" · ");
+      linkLine.push(link);
+    });
+    return [
+      el("span", { text: String(help.text || "") }),
+      " ",
+      el("span", { class: "reviewer-credential-help-links" }, ...linkLine),
+    ];
+  }
+
   function reviewerCredentialField(prefix, index, reviewer, document, options = {}) {
     const credential = reviewerCredentialPreset(reviewer.provider);
     if (!credential) return null;
@@ -5958,6 +6247,7 @@
         statusId,
         statusText: reviewerCredentialStatusText(reviewer),
         hint: "预览前会安全保存到本机凭据存储；不会写入评审计划、页面或日志。",
+        help: reviewerCredentialHelpNode(reviewer.provider),
         attrs: { "data-credential-for": credential.key },
       }
     );
@@ -6157,12 +6447,18 @@
       }),
       el(
         "div",
+        { class: "deployment-summary-next" },
+        el("strong", { text: "下一步" }),
+        "：点击下方“下一步：预览并继续”生成待确认预览，再在弹窗中点击“确认写入 Reviewer 计划与公钥”。"
+      ),
+      el(
+        "div",
         { class: "deployment-summary-actions" },
         el("button", {
           id: "reviewer-preview",
           class: "btn btn-secondary",
           type: "submit",
-          text: "预览并继续",
+          text: "下一步：预览并继续",
         })
       ),
       el("p", {
@@ -7203,7 +7499,8 @@
     const required = options.required !== false;
     const hintId = options.hintId || (options.hint ? `${id}-hint` : "");
     const statusId = options.statusId || "";
-    const describedBy = [hintId, statusId].filter(Boolean).join(" ");
+    const helpId = options.helpId || (options.help ? `${id}-help` : "");
+    const describedBy = [hintId, statusId, helpId].filter(Boolean).join(" ");
     const errorId = `${id}-error`;
     const input = el("input", {
       id,
@@ -7238,6 +7535,16 @@
             attrs: { "aria-live": "polite" },
             text: options.statusText || "",
           })
+        : null,
+      options.help
+        ? el(
+            "small",
+            {
+              id: helpId,
+              class: "muted small setup-hint reviewer-credential-help",
+            },
+            options.help
+          )
         : null,
       setupFieldErrorNode(errorId)
     );
@@ -9674,7 +9981,7 @@
     } finally {
       if (button && button.isConnected) {
         button.disabled = false;
-        button.textContent = "预览并继续";
+        button.textContent = "下一步：预览并继续";
       }
     }
   }
@@ -9900,6 +10207,303 @@
     ]);
   }
 
+  async function rootKeyAction(repoId, action, button) {
+    const passphraseField = document.getElementById("root-key-passphrase");
+    const confirmField = document.getElementById("root-key-confirm");
+    const replaceField = document.getElementById("root-key-replace");
+    const passphrase = passphraseField ? passphraseField.value : "";
+    const confirmation = confirmField ? confirmField.value : "";
+    const replace = Boolean(replaceField && replaceField.checked);
+    if (!passphrase) {
+      toast("请输入 Root 密钥口令");
+      if (passphraseField) passphraseField.focus();
+      return;
+    }
+    if (!confirmation) {
+      toast("请再次输入 Root 密钥口令");
+      if (confirmField) confirmField.focus();
+      return;
+    }
+    if (passphrase !== confirmation) {
+      toast("两次输入的 Root 密钥口令不一致");
+      if (confirmField) confirmField.focus();
+      return;
+    }
+    let body = { passphrase };
+    let endpointAction = action;
+    if (action === "generate") {
+      body = { passphrase, replace };
+    } else if (action === "rotate") {
+      const rotateConfirmField = document.getElementById("root-key-rotate-confirm");
+      if (!rotateConfirmField || !rotateConfirmField.checked) {
+        toast("请先勾选确认重建/轮换当前仓库 Root 锚点");
+        if (rotateConfirmField) rotateConfirmField.focus();
+        return;
+      }
+      endpointAction = "generate";
+      body = { passphrase, replace: true, replace_anchor: true, sign_registry: true };
+    } else if (action === "import") {
+      const fileField = document.getElementById("root-key-file");
+      const file = fileField && fileField.files ? fileField.files[0] : null;
+      if (!file) {
+        toast("请选择要导入的 Root 密钥文件");
+        return;
+      }
+      if (file.size > 65536) {
+        toast("Root 密钥文件过大");
+        return;
+      }
+      body = { passphrase, key_text: await file.text(), replace, sign_registry: true };
+    } else if (action === "sign") {
+      body = { passphrase, required_seats: 2 };
+    }
+    const original = button ? button.textContent : "";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "处理中…";
+    }
+    try {
+      const result = await apiRequest(`/api/v1/repos/${repoId}/actions/root-key/${endpointAction}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (action === "sign") {
+        toast("Root 签名完成：已更新 Seat Registry、Bundle、Quorum Policy 与 keys");
+      } else if (action === "import") {
+        toast(result?.signed_automatically ? "Root 密钥已导入并完成 Quorum 产物签名" : "Root 密钥已导入本机");
+      } else if (action === "rotate") {
+        toast(result?.notice || "已生成新 Root 密钥、重建锚点并完成 Quorum 产物签名");
+      } else {
+        toast(result?.warning || "Root 密钥已生成");
+      }
+      await refreshCurrent();
+      const refreshedCard = document.getElementById("root-key-card");
+      if (refreshedCard) refreshedCard.scrollIntoView({ block: "start" });
+    } catch (error) {
+      toast(`Root 密钥操作失败：${error instanceof Error ? error.message : String(error)}`);
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
+  function rootKeyCard(rootKey, repo) {
+    if (!rootKey || typeof rootKey !== "object" || rootKey.available === false) {
+      return null;
+    }
+    const repoId = repo?.repo_id || "";
+    const anchor = rootKey.anchor && typeof rootKey.anchor === "object" ? rootKey.anchor : null;
+    const local = rootKey.local_key && typeof rootKey.local_key === "object" ? rootKey.local_key : {};
+    const artifacts = rootKey.artifacts && typeof rootKey.artifacts === "object" ? rootKey.artifacts : {};
+    const match = Boolean(local.matches_anchor);
+    const hasAnchor = Boolean(anchor && anchor.fingerprint);
+    const statusLabel = match ? "本机 Root 密钥可用" : hasAnchor ? "待导入匹配的 Root 密钥" : "待生成 Root 密钥";
+    const statusTone = match ? "ok" : "warn";
+    const anchorLines = hasAnchor
+      ? [
+          el("li", { class: "task-detail" }, el("strong", { text: "仓库 Root 锚点" }), el("span", { text: `：${anchor.key_id || "root"} · ${anchor.fingerprint}` })),
+        ]
+      : [el("li", { class: "task-detail", text: "仓库尚未检测到 root/trustees.yaml 中的 Root 锚点。" })];
+    const localLines = [
+      el("li", {
+        class: "task-detail",
+        text: local.present
+          ? `本机 Root 密钥：已保存（${local.source || "local"}${match ? "，与仓库锚点匹配" : "，与仓库锚点不匹配"}）`
+          : "本机 Root 密钥：尚未保存",
+      }),
+    ];
+    const artifactLine = el("li", {
+      class: "task-detail",
+      text:
+        `签名产物：Seat Registry ${artifacts.seat_registry_signed ? "已签名" : "未签名"}；` +
+        `Bundle ${artifacts.bundle_present ? "已存在" : "缺失"}；` +
+        `Quorum Policy ${artifacts.quorum_policy_present ? "已存在" : "缺失"}；` +
+        `keys ${array(artifacts.keys).length} 个`,
+    });
+    const mismatchNotice = hasAnchor && local.present && !match
+      ? notice(
+          "本机 Root 密钥与仓库锚点不匹配",
+          "导入匹配该指纹的现有 Root 密钥；或勾选下方确认后使用“生成新 Root、启用锚点并签名”一步重建信任锚并完成签名。替换 Root 会更新 trustees、trust-policy 与 gates.lock，请按 C0/Root 流程复核。",
+          "warn"
+        )
+      : null;
+    const noAnchorNotice = !hasAnchor
+      ? notice(
+          "尚未建立 Root 锚点",
+          "可以先生成本机 Root 密钥并安全保存口令；当前 UI 不会自动覆盖 root/trustees.yaml 与 root/trustees.public.pem，新部署/轮换仍需单独的 Root 建立步骤。",
+          "warn"
+        )
+      : null;
+    return el(
+      "section",
+      { class: "section card", id: "root-key-card", dataset: { rootKeyState: match ? "ready" : "needs_key" } },
+      el(
+        "div",
+        { class: "section-head" },
+        el(
+          "div",
+          {},
+          el("h3", { text: "Root 密钥与本机签名" }),
+          el("p", { text: "在本机生成/导入 Root 密钥，并为当前仓库签名 Seat Registry、Bundle、Quorum Policy 与公钥目录；私钥不会写入页面、仓库或日志。" })
+        ),
+        badge(statusLabel, statusTone)
+      ),
+      el(
+        "ul",
+        { class: "task-details" },
+        ...anchorLines,
+        ...localLines,
+        artifactLine
+      ),
+      mismatchNotice,
+      noAnchorNotice,
+      el(
+        "div",
+        { class: "form-grid" },
+        (() => {
+          const passphraseInput = el("input", {
+            id: "root-key-passphrase",
+            class: "input",
+            type: "password",
+            autocomplete: "new-password",
+            spellcheck: "false",
+            placeholder: "设置或输入 Root 私钥的保护口令（不是 API key）",
+            oninput: () => syncPassphraseFields(),
+          });
+          const confirmInput = el("input", {
+            id: "root-key-confirm",
+            class: "input",
+            type: "password",
+            autocomplete: "new-password",
+            spellcheck: "false",
+            placeholder: "再输入一次，避免口令输错",
+            oninput: () => syncPassphraseFields(),
+          });
+          const statusNode = el("small", {
+            id: "root-key-passphrase-status",
+            class: "muted small setup-hint",
+            attrs: { "aria-live": "polite" },
+          });
+          const showToggle = el("input", {
+            id: "root-key-show-passphrase",
+            type: "checkbox",
+            onchange: (event) => {
+              const visible = Boolean(event.currentTarget.checked);
+              passphraseInput.type = visible ? "text" : "password";
+              confirmInput.type = visible ? "text" : "password";
+            },
+          });
+          function syncPassphraseFields() {
+            const first = passphraseInput.value;
+            const second = confirmInput.value;
+            if (!second) {
+              statusNode.textContent = "";
+              statusNode.dataset.state = "";
+              return;
+            }
+            if (first === second) {
+              statusNode.textContent = "两次输入一致";
+              statusNode.dataset.state = "ok";
+            } else {
+              statusNode.textContent = "两次输入不一致";
+              statusNode.dataset.state = "bad";
+            }
+          }
+          return [
+            el(
+              "label",
+              { class: "field setup-field", attrs: { for: "root-key-passphrase" } },
+              el("span", { class: "field-label" }, "Root 密钥口令（至少 16 位）"),
+              passphraseInput,
+              el("small", { class: "muted small setup-hint", text: "这是你为本机 Root 私钥设置的保护口令，不是 API key；生成/轮换请使用 16 位以上并存入密码管理器。" })
+            ),
+            el(
+              "label",
+              { class: "field setup-field", attrs: { for: "root-key-confirm" } },
+              el("span", { class: "field-label" }, "再次输入 Root 密钥口令"),
+              confirmInput,
+              statusNode,
+              el("small", { class: "muted small setup-hint", text: "两次输入必须一致；口令只在本次请求中使用，不写入仓库、日志或页面响应。" })
+            ),
+            el(
+              "label",
+              { class: "checkbox-row", attrs: { for: "root-key-show-passphrase" } },
+              showToggle,
+              el("span", { text: "显示口令" })
+            ),
+          ];
+        })(),
+        el(
+          "label",
+          { class: "field setup-field", attrs: { for: "root-key-file" } },
+          el("span", { class: "field-label" }, "导入已有 Root 密钥（可选）"),
+          el("input", {
+            id: "root-key-file",
+            class: "input",
+            type: "file",
+            accept: ".key,.pem,application/x-pem-file,text/plain",
+          }),
+          el("small", { class: "muted small setup-hint", text: "选择当前仓库对应的 cosign 加密 Root 密钥文件；文件只交给本机 UI 后端校验并保存到仓库外。" })
+        ),
+        el(
+          "label",
+          { class: "checkbox-row", attrs: { for: "root-key-replace" } },
+          el("input", { id: "root-key-replace", type: "checkbox" }),
+          el("span", { text: "覆盖本机已有 Root 密钥" })
+        ),
+        hasAnchor
+          ? el(
+              "label",
+              { class: "checkbox-row", attrs: { for: "root-key-rotate-confirm" } },
+              el("input", { id: "root-key-rotate-confirm", type: "checkbox" }),
+              el("span", { text: "我确认重建/轮换当前仓库 Root 锚点（更新 trustees / trust-policy / gates.lock）" })
+            )
+          : null,
+        el("p", { class: "muted small", text: "Root 密钥保存在仓库外的本机状态目录（文件权限 0600）；请自行妥善保管口令。Root 签名会改变仓库文件，完成后请按正常 C0/Root 流程提交与复核。" })
+      ),
+      el(
+        "div",
+        { class: "task-actions" },
+        el("button", {
+          id: "root-key-generate",
+          class: "btn btn-secondary",
+          type: "button",
+          text: "生成 Root 密钥",
+          onclick: (event) => rootKeyAction(repoId, "generate", event.currentTarget),
+        }),
+        hasAnchor
+          ? el("button", {
+              id: "root-key-rotate",
+              class: "btn btn-secondary",
+              type: "button",
+              text: "生成新 Root、启用锚点并签名",
+              onclick: (event) => rootKeyAction(repoId, "rotate", event.currentTarget),
+            })
+          : null,
+        el("button", {
+          id: "root-key-import",
+          class: "btn btn-secondary",
+          type: "button",
+          text: "导入 Root 密钥",
+          onclick: (event) => rootKeyAction(repoId, "import", event.currentTarget),
+        }),
+        el("button", {
+          id: "root-key-sign",
+          class: "btn btn-primary",
+          type: "button",
+          text: "用本机 Root 签名并生成 Quorum 产物",
+          disabled: rootKey.can_sign ? null : "disabled",
+          onclick: (event) => rootKeyAction(repoId, "sign", event.currentTarget),
+        })
+      ),
+      rootKey.can_sign
+        ? null
+        : el("p", { class: "muted small", text: "当前还不能签名：需要本机 Root 密钥与仓库 root/trustees.public.pem 指纹匹配，并存在 root/seat-registry.json 候选。" })
+    );
+  }
+
   function quorumStatusCard(document, repo) {
     if (!document || typeof document !== "object") {
       return null;
@@ -9970,7 +10574,7 @@
         { class: "task-actions" },
         commandBlock(`ch quorum check --root . --github --repo ${repoName}`)
       ),
-      el("p", { class: "muted small", text: "模型凭据和 reviewer 私钥只进入本机 SecretStore / GitHub environment secrets，不会进入此页面或仓库文件；Root 离线签名步骤仍需所有者在终端完成。" })
+      el("p", { class: "muted small", text: "模型凭据和 reviewer 私钥只进入本机 SecretStore / GitHub environment secrets，不会进入此页面或仓库文件；Root 签名由本机 Root 密钥卡片或外部流程完成。" })
     );
   }
 
@@ -10138,7 +10742,9 @@
         id: "reviewer-form-security",
         class: "muted small setup-form-security",
         text:
-          "云 API 只需填写对应 API key（密码输入框）；预览前会通过本机凭据 API 安全保存到本机凭据存储，不写入评审计划、页面或日志；" +
+          "云 API 只需填写对应 API key（密码输入框）；各 Provider 下方有 API key 获取步骤和链接。" +
+          "填写完后点击页面底部“下一步：预览并继续”，再在弹窗中确认写入。" +
+          "预览前会通过本机凭据 API 安全保存到本机凭据存储，不写入评审计划、页面或日志；" +
           "reviewer 密钥在预览时自动生成或复用，私钥只保存在本机 SecretStore，不进入页面、计划或仓库。",
       }),
       el(
@@ -10634,6 +11240,78 @@
     );
   }
 
+  function renderRootApprovalsPage(document, repoId) {
+    const view = $("view");
+    clear(view);
+    renderAreaNav("root-approvals");
+    const pending = array(document?.pending);
+    const layout = document?.layout || {};
+    append(view, [
+      pageHead(
+        "C0 审批",
+        "Root 审批监控",
+        "独立监控保护路径 PR 的 Root 审批、裁决与合并状态；Root 口令只在本次本机操作中使用。"
+      ),
+      el(
+        "section",
+        { class: "section panel root-approvals-monitor-summary", id: "root-approvals-monitor-summary" },
+        el(
+          "div",
+          { class: "section-head panel-head" },
+          el(
+            "div",
+            {},
+            el("h2", { text: "监控概览" }),
+            el("p", {
+              class: "muted small",
+              text: `仓库：${document?.repo?.full_name || state.activeId || ""} · Root 布局：${
+                layout.kind || "未知"
+              } / ${layout.key_id || "未知"} / epoch ${layout.epoch ?? "未知"}`,
+            })
+          ),
+          badge(`${pending.length} 个待审批`, pending.length ? "warn" : "ok")
+        ),
+        el("p", {
+          class: "small",
+          text: "该页面只负责监控与操作 C0 Root 审批；不会修改业务代码，也不会绕过 GitHub required checks。",
+        }),
+      ),
+      el(
+        "section",
+        { class: "section panel root-approvals-action-guide", id: "root-approvals-action-guide" },
+        el("h3", { text: "你现在需要做什么" }),
+        pending.length
+          ? el(
+              "ol",
+              { class: "steps" },
+              ...pending.map((row) =>
+                el(
+                  "li",
+                  {},
+                  el("strong", { text: `#${row.pr} ${row.title || ""}` }),
+                  el("p", { text: rootApprovalNextStep(row) })
+                )
+              )
+            )
+          : el("p", { class: "muted", text: "当前没有需要处理的 C0 审批。" })
+      ),
+      rootApprovalsCard(document, repoId),
+      el(
+        "section",
+        { class: "section panel" },
+        el("h3", { text: "操作说明" }),
+        el(
+          "ol",
+          { class: "steps" },
+          el("li", { text: "确认 PR 的 base/head 与涉及路径是本轮预期变更。" }),
+          el("li", { text: "输入本机 Root 密钥口令，点击「用本机 Root 审批 PR #xxx」；口令只用于本次签名上传，不保存。" }),
+          el("li", { text: "等待 verdict 重跑与 required checks 通过；状态变为等待合并后，点击「合并 PR #xxx」。" }),
+        ),
+      ),
+    ]);
+    window.document.title = "C0 审批 · Root 审批监控 · Change Harness";
+  }
+
   function renderSetup(document, adoption = state.setupAdoption) {
     const view = $("view");
     clear(view);
@@ -10833,10 +11511,18 @@
                 "div",
                 { class: "callout" },
                 el("strong", { text: "维护者实例：评审配置" }),
-                " 本页只开放评审席位、本机密钥和模型凭据；Root 席位注册表与评审策略仍需所有者在终端用离线 Root 密钥签名，环境变量与密钥通过 ch quorum check 核对。"
+                " 本页开放评审席位、本机密钥、模型凭据和 Root 本机签名；Root 席位注册表与评审策略需由所有者用离线 Root 密钥（或本机 Root 密钥）签名，环境变量与密钥通过 ch quorum check 核对。"
               ),
+              rootKeyCard(document.root_key, repo),
               quorumStatusCard(state.quorumStatus, repo),
               c0ApprovalCard(document.c0_approval),
+              el(
+                "div",
+                { class: "callout", attrs: { role: "note" } },
+                el("strong", { text: "C0 审批已移至独立监控页" }),
+                " 待审批 PR、Root 口令输入、审批和合并统一在「C0 审批」监控页处理。",
+                rootApprovalsMonitorLink(state.rootApprovals, repo.repo_id)
+              ),
               identityReviewersCard(
                 document.identity?.reviewers || document.reviewers,
                 1,
@@ -10849,7 +11535,7 @@
               "div",
               {},
               selected.id === "root" && state.rootApprovals
-                ? rootApprovalsCard(state.rootApprovals)
+                ? rootApprovalsCard(state.rootApprovals, repo.repo_id)
                 : null,
               selected.id === "verify" && selected.status === "blocked"
                 ? notice(
@@ -12613,6 +13299,14 @@
         state.ciBindingByRepo[parsed.repoId] = ciBinding;
         state.repairPlanByRepo[parsed.repoId] = repairPlan;
         renderSetup(document, adoption);
+      } else if (parsed.area === "root-approvals") {
+        const [rootApprovals, setupDocument] = await Promise.all([
+          apiRequest(`/api/v1/repos/${parsed.repoId}/root-approvals`),
+          optionalApi(`/api/v1/repos/${parsed.repoId}/setup`),
+        ]);
+        if (sequence !== state.routeSeq) return;
+        state.rootApprovals = rootApprovals;
+        renderRootApprovalsPage(rootApprovals, parsed.repoId, setupDocument);
       } else if (parsed.area === "evidence") {
         const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/evidence`);
         if (sequence !== state.routeSeq) return;
@@ -12776,33 +13470,38 @@
     });
     window.addEventListener("hashchange", () => {
       closeDrawer();
+      applyTokenFromLocation();
       route();
     });
   }
 
-  async function init() {
+  function applyTokenFromLocation() {
     const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
     const fromHash = hash.get("token");
+    if (!fromHash) return false;
+    state.token = fromHash;
+    try {
+      sessionStorage.setItem("ch_ui_token", fromHash);
+    } catch {
+      /* ignore */
+    }
     const nextRoute = hash.get("next");
-    if (fromHash) {
-      state.token = fromHash;
-      try {
-        sessionStorage.setItem("ch_ui_token", fromHash);
-      } catch {
-        /* ignore */
-      }
-      try {
-        history.replaceState(
-          null,
-          "",
-          nextRoute && nextRoute.startsWith("/r/")
-            ? `${location.pathname}#${nextRoute}`
-            : location.pathname
-        );
-      } catch {
-        /* ignore */
-      }
-    } else {
+    try {
+      history.replaceState(
+        null,
+        "",
+        nextRoute && nextRoute.startsWith("/r/")
+          ? `${location.pathname}#${nextRoute}`
+          : location.pathname
+      );
+    } catch {
+      /* ignore */
+    }
+    return true;
+  }
+
+  async function init() {
+    if (!applyTokenFromLocation()) {
       try {
         state.token = sessionStorage.getItem("ch_ui_token") || "";
       } catch {

@@ -4100,12 +4100,33 @@ def _runner_cosign_sign(
     with tempfile.TemporaryDirectory(prefix="ch-cosign-sign-") as raw_tmp:
         tmp = Path(raw_tmp)
         payload_path = tmp / "payload"
-        signature_path = tmp / "signature"
+        bundle_path = tmp / "signature.bundle"
+        config_path = tmp / "signing-config.json"
         payload_path.write_bytes(authentication)
         child_env = _runner_child_env(
             env, extra={"COSIGN_PASSWORD": password or ""}
         )
         try:
+            created = subprocess.run(
+                [
+                    cosign_exe,
+                    "signing-config",
+                    "create",
+                    "--no-default-fulcio",
+                    "--no-default-oidc",
+                    "--no-default-rekor",
+                    "--no-default-tsa",
+                    "--out",
+                    str(config_path),
+                ],
+                stdin=subprocess.DEVNULL,
+                env=child_env,
+                capture_output=True,
+                timeout=max(0.001, timeout),
+                check=False,
+            )
+            if created.returncode != 0 or not config_path.is_file():
+                raise RunnerAttestationError("reviewer signing failed with cosign")
             completed = subprocess.run(
                 [
                     cosign_exe,
@@ -4113,8 +4134,10 @@ def _runner_cosign_sign(
                     "--key",
                     str(key_path),
                     "--yes",
-                    "--output-signature",
-                    str(signature_path),
+                    "--signing-config",
+                    str(config_path),
+                    "--bundle",
+                    str(bundle_path),
                     str(payload_path),
                 ],
                 stdin=subprocess.DEVNULL,
@@ -4129,12 +4152,15 @@ def _runner_cosign_sign(
             raise RunnerAttestationError(
                 f"cosign signing failed to start: {type(exc).__name__}"
             ) from None
-        if completed.returncode != 0 or not signature_path.is_file():
+        if completed.returncode != 0 or not bundle_path.is_file():
             raise RunnerAttestationError("reviewer signing failed with cosign")
         try:
-            signature = signature_path.read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeError):
+            bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+            signature = bundle["messageSignature"]["signature"]
+        except (OSError, UnicodeError, ValueError, KeyError, TypeError):
             raise RunnerAttestationError("cosign returned an invalid signature") from None
+        if not isinstance(signature, str) or not signature:
+            raise RunnerAttestationError("cosign returned an invalid signature")
         _runner_decode_signature(signature, name="cosign signer")
         return signature
 
