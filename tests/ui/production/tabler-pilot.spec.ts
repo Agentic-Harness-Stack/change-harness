@@ -51,6 +51,8 @@ test.describe("Tabler overview pilot", () => {
     await expect(page.locator("#app .sp-hero")).toContainText("先确认验证命令并生成接入配置");
     await expect(page.locator("#app .list-group-item.sp-list-row")).toHaveCount(6);
     await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("概览");
+    await expect(page.locator("#overview-activity")).toContainText("最近活动");
+    await expect(page.locator("#overview-activity")).toContainText("尚无批准、失败或重试记录。");
 
     const primary = page.locator("#app .sp-hero a.btn-primary");
     await expect(primary).toHaveText("下一步：完成接入准备");

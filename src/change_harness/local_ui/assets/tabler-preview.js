@@ -362,6 +362,31 @@
     railCol.append(railCard);
     contentRow.append(railCol);
     app.append(contentRow);
+
+    const events = evidence && evidence.admissions && Array.isArray(evidence.admissions.events)
+      ? evidence.admissions.events
+      : [];
+    const activityCard = el("section", "card sp-card mt-1");
+    activityCard.id = "overview-activity";
+    const activityHead = el("div", "card-header");
+    activityHead.append(el("h2", "card-title", "最近活动"));
+    const activityBody = el("div", "card-body");
+    if (!events.length) {
+      activityBody.append(el("p", "small sp-muted mb-0", "尚无批准、失败或重试记录。"));
+    } else {
+      const list = el("div", "list-group list-group-flush");
+      events.slice(-3).forEach((event) => {
+        const row = el("div", "list-group-item sp-list-row");
+        row.append(
+          el("span", "", event.pr ? `PR #${event.pr} · 裁决事件 #${event.seq}` : `裁决事件 #${event.seq}`),
+          el("span", "small sp-muted", event.at || "")
+        );
+        list.append(row);
+      });
+      activityBody.append(list);
+    }
+    activityCard.append(activityHead, activityBody);
+    app.append(activityCard);
   }
 
   const TASK_STATUS = {
