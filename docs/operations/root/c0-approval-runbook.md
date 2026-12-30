@@ -701,3 +701,15 @@ supported state transition is rebase followed by a fresh root ceremony.
 - **Follow-up requirement:** verify the next R2 PR passes reviewer-evidence and
   verdict with the active ruleset; retain the provider/CLI alignment and
   cosign v3 bundle regression coverage.
+## Exception record: verdict HARNESS path bootstrap (2026-12-30)
+
+- **PR:** workflow-only fix adding `HARNESS: "."` to the `Resolve admission quorum
+  inputs` step of `.github/workflows/verdict.yml` and updating the workflow pin.
+- **Observed governance state:** the verdict step invoked
+  `/scripts/check_admission_inputs.py` because `HARNESS` was unset, so every
+  R1/R2 verdict failed before reviewing valid attestations; a PR fixing the
+  verdict workflow cannot obtain a verdict from the broken workflow itself.
+- **One-time bootstrap action:** repository owner `ralf003` authorizes a
+  temporary main-ruleset pause only to merge this one-line workflow path fix,
+  then restores the ruleset with `bypass_actors=[]`. This restores the
+  normal reviewer/verdict gate for subsequent PRs.
