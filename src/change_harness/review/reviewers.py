@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import inspect
 import json
+import random
 import os
 import re
 import shutil
@@ -1744,6 +1746,7 @@ def _runner_strict_json(
     name: str,
     error: type[ReviewerRunnerError] = RunnerOutputError,
     max_bytes: int = MAX_RUNNER_JSON_BYTES,
+    strict_controls: bool = True,
 ) -> Any:
     try:
         encoded = text.encode("utf-8")
@@ -1765,10 +1768,49 @@ def _runner_strict_json(
 
     try:
         return json.loads(
-            text, object_pairs_hook=no_duplicates, parse_constant=no_constant
+            text,
+            object_pairs_hook=no_duplicates,
+            parse_constant=no_constant,
+            strict=strict_controls,
         )
     except ValueError as exc:
         raise error(f"{name} is not strict JSON: {exc}") from exc
+
+
+def _runner_strip_trailing_commas(text: str) -> str:
+    """Remove commas immediately before ``}``/``]`` outside JSON strings."""
+
+    out: list[str] = []
+    in_string = False
+    escaped = False
+    index = 0
+    while index < len(text):
+        character = text[index]
+        if in_string:
+            out.append(character)
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+            index += 1
+            continue
+        if character == '"':
+            in_string = True
+            out.append(character)
+            index += 1
+            continue
+        if character == ",":
+            lookahead = index + 1
+            while lookahead < len(text) and text[lookahead] in " \t\r\n":
+                lookahead += 1
+            if lookahead < len(text) and text[lookahead] in "]}":
+                index += 1
+                continue
+        out.append(character)
+        index += 1
+    return "".join(out)
 
 
 def _runner_unwrap_json_fence(text: str) -> str:
@@ -2639,6 +2681,8 @@ class ReviewerProvider(Protocol):
         request: ReviewerRunRequest,
         metadata: ReviewerSeatMetadata,
         timeout: float,
+        *,
+        retry_feedback: str | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -2802,7 +2846,9 @@ def _runner_http_get(
     return document
 
 
-def _runner_review_user_message(request: ReviewerRunRequest) -> str:
+def _runner_review_user_message(
+    request: ReviewerRunRequest, *, retry_feedback: str | None = None
+) -> str:
     metadata = json.dumps(
         {
             "repo": request.repo,
@@ -2813,9 +2859,17 @@ def _runner_review_user_message(request: ReviewerRunRequest) -> str:
         },
         sort_keys=True,
     )
+    correction = ""
+    if retry_feedback:
+        correction = (
+            "\n\nRETRY CORRECTION (harness-generated, trusted):\n"
+            + retry_feedback
+            + "\n"
+        )
     return (
         "Change metadata (JSON):\n"
         + metadata
+        + correction
         + "\n\nBEGIN UNTRUSTED DIFF\n"
         + request.diff
         + "\nEND UNTRUSTED DIFF\n"
@@ -2889,7 +2943,10 @@ class HttpJsonReviewerProvider:
         request: ReviewerRunRequest,
         metadata: ReviewerSeatMetadata,
         timeout: float,
+        *,
+        retry_feedback: str | None = None,
     ) -> dict[str, Any]:
+        del retry_feedback
         document = request.to_document()
         document["reviewer"] = metadata.to_document()
         headers: dict[str, str] = {
@@ -2928,8 +2985,10 @@ class WorkBuddyReviewerProvider:
         request: ReviewerRunRequest,
         metadata: ReviewerSeatMetadata,
         timeout: float,
+        *,
+        retry_feedback: str | None = None,
     ) -> dict[str, Any]:
-        del metadata
+        del metadata, retry_feedback
         if timeout <= 0:
             raise RunnerTimeout("WorkBuddy bridge timed out")
         with tempfile.TemporaryDirectory(prefix="ch-workbuddy-") as raw_tmp:
@@ -3132,6 +3191,8 @@ class WorkBuddyCodeCliReviewerProvider:
         request: ReviewerRunRequest,
         metadata: ReviewerSeatMetadata,
         timeout: float,
+        *,
+        retry_feedback: str | None = None,
     ) -> dict[str, Any]:
         del metadata
         if timeout <= 0:
@@ -3157,7 +3218,7 @@ class WorkBuddyCodeCliReviewerProvider:
             _RUNNER_SYSTEM_PROMPT
             + "\nDo not invoke Bash or any shell tool; the diff is already in this "
             "prompt. Answer directly with the JSON object without calling tools.\n"
-            + _runner_review_user_message(request)
+            + _runner_review_user_message(request, retry_feedback=retry_feedback)
         )
         with tempfile.TemporaryDirectory(prefix="ch-workbuddy-code-") as raw_tmp:
             try:
@@ -3371,6 +3432,8 @@ class KiloCloudReviewerProvider:
         self,
         request: ReviewerRunRequest,
         timeout: float,
+        *,
+        retry_feedback: str | None = None,
     ) -> dict[str, Any]:
         if self.url is None:
             raise RunnerConfigError("Kilo Cloud API URL is required")
@@ -3378,7 +3441,12 @@ class KiloCloudReviewerProvider:
             "model": self.model,
             "messages": [
                 {"role": "system", "content": _RUNNER_SYSTEM_PROMPT},
-                {"role": "user", "content": _runner_review_user_message(request)},
+                {
+                    "role": "user",
+                    "content": _runner_review_user_message(
+                        request, retry_feedback=retry_feedback
+                    ),
+                },
             ],
             "temperature": 0,
             "stream": False,
@@ -3427,17 +3495,29 @@ class KiloCloudReviewerProvider:
                 f"Kilo Cloud response message is empty; {diagnostics}; "
                 f"excerpt={excerpt!r}"
             )
+        unfenced = _runner_unwrap_json_fence(content)
         try:
             document = _runner_strict_json(
-                _runner_unwrap_json_fence(content),
+                unfenced,
                 name="Kilo Cloud reviewer message",
                 error=RunnerOutputError,
             )
         except RunnerOutputError as exc:
-            excerpt = _runner_diagnostic_excerpt(content, secrets)
-            raise RunnerOutputError(
-                f"{exc}; {diagnostics}; excerpt={excerpt!r}"
-            ) from exc
+            # Tolerate only safe, unambiguous JSON defects from model output
+            # (raw control characters inside strings and trailing commas);
+            # duplicate keys, non-finite numbers and prose still fail.
+            try:
+                document = _runner_strict_json(
+                    _runner_strip_trailing_commas(unfenced),
+                    name="Kilo Cloud reviewer message",
+                    error=RunnerOutputError,
+                    strict_controls=False,
+                )
+            except RunnerOutputError:
+                excerpt = _runner_diagnostic_excerpt(content, secrets)
+                raise RunnerOutputError(
+                    f"{exc}; {diagnostics}; excerpt={excerpt!r}"
+                ) from exc
         if not isinstance(document, dict):
             excerpt = _runner_diagnostic_excerpt(content, secrets)
             raise RunnerOutputError(
@@ -3450,11 +3530,17 @@ class KiloCloudReviewerProvider:
         self,
         request: ReviewerRunRequest,
         timeout: float,
+        *,
+        retry_feedback: str | None = None,
     ) -> dict[str, Any]:
         if self.cloud_command is None:
             raise RunnerConfigError("Kilo Cloud CLI command is required")
         deadline = time.monotonic() + timeout
-        prompt = _RUNNER_SYSTEM_PROMPT + "\n" + _runner_review_user_message(request)
+        prompt = (
+            _RUNNER_SYSTEM_PROMPT
+            + "\n"
+            + _runner_review_user_message(request, retry_feedback=retry_feedback)
+        )
         with tempfile.TemporaryDirectory(prefix="ch-kilo-cloud-") as raw_tmp:
             tmp = Path(raw_tmp)
             start_command = [
@@ -3561,11 +3647,17 @@ class KiloCloudReviewerProvider:
         request: ReviewerRunRequest,
         metadata: ReviewerSeatMetadata,
         timeout: float,
+        *,
+        retry_feedback: str | None = None,
     ) -> dict[str, Any]:
         del metadata
         if self.mode == "cli":
-            return self._complete_cli(request, timeout)
-        return self._complete_gateway(request, timeout)
+            return self._complete_cli(
+                request, timeout, retry_feedback=retry_feedback
+            )
+        return self._complete_gateway(
+            request, timeout, retry_feedback=retry_feedback
+        )
 
 
 class CozeReviewerProvider:
@@ -3589,9 +3681,20 @@ class CozeReviewerProvider:
             )
         return response.get("data")
 
-    def complete(self, request: ReviewerRunRequest, metadata: ReviewerSeatMetadata, timeout: float) -> dict[str, Any]:
+    def complete(
+        self,
+        request: ReviewerRunRequest,
+        metadata: ReviewerSeatMetadata,
+        timeout: float,
+        *,
+        retry_feedback: str | None = None,
+    ) -> dict[str, Any]:
         del metadata
-        prompt = _RUNNER_SYSTEM_PROMPT + "\n" + _runner_review_user_message(request)
+        prompt = (
+            _RUNNER_SYSTEM_PROMPT
+            + "\n"
+            + _runner_review_user_message(request, retry_feedback=retry_feedback)
+        )
         headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": "change-harness-reviewer-runner/0.1"}
         created = _runner_http_post(
             f"{self.base_url}/v3/chat",
@@ -4362,6 +4465,33 @@ def _runner_write_json(path: Path, document: Mapping[str, Any]) -> None:
                 pass
 
 
+def _runner_provider_supports_feedback(provider: object) -> bool:
+    try:
+        signature = inspect.signature(getattr(provider, "complete"))
+    except (TypeError, ValueError):
+        return False
+    parameters = signature.parameters
+    return "retry_feedback" in parameters or any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters.values()
+    )
+
+
+def _runner_complete_provider(
+    provider: object,
+    request: ReviewerRunRequest,
+    metadata: ReviewerSeatMetadata,
+    timeout: float,
+    feedback: str | None,
+) -> dict[str, Any]:
+    complete = getattr(provider, "complete")
+    if feedback and _runner_provider_supports_feedback(provider):
+        return complete(
+            request, metadata, timeout, retry_feedback=feedback
+        )
+    return complete(request, metadata, timeout)
+
+
 def run_reviewer_seat(
     *,
     seat: str,
@@ -4495,6 +4625,8 @@ def run_reviewer_seat(
             per_attempt = max(0.001, timeout_value / attempts)
         attempt = 0
         attempt_records: list[dict[str, Any]] = []
+        failures: list[ReviewerRunnerError] = []
+        retry_feedback: str | None = None
 
         def record_attempt(
             *,
@@ -4502,6 +4634,7 @@ def run_reviewer_seat(
             elapsed: float,
             limit: float,
             detail: str,
+            code: str | None = None,
         ) -> None:
             entry = {
                 "attempt": attempt,
@@ -4510,6 +4643,7 @@ def run_reviewer_seat(
                 "elapsed_seconds": round(max(0.0, elapsed), 3),
                 "limit_seconds": round(max(0.0, limit), 3),
                 "detail": _runner_redact(detail, secrets),
+                "code": code,
             }
             attempt_records.append(entry)
             if attempt_observer is not None:
@@ -4523,18 +4657,43 @@ def run_reviewer_seat(
                 summary = "; ".join(
                     _runner_attempt_summary(entry) for entry in attempt_records
                 )
-                exc.message = f"{exc.message}; attempts=[{summary}]"
+                failure_counts: dict[str, int] = {}
+                for entry in attempt_records:
+                    if entry["outcome"] == "success":
+                        continue
+                    code = entry.get("code") or str(entry["detail"]).split(":", 1)[0]
+                    failure_counts[code] = failure_counts.get(code, 0) + 1
+                failure_summary = ", ".join(
+                    f"{code}={count}" for code, count in sorted(failure_counts.items())
+                )
+                exc.message = (
+                    f"{exc.message}; failure_codes=[{failure_summary}]; "
+                    f"attempts=[{summary}]"
+                )
                 exc.args = (exc.message,)
             return exc
+
+        def select_final_failure(
+            fallback: ReviewerRunnerError | None = None,
+        ) -> ReviewerRunnerError:
+            # Preserve the most actionable non-timeout classification when
+            # later attempts timed out (e.g. invalid JSON or HTTP 500 followed
+            # by timeouts), while still listing every attempt in the message.
+            for candidate in reversed(failures):
+                if not isinstance(candidate, RunnerTimeout):
+                    return candidate
+            if fallback is not None:
+                return fallback
+            if failures:
+                return failures[-1]
+            return RunnerProviderError("reviewer provider returned no response")
 
         response: dict[str, Any] | None = None
         result_document: dict[str, Any] | None = None
         while True:
             remaining = deadline - clock()
             if remaining <= 0:
-                raise annotate_attempts(
-                    RunnerTimeout("reviewer provider timed out")
-                )
+                raise annotate_attempts(select_final_failure())
             attempt += 1
             provider_timeout = (
                 remaining if per_attempt is None else min(remaining, per_attempt)
@@ -4542,7 +4701,13 @@ def run_reviewer_seat(
             budget_limited = per_attempt is not None and provider_timeout < remaining
             started = clock()
             try:
-                response = provider_adapter.complete(request, metadata, provider_timeout)
+                response = _runner_complete_provider(
+                    provider_adapter,
+                    request,
+                    metadata,
+                    provider_timeout,
+                    retry_feedback,
+                )
                 if response is None:
                     raise RunnerProviderError("reviewer provider returned no response")
                 result_document = normalize_runner_findings(
@@ -4550,6 +4715,7 @@ def run_reviewer_seat(
                 )
             except ReviewerRunnerError as exc:
                 elapsed = clock() - started
+                failures.append(exc)
                 if isinstance(exc, RunnerTimeout):
                     outcome = "attempt_timeout" if budget_limited else "total_timeout"
                 else:
@@ -4559,20 +4725,35 @@ def run_reviewer_seat(
                     elapsed=elapsed,
                     limit=provider_timeout,
                     detail=f"{exc.code}: {exc.message}",
+                    code=exc.code,
                 )
+                if isinstance(exc, RunnerOutputError):
+                    retry_feedback = (
+                        "Previous attempt failed strict JSON/schema validation: "
+                        + _runner_diagnostic_excerpt(
+                            exc.message, secrets, max_chars=400
+                        )
+                        + ". Correct that error and return ONLY one complete JSON "
+                        "object matching the reviewer-result schema; escape newlines "
+                        "and quotes in strings and do not use markdown fences or prose."
+                    )
                 if exc.retryable and attempt < attempts:
                     remaining = deadline - clock()
                     if remaining > 0:
                         delay = min(retry_delay * (2 ** (attempt - 1)), remaining)
                         if delay > 0:
+                            delay = min(
+                                delay * random.uniform(0.8, 1.2), remaining
+                            )
                             sleep(delay)
                         continue
-                raise annotate_attempts(exc) from None
+                raise annotate_attempts(select_final_failure(exc)) from None
             record_attempt(
                 outcome="success",
                 elapsed=clock() - started,
                 limit=provider_timeout,
                 detail="accepted result",
+                code=None,
             )
             break
         if result_document is None:

@@ -166,25 +166,54 @@ jobs:
       pull-requests: read
     outputs:
       is_draft: ${{ steps.resolve.outputs.is_draft }}
+      pr_number: ${{ steps.resolve.outputs.pr_number }}
+      base_sha: ${{ steps.resolve.outputs.base_sha }}
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
     steps:
-      - name: Resolve triggering PR draft state
+      - name: Resolve triggering PR identity and draft state
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
           api() {
             curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/$GITHUB_REPOSITORY$1"
           }
+          # Manual reruns emit workflow_run events whose pull_requests payload
+          # can be empty. Resolve the PR from the referenced run, then from its
+          # head commit's open PRs, then by matching the open PR branch.
           pr=$(api "/actions/runs/$RUN_ID" | jq -r '.pull_requests[0].number // empty')
-          if [ -z "$pr" ]; then
-            echo "is_draft=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [ -z "$pr" ] && [ -n "${EVENT_HEAD_SHA:-}" ]; then
+            pr=$(api "/commits/$EVENT_HEAD_SHA/pulls" | jq -r '[.[] | select(.state == "open")][0].number // empty')
           fi
-          draft=$(api "/pulls/$pr" | jq -r '.draft')
+          if [ -z "$pr" ] && [ -n "${EVENT_HEAD_BRANCH:-}" ] && [ "$EVENT_HEAD_BRANCH" != "main" ]; then
+            encoded_branch=$(jq -rn --arg branch "$EVENT_HEAD_BRANCH" '$branch|@uri')
+            pr=$(api "/pulls?state=open&head=$GITHUB_REPOSITORY:$encoded_branch" | jq -r '.[0].number // empty')
+          fi
+          if [ -z "$pr" ]; then
+            echo "::error title=change-harness PR resolution::workflow run $RUN_ID has no associated PR and no open PR matches head $EVENT_HEAD_SHA/$EVENT_HEAD_BRANCH"
+            echo "is_draft=false" >> "$GITHUB_OUTPUT"
+            echo "pr_number=" >> "$GITHUB_OUTPUT"
+            echo "base_sha=" >> "$GITHUB_OUTPUT"
+            echo "head_sha=" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          pr_json=$(api "/pulls/$pr")
+          draft=$(printf '%s' "$pr_json" | jq -r '.draft')
+          base_sha=$(printf '%s' "$pr_json" | jq -r '.base["sha"] // empty')
+          head_sha=$(printf '%s' "$pr_json" | jq -r '.head["sha"] // empty')
+          if [ -z "$base_sha" ] || [ -z "$head_sha" ]; then
+            echo "::error title=change-harness PR resolution::PR #$pr has no base/head SHAs"
+            exit 1
+          fi
           echo "is_draft=$draft" >> "$GITHUB_OUTPUT"
+          echo "pr_number=$pr" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
           if [ "$draft" = "true" ]; then
             echo "PR #$pr is a draft; skipping enforce and verdict."
           fi
@@ -366,8 +395,8 @@ jobs:
           python-version: ${{ inputs.python_version }}
       - name: Fetch PR commits for trusted subject metadata
         env:
-          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
-          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          BASE: ${{ needs.draft.outputs.base_sha }}
+          HEAD: ${{ needs.draft.outputs.head_sha }}
         run: |
           if [ -z "$BASE" ] || [ -z "$HEAD" ]; then echo "PR base/head missing"; exit 1; fi
           git fetch --no-tags --force origin "$BASE" "$HEAD"
@@ -376,8 +405,8 @@ jobs:
       - name: Compute authoritative subject evidence and risk (trusted)
         id: verify_inputs
         env:
-          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
-          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          BASE: ${{ needs.draft.outputs.base_sha }}
+          HEAD: ${{ needs.draft.outputs.head_sha }}
           RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
           set -euo pipefail
@@ -477,8 +506,8 @@ jobs:
           python-version: ${{ inputs.python_version }}
       - name: Fetch PR commits
         env:
-          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
-          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          BASE: ${{ needs.draft.outputs.base_sha }}
+          HEAD: ${{ needs.draft.outputs.head_sha }}
         run: |
           if [ -z "$BASE" ] || [ -z "$HEAD" ]; then echo "PR base/head missing"; exit 1; fi
           git fetch --no-tags --force origin "$BASE" "$HEAD"
@@ -496,8 +525,8 @@ jobs:
         if: inputs.test_mode != 'profile'
         env:
           PYTHONPATH: .change-harness-runtime/src
-          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
-          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          BASE: ${{ needs.draft.outputs.base_sha }}
+          HEAD: ${{ needs.draft.outputs.head_sha }}
         run: |
           python3 .change-harness-runtime/scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --strict --source-paths "${{ inputs.source_paths }}" --external-tests "${{ inputs.external_tests }}" --deps-dir "${DEPS_DIR:-}" --test-command "python3 -P -m unittest discover -s tests"
 
@@ -505,8 +534,8 @@ jobs:
         if: inputs.test_mode == 'profile'
         env:
           PYTHONPATH: .change-harness-runtime/src
-          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
-          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          BASE: ${{ needs.draft.outputs.base_sha }}
+          HEAD: ${{ needs.draft.outputs.head_sha }}
         run: |
           python3 .change-harness-runtime/scripts/run_profile.py --tests-only \
             --root . \
@@ -518,7 +547,7 @@ jobs:
       - name: Run main-controlled admission tests (no keys)
         env:
           PYTHONPATH: .change-harness-runtime/src
-          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          HEAD: ${{ needs.draft.outputs.head_sha }}
           RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
           TRUSTED_POLICY="${RISK_POLICY:-$(echo .change-harness-runtime/policies/universal.policy.json)}"
@@ -529,8 +558,8 @@ jobs:
           PYTHONPATH: .change-harness-runtime/src
           RISK: ${{ needs.classify.outputs.risk }}
           TREE: ${{ needs.classify.outputs.tree }}
-          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
-          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          BASE: ${{ needs.draft.outputs.base_sha }}
+          HEAD: ${{ needs.draft.outputs.head_sha }}
           TRUSTED: ${{ runner.temp }}/trusted-tests.json
           HIDDEN: ${{ runner.temp }}/hidden-tests.json
         run: |
@@ -683,11 +712,12 @@ jobs:
           RISK_POLICY: ${{ inputs.risk_policy }}
           EXPECTED_RISK: ${{ needs.classify.outputs.risk }}
           EXPECTED_TREE: ${{ needs.classify.outputs.tree }}
+          PR_NUMBER: ${{ needs.draft.outputs.pr_number }}
         run: |
           SUBJECT="$RUNNER_TEMP/subject-evidence/subject-evidence.json"
           if [ ! -f "$SUBJECT" ]; then echo "subject evidence artifact missing"; exit 1; fi
           if ! jq -e '.files | type == "array"' "$SUBJECT" >/dev/null; then echo "subject evidence files are invalid"; exit 1; fi
-          PR=$(jq -r '.workflow_run.pull_requests[0].number // empty' "$GITHUB_EVENT_PATH")
+          PR="${PR_NUMBER:-}"
           if [ -z "$PR" ]; then echo "no PR associated with run"; exit 1; fi
           PR_JSON=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${{ github.repository }}/pulls/$PR")
@@ -782,11 +812,9 @@ jobs:
           # This workflow never runs on `pull_request`: it is a reusable
           # workflow_call invoked from a workflow_run caller, so there is no
           # `github.event.pull_request` here. The associated PR comes from the
-          # triggering workflow_run's pull_requests[0], the same source the
-          # subject-evidence step above already uses (line ~566). Reading
-          # github.event.pull_request.number here yields an empty string on
-          # every run and fails each C0 approval resolution (issue #604).
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          # draft job output resolved by the API fallback chain (issue #604 and
+          # #1342), so manual reruns with an empty pull_requests payload work.
+          PR_NUMBER: ${{ needs.draft.outputs.pr_number }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -925,7 +953,7 @@ jobs:
         if: needs.classify.outputs.risk == 'C0' && steps.upload-run.outputs.run-id == ''
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          PR_NUMBER: ${{ needs.draft.outputs.pr_number }}
         run: |
           python3 .change-harness-runtime/scripts/ops/signal_root_approval.py \
             --repo "$GITHUB_REPOSITORY" \
@@ -938,7 +966,7 @@ jobs:
         if: needs.classify.outputs.risk == 'C0' && steps.upload-run.outputs.run-id != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          PR_NUMBER: ${{ needs.draft.outputs.pr_number }}
         run: |
           python3 .change-harness-runtime/scripts/ops/signal_root_approval.py \
             --repo "$GITHUB_REPOSITORY" \
@@ -1061,7 +1089,7 @@ jobs:
           # in a PR event is the contributor's own value. `pull/heads/<ref>` is
           # the head the server fetched for this run and `^...` is the base it
           # ran against, so both are facts of the run being judged.
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          PR_NUMBER: ${{ needs.draft.outputs.pr_number }}
         run: |
           # R1/R2/R3 need the signed seat registry, the reviewer attestations,
           # the quorum policy and the per-agent public keys passed to
@@ -1618,7 +1646,7 @@ jobs:
           GH_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
           GH_APP_KEY: ${{ runner.temp }}/app.pem
           GH_HEAD_SHA: ${{ steps.pr.outputs.head }}
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          PR_NUMBER: ${{ needs.draft.outputs.pr_number }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -1795,7 +1823,7 @@ jobs:
     # only ever saw the signer's file-not-found (LegacyPilot #291). Every step that
     # actually merges is still gated on `steps.verdict.outputs.conclusion ==
     # 'success'`, and this job only reads `needs.verify.outputs.pr`.
-    if: "!cancelled() && !inputs.root_approval_upload && needs.draft.outputs.is_draft != 'true' && !(github.event.workflow_run.name == 'reviewer-evidence' && github.event.workflow_run.conclusion != 'success')"
+    if: "!cancelled() && !inputs.root_approval_upload && needs.draft.result == 'success' && needs.draft.outputs.is_draft != 'true' && needs.verify.result != 'skipped' && !(github.event.workflow_run.name == 'reviewer-evidence' && github.event.workflow_run.conclusion != 'success')"
     runs-on: ${{ fromJSON(inputs.trusted_runner != '' && inputs.trusted_runner || inputs.runner) }}
     environment: admission
     permissions:
@@ -2043,7 +2071,7 @@ jobs:
           GH_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
           GH_APP_KEY: ${{ runner.temp }}/app.pem
           REPO: ${{ github.repository }}
-          EVENT_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          EVENT_PR_NUMBER: ${{ needs.draft.outputs.pr_number }}
           REVIEWER_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail

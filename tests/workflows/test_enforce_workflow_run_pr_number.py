@@ -11,9 +11,9 @@ This guard is static and offline: it reads the workflow as text and pins two
 facts that must hold together:
 
   * no C0-approval / disposition step may read ``github.event.pull_request``;
-  * the upload-run step must source the number from
-    ``github.event.workflow_run.pull_requests[0].number`` (the same source the
-    subject-evidence step already uses).
+  * the upload-run step must source the number from the draft job's resolved
+    ``needs.draft.outputs.pr_number`` (with rerun fallback implemented inside
+    the draft job, not by reading the workflow_run payload directly).
 
 It is deliberately a positive control as well: a workflow that dropped *all*
 PR sourcing would also stop naming the correct expression, so the second
@@ -63,15 +63,15 @@ class EnforceWorkflowRunPrNumberTest(unittest.TestCase):
             "(issue #604). Offending expressions: %r" % (offenders,),
         )
 
-    def test_upload_run_step_reads_workflow_run_pull_requests(self) -> None:
-        """The resolve step must name the workflow_run PR, not a bare PR number."""
+    def test_upload_run_step_reads_draft_resolved_pr_number(self) -> None:
+        """The resolve step must use the draft job's API-resolved PR number."""
 
         text = _read()
+        self.assertNotIn("github.event.workflow_run.pull_requests", text)
         self.assertIn(
-            "github.event.workflow_run.pull_requests[0].number",
+            "needs.draft.outputs.pr_number",
             text,
-            "the C0 root-approval step must source its PR number from "
-            "github.event.workflow_run.pull_requests[0].number (issue #604)",
+            "the C0/approval steps must source their PR number from the draft job output",
         )
 
     def test_upload_run_step_present(self) -> None:
