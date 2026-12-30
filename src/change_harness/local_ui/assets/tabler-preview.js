@@ -675,7 +675,19 @@
     for (const appItem of apps) {
       const st = appStatus(appItem.status);
       const rowItem = el("div", "list-group-item sp-list-row");
-      rowItem.append(el("span", "", appItem.title || appItem.role), badge(st.label, st.tone));
+      const copy = el("div");
+      copy.append(el("span", "d-block", appItem.title || appItem.role));
+      const action = appItem.next_action;
+      if (action && action.url) {
+        const link = el("a", "small", action.label || "查看身份接入说明");
+        link.href = action.url;
+        if (/^https?:/.test(action.url)) {
+          link.target = "_blank";
+          link.rel = "noreferrer";
+        }
+        copy.append(link);
+      }
+      rowItem.append(copy, badge(st.label, st.tone));
       identityList.append(rowItem);
     }
     if (String(identity.host || "unknown") === "unknown" && apps.length) {

@@ -274,6 +274,7 @@ test.describe("Tabler setup pilot", () => {
     await expect(main).toContainText("Merger App");
     await expect(page.locator(".sp-identity-warning")).toHaveCount(1);
     await expect(page.locator(".sp-identity-warning")).toContainText("请先为当前仓库配置 git remote");
+    await expect(main.getByRole("link", { name: "打开身份接入文档" }).first()).toBeVisible();
     await expect(main).toContainText("审批方式");
     await expect(main).toContainText("单所有者审批");
     await expect(main).toContainText("待操作");
