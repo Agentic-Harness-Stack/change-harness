@@ -684,3 +684,20 @@ supported state transition is rebase followed by a fresh root ceremony.
   --github`, and require subsequent C0 changes to use the new root approval
   path under the active ruleset. This is a historical bootstrap exception,
   not precedent for routine admin merging.
+## Exception record: PR #1331 reviewer signer bootstrap (2026-12-30)
+
+- **PR/head:** #1331 (`feat/root-key-ui-approval-monitor`), R2 UI/CLI and
+  reviewer signer fixes only; no root/gate pin changes.
+- **Observed governance state:** after PR #1310 installed the single-owner root
+  and seat registry, the reviewer-evidence jobs failed because the shipped
+  cosign signer used `--output-signature` (rejected by cosign 3.1.6); all
+  review jobs therefore failed before producing attestations, so no R2 PR could
+  satisfy `change-harness/verdict`.
+- **One-time bootstrap action:** repository owner `ralf003` authorizes a
+  temporary main-ruleset pause only to merge PR #1331 with the cosign bundle
+  signing fix and UI improvements, then restores the ruleset with
+  `bypass_actors=[]`. This is an infrastructure bootstrap exception, not
+  precedent for routine admin merging.
+- **Follow-up requirement:** verify the next R2 PR passes reviewer-evidence and
+  verdict with the active ruleset; retain the provider/CLI alignment and
+  cosign v3 bundle regression coverage.
