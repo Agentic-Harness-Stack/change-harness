@@ -728,3 +728,18 @@ supported state transition is rebase followed by a fresh root ceremony.
   temporary main-ruleset pause only to merge this verifier/bootstrap fix, then
   restores the ruleset with `bypass_actors=[]`. Normal R1/R2 verdicts then run
   with the installed cosign path and the reviewer/evidence gate.
+## Exception record: reviewer request binding bootstrap (2026-12-30)
+
+- **PR:** workflow-only update to `.github/workflows/reviewer-evidence.yml`
+  aligning the self-hosted prepare job with the reviewer template: canonical
+  policy digest and `subject_evidence.py` `evidence_bundle_digest` in the
+  reviewer request; pin updated.
+- **Observed governance state:** self-hosted reviewer attestations carried a
+  raw policy-file digest and null evidence binding, while admission_gate
+  expects the canonical policy digest and subject evidence bundle digest, so
+  R1 verdicts rejected every seat with `BINDING_MISMATCH` despite valid
+  reviewer signatures.
+- **One-time bootstrap action:** repository owner `ralf003` authorizes a
+  temporary main-ruleset pause only to merge this request-binding bootstrap
+  fix, then restores the ruleset with `bypass_actors=[]`. Normal R1/R2
+  reviewer evidence and verdict then bind to the same canonical subject.
