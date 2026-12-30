@@ -178,6 +178,19 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
             self.text.count('--retry-delay "$REVIEWER_RETRY_DELAY"'), len(SEATS)
         )
         self.assertEqual(self.text.count('MODEL_ARGS+=(--model "$REVIEWER_MODEL")'), len(SEATS))
+        self.assertEqual(
+            self.text.count(
+                'FALLBACK_MODEL_ARGS+=(--fallback-model "$REVIEWER_FALLBACK_MODEL")'
+            ),
+            len(SEATS),
+        )
+        self.assertEqual(self.text.count("    timeout-minutes: 15"), len(SEATS))
+        self.assertEqual(
+            self.text.count("name: Upload reviewer attempt diagnostics"), len(SEATS)
+        )
+        self.assertEqual(
+            self.text.count("name: reviewer-attempts-"), len(SEATS)
+        )
         for suffix in ("PRIMARY", "ADVERSARIAL", "CONTRACTS"):
             with self.subTest(seat=suffix):
                 self.assertIn(
@@ -198,6 +211,10 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
                 )
                 self.assertIn(
                     f"REVIEWER_MODEL: ${{{{ vars.CHANGE_HARNESS_REVIEWER_MODEL_{suffix} || '' }}}}",
+                    self.text,
+                )
+                self.assertIn(
+                    f"REVIEWER_FALLBACK_MODEL: ${{{{ vars.CHANGE_HARNESS_REVIEWER_FALLBACK_MODEL_{suffix} || '' }}}}",
                     self.text,
                 )
 

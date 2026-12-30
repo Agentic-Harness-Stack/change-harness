@@ -82,6 +82,7 @@ license-gated overlay in the same build system.
 | [0052](0052-ci-binding-check-run-observation.md) | CI bindings observe provider check-runs without implying protection | Accepted | partial | GitHub read-only check-run observer uses injected transport/token provider and requires exact head/name/App identity; GitLab contract-only; Gerrit unsupported; bindings never claim protection or passing. |
 
 | [0054](0054-trusted-self-hosted-runner.md) | Trusted admission gate can use an isolated self-hosted runner selected separately from untrusted CI | Proposed | partial | Optional trusted_runner input split, consumer_init rendering, doctor check, and ECS policy update; dedicated isolation bootstrap and UI checks follow. |
+| [0056](0056-reviewer-provider-resilience.md) | Reviewer provider failures are an explicit, bounded failure domain | Proposed | partial | In-run failure taxonomy + bounded retries + same-provider fallback model + always-emitted attempts telemetry + job timeout; cross-provider fallback and cross-run health remain follow-ups. |
 
 ## Gaps and aliases
 
