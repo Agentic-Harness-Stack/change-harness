@@ -889,6 +889,129 @@ output.write_text(json.dumps(document))
         self.assertNotIn(KILO_KEY, stderr.getvalue())
         self.assertFalse((self.tmp / "kilo-timeout-output" / "findings.json").exists())
 
+    def test_kilo_cloud_invalid_json_retries_with_parse_feedback(self) -> None:
+        calls: list[dict[str, Any]] = []
+
+        def responder(call: int, raw: bytes) -> tuple[int, dict[str, Any]]:
+            calls.append(json.loads(raw))
+            if call == 1:
+                content = (
+                    '{"schema":"change-harness/reviewer-result/v0.1",'
+                    '"verdict":"APPROVE","findings":['
+                )
+            else:
+                content = json.dumps(result_document())
+            return 200, {
+                "id": f"resp-{call}",
+                "model": "deepseek/deepseek-v4.1-flash-1214",
+                "choices": [
+                    {"finish_reason": "stop", "message": {"content": content}}
+                ],
+            }
+
+        with http_server(responder) as (port, _requests):
+            args = self.runner_args(
+                provider="kilo-cloud",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                timeout=1.0,
+                attempt_timeout=0.5,
+                retries=1,
+                retry_delay=0.0,
+                output_dir=self.tmp / "kilo-feedback-output",
+            )
+            summary = reviewers.run_reviewer_command(
+                args,
+                env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY),
+            )
+        self.assertTrue(summary["ok"])
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn("RETRY CORRECTION", calls[0]["messages"][1]["content"])
+        second = calls[1]["messages"][1]["content"]
+        self.assertIn("RETRY CORRECTION", second)
+        self.assertIn("Previous attempt failed strict JSON/schema validation", second)
+        self.assertIn("not strict JSON", second)
+        self.assertIn("return ONLY one complete JSON object", second)
+
+    def test_kilo_cloud_repairs_control_chars_and_trailing_comma(self) -> None:
+        document = result_document(
+            verdict="REJECT",
+            findings=[
+                {
+                    "code": "F-1",
+                    "severity": "high",
+                    "target": "app.py:1",
+                    "message": "line one\nline two",
+                    "fix": "escape newline",
+                }
+            ],
+        )
+        # Real raw newline inside a JSON string plus a trailing comma.
+        content = json.dumps(document).replace("\\n", "\n")
+        content = content[:-1] + ",}"
+
+        def responder(_call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
+            return 200, {
+                "choices": [
+                    {"finish_reason": "stop", "message": {"content": content}}
+                ]
+            }
+
+        with http_server(responder) as (port, requests):
+            args = self.runner_args(
+                provider="kilo-cloud",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                timeout=1.0,
+                attempt_timeout=0.5,
+                retries=0,
+                retry_delay=0.0,
+                output_dir=self.tmp / "kilo-repair-output",
+            )
+            summary = reviewers.run_reviewer_command(
+                args,
+                env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY),
+            )
+        self.assertTrue(summary["ok"])
+        self.assertEqual(summary["verdict"], "REJECT")
+        self.assertEqual(len(requests), 1)
+
+    def test_kilo_cloud_provider_error_survives_later_timeout_attempts(self) -> None:
+        calls = 0
+
+        def responder(call: int, _raw: bytes) -> tuple[int, dict[str, Any]]:
+            nonlocal calls
+            calls += 1
+            if call == 1:
+                return 500, {"error": "upstream"}
+            time.sleep(0.4)
+            return 200, {
+                "choices": [
+                    {"finish_reason": "stop", "message": {"content": "{}"}}
+                ]
+            }
+
+        with http_server(responder) as (port, _requests):
+            args = self.runner_args(
+                provider="kilo-cloud",
+                kilo_api_url=f"http://127.0.0.1:{port}/api/v1/chat/completions",
+                timeout=1.0,
+                attempt_timeout=0.2,
+                retries=2,
+                retry_delay=0.0,
+                output_dir=self.tmp / "kilo-mixed-failures-output",
+            )
+            with self.assertRaises(reviewers.RunnerProviderError) as raised:
+                reviewers.run_reviewer_command(
+                    args,
+                    env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY),
+                )
+        self.assertEqual(calls, 3)
+        self.assertEqual(raised.exception.code, "REV-COMMAND-FAILED")
+        message = raised.exception.message
+        self.assertIn("HTTP 500", message)
+        self.assertIn("failure_codes=[REV-COMMAND-FAILED=1, REV-TIMEOUT=2]", message)
+        self.assertIn("attempt 1/3", message)
+        self.assertIn("attempt 3/3", message)
+
     def test_kilo_cloud_http_timeout_covers_headers_and_body(self) -> None:
         payload = json.dumps(
             {

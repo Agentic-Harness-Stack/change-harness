@@ -15,6 +15,12 @@
 #   CHANGE_HARNESS_KILO_API_KEY        (for --provider kilo-cloud)
 #   CHANGE_HARNESS_WORKBUDDY_API_KEY   (for --provider workbuddy or
 #     workbuddy-code-cli; mapped to CODEBUDDY_API_KEY for the personal CLI)
+# Optional repository variables per seat (suffix PRIMARY / ADVERSARIAL / CONTRACTS):
+#   CHANGE_HARNESS_REVIEWER_TIMEOUT_<SEAT>         (default 540)
+#   CHANGE_HARNESS_REVIEWER_ATTEMPT_TIMEOUT_<SEAT> (default 180)
+#   CHANGE_HARNESS_REVIEWER_RETRIES_<SEAT>         (default 2)
+#   CHANGE_HARNESS_REVIEWER_RETRY_DELAY_<SEAT>     (default 5)
+#   CHANGE_HARNESS_REVIEWER_MODEL_<SEAT>           (empty = provider default)
 # See templates/hosts/reviewers/README.md and docs/operations/r1/reviewer-runner.md.
 name: reviewer-evidence
 
@@ -130,6 +136,11 @@ jobs:
     environment: reviewer-attestations
     env:
       REVIEWER_PROVIDER: ${{ vars.CHANGE_HARNESS_REVIEWER_PROVIDER_PRIMARY || 'workbuddy-code-cli' }}
+      REVIEWER_MODEL: ${{ vars.CHANGE_HARNESS_REVIEWER_MODEL_PRIMARY || '' }}
+      REVIEWER_TIMEOUT: ${{ vars.CHANGE_HARNESS_REVIEWER_TIMEOUT_PRIMARY || '540' }}
+      REVIEWER_ATTEMPT_TIMEOUT: ${{ vars.CHANGE_HARNESS_REVIEWER_ATTEMPT_TIMEOUT_PRIMARY || '180' }}
+      REVIEWER_RETRIES: ${{ vars.CHANGE_HARNESS_REVIEWER_RETRIES_PRIMARY || '2' }}
+      REVIEWER_RETRY_DELAY: ${{ vars.CHANGE_HARNESS_REVIEWER_RETRY_DELAY_PRIMARY || '5' }}
       CODEBUDDY_INTERNET_ENVIRONMENT: internal
     steps:
       - name: Check out pull-request base (trusted roster and policy)
@@ -199,6 +210,10 @@ jobs:
           CODEBUDDY_API_KEY: ${{ secrets.CHANGE_HARNESS_WORKBUDDY_API_KEY }}
         run: |
           set -euo pipefail
+          MODEL_ARGS=()
+          if [ -n "${REVIEWER_MODEL:-}" ]; then
+            MODEL_ARGS+=(--model "$REVIEWER_MODEL")
+          fi
           ch reviewer run \
             --root "$GITHUB_WORKSPACE/consumer" \
             --seat primary_reviewer \
@@ -206,10 +221,11 @@ jobs:
             --request "$RUNNER_TEMP/review-request/request.json" \
             --diff "$RUNNER_TEMP/review-request/change.diff" \
             --output-dir "$RUNNER_TEMP/reviewer-output" \
-            --timeout 540 \
-            --attempt-timeout 180 \
-            --retries 2 \
-            --retry-delay 5 \
+            --timeout "$REVIEWER_TIMEOUT" \
+            --attempt-timeout "$REVIEWER_ATTEMPT_TIMEOUT" \
+            --retries "$REVIEWER_RETRIES" \
+            --retry-delay "$REVIEWER_RETRY_DELAY" \
+            "${MODEL_ARGS[@]}" \
             --cosign /tmp/cosign \
             --signing-backend node
 
@@ -281,6 +297,11 @@ jobs:
     environment: reviewer-attestations
     env:
       REVIEWER_PROVIDER: ${{ vars.CHANGE_HARNESS_REVIEWER_PROVIDER_ADVERSARIAL || 'kilo-cloud' }}
+      REVIEWER_MODEL: ${{ vars.CHANGE_HARNESS_REVIEWER_MODEL_ADVERSARIAL || '' }}
+      REVIEWER_TIMEOUT: ${{ vars.CHANGE_HARNESS_REVIEWER_TIMEOUT_ADVERSARIAL || '540' }}
+      REVIEWER_ATTEMPT_TIMEOUT: ${{ vars.CHANGE_HARNESS_REVIEWER_ATTEMPT_TIMEOUT_ADVERSARIAL || '180' }}
+      REVIEWER_RETRIES: ${{ vars.CHANGE_HARNESS_REVIEWER_RETRIES_ADVERSARIAL || '2' }}
+      REVIEWER_RETRY_DELAY: ${{ vars.CHANGE_HARNESS_REVIEWER_RETRY_DELAY_ADVERSARIAL || '5' }}
     steps:
       - name: Check out pull-request base (trusted roster and policy)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -337,6 +358,10 @@ jobs:
           CHANGE_HARNESS_COZE_USER_ID: ${{ vars.CHANGE_HARNESS_COZE_USER_ID }}
         run: |
           set -euo pipefail
+          MODEL_ARGS=()
+          if [ -n "${REVIEWER_MODEL:-}" ]; then
+            MODEL_ARGS+=(--model "$REVIEWER_MODEL")
+          fi
           ch reviewer run \
             --root "$GITHUB_WORKSPACE/consumer" \
             --seat adversarial_reviewer \
@@ -344,10 +369,11 @@ jobs:
             --request "$RUNNER_TEMP/review-request/request.json" \
             --diff "$RUNNER_TEMP/review-request/change.diff" \
             --output-dir "$RUNNER_TEMP/reviewer-output" \
-            --timeout 540 \
-            --attempt-timeout 180 \
-            --retries 2 \
-            --retry-delay 5 \
+            --timeout "$REVIEWER_TIMEOUT" \
+            --attempt-timeout "$REVIEWER_ATTEMPT_TIMEOUT" \
+            --retries "$REVIEWER_RETRIES" \
+            --retry-delay "$REVIEWER_RETRY_DELAY" \
+            "${MODEL_ARGS[@]}" \
             --cosign /tmp/cosign \
             --signing-backend node
 
@@ -419,6 +445,11 @@ jobs:
     environment: reviewer-attestations
     env:
       REVIEWER_PROVIDER: ${{ vars.CHANGE_HARNESS_REVIEWER_PROVIDER_CONTRACTS || 'workbuddy' }}
+      REVIEWER_MODEL: ${{ vars.CHANGE_HARNESS_REVIEWER_MODEL_CONTRACTS || '' }}
+      REVIEWER_TIMEOUT: ${{ vars.CHANGE_HARNESS_REVIEWER_TIMEOUT_CONTRACTS || '540' }}
+      REVIEWER_ATTEMPT_TIMEOUT: ${{ vars.CHANGE_HARNESS_REVIEWER_ATTEMPT_TIMEOUT_CONTRACTS || '180' }}
+      REVIEWER_RETRIES: ${{ vars.CHANGE_HARNESS_REVIEWER_RETRIES_CONTRACTS || '2' }}
+      REVIEWER_RETRY_DELAY: ${{ vars.CHANGE_HARNESS_REVIEWER_RETRY_DELAY_CONTRACTS || '5' }}
     steps:
       - name: Check out pull-request base (trusted roster and policy)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -475,6 +506,10 @@ jobs:
           CHANGE_HARNESS_COZE_USER_ID: ${{ vars.CHANGE_HARNESS_COZE_USER_ID }}
         run: |
           set -euo pipefail
+          MODEL_ARGS=()
+          if [ -n "${REVIEWER_MODEL:-}" ]; then
+            MODEL_ARGS+=(--model "$REVIEWER_MODEL")
+          fi
           ch reviewer run \
             --root "$GITHUB_WORKSPACE/consumer" \
             --seat contracts_reviewer \
@@ -482,10 +517,11 @@ jobs:
             --request "$RUNNER_TEMP/review-request/request.json" \
             --diff "$RUNNER_TEMP/review-request/change.diff" \
             --output-dir "$RUNNER_TEMP/reviewer-output" \
-            --timeout 540 \
-            --attempt-timeout 180 \
-            --retries 2 \
-            --retry-delay 5 \
+            --timeout "$REVIEWER_TIMEOUT" \
+            --attempt-timeout "$REVIEWER_ATTEMPT_TIMEOUT" \
+            --retries "$REVIEWER_RETRIES" \
+            --retry-delay "$REVIEWER_RETRY_DELAY" \
+            "${MODEL_ARGS[@]}" \
             --cosign /tmp/cosign \
             --signing-backend node
 

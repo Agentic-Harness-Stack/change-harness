@@ -169,10 +169,37 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
         self.assertNotIn('sha256:$(sha256sum "$CONSUMER/$POLICY_PATH"', self.text)
 
     def test_runner_uses_bounded_retries_and_per_attempt_timeout(self) -> None:
-        self.assertEqual(self.text.count("--timeout 540"), len(SEATS))
-        self.assertEqual(self.text.count("--attempt-timeout 180"), len(SEATS))
-        self.assertEqual(self.text.count("--retries 2"), len(SEATS))
-        self.assertEqual(self.text.count("            --retry-delay 5"), len(SEATS))
+        self.assertEqual(self.text.count('--timeout "$REVIEWER_TIMEOUT"'), len(SEATS))
+        self.assertEqual(
+            self.text.count('--attempt-timeout "$REVIEWER_ATTEMPT_TIMEOUT"'), len(SEATS)
+        )
+        self.assertEqual(self.text.count('--retries "$REVIEWER_RETRIES"'), len(SEATS))
+        self.assertEqual(
+            self.text.count('--retry-delay "$REVIEWER_RETRY_DELAY"'), len(SEATS)
+        )
+        self.assertEqual(self.text.count('MODEL_ARGS+=(--model "$REVIEWER_MODEL")'), len(SEATS))
+        for suffix in ("PRIMARY", "ADVERSARIAL", "CONTRACTS"):
+            with self.subTest(seat=suffix):
+                self.assertIn(
+                    f"REVIEWER_TIMEOUT: ${{{{ vars.CHANGE_HARNESS_REVIEWER_TIMEOUT_{suffix} || '540' }}}}",
+                    self.text,
+                )
+                self.assertIn(
+                    f"REVIEWER_ATTEMPT_TIMEOUT: ${{{{ vars.CHANGE_HARNESS_REVIEWER_ATTEMPT_TIMEOUT_{suffix} || '180' }}}}",
+                    self.text,
+                )
+                self.assertIn(
+                    f"REVIEWER_RETRIES: ${{{{ vars.CHANGE_HARNESS_REVIEWER_RETRIES_{suffix} || '2' }}}}",
+                    self.text,
+                )
+                self.assertIn(
+                    f"REVIEWER_RETRY_DELAY: ${{{{ vars.CHANGE_HARNESS_REVIEWER_RETRY_DELAY_{suffix} || '5' }}}}",
+                    self.text,
+                )
+                self.assertIn(
+                    f"REVIEWER_MODEL: ${{{{ vars.CHANGE_HARNESS_REVIEWER_MODEL_{suffix} || '' }}}}",
+                    self.text,
+                )
 
     def test_environment_secret_references(self) -> None:
         self.assertIn("environment: reviewer-attestations", self.text)
