@@ -550,6 +550,7 @@ jobs:
       - name: Resolve admission quorum inputs
         id: quorum-inputs
         env:
+          HARNESS: "."
           SEAT_REGISTRY: ${{ vars.CHANGE_HARNESS_SEAT_REGISTRY }}
           SEAT_REGISTRY_BUNDLE: ${{ vars.CHANGE_HARNESS_SEAT_REGISTRY_BUNDLE }}
           SEAT_REGISTRY_PUBLIC_KEY: ${{ vars.CHANGE_HARNESS_SEAT_REGISTRY_PUBLIC_KEY }}
