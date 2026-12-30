@@ -1640,6 +1640,8 @@ print(json.dumps({
                     "context-a",
                     "--key-id",
                     self.key_id,
+                    "--public-key",
+                    str(self.public_key_path),
                     "--output-dir",
                     str(self.tmp / "cli-fail-output"),
                 ]
