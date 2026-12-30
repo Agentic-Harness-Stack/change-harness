@@ -156,7 +156,7 @@ class RunnerResolutionTests(unittest.TestCase):
             CHANGE_HARNESS_REVIEWER_SIGNING_BACKEND="node",
         )
 
-        resolved = reviewers.resolve_reviewer_run(args(), env=env)
+        resolved = reviewers.resolve_reviewer_run(args(root=self.tmp), env=env)
 
         self.assertEqual(resolved.metadata.seat, "primary_reviewer")
         self.assertEqual(resolved.provider, "http-json")
@@ -212,7 +212,7 @@ class RunnerResolutionTests(unittest.TestCase):
             }
         )
 
-        resolved = reviewers.resolve_reviewer_run(args(), env=env)
+        resolved = reviewers.resolve_reviewer_run(args(root=self.tmp), env=env)
 
         self.assertEqual(resolved.metadata.principal, "agent:seat")
         self.assertEqual(resolved.metadata.vendor, "vendor-seat")
