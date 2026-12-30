@@ -438,6 +438,29 @@
     }
   }
 
+  async function refreshProtection(repoId, button) {
+    const original = button ? button.textContent : "";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在运行保护检查…";
+    }
+    try {
+      await api(`/api/v1/repos/${repoId}/actions/protection/refresh`, {
+        method: "POST",
+        body: {},
+      });
+      toast("保护检查已更新");
+      await load();
+    } catch (error) {
+      toast(`保护检查失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
   function setupPreparePanel(setup, repoId) {
     const defaults = setup.plan_defaults || {};
     const card = el("section", "card sp-card mb-3");
@@ -592,7 +615,15 @@
     const actions = el("div", "d-flex flex-wrap align-items-center gap-2");
     const nextLink = el("a", "btn btn-primary", `继续接入：${next.title || "下一步"}`);
     nextLink.href = `${BASE_PATH}/setup`;
-    actions.append(nextLink, el("span", "small sp-muted", next.detail || "在完整接入页完成当前步骤。"));
+    actions.append(nextLink);
+    if (isV2) {
+      const checkButton = el("button", "btn btn-outline-secondary", "运行保护检查");
+      checkButton.type = "button";
+      checkButton.id = "refresh-protection";
+      checkButton.addEventListener("click", () => refreshProtection(repoId, checkButton));
+      actions.append(checkButton);
+    }
+    actions.append(el("span", "small sp-muted", next.detail || "在完整接入页完成当前步骤。"));
     heroBody.append(actions);
     heroCard.append(heroBody);
     app.append(heroCard);

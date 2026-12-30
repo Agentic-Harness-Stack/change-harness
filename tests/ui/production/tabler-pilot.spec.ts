@@ -327,6 +327,10 @@ test.describe("UI reset Phase 1 v2 slice", () => {
     await expect(dialog).not.toBeVisible();
     await expect(page.locator("#toast")).toContainText("接入配置已生成");
 
+    await page.getByRole("button", { name: "运行保护检查", exact: true }).click();
+    await expect(page.locator("#toast")).toContainText("保护检查已更新");
+    await expect(page.locator("#app h1")).toBeVisible();
+
     await setViewport(page, 1280, 800);
     await expectNoHorizontalScroll(page, "v2 setup after scaffold");
     await expectNoSeriousAxeViolations(page, "v2 setup after scaffold");
