@@ -733,7 +733,7 @@ class RootKeyIdExtractionTests(unittest.TestCase):
     def test_trustees_yaml_key_id_is_readable(self) -> None:
         value = self._extract("")
         self.assertEqual(
-            "root-2026-01",
+            "root-local-20261225",
             value,
             "the real trustees.yaml must yield the key id, not the trustee id "
             "and not an empty string",
