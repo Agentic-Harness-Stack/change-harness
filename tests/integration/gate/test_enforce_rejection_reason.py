@@ -603,7 +603,9 @@ class ArtifactManifestTests(unittest.TestCase):
         # verdict, so it must not be gated on needs.verify succeeding.
         merge = self.text[self.text.find("\n  merge:\n") :]
         head = merge[: merge.find("- name:")]
-        self.assertNotIn("needs.verify.result", head)
+        self.assertNotIn("needs.verify.result == 'success'", head)
+        self.assertNotIn("needs.verify.result == \"success\"", head)
+        self.assertIn("needs.verify.result != 'skipped'", head)
         self.assertIn("!cancelled()", head)
         self.assertNotIn("needs: verify\n    if: github.event.workflow_run", head)
 

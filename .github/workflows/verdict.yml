@@ -872,6 +872,7 @@ jobs:
             --policy policies/change-harness.policy.json \
             --test-evidence "$RUNNER_TEMP/trusted-tests/trusted-tests.json" \
             --hidden-tests "$RUNNER_TEMP/hidden-tests/hidden-tests.json" \
+            --cosign /tmp/cosign \
             "${ADMISSION_ARGS[@]}" \
             --out-evidence "$RUNNER_TEMP/evidence.json" \
             --out-report "$RUNNER_TEMP/report.json" \

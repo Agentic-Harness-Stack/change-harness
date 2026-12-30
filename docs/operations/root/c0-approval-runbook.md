@@ -713,3 +713,18 @@ supported state transition is rebase followed by a fresh root ceremony.
   temporary main-ruleset pause only to merge this one-line workflow path fix,
   then restores the ruleset with `bypass_actors=[]`. This restores the
   normal reviewer/verdict gate for subsequent PRs.
+## Exception record: verdict verifier cosign bootstrap (2026-12-30)
+
+- **PR:** workflow-only fix passing `--cosign /tmp/cosign` to
+  `scripts/trusted_evidence.py` in the verdict verify job and aligning the
+  merge-job rejection test with the current `needs.verify.result != 'skipped'`
+  guard; pin updated.
+- **Observed governance state:** the verify job installs cosign at
+  `/tmp/cosign` but `trusted_evidence.py` defaulted to `cosign` on PATH, so
+  every R1/R2 verdict failed closed with `verification report signature
+  verification failed: cosign is not available`; the broken workflow again
+  cannot self-verify its own fix.
+- **One-time bootstrap action:** repository owner `ralf003` authorizes a
+  temporary main-ruleset pause only to merge this verifier/bootstrap fix, then
+  restores the ruleset with `bypass_actors=[]`. Normal R1/R2 verdicts then run
+  with the installed cosign path and the reviewer/evidence gate.
