@@ -734,7 +734,7 @@ jobs:
               echo "subject tree is not a 40-hex SHA; refusing admission" >&2
               exit 1
             fi
-            POLICY_DIGEST="sha256:$(sha256sum "policies/change-harness.policy.json" | awk '{print $1}')"
+            POLICY_DIGEST=$(PYTHONPATH="$HARNESS/src" python3 -c 'import sys; from change_harness.policy import load_policy; from change_harness.verification.verify import digest; print(digest(load_policy(sys.argv[1])))' "policies/change-harness.policy.json")
             python3 "$HARNESS/scripts/check_admission_inputs.py" \
               --seat-registry "$SEAT_REGISTRY" \
               --attestations "$ATTESTATIONS" \

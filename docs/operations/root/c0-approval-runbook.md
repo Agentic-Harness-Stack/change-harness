@@ -743,3 +743,15 @@ supported state transition is rebase followed by a fresh root ceremony.
   temporary main-ruleset pause only to merge this request-binding bootstrap
   fix, then restores the ruleset with `bypass_actors=[]`. Normal R1/R2
   reviewer evidence and verdict then bind to the same canonical subject.
+## Exception record: verdict canonical policy digest bootstrap (2026-12-30)
+
+- **PR:** workflow-only fix computing the verdict `POLICY_DIGEST` with
+  `load_policy(...)` + `digest(...)` like `trusted_evidence.py` and the
+  reviewer template, instead of raw-file `sha256sum`; pin updated.
+- **Observed governance state:** reviewer attestations and `trusted_evidence`
+  use the canonical policy digest, while verdict's `check_admission_inputs`
+  step passed the raw policy-file digest, causing all reviewer attestations to
+  fail `BINDING_MISMATCH`.
+- **One-time bootstrap action:** repository owner `ralf003` authorizes a
+  temporary main-ruleset pause only to merge this digest-alignment bootstrap
+  fix, then restores the ruleset with `bypass_actors=[]`.
