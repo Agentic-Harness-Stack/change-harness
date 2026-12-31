@@ -609,6 +609,41 @@
     return card;
   }
 
+  function rootApprovalsSettingsCard(rootApprovals) {
+    const detail = rootApprovalDetailCard(rootApprovals);
+    if (detail) return detail;
+    const card = el("section", "card sp-card mb-3");
+    card.id = "root-approvals-card";
+    const head = el("div", "card-header");
+    const refresh = el("button", "btn btn-outline-secondary btn-sm", "刷新状态");
+    refresh.type = "button";
+    refresh.addEventListener("click", async () => {
+      refresh.disabled = true;
+      try {
+        await load();
+        toast("已刷新待审批状态");
+      } finally {
+        refresh.disabled = false;
+      }
+    });
+    const headActions = el("div", "d-flex align-items-center gap-2");
+    headActions.append(badge("0 个待审批", "muted"), refresh);
+    head.append(el("h2", "card-title", "待所有者批准"), headActions);
+    const body = el("div", "card-body");
+    const state = String(rootApprovals && rootApprovals.state ? rootApprovals.state : "unavailable");
+    body.append(
+      el(
+        "p",
+        "small sp-muted mb-0",
+        state === "empty"
+          ? "当前没有等待所有者批准的变更。"
+          : "待审批列表暂不可用；请确认本机 gh 已登录且 Root 布局完整。"
+      )
+    );
+    card.append(head, body);
+    return card;
+  }
+
   function renderSetup(overview, setup, rootApprovals = null) {
     const repo = overview.repo || setup.repo || {};
     const repoId = repo.repo_id || "";
@@ -1055,7 +1090,9 @@
 
     const row = el("div", "row row-cards");
     const left = el("div", "col-lg-7");
-    const approvalsCard = rootApprovalDetailCard(rootApprovals);
+    const approvalsCard = isV2
+      ? rootApprovalsSettingsCard(rootApprovals)
+      : rootApprovalDetailCard(rootApprovals);
     if (approvalsCard) left.append(approvalsCard);
     const reviewers = setup.reviewers || {};
     const seats = Array.isArray(reviewers.seats) ? reviewers.seats : [];

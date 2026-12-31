@@ -395,3 +395,17 @@ test.describe("UI reset Phase 1 v2 settings", () => {
     await expectNoSeriousAxeViolations(page, "v2 settings");
   });
 });
+
+test.describe("UI reset Phase 1 v2 settings unavailable state", () => {
+  test("shows a fixed unavailable approval state without raw errors", async ({ page }) => {
+    const base = new URL(fixture.ready.url);
+    const token = localSessionToken(fixture.ready.url);
+    await page.goto(`${base.origin}/v2/settings#token=${token}`);
+    await expect(page.locator("#app h1")).toHaveText("设置");
+    const card = page.locator("#root-approvals-card");
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("待审批列表暂不可用");
+    await expect(card.getByRole("button", { name: "刷新状态", exact: true })).toBeVisible();
+    await expect(card).not.toContainText("Traceback");
+  });
+});
