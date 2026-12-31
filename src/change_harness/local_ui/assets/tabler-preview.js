@@ -121,10 +121,22 @@
     dialog.showModal();
   }
 
+  function summaryDetail(item) {
+    const detail = String(item && item.detail ? item.detail : "");
+    const id = String(item && item.id ? item.id : "");
+    if (item.status !== "pass" && /账本事件|尚未在界面内验证/.test(detail)) {
+      return "尚无裁决记录";
+    }
+    if (id === "readiness" && detail === "本地：通过 / 远程：未运行") {
+      return "本地通过，远程尚未运行";
+    }
+    return detail || "尚未检查";
+  }
+
   function basisLabel(item) {
     if (item.id === "canary") return "最近验证演练";
     if (item.id === "required_check") return "必需检查";
-    if (item.id === "root") return "Root 与信任";
+    if (item.id === "root") return "信任根";
     return item.label || item.id || "检查项";
   }
 
@@ -316,7 +328,7 @@
       rowHead.append(el("span", "sp-summary-label", item.label || item.id));
       const tone = item.status === "pass" ? "ok" : item.status === "fail" ? "danger" : item.status === "attention" ? "warn" : "muted";
       rowHead.append(badge(statusText(item.status).label, tone));
-      body.append(rowHead, el("div", "sp-summary-value", item.detail || "尚未检查"), el("p", "small sp-muted mb-0", `更新：${item.observed_at || "尚未检查"}`));
+      body.append(rowHead, el("div", "sp-summary-value", summaryDetail(item)), el("p", "small sp-muted mb-0", `更新：${item.observed_at || "尚未检查"}`));
       card.append(body);
       col.append(card);
       row.append(col);
@@ -671,7 +683,7 @@
     if (isV2 && setup.current_phase === "prepare") {
       phaseCol.append(setupPreparePanel(setup, repoId));
     }
-    const phaseCard = el("section", "card sp-card h-100");
+    const phaseCard = el("section", "card sp-card");
     const phaseHead = el("div", "card-header");
     phaseHead.append(el("h2", "card-title", `本步：${currentPhase.title || "准备"}`));
     const tasks = Array.isArray(currentPhase.tasks) ? currentPhase.tasks : [];
@@ -715,6 +727,7 @@
       rowItem.append(copy, badge(st.label, st.tone));
       identityList.append(rowItem);
     }
+    identityCard.append(identityHead);
     if (String(identity.host || "unknown") === "unknown" && apps.length) {
       identityCard.append(
         el(
@@ -724,7 +737,7 @@
         )
       );
     }
-    identityCard.append(identityHead, identityList);
+    identityCard.append(identityList);
     sideCol.append(identityCard);
 
     const c0 = setup.c0_approval || null;
@@ -911,7 +924,7 @@
       rowHead.append(el("span", "sp-summary-label", item.label || item.id));
       const tone = item.status === "pass" ? "ok" : item.status === "fail" ? "danger" : item.status === "attention" ? "warn" : "muted";
       rowHead.append(badge(statusText(item.status).label, tone));
-      body.append(rowHead, el("div", "sp-summary-value", item.detail || "尚未检查"), el("p", "small sp-muted mb-0", `更新：${item.observed_at || "尚未检查"}`));
+      body.append(rowHead, el("div", "sp-summary-value", summaryDetail(item)), el("p", "small sp-muted mb-0", `更新：${item.observed_at || "尚未检查"}`));
       card.append(body);
       col.append(card);
       summaryRow.append(col);

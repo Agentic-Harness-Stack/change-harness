@@ -53,6 +53,8 @@ test.describe("Tabler overview pilot", () => {
     await expect(page.locator("#area-nav a[aria-current='page']")).toHaveText("概览");
     await expect(page.locator("#overview-activity")).toContainText("最近活动");
     await expect(page.locator("#overview-activity")).toContainText("尚无批准、失败或重试记录。");
+    await expect(page.locator("#app")).toContainText("尚无裁决记录");
+    await expect(page.locator("#app")).toContainText("本地通过，远程尚未运行");
 
     const primary = page.locator("#app .sp-hero a.btn-primary");
     await expect(primary).toHaveText("下一步：完成接入准备");
