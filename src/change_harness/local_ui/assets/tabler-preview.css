@@ -237,6 +237,32 @@ body {
   background: var(--sp-accent);
 }
 
+[data-bs-theme="dark"] .btn-outline-secondary {
+  color: var(--sp-text);
+  border-color: var(--sp-faint);
+}
+
+[data-bs-theme="dark"] .btn-outline-secondary:hover,
+[data-bs-theme="dark"] .btn-outline-secondary:focus {
+  color: var(--tblr-body-bg);
+  background: var(--sp-text);
+  border-color: var(--sp-text);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-bs-theme="light"]) .btn-outline-secondary {
+    color: var(--sp-text);
+    border-color: var(--sp-faint);
+  }
+
+  html:not([data-bs-theme="light"]) .btn-outline-secondary:hover,
+  html:not([data-bs-theme="light"]) .btn-outline-secondary:focus {
+    color: var(--tblr-body-bg);
+    background: var(--sp-text);
+    border-color: var(--sp-text);
+  }
+}
+
 .btn-primary {
   --tblr-btn-bg: var(--sp-accent);
   --tblr-btn-border-color: var(--sp-accent);
