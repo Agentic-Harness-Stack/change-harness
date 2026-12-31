@@ -769,3 +769,18 @@ supported state transition is rebase followed by a fresh root ceremony.
 - **One-time bootstrap action:** repository owner `ralf003` authorizes a
   temporary main-ruleset pause only to merge this main-CI and reviewer-provider
   alignment fix, then restores the ruleset with `bypass_actors=[]`.
+## Exception record: admission extra registered reviewer routing bootstrap (2026-12-31)
+
+- **PR:** allow valid attestations from registered available reviewers beyond
+  the deterministic routed subset (needed for three-seat R2/R3 workflows where
+  any two seats reach quorum), and update the gate pin.
+- **Observed governance state:** with three registered seats and a required
+  quorum of two, a PR where the deterministic first two seats are not both
+  approving was rejected with `quorum accepted principals outside the routed
+  role plan` even when two valid independent registered seats approved
+  (observed on PR #1340/R2); all-three-approved PRs had the same defect.
+  The pin update also touches C0 paths, blocking self-verification.
+- **One-time bootstrap action:** repository owner `ralf003` authorizes a
+  temporary main-ruleset pause only to merge this quorum-routing fix, then
+  restores the ruleset with `bypass_actors=[]`. Subsequent PRs use normal
+  reviewer/verdict gates.

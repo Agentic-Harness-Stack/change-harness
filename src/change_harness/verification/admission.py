@@ -423,11 +423,12 @@ def admit(
     ):
         selected = {reviewer.principal for reviewer in role_plan.selected_reviewers}
         outside = sorted(set(quorum_result.accepted_principals) - selected)
-        if request.risk == "R1" and outside:
-            # A dual-seat consumer workflow legitimately submits both registered
-            # seats for R1 even though the R1 role plan selects only one. Allow
-            # extra valid attestations only from registered available reviewers;
-            # any other principal remains outside the routed plan.
+        if outside:
+            # Multi-seat consumer workflows legitimately submit extra registered
+            # seats beyond the deterministic routed subset (for example a
+            # three-seat R2 workflow where any two seats reach quorum). Allow
+            # valid attestations from other registered available reviewers; any
+            # other principal remains outside the routed plan.
             available = {reviewer.principal for reviewer in available_reviewers}
             outside = [principal for principal in outside if principal not in available]
         if outside:
