@@ -228,7 +228,7 @@ test.describe("Tabler evidence pilot", () => {
     await expect(main).toContainText("裁决");
     await expect(main).toContainText("就绪");
     await expect(main).toContainText("信任");
-    await expect(main).toContainText("0 条账本事件");
+    await expect(main).toContainText("尚无裁决记录");
     await expect(main).toContainText("就绪检查");
     await expect(main).toContainText("验证配置");
     await expect(main).toContainText("Root 产物");
