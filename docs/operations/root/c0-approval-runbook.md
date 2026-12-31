@@ -755,3 +755,17 @@ supported state transition is rebase followed by a fresh root ceremony.
 - **One-time bootstrap action:** repository owner `ralf003` authorizes a
   temporary main-ruleset pause only to merge this digest-alignment bootstrap
   fix, then restores the ruleset with `bypass_actors=[]`.
+## Exception record: PR #1355 reviewer-diff classification and provider alignment bootstrap (2026-12-31)
+
+- **PR:** classify `scripts/reviewer_diff.py` in the R2 gate allowlist (restoring
+  `main` CI and release-acceptance checks), add WorkBuddy CLI setup to the
+  adversarial reviewer job, and update gate pins.
+- **Observed governance state:** main `df12a71` (PR #1355) added the new
+  reviewer diff helper without script classification, failing 8 main CI
+  contract/release tests; the workflow update also needs a gate-pin update and
+  cannot pass the C0 workflow itself. The provider variables were temporarily
+  crossed to match the old single-CLI workflow; after this change they can be
+  restored to seat metadata (`primary=kilo-cloud`, `adversarial=workbuddy-code-cli`).
+- **One-time bootstrap action:** repository owner `ralf003` authorizes a
+  temporary main-ruleset pause only to merge this main-CI and reviewer-provider
+  alignment fix, then restores the ruleset with `bypass_actors=[]`.
