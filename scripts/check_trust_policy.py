@@ -128,6 +128,7 @@ GATE_SCRIPT_FILES = (
     "scripts/ops/r1/r1_e2e.py",
     "scripts/ops/r1/sign_registry.py",
     "scripts/root_registry.py",
+    "scripts/reviewer_diff.py",
     "scripts/subject_evidence.py",
     "gate/github/check_run.mjs",
     "gate/github/merge_pr.mjs",

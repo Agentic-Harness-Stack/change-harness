@@ -254,6 +254,17 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Set up Node.js for WorkBuddy Code CLI
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '20'
+
+      - name: Install pinned WorkBuddy Code CLI
+        run: |
+          npm install -g @tencent-ai/codebuddy-code@2.191.3
+          npm ls -g --depth=0 @tencent-ai/codebuddy-code | grep -F "@tencent-ai/codebuddy-code@2.191.3"
+          codebuddy --version
+
       - name: Install trusted base change-harness tooling
         run: python -m pip install --no-deps --disable-pip-version-check -e "$GITHUB_WORKSPACE/consumer"
 
