@@ -152,6 +152,7 @@
 - [design__ui__product-system-v2__product-design-system.md](design__ui__product-system-v2__product-design-system.md)
 - [design__ui__product-system-v2__prototype__README.md](design__ui__product-system-v2__prototype__README.md)
 - [design__ui__product-system-v2__prototype__screenshots__README.md](design__ui__product-system-v2__prototype__screenshots__README.md)
+- [design__ui__product-system-v2__ux-reset-phase0.md](design__ui__product-system-v2__ux-reset-phase0.md)
 - [design__ui__product-system-v2__validation.md](design__ui__product-system-v2__validation.md)
 - [design__ui__remote-ui.md](design__ui__remote-ui.md)
 - [design__ui__testing.md](design__ui__testing.md)

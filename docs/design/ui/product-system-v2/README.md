@@ -59,6 +59,8 @@ and policy internals are secondary unless they directly explain a user outcome.
   components, export, and implementation mapping.
 - [Clickable desktop prototype](prototype/README.md) — open `index.html` for the
   static reference; not production code.
+- [UI reset Phase 0](ux-reset-phase0.md) — user journeys, consolidated IA,
+  low-fi wireframes, term/status dictionary and visual direction for the reset.
 
 ## Prototype
 

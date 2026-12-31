@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UI Reset Phase 0 — Low-fi Wireframes</title>
+  <style>
+    :root { --ink:#18231d; --muted:#68736c; --line:#d7dedb; --soft:#f2f5f3; --paper:#fff; --accent:#0b7a52; --warn:#8a5a00; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px; background: #e9eeeb; color: var(--ink); font: 14px/1.5 "Inter", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    h1 { margin: 0 0 4px; font-size: 24px; }
+    .intro { color: var(--muted); margin: 0 0 24px; max-width: 860px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 24px; max-width: 1440px; }
+    .frame { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: 0 8px 22px rgba(20,36,27,.06); }
+    .frame-label { padding: 10px 16px; background: #f8faf8; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+    .app { display: grid; grid-template-columns: 150px minmax(0,1fr); min-height: 430px; }
+    .side { border-right: 1px solid var(--line); padding: 16px 10px; background: #fbfcfb; }
+    .brand { font-weight: 700; padding: 0 10px 14px; }
+    .nav { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    .nav span { padding: 7px 10px; border-radius: 8px; }
+    .nav .on { background: #e6f3ec; color: var(--accent); font-weight: 700; }
+    .main { padding: 18px; }
+    .top { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line); font-size: 11px; font-weight: 600; color: var(--muted); }
+    .pill.warn { background: #fbf1dc; border-color: #eeddb9; color: var(--warn); }
+    .pill.ok { background: #e8f4ee; border-color: #cce5d8; color: var(--accent); }
+    .box { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; background: var(--paper); }
+    .box.hero { background: #f8faf8; border-left: 4px solid #d6b36a; }
+    .box h2 { margin: 6px 0 4px; font-size: 19px; letter-spacing: -.01em; }
+    .box h3 { margin: 0 0 8px; font-size: 14px; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .actions { display: flex; gap: 8px; margin-top: 12px; }
+    .btn { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); font-size: 12px; font-weight: 600; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--soft); }
+    .row:first-child { border-top: 0; padding-top: 0; }
+    .row strong { display: block; font-size: 13px; }
+    .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+    .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+    .stat b { display: block; font-size: 15px; margin-top: 4px; }
+    .wbar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+    .wbar div { border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; font-size: 11px; color: var(--muted); }
+    .wbar .on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+    code { display: block; padding: 9px 10px; border-radius: 8px; background: #f2f5f3; font: 12px ui-monospace, monospace; margin: 8px 0; }
+    .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 12px; font-size: 12px; }
+    .tabs span { padding: 7px 10px; color: var(--muted); }
+    .tabs .on { color: var(--accent); border-bottom: 2px solid var(--accent); font-weight: 700; }
+    .note { padding: 12px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; background: #fbfcfb; }
+  </style>
+</head>
+<body>
+  <h1>UI Reset Phase 0 — Low-fi Wireframes</h1>
+  <p class="intro">结构评审用低保真线框，不追求视觉细节。先确认用户问题、层级、唯一主操作与终端 handoff，再进入 Tabler 生产实现。对应规范：<code style="display:inline;padding:1px 5px">docs/design/ui/product-system-v2/ux-reset-phase0.md</code>。</p>
+  <div class="grid">
+    <section class="frame">
+      <div class="frame-label">Local · 概览（配置中）— 一个答案、一个主操作</div>
+      <div class="app">
+        <aside class="side"><div class="brand">Change Harness</div><div class="muted" style="padding:0 10px 12px">acme/demo</div><div class="nav"><span class="on">概览</span><span>接入</span><span>证据</span><span>设置</span><span>实例</span></div></aside>
+        <div class="main">
+          <div class="top"><span>acme/demo</span><span><span class="pill">配置中</span> 尚未检查</span></div>
+          <div class="box hero">
+            <span class="pill warn">配置中</span>
+            <h2>接入尚未完成，保护尚未生效</h2>
+            <p class="muted" style="margin:0">先确认验证命令并生成接入配置。</p>
+            <div class="actions"><span class="btn primary">下一步：完成接入准备</span><span class="btn">查看证据</span></div>
+          </div>
+          <div class="box">
+            <h3>还差什么 <span class="pill">3 项</span></h3>
+            <div class="row"><div><strong>最近验证尚未运行</strong><span class="muted">尚未完成最近一次正反验证。</span></div><span class="pill">待完成</span></div>
+            <div class="row"><div><strong>必需检查尚未生效</strong><span class="muted">分支保护或必需检查尚未配置。</span></div><span class="pill">待完成</span></div>
+            <div class="row"><div><strong>信任根尚未验证</strong><span class="muted">Root 材料尚未形成可信结论。</span></div><span class="pill">待完成</span></div>
+          </div>
+          <div class="box"><div class="cols"><div class="stat"><span class="muted">裁决</span><b>0/3 已验证</b></div><div class="stat"><span class="muted">就绪</span><b>0/2 条件就绪</b></div><div class="stat"><span class="muted">信任</span><b>0/6 材料就绪</b></div></div><div class="muted">最近活动：尚无记录</div></div>
+        </div>
+      </div>
+      <div class="note">移除重复页面标题、重复下一步 rail 与每条阻塞的重复“处理”按钮；绿色只用于受保护且证据新鲜。</div>
+    </section>
+
+    <section class="frame">
+      <div class="frame-label">Local · 接入 Step 3 — 所有者批准（终端 handoff）</div>
+      <div class="app">
+        <aside class="side"><div class="brand">Change Harness</div><div class="muted" style="padding:0 10px 12px">acme/demo</div><div class="nav"><span>概览</span><span class="on">接入</span><span>证据</span><span>设置</span><span>实例</span></div></aside>
+        <div class="main">
+          <div class="top"><span>接入：4 件事让仓库受保护</span><span>已完成 2 / 4</span></div>
+          <div class="wbar"><div>① 准备验证 ✓</div><div>② 创建身份 ✓</div><div class="on">③ 所有者批准 ●</div><div>④ 验证 ○</div></div>
+          <div class="box hero">
+            <h2>需要所有者在终端完成批准</h2>
+            <p class="muted" style="margin:0">签名需要离线 Root 私钥，网页不会保存或使用它。</p>
+            <div class="row" style="border-top:0;padding-top:12px"><div><strong>PR #42 · Update deploy policy</strong><span class="muted">涉及保护路径：ops/deploy.yaml</span></div><span class="pill warn">待批准</span></div>
+            <code>ch root approve 42</code>
+            <div class="actions"><span class="btn">复制命令</span><span class="btn primary">我已完成，刷新状态</span></div>
+          </div>
+          <div class="box"><h3>完成后会发生什么</h3><div class="muted">批准生效后，该 PR 会进入验证与评审；页面会自动更新状态。</div></div>
+          <div class="box muted">▸ 高级设置（候选文件、策略模板、诊断）</div>
+        </div>
+      </div>
+      <div class="note">只保留终端 handoff 与状态刷新，不提供网页批准/上传按钮；错误使用固定中文分类。</div>
+    </section>
+
+    <section class="frame">
+      <div class="frame-label">Local · 证据 — 结论 → 新鲜度 → 支持/缺口 → 时间线</div>
+      <div class="app">
+        <aside class="side"><div class="brand">Change Harness</div><div class="muted" style="padding:0 10px 12px">acme/demo</div><div class="nav"><span>概览</span><span>接入</span><span class="on">证据</span><span>设置</span><span>实例</span></div></aside>
+        <div class="main">
+          <div class="top"><span>证据与活动</span><span>新鲜度：未生成</span></div>
+          <div class="box hero"><span class="pill warn">尚未受保护</span><h2>支持结论的证据尚未就绪</h2><p class="muted" style="margin:0">先完成接入并运行验证，才会出现可验证的受保护结论。</p></div>
+          <div class="box"><div class="tabs"><span class="on">待验证/缺口 3</span><span>已通过 0</span><span>技术来源</span></div><div class="row"><div><strong>最近验证演练</strong><span class="muted">尚未运行正反验证。</span></div><span class="pill">待完成</span></div><div class="row"><div><strong>必需检查</strong><span class="muted">尚未生效。</span></div><span class="pill">待完成</span></div><div class="row"><div><strong>信任根</strong><span class="muted">信任材料尚未验证。</span></div><span class="pill">待完成</span></div></div>
+          <div class="box muted">▸ 查看全部 11 项检查与技术来源（路径、摘要、策略键名）</div>
+          <div class="box"><h3>最近活动</h3><div class="muted">尚无批准 / 失败 / 重试记录。</div></div>
+        </div>
+      </div>
+      <div class="note">默认只展示结论与最多 3 个缺口；原始来源与全量元数据折叠在详情/抽屉。</div>
+    </section>
+
+    <section class="frame">
+      <div class="frame-label">Local · 设置 — 所有者批准与评审席位聚合</div>
+      <div class="app">
+        <aside class="side"><div class="brand">Change Harness</div><div class="muted" style="padding:0 10px 12px">acme/demo</div><div class="nav"><span>概览</span><span>接入</span><span>证据</span><span class="on">设置</span><span>实例</span></div></aside>
+        <div class="main">
+          <div class="top"><span>设置</span><span>仓库级配置</span></div>
+          <div class="tabs"><span>身份</span><span>评审席位</span><span class="on">所有者批准</span><span>信任材料</span><span>高级</span></div>
+          <div class="box"><h3>待所有者批准（1）</h3><div class="row"><div><strong>#42 · Update deploy policy</strong><span class="muted">涉及保护路径：ops/deploy.yaml</span></div><span class="pill warn">待批准</span></div><code>ch root approve 42</code><div class="actions"><span class="btn">复制命令</span><span class="btn">刷新待审批</span></div></div>
+          <div class="box"><h3>评审席位 <span class="pill warn">3 席 · 0 席就绪</span></h3><div class="row"><span>主评审</span><span class="pill">待配置</span></div><div class="row"><span>对抗评审</span><span class="pill">待配置</span></div><div class="row"><span>第三评审</span><span class="pill">待配置</span></div><div class="muted" style="margin-top:8px">在“接入 → 创建身份”中完成配置。</div></div>
+          <div class="box muted">▸ 高级：保障模式说明、技术策略与诊断</div>
+        </div>
+      </div>
+      <div class="note">Root 审批、评审席位、信任材料、身份与高级设置不再散落主界面。</div>
+    </section>
+
+    <section class="frame">
+      <div class="frame-label">Remote · 只读概览 — 固定上下文 + 发布与证据合并</div>
+      <div class="app">
+        <aside class="side"><div class="brand">Change Harness</div><div class="muted" style="padding:0 10px 12px">tenant · repo<br>operator · 只读</div><div class="nav"><span class="on">概览</span><span>证据与发布</span><span>活动</span><span>配置（只读）</span><span>帮助</span></div></aside>
+        <div class="main">
+          <div class="top"><span>tenant / acme/demo</span><span><span class="pill ok">只读</span> operator</span></div>
+          <div class="box hero" style="border-left-color:#7fc7a6"><span class="pill ok">保护已生效</span><h2>这个仓库受 Change Harness 保护</h2><p class="muted" style="margin:0">评审、授权与验证均通过；证据新鲜。</p><div class="actions"><span class="btn">查看证据</span><span class="btn">查看配置</span></div></div>
+          <div class="box"><h3>状态判定</h3><div class="row"><span>评审</span><span class="pill ok">通过</span></div><div class="row"><span>授权</span><span class="pill ok">通过</span></div><div class="row"><span>验证</span><span class="pill ok">通过</span></div></div>
+          <div class="box"><h3>发布与证据</h3><div class="row"><div><strong>最近发布</strong><span class="muted">已通过 · 来源可查</span></div><span class="pill ok">通过</span></div><div class="row"><div><strong>新鲜证据</strong><span class="muted">2 项支持当前结论</span></div><span class="pill ok">新鲜</span></div></div>
+          <div class="box"><h3>最近活动</h3><div class="muted">批准 → 发布 → 策略更新 时间线（只读）</div></div>
+        </div>
+      </div>
+      <div class="note">无写入控件；发布摘要与证据合并；修改操作明确指向 Local/终端。</div>
+    </section>
+  </div>
+</body>
+</html>
