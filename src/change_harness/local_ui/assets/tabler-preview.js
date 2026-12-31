@@ -5,8 +5,10 @@
   const THEME_KEY = "ch_ui_theme";
   const setupMode = window.location.pathname.endsWith("/setup");
   const evidenceMode = window.location.pathname.endsWith("/evidence");
-  const trustMode = window.location.pathname.endsWith("/trust");
-  const state = { token: "", theme: "light" };
+  const trustMode = window.location.pathname.endsWith("/trust") || window.location.pathname.endsWith("/settings");
+  const isV2 = window.location.pathname === "/v2" || window.location.pathname.startsWith("/v2/");
+  const BASE_PATH = isV2 ? "/v2" : "/preview/tabler";
+  const state = { token: "", theme: "light", preview: null };
 
   function hashToken() {
     if (!window.location.hash) return "";
@@ -33,14 +35,18 @@
     }
   }
 
-  async function api(path) {
-    const response = await fetch(path, {
+  async function api(path, options = {}) {
+    const init = {
+      method: options.method || "GET",
       headers: {
         Authorization: `Bearer ${state.token}`,
         Accept: "application/json",
+        ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       cache: "no-store",
-    });
+    };
+    if (options.body !== undefined) init.body = JSON.stringify(options.body);
+    const response = await fetch(path, init);
     const body = await response.json().catch(() => null);
     if (!response.ok || !body) {
       const message = body && body.error && body.error.message ? body.error.message : "本地服务没有返回有效数据";
@@ -76,10 +82,70 @@
     return node;
   }
 
+  let toastTimer = null;
+
+  function toast(message) {
+    const node = document.getElementById("toast");
+    if (!node) return;
+    node.textContent = message;
+    node.hidden = false;
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      node.hidden = true;
+    }, 5000);
+  }
+
+  function closeDialog() {
+    const dialog = document.getElementById("app-dialog");
+    if (dialog && dialog.open) dialog.close();
+    if (dialog) dialog.removeAttribute("aria-labelledby");
+  }
+
+  function openDialog(title, buildBody, actions) {
+    const dialog = document.getElementById("app-dialog");
+    if (!dialog || typeof dialog.showModal !== "function") {
+      toast("当前浏览器不支持对话框，请升级浏览器后重试。");
+      return;
+    }
+    if (dialog.open) dialog.close();
+    dialog.replaceChildren();
+    const body = el("div", "sp-dialog-body");
+    const head = el("div", "sp-dialog-head");
+    const heading = el("h2", "", title);
+    heading.id = "app-dialog-title";
+    const close = el("button", "btn btn-sm btn-outline-secondary", "关闭");
+    close.type = "button";
+    close.setAttribute("aria-label", "关闭对话框");
+    close.addEventListener("click", closeDialog);
+    head.append(heading, close);
+    body.append(head);
+    buildBody(body);
+    const actionRow = el("div", "sp-dialog-actions");
+    for (const action of actions) actionRow.append(action);
+    body.append(actionRow);
+    dialog.append(body);
+    dialog.setAttribute("aria-labelledby", "app-dialog-title");
+    dialog.showModal();
+  }
+
+  function summaryDetail(item) {
+    const detail = String(item && item.detail ? item.detail : "");
+    const id = String(item && item.id ? item.id : "");
+    if (item.status !== "pass") {
+      const events = detail.match(/^(\d+)\s*条账本事件/);
+      if (events && events[1] === "0") return "尚无裁决记录";
+      if (!events && /尚未在界面内验证/.test(detail)) return "尚无裁决记录";
+    }
+    if (id === "readiness" && detail === "本地：通过 / 远程：未运行") {
+      return "本地通过，远程尚未运行";
+    }
+    return detail || "尚未检查";
+  }
+
   function basisLabel(item) {
     if (item.id === "canary") return "最近验证演练";
     if (item.id === "required_check") return "必需检查";
-    if (item.id === "root") return "Root 与信任";
+    if (item.id === "root") return "信任根";
     return item.label || item.id || "检查项";
   }
 
@@ -135,14 +201,16 @@
   function navigation(repoId) {
     const nav = document.getElementById("area-nav");
     nav.replaceChildren();
+    const isTrustRoute = trustMode && window.location.pathname.endsWith("/trust");
+    const settingsPath = isV2 && isTrustRoute ? `${BASE_PATH}/trust` : `${BASE_PATH}${isV2 ? "/settings" : "/trust"}`;
     const items = [
-      ["概览", "/preview/tabler"],
-      ["接入", "/preview/tabler/setup"],
-      ["证据", "/preview/tabler/evidence"],
-      ["信任", "/preview/tabler/trust"],
+      ["概览", BASE_PATH],
+      ["接入", `${BASE_PATH}/setup`],
+      ["证据", `${BASE_PATH}/evidence`],
+      [isV2 ? "设置" : "信任", settingsPath],
       ["实例运维", `/#/r/${repoId}/operations`],
     ];
-    const activeLabel = setupMode ? "接入" : evidenceMode ? "证据" : trustMode ? "信任" : "概览";
+    const activeLabel = setupMode ? "接入" : evidenceMode ? "证据" : trustMode ? (isV2 ? "设置" : "信任") : "概览";
     for (const [label, href] of items) {
       const link = el("a", "", label);
       link.href = href;
@@ -165,19 +233,33 @@
     const body = el("div", "card-body");
     body.append(el("p", "small sp-muted mb-3", "改动保护路径的 PR 需要所有者确认；签名与上传只在终端完成，页面不会批准或上传。"));
     const link = el("a", "btn btn-outline-secondary btn-sm", "查看 Root 审批步骤");
-    link.href = "/preview/tabler/setup#root-approvals";
+    link.href = `${BASE_PATH}/setup#root-approvals`;
     body.append(link);
     card.append(head, body);
     return card;
   }
 
   function rootApprovalDetailCard(rootApprovals) {
+    if (!rootApprovals) return null;
     const pending = pendingRootApprovals(rootApprovals);
     if (!pending.length) return null;
     const card = el("section", "card sp-card mb-3");
     card.id = "root-approvals-card";
     const head = el("div", "card-header");
-    head.append(el("h2", "card-title", "等待所有者批准的变更"), badge(`${pending.length} 个待审批`, "warn"));
+    const refresh = el("button", "btn btn-outline-secondary btn-sm", "刷新状态");
+    refresh.type = "button";
+    refresh.id = "refresh-root-approvals";
+    refresh.addEventListener("click", async () => {
+      refresh.disabled = true;
+      try {
+        if (await load()) toast("已刷新待审批状态");
+      } finally {
+        refresh.disabled = false;
+      }
+    });
+    const headActions = el("div", "d-flex align-items-center gap-2");
+    headActions.append(badge(`${pending.length} 个待审批`, "warn"), refresh);
+    head.append(el("h2", "card-title", "等待所有者批准的变更"), headActions);
     const body = el("div", "card-body");
     body.append(el("p", "small sp-muted", "以下 PR 改动保护路径；缺少所有者批准前不会获得裁决。"));
     card.append(head);
@@ -236,9 +318,10 @@
     const reason = el("p", "sp-muted mb-3", overview.next_action_detail || overview.state_line || "完成接入步骤后重新检查。");
     const actions = el("div", "d-flex flex-wrap gap-2");
     const primaryLink = el("a", "btn btn-primary", primary.label || "继续接入");
-    primaryLink.href = `/#/r/${repoId}/${target === "operations" ? "operations" : target}`;
+    primaryLink.href =
+      target === "operations" ? `/#/r/${repoId}/operations` : `${BASE_PATH}/${target}`;
     const evidenceLink = el("a", "btn btn-outline-secondary", "查看证据");
-    evidenceLink.href = `/#/r/${repoId}/evidence`;
+    evidenceLink.href = `${BASE_PATH}/evidence`;
     actions.append(primaryLink, evidenceLink);
     heroBody.append(statusLine, headline, reason, actions);
     heroCard.append(heroBody);
@@ -256,7 +339,7 @@
       rowHead.append(el("span", "sp-summary-label", item.label || item.id));
       const tone = item.status === "pass" ? "ok" : item.status === "fail" ? "danger" : item.status === "attention" ? "warn" : "muted";
       rowHead.append(badge(statusText(item.status).label, tone));
-      body.append(rowHead, el("div", "sp-summary-value", item.detail || "尚未检查"), el("p", "small sp-muted mb-0", `更新：${item.observed_at || "尚未检查"}`));
+      body.append(rowHead, el("div", "sp-summary-value", summaryDetail(item)), el("p", "small sp-muted mb-0", `更新：${item.observed_at || "尚未检查"}`));
       card.append(body);
       col.append(card);
       row.append(col);
@@ -302,6 +385,31 @@
     railCol.append(railCard);
     contentRow.append(railCol);
     app.append(contentRow);
+
+    const events = evidence && evidence.admissions && Array.isArray(evidence.admissions.events)
+      ? evidence.admissions.events
+      : [];
+    const activityCard = el("section", "card sp-card mt-1");
+    activityCard.id = "overview-activity";
+    const activityHead = el("div", "card-header");
+    activityHead.append(el("h2", "card-title", "最近活动"));
+    const activityBody = el("div", "card-body");
+    if (!events.length) {
+      activityBody.append(el("p", "small sp-muted mb-0", "尚无批准、失败或重试记录。"));
+    } else {
+      const list = el("div", "list-group list-group-flush");
+      events.slice(-3).forEach((event) => {
+        const row = el("div", "list-group-item sp-list-row");
+        row.append(
+          el("span", "", event.pr ? `PR #${event.pr} · 裁决事件 #${event.seq}` : `裁决事件 #${event.seq}`),
+          el("span", "small sp-muted", event.at || "")
+        );
+        list.append(row);
+      });
+      activityBody.append(list);
+    }
+    activityCard.append(activityHead, activityBody);
+    app.append(activityCard);
   }
 
   const TASK_STATUS = {
@@ -352,6 +460,208 @@
     return c0.summary || "尚未读取审批配置。";
   }
 
+  async function applyScaffold(repoId, preview) {
+    const current = state.preview;
+    if (
+      !preview ||
+      !current ||
+      preview.repoId !== repoId ||
+      preview.repoId !== current.repoId ||
+      preview.token !== current.token ||
+      preview.branch !== current.branch
+    ) {
+      closeDialog();
+      toast("预览已失效，请重新预览后再确认。");
+      return;
+    }
+    try {
+      await api(`/api/v1/repos/${repoId}/actions/scaffold`, {
+        method: "POST",
+        body: {
+          preview: false,
+          preview_token: preview.token,
+          branch: preview.branch,
+        },
+      });
+      state.preview = null;
+      closeDialog();
+      toast("接入配置已生成；保护尚未生效，请继续后续步骤。");
+      await load();
+    } catch (error) {
+      state.preview = null;
+      closeDialog();
+      toast(`写入失败，请重新预览并检查：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  async function refreshProtection(repoId, button) {
+    const original = button ? button.textContent : "";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在运行保护检查…";
+    }
+    try {
+      await api(`/api/v1/repos/${repoId}/actions/protection/refresh`, {
+        method: "POST",
+        body: {},
+      });
+      toast("保护检查已更新");
+      await load();
+    } catch (error) {
+      toast(`保护检查失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
+  function setupPreparePanel(setup, repoId) {
+    const defaults = setup.plan_defaults || {};
+    const card = el("section", "card sp-card mb-3");
+    card.id = "setup-prepare-panel";
+    const head = el("div", "card-header");
+    head.append(el("h2", "card-title", "准备接入配置"), badge("当前步骤", "info"));
+    const body = el("div", "card-body");
+    body.append(
+      el("p", "small sp-muted", "确认保护分支并预览将生成的配置文件；确认前不会写入任何文件。")
+    );
+    const field = el("div", "sp-field");
+    const label = el("label", "", "保护分支");
+    label.htmlFor = "setup-branch";
+    const hint = el("span", "sp-field-hint", "后续只有合并到该分支的 PR 会经过准入检查。");
+    hint.id = "setup-branch-hint";
+    const input = el("input", "");
+    input.id = "setup-branch";
+    input.type = "text";
+    input.value = defaults.branch || "main";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttribute("aria-describedby", "setup-branch-hint");
+    field.append(label, input, hint);
+    const actions = el("div", "sp-setup-actions");
+    const previewButton = el("button", "btn btn-primary", "预览将生成的配置");
+    previewButton.type = "button";
+    previewButton.id = "preview-scaffold";
+    const status = el("span", "small sp-muted");
+    status.setAttribute("aria-live", "polite");
+    actions.append(previewButton, status);
+    body.append(field, actions);
+    card.append(head, body);
+
+    previewButton.addEventListener("click", async () => {
+      const branch = input.value.trim();
+      if (!branch) {
+        status.textContent = "请填写保护分支。";
+        input.focus();
+        return;
+      }
+      previewButton.disabled = true;
+      status.textContent = "正在生成只读预览…";
+      try {
+        const previewDocument = await api(`/api/v1/repos/${repoId}/actions/scaffold`, {
+          method: "POST",
+          body: { preview: true, branch },
+        });
+        const token = typeof previewDocument.preview_token === "string" ? previewDocument.preview_token : "";
+        if (!token) throw new Error("预览没有返回确认令牌，未写入任何文件，请重试。");
+        const preview = { repoId, token, branch };
+        state.preview = preview;
+        const files = Array.isArray(previewDocument.would_write)
+          ? previewDocument.would_write
+          : Array.isArray(previewDocument.written)
+            ? previewDocument.written
+            : [];
+        openDialog(
+          "确认接入配置",
+          (dialogBody) => {
+            dialogBody.append(
+              el("p", "", "保护分支"),
+              el("p", "mb-2", branch),
+              el("h3", "h6", "将生成"),
+              el("p", "small sp-muted", "只生成接入配置文件，不会修改业务代码。")
+            );
+            if (files.length) {
+              const ul = el("ul", "sp-file-list");
+              files.forEach((file) => {
+                const li = el("li");
+                li.append(el("code", "", file));
+                ul.append(li);
+              });
+              dialogBody.append(ul);
+            } else {
+              dialogBody.append(el("p", "small sp-muted", "没有需要生成的文件。"));
+            }
+            dialogBody.append(
+              el("p", "small sp-muted", "不会修改业务代码、不会提交或推送 GitHub、不会创建 App/root 密钥、不会启用分支保护。")
+            );
+            dialogBody.append(el("p", "small sp-muted", "确认只对本次预览有效；返回修改后需要重新预览。"));
+          },
+          [
+            (() => {
+              const back = el("button", "btn btn-outline-secondary", "返回修改");
+              back.type = "button";
+              back.addEventListener("click", closeDialog);
+              return back;
+            })(),
+            (() => {
+              const confirm = el("button", "btn btn-primary", "确认生成接入配置");
+              confirm.type = "button";
+              confirm.id = "confirm-scaffold";
+              confirm.addEventListener("click", () => {
+                confirm.disabled = true;
+                confirm.textContent = "正在生成…";
+                applyScaffold(repoId, preview);
+              });
+              return confirm;
+            })(),
+          ]
+        );
+        status.textContent = "";
+      } catch (error) {
+        status.textContent = `预览失败，未写入任何文件：${error instanceof Error ? error.message : String(error)}`;
+      } finally {
+        previewButton.disabled = false;
+      }
+    });
+    return card;
+  }
+
+  function rootApprovalsSettingsCard(rootApprovals) {
+    const detail = rootApprovalDetailCard(rootApprovals);
+    if (detail) return detail;
+    const card = el("section", "card sp-card mb-3");
+    card.id = "root-approvals-card";
+    const head = el("div", "card-header");
+    const refresh = el("button", "btn btn-outline-secondary btn-sm", "刷新状态");
+    refresh.type = "button";
+    refresh.addEventListener("click", async () => {
+      refresh.disabled = true;
+      try {
+        if (await load()) toast("已刷新待审批状态");
+      } finally {
+        refresh.disabled = false;
+      }
+    });
+    const headActions = el("div", "d-flex align-items-center gap-2");
+    headActions.append(badge("0 个待审批", "muted"), refresh);
+    head.append(el("h2", "card-title", "待所有者批准"), headActions);
+    const body = el("div", "card-body");
+    const state = String(rootApprovals && rootApprovals.state ? rootApprovals.state : "unavailable");
+    body.append(
+      el(
+        "p",
+        "small sp-muted mb-0",
+        state === "empty"
+          ? "当前没有等待所有者批准的变更。"
+          : "待审批列表暂不可用；请确认本机 gh 已登录且 Root 布局完整。"
+      )
+    );
+    card.append(head, body);
+    return card;
+  }
+
   function renderSetup(overview, setup, rootApprovals = null) {
     const repo = overview.repo || setup.repo || {};
     const repoId = repo.repo_id || "";
@@ -394,8 +704,19 @@
     const next = progress.next_step || {};
     const actions = el("div", "d-flex flex-wrap align-items-center gap-2");
     const nextLink = el("a", "btn btn-primary", `继续接入：${next.title || "下一步"}`);
-    nextLink.href = `/#/r/${repoId}/setup`;
-    actions.append(nextLink, el("span", "small sp-muted", next.detail || "在完整接入页完成当前步骤。"));
+    nextLink.href =
+      window.location.pathname === `${BASE_PATH}/setup`
+        ? `/#/r/${encodeURIComponent(repoId)}/setup`
+        : `${BASE_PATH}/setup`;
+    actions.append(nextLink);
+    if (isV2) {
+      const checkButton = el("button", "btn btn-outline-secondary", "运行保护检查");
+      checkButton.type = "button";
+      checkButton.id = "refresh-protection";
+      checkButton.addEventListener("click", () => refreshProtection(repoId, checkButton));
+      actions.append(checkButton);
+    }
+    actions.append(el("span", "small sp-muted", next.detail || "在完整接入页完成当前步骤。"));
     heroBody.append(actions);
     heroCard.append(heroBody);
     app.append(heroCard);
@@ -415,7 +736,10 @@
     const row = el("div", "row row-cards");
     const phaseCol = el("div", "col-lg-7");
     const currentPhase = phases.find((phase) => phase.id === setup.current_phase) || phases[0] || { tasks: [] };
-    const phaseCard = el("section", "card sp-card h-100");
+    if (isV2 && setup.current_phase === "prepare") {
+      phaseCol.append(setupPreparePanel(setup, repoId));
+    }
+    const phaseCard = el("section", "card sp-card");
     const phaseHead = el("div", "card-header");
     phaseHead.append(el("h2", "card-title", `本步：${currentPhase.title || "准备"}`));
     const tasks = Array.isArray(currentPhase.tasks) ? currentPhase.tasks : [];
@@ -444,10 +768,33 @@
     for (const appItem of apps) {
       const st = appStatus(appItem.status);
       const rowItem = el("div", "list-group-item sp-list-row");
-      rowItem.append(el("span", "", appItem.title || appItem.role), badge(st.label, st.tone));
+      const copy = el("div");
+      copy.append(el("span", "d-block", appItem.title || appItem.role));
+      const action = appItem.next_action;
+      const actionTarget = action ? safeActionUrl(action.url) : null;
+      if (actionTarget) {
+        const link = el("a", "small", action.label || "查看身份接入说明");
+        link.href = actionTarget.href;
+        if (actionTarget.external) {
+          link.target = "_blank";
+          link.rel = "noreferrer";
+        }
+        copy.append(link);
+      }
+      rowItem.append(copy, badge(st.label, st.tone));
       identityList.append(rowItem);
     }
-    identityCard.append(identityHead, identityList);
+    identityCard.append(identityHead);
+    if (String(identity.host || "unknown") === "unknown" && apps.length) {
+      identityCard.append(
+        el(
+          "p",
+          "small sp-muted px-3 pt-3 mb-0 sp-identity-warning",
+          "当前检出未识别到托管平台；请先为当前仓库配置 git remote，再创建准入与合并 App。"
+        )
+      );
+    }
+    identityCard.append(identityList);
     sideCol.append(identityCard);
 
     const c0 = setup.c0_approval || null;
@@ -503,7 +850,7 @@
       el("p", "small sp-muted mb-2", "这是 Tabler 迁移原型，完整编辑、预览确认与重新检查仍在现有控制台。"),
       (() => {
         const link = el("a", "btn btn-outline-secondary btn-sm", "打开完整接入页");
-        link.href = `/#/r/${repoId}/setup`;
+        link.href = isV2 ? `/#/r/${repoId}/setup` : `/#/r/${repoId}/setup`;
         return link;
       })()
     );
@@ -559,11 +906,69 @@
     return "信任材料";
   }
 
+  function trustStatusText(status) {
+    if (status === "present" || status === "verified") return "已就绪";
+    if (status === "blocked" || status === "danger") return "受阻";
+    if (status === "attention") return "需注意";
+    if (status) return "未就绪";
+    return "未知";
+  }
+
   function trustBadge(status) {
     if (status === "present" || status === "verified") return badge("已就绪", "ok");
     if (status === "blocked" || status === "danger") return badge("受阻", "danger");
     if (status === "attention") return badge("需注意", "warn");
-    return badge("未就绪", "muted");
+    if (status) return badge("未就绪", "muted");
+    return badge("未知", "muted");
+  }
+
+  function safeActionUrl(value) {
+    const raw = String(value || "").trim();
+    if (!raw || /[\\\u0000-\u001f\u007f]/.test(raw) || raw.startsWith("//") || raw.includes("\\")) {
+      return null;
+    }
+    let parsed;
+    try {
+      parsed = new URL(raw, window.location.origin);
+    } catch {
+      return null;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (/^https?:\/\//i.test(raw)) return { href: parsed.href, external: true };
+    if (raw.startsWith("/") || raw.startsWith("#/")) return { href: raw, external: false };
+    return null;
+  }
+
+  function showTrustItemDetail(item) {
+    openDialog(
+      trustTitle(item),
+      (body) => {
+        body.append(
+          el("p", "", "状态"),
+          el("p", "mb-2", trustStatusText(item.status)),
+          el("p", "", "来源"),
+          el("p", "mb-2", item.source || "未提供"),
+          el("p", "", "说明"),
+          el("p", "small sp-muted mb-0", item.note || "只展示元数据；控制台不读取或显示 secret、私钥或 token。")
+        );
+      },
+      [
+        (() => {
+          const close = el("button", "btn btn-primary", "关闭");
+          close.type = "button";
+          close.addEventListener("click", closeDialog);
+          return close;
+        })(),
+      ]
+    );
+  }
+
+  function trustDetailButton(item) {
+    const button = el("button", "btn btn-outline-secondary btn-sm", "查看");
+    button.type = "button";
+    button.setAttribute("aria-label", `查看 ${trustTitle(item)} 详情`);
+    button.addEventListener("click", () => showTrustItemDetail(item));
+    return button;
   }
 
   function renderEvidence(overview, evidence) {
@@ -602,7 +1007,7 @@
       rowHead.append(el("span", "sp-summary-label", item.label || item.id));
       const tone = item.status === "pass" ? "ok" : item.status === "fail" ? "danger" : item.status === "attention" ? "warn" : "muted";
       rowHead.append(badge(statusText(item.status).label, tone));
-      body.append(rowHead, el("div", "sp-summary-value", item.detail || "尚未检查"), el("p", "small sp-muted mb-0", `更新：${item.observed_at || "尚未检查"}`));
+      body.append(rowHead, el("div", "sp-summary-value", summaryDetail(item)), el("p", "small sp-muted mb-0", `更新：${item.observed_at || "尚未检查"}`));
       card.append(body);
       col.append(card);
       summaryRow.append(col);
@@ -658,12 +1063,12 @@
     trustHead.append(el("h2", "card-title", "信任材料"), badge(`${items.length} 项`, "muted"));
     const tableWrap = el("div", "table-responsive");
     const table = el("table", "table table-vcenter card-table");
-    table.innerHTML = '<thead><tr><th scope="col">材料</th><th scope="col">状态</th><th scope="col">来源</th></tr></thead>';
+    table.innerHTML = '<thead><tr><th scope="col">材料</th><th scope="col">状态</th><th scope="col">来源</th><th scope="col">详情</th></tr></thead>';
     const tbody = el("tbody");
     if (!items.length) {
       const emptyRow = el("tr");
       const td = el("td", "sp-muted", "尚未读取信任材料。");
-      td.colSpan = 3;
+      td.colSpan = 4;
       emptyRow.append(td);
       tbody.append(emptyRow);
     }
@@ -671,10 +1076,11 @@
       const tr = el("tr");
       const statusCell = el("td");
       statusCell.append(trustBadge(item.status));
-      tr.append(el("td", "", trustTitle(item)), statusCell);
       const sourceCell = el("td");
       sourceCell.append(el("code", "small", item.source || "—"));
-      tr.append(sourceCell);
+      const detailCell = el("td");
+      detailCell.append(trustDetailButton(item));
+      tr.append(el("td", "", trustTitle(item)), statusCell, sourceCell, detailCell);
       tbody.append(tr);
     }
     table.append(tbody);
@@ -699,7 +1105,7 @@
     return badge("待配置", "muted");
   }
 
-  function renderTrust(overview, trust, setup) {
+  function renderTrust(overview, trust, setup, rootApprovals = null) {
     const repo = overview.repo || trust.repo || {};
     const repoId = repo.repo_id || "";
     const meta = metaFor(overview.display_state || overview.state || "in_progress");
@@ -711,21 +1117,31 @@
     document.getElementById("repo-name").textContent = repo.full_name || repo.display_name || "仓库";
     document.getElementById("repo-meta").textContent = checked;
     navigation(repoId);
-    document.title = "信任与评审 · Change Harness";
+    document.title = `${isV2 ? "设置" : "信任与评审"} · Change Harness`;
 
     const app = document.getElementById("app");
     app.replaceChildren();
     const headCard = el("section", "card sp-card mb-3");
     const headBody = el("div", "card-body p-4");
     headBody.append(
-      el("h1", "h3 mb-1", "信任与评审"),
-      el("p", "sp-muted mb-0", "评审席位、信任材料与保护前提；高级保障模式放在折叠说明中。")
+      el("h1", "h3 mb-1", isV2 ? "设置" : "信任与评审"),
+      el(
+        "p",
+        "sp-muted mb-0",
+        isV2
+          ? "身份、评审席位、所有者批准与信任材料；高级模式与诊断放在折叠说明中。"
+          : "评审席位、信任材料与保护前提；高级保障模式放在折叠说明中。"
+      )
     );
     headCard.append(headBody);
     app.append(headCard);
 
     const row = el("div", "row row-cards");
     const left = el("div", "col-lg-7");
+    const approvalsCard = isV2
+      ? rootApprovalsSettingsCard(rootApprovals)
+      : rootApprovalDetailCard(rootApprovals);
+    if (approvalsCard) left.append(approvalsCard);
     const reviewers = setup.reviewers || {};
     const seats = Array.isArray(reviewers.seats) ? reviewers.seats : [];
     const readySeats = seats.filter((seat) => seat.valid || seat.state === "ready").length;
@@ -777,12 +1193,12 @@
     trustHead.append(el("h2", "card-title", "Root 与信任材料"), badge(`${trustItems.length} 项`, "muted"));
     const tableWrap = el("div", "table-responsive");
     const table = el("table", "table table-vcenter card-table");
-    table.innerHTML = '<thead><tr><th scope="col">材料</th><th scope="col">状态</th><th scope="col">来源</th></tr></thead>';
+    table.innerHTML = '<thead><tr><th scope="col">材料</th><th scope="col">状态</th><th scope="col">来源</th><th scope="col">详情</th></tr></thead>';
     const tbody = el("tbody");
     if (!trustItems.length) {
       const emptyRow = el("tr");
       const td = el("td", "sp-muted", "尚未读取信任材料。");
-      td.colSpan = 3;
+      td.colSpan = 4;
       emptyRow.append(td);
       tbody.append(emptyRow);
     }
@@ -792,7 +1208,9 @@
       statusCell.append(trustBadge(item.status));
       const sourceCell = el("td");
       sourceCell.append(el("code", "small", item.source || "—"));
-      tr.append(el("td", "", trustTitle(item)), statusCell, sourceCell);
+      const detailCell = el("td");
+      detailCell.append(trustDetailButton(item));
+      tr.append(el("td", "", trustTitle(item)), statusCell, sourceCell, detailCell);
       tbody.append(tr);
     }
     table.append(tbody);
@@ -822,7 +1240,7 @@
   async function load() {
     if (!state.token) {
       renderError("缺少本地会话令牌，请重新运行 ch ui 并打开终端打印的 URL。");
-      return;
+      return false;
     }
     try {
       const workspace = await api("/api/v1/workspace");
@@ -831,7 +1249,7 @@
       const repoId = activeId || (repos[0] && repos[0].repo_id);
       if (!repoId) {
         renderError("当前工作区还没有仓库；请先在现有控制台中添加仓库。");
-        return;
+        return false;
       }
       if (setupMode) {
         const [overview, setup, rootApprovals] = await Promise.all([
@@ -840,7 +1258,7 @@
           api(`/api/v1/repos/${repoId}/root-approvals`).catch(() => null),
         ]);
         renderSetup(overview, setup, rootApprovals);
-        return;
+        return true;
       }
       if (evidenceMode) {
         const [overview, evidence] = await Promise.all([
@@ -848,16 +1266,17 @@
           api(`/api/v1/repos/${repoId}/evidence`),
         ]);
         renderEvidence(overview, evidence);
-        return;
+        return true;
       }
       if (trustMode) {
-        const [overview, trust, setup] = await Promise.all([
+        const [overview, trust, setup, rootApprovals] = await Promise.all([
           api(`/api/v1/repos/${repoId}/overview`),
           api(`/api/v1/repos/${repoId}/trust`),
           api(`/api/v1/repos/${repoId}/setup`),
+          api(`/api/v1/repos/${repoId}/root-approvals`).catch(() => null),
         ]);
-        renderTrust(overview, trust, setup);
-        return;
+        renderTrust(overview, trust, setup, rootApprovals);
+        return true;
       }
       const [overview, evidence, rootApprovals] = await Promise.all([
         api(`/api/v1/repos/${repoId}/overview`),
@@ -865,8 +1284,10 @@
         api(`/api/v1/repos/${repoId}/root-approvals`).catch(() => null),
       ]);
       renderOverview(overview, evidence, rootApprovals);
+      return true;
     } catch (error) {
       renderError(error instanceof Error ? error.message : String(error));
+      return false;
     }
   }
 
@@ -879,5 +1300,18 @@
     /* ignore */
   }
   themeToggle();
+  const refreshButton = document.getElementById("refresh");
+  if (refreshButton) {
+    refreshButton.addEventListener("click", async () => {
+      refreshButton.disabled = true;
+      refreshButton.textContent = "刷新中…";
+      try {
+        if (await load()) toast("已刷新当前状态");
+      } finally {
+        refreshButton.disabled = false;
+        refreshButton.textContent = "刷新";
+      }
+    });
+  }
   load();
 })();
