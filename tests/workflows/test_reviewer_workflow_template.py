@@ -75,7 +75,11 @@ class ReviewerWorkflowTemplateTests(unittest.TestCase):
             self.text,
         )
         self.assertIn('git -C "$CONSUMER" fetch --no-tags origin "$HEAD_SHA"', self.text)
-        self.assertIn("git -C \"$CONSUMER\" diff --no-ext-diff --no-textconv --binary", self.text)
+        self.assertIn(
+            "scripts/reviewer_diff.py", self.text
+        )
+        self.assertIn('--out "$RUNNER_TEMP/review-request/change.diff"', self.text)
+        self.assertNotIn("diff --no-ext-diff --no-textconv --binary", self.text)
         self.assertIn('rev-parse "$HEAD_SHA^{tree}"', self.text)
         self.assertGreaterEqual(
             self.text.count("persist-credentials: false"),

@@ -101,8 +101,11 @@ jobs:
             --binding-change-id "$PR_NUMBER" \
             --binding-base-sha "$BASE_SHA" \
             --binding-head-sha "$HEAD_SHA"
-          git -C "$CONSUMER" diff --no-ext-diff --no-textconv --binary \
-            "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/review-request/change.diff"
+          python3 "$GITHUB_WORKSPACE/change-harness-tools/scripts/reviewer_diff.py" \
+            --repo "$CONSUMER" \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --out "$RUNNER_TEMP/review-request/change.diff"
           python3 - "$RUNNER_TEMP/review-request/request.json" "$RUNNER_TEMP/reviewer-binding.json" <<'PY'
           import json
           import os
