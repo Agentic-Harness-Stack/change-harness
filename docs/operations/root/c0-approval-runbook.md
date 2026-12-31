@@ -755,3 +755,8 @@ supported state transition is rebase followed by a fresh root ceremony.
 - **One-time bootstrap action:** repository owner `ralf003` authorizes a
   temporary main-ruleset pause only to merge this digest-alignment bootstrap
   fix, then restores the ruleset with `bypass_actors=[]`.
+## Exception record: ADR 0056 audit ledger bootstrap (2026-12-31)
+
+- **PR:** #1352, docs-only ledger update registering `docs/adr/0056-reviewer-provider-resilience.md` after PR #1350 added the ADR and left the main `test_design_audit_coverage` contract failing.
+- **Observed governance state:** reviewer/trusted-tests run on an assembled base worktree with only allowlisted source overlays, so a docs-only fix cannot alter the base docs tested by `trusted_tests.py` and every PR inherits the failing main test.
+- **One-time bootstrap action:** repository owner `ralf003` authorizes a temporary main-ruleset pause only to merge this docs ledger fix, then restores the ruleset with `bypass_actors=[]`, restoring main CI and normal verdict gates.
