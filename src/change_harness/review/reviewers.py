@@ -1435,6 +1435,7 @@ DEFAULT_RUNNER_RETRY_DELAY_SECONDS = 0.5
 MAX_RUNNER_RETRY_DELAY_SECONDS = 30.0
 MAX_RUNNER_JSON_BYTES = 1_048_576
 MAX_RUNNER_DIFF_BYTES = 4_194_304
+MAX_RUNNER_REVIEW_DIFF_BYTES = 200_000
 MAX_RUNNER_PUBLIC_KEY_BYTES = 64 * 1024
 MAX_RUNNER_FINDINGS = 1000
 MAX_RUNNER_CODE_CHARS = 128
@@ -2055,8 +2056,16 @@ class ReviewerRunRequest:
         object.__setattr__(self, "tree_sha", _runner_sha(self.tree_sha, "tree_sha"))
         if not isinstance(self.diff, str) or not self.diff.strip():
             raise RunnerConfigError("diff is required and must be non-empty")
-        if len(self.diff.encode("utf-8")) > MAX_RUNNER_DIFF_BYTES:
+        diff_bytes = len(self.diff.encode("utf-8"))
+        if diff_bytes > MAX_RUNNER_DIFF_BYTES:
             raise RunnerConfigError(f"diff exceeds {MAX_RUNNER_DIFF_BYTES} bytes")
+        if diff_bytes > MAX_RUNNER_REVIEW_DIFF_BYTES:
+            raise RunnerConfigError(
+                f"reviewer diff is too large for provider prompt: {diff_bytes} bytes "
+                f"exceeds {MAX_RUNNER_REVIEW_DIFF_BYTES} bytes; exclude or split "
+                "binary/generated assets (the reviewer template filters binary files "
+                "with scripts/reviewer_diff.py) before requesting review"
+            )
         object.__setattr__(
             self, "policy_digest", _runner_digest(self.policy_digest, "policy_digest")
         )
@@ -2413,6 +2422,14 @@ def resolve_reviewer_run(
                 raise RunnerConfigError("reviewer request.diff must be a string")
             if len(doc_diff.encode("utf-8")) > MAX_RUNNER_DIFF_BYTES:
                 raise RunnerConfigError(f"diff exceeds {MAX_RUNNER_DIFF_BYTES} bytes")
+            if len(doc_diff.encode("utf-8")) > MAX_RUNNER_REVIEW_DIFF_BYTES:
+                raise RunnerConfigError(
+                    f"reviewer diff is too large for provider prompt: "
+                    f"{len(doc_diff.encode('utf-8'))} bytes exceeds "
+                    f"{MAX_RUNNER_REVIEW_DIFF_BYTES} bytes; exclude or split "
+                    "binary/generated assets (the reviewer template filters binary "
+                    "files with scripts/reviewer_diff.py) before requesting review"
+                )
             diff_text = doc_diff
         else:
             diff_env = _runner_first_text(environment.get("CH_REVIEW_DIFF"))

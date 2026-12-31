@@ -1029,6 +1029,33 @@ output.write_text(json.dumps(document))
         self.assertEqual(second["model"], "fallback-model")
         self.assertNotIn(KILO_KEY, attempts_path.read_text(encoding="utf-8"))
 
+    def test_oversized_reviewer_diff_is_rejected_before_provider_call(self) -> None:
+        large = self.tmp / "large.diff"
+        large.write_text(
+            "diff --git a/a.py b/a.py\n+"
+            + ("x" * (reviewers.MAX_RUNNER_REVIEW_DIFF_BYTES + 100))
+            + "\n",
+            encoding="utf-8",
+        )
+        args = self.runner_args(
+            diff=str(large),
+            provider="http-json",
+            url="http://127.0.0.1:1/unreachable",
+            output_dir=self.tmp / "oversized-diff-output",
+        )
+        with self.assertRaises(reviewers.RunnerConfigError) as raised:
+            reviewers.run_reviewer_command(
+                args,
+                env=self.runner_env(CHANGE_HARNESS_KILO_API_KEY=KILO_KEY),
+            )
+        message = str(raised.exception)
+        self.assertEqual(raised.exception.code, "REV-RUNNER-MISSING")
+        self.assertIn("too large for provider prompt", message)
+        self.assertIn(str(reviewers.MAX_RUNNER_REVIEW_DIFF_BYTES), message)
+        self.assertIn("exclude or split binary/generated assets", message)
+        self.assertFalse((self.tmp / "oversized-diff-output" / "findings.json").exists())
+        self.assertFalse((self.tmp / "oversized-diff-output" / "attempts.json").exists())
+
     def test_fallback_model_is_rejected_for_non_kilo_provider(self) -> None:
         args = self.runner_args(
             provider="http-json",
