@@ -98,10 +98,16 @@
   function closeDialog() {
     const dialog = document.getElementById("app-dialog");
     if (dialog && dialog.open) dialog.close();
+    if (dialog) dialog.removeAttribute("aria-labelledby");
   }
 
   function openDialog(title, buildBody, actions) {
     const dialog = document.getElementById("app-dialog");
+    if (!dialog || typeof dialog.showModal !== "function") {
+      toast("当前浏览器不支持对话框，请升级浏览器后重试。");
+      return;
+    }
+    if (dialog.open) dialog.close();
     dialog.replaceChildren();
     const body = el("div", "sp-dialog-body");
     const head = el("div", "sp-dialog-head");
@@ -118,14 +124,17 @@
     for (const action of actions) actionRow.append(action);
     body.append(actionRow);
     dialog.append(body);
+    dialog.setAttribute("aria-labelledby", "app-dialog-title");
     dialog.showModal();
   }
 
   function summaryDetail(item) {
     const detail = String(item && item.detail ? item.detail : "");
     const id = String(item && item.id ? item.id : "");
-    if (item.status !== "pass" && /账本事件|尚未在界面内验证/.test(detail)) {
-      return "尚无裁决记录";
+    if (item.status !== "pass") {
+      const events = detail.match(/^(\d+)\s*条账本事件/);
+      if (events && events[1] === "0") return "尚无裁决记录";
+      if (!events && /尚未在界面内验证/.test(detail)) return "尚无裁决记录";
     }
     if (id === "readiness" && detail === "本地：通过 / 远程：未运行") {
       return "本地通过，远程尚未运行";
@@ -192,11 +201,13 @@
   function navigation(repoId) {
     const nav = document.getElementById("area-nav");
     nav.replaceChildren();
+    const isTrustRoute = trustMode && window.location.pathname.endsWith("/trust");
+    const settingsPath = isV2 && isTrustRoute ? `${BASE_PATH}/trust` : `${BASE_PATH}${isV2 ? "/settings" : "/trust"}`;
     const items = [
       ["概览", BASE_PATH],
       ["接入", `${BASE_PATH}/setup`],
       ["证据", `${BASE_PATH}/evidence`],
-      [isV2 ? "设置" : "信任", `${BASE_PATH}${isV2 ? "/settings" : "/trust"}`],
+      [isV2 ? "设置" : "信任", settingsPath],
       ["实例运维", `/#/r/${repoId}/operations`],
     ];
     const activeLabel = setupMode ? "接入" : evidenceMode ? "证据" : trustMode ? (isV2 ? "设置" : "信任") : "概览";
@@ -229,6 +240,7 @@
   }
 
   function rootApprovalDetailCard(rootApprovals) {
+    if (!rootApprovals) return null;
     const pending = pendingRootApprovals(rootApprovals);
     if (!pending.length) return null;
     const card = el("section", "card sp-card mb-3");
@@ -240,8 +252,7 @@
     refresh.addEventListener("click", async () => {
       refresh.disabled = true;
       try {
-        await load();
-        toast("已刷新待审批状态");
+        if (await load()) toast("已刷新待审批状态");
       } finally {
         refresh.disabled = false;
       }
@@ -450,7 +461,15 @@
   }
 
   async function applyScaffold(repoId, preview) {
-    if (!preview || preview.repoId !== repoId) {
+    const current = state.preview;
+    if (
+      !preview ||
+      !current ||
+      preview.repoId !== repoId ||
+      preview.repoId !== current.repoId ||
+      preview.token !== current.token ||
+      preview.branch !== current.branch
+    ) {
       closeDialog();
       toast("预览已失效，请重新预览后再确认。");
       return;
@@ -541,18 +560,18 @@
       previewButton.disabled = true;
       status.textContent = "正在生成只读预览…";
       try {
-        const document = await api(`/api/v1/repos/${repoId}/actions/scaffold`, {
+        const previewDocument = await api(`/api/v1/repos/${repoId}/actions/scaffold`, {
           method: "POST",
           body: { preview: true, branch },
         });
-        const token = typeof document.preview_token === "string" ? document.preview_token : "";
+        const token = typeof previewDocument.preview_token === "string" ? previewDocument.preview_token : "";
         if (!token) throw new Error("预览没有返回确认令牌，未写入任何文件，请重试。");
         const preview = { repoId, token, branch };
         state.preview = preview;
-        const files = Array.isArray(document.would_write)
-          ? document.would_write
-          : Array.isArray(document.written)
-            ? document.written
+        const files = Array.isArray(previewDocument.would_write)
+          ? previewDocument.would_write
+          : Array.isArray(previewDocument.written)
+            ? previewDocument.written
             : [];
         openDialog(
           "确认接入配置",
@@ -620,8 +639,7 @@
     refresh.addEventListener("click", async () => {
       refresh.disabled = true;
       try {
-        await load();
-        toast("已刷新待审批状态");
+        if (await load()) toast("已刷新待审批状态");
       } finally {
         refresh.disabled = false;
       }
@@ -905,11 +923,19 @@
   }
 
   function safeActionUrl(value) {
-    const url = String(value || "").trim();
-    if (!url) return null;
-    if (/^https?:\/\//i.test(url)) return { href: url, external: true };
-    if (url.startsWith("//")) return null;
-    if (url.startsWith("/") || url.startsWith("#/")) return { href: url, external: false };
+    const raw = String(value || "").trim();
+    if (!raw || /[\\\u0000-\u001f\u007f]/.test(raw) || raw.startsWith("//") || raw.includes("\\")) {
+      return null;
+    }
+    let parsed;
+    try {
+      parsed = new URL(raw, window.location.origin);
+    } catch {
+      return null;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (/^https?:\/\//i.test(raw)) return { href: parsed.href, external: true };
+    if (raw.startsWith("/") || raw.startsWith("#/")) return { href: raw, external: false };
     return null;
   }
 
@@ -1214,7 +1240,7 @@
   async function load() {
     if (!state.token) {
       renderError("缺少本地会话令牌，请重新运行 ch ui 并打开终端打印的 URL。");
-      return;
+      return false;
     }
     try {
       const workspace = await api("/api/v1/workspace");
@@ -1223,7 +1249,7 @@
       const repoId = activeId || (repos[0] && repos[0].repo_id);
       if (!repoId) {
         renderError("当前工作区还没有仓库；请先在现有控制台中添加仓库。");
-        return;
+        return false;
       }
       if (setupMode) {
         const [overview, setup, rootApprovals] = await Promise.all([
@@ -1232,7 +1258,7 @@
           api(`/api/v1/repos/${repoId}/root-approvals`).catch(() => null),
         ]);
         renderSetup(overview, setup, rootApprovals);
-        return;
+        return true;
       }
       if (evidenceMode) {
         const [overview, evidence] = await Promise.all([
@@ -1240,7 +1266,7 @@
           api(`/api/v1/repos/${repoId}/evidence`),
         ]);
         renderEvidence(overview, evidence);
-        return;
+        return true;
       }
       if (trustMode) {
         const [overview, trust, setup, rootApprovals] = await Promise.all([
@@ -1250,7 +1276,7 @@
           api(`/api/v1/repos/${repoId}/root-approvals`).catch(() => null),
         ]);
         renderTrust(overview, trust, setup, rootApprovals);
-        return;
+        return true;
       }
       const [overview, evidence, rootApprovals] = await Promise.all([
         api(`/api/v1/repos/${repoId}/overview`),
@@ -1258,8 +1284,10 @@
         api(`/api/v1/repos/${repoId}/root-approvals`).catch(() => null),
       ]);
       renderOverview(overview, evidence, rootApprovals);
+      return true;
     } catch (error) {
       renderError(error instanceof Error ? error.message : String(error));
+      return false;
     }
   }
 
@@ -1278,8 +1306,7 @@
       refreshButton.disabled = true;
       refreshButton.textContent = "刷新中…";
       try {
-        await load();
-        toast("已刷新当前状态");
+        if (await load()) toast("已刷新当前状态");
       } finally {
         refreshButton.disabled = false;
         refreshButton.textContent = "刷新";
