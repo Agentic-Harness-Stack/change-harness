@@ -1,6 +1,6 @@
 # Page audit: docs/design/ui/product-system-v2/ux-reset-phase0.md
 
-Base: `54d9bf24`
+Base: `current`
 Lifecycle: target
 Audit state: design-judged
 

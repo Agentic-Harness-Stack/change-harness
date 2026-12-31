@@ -40,7 +40,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  A[Remoe 概览\ntenant·repo·operator·只读] --> B[保护结论 + 原因]
+  A[Remote 概览\ntenant·repo·operator·只读] --> B[保护结论 + 原因]
   B --> C[证据与发布\n发布结果 + 新鲜证据]
   C --> D[证据来源 / 活动时间线]
   D --> E[需要修改？→ 回 Local / 终端]
@@ -61,7 +61,7 @@ Remote 不提供写入、批准或密钥输入控件；所有状态为只读并�
 | 实例（次级） | `/instance` | 实例级 R3/Canary/策略状态 | 重复展示仓库级状态 |
 | 帮助/仓库（页尾或设置内） | `/help`, `/repos` | 术语表、版本、仓库管理 | 与核心任务争导航 |
 
-旧路由兼容映射：`/trust`、`/operations`、`/help` 保留重定向到新位置直到迁移完成。
+旧路由兼容映射：`/trust`、`/operations` 保留重定向到新位置直到迁移完成；`/help` 继续作为 Local 帮助路由，Remote 帮助使用 `/ui/help`。
 
 ### Remote（只读）
 
@@ -231,7 +231,7 @@ Step 3 的所有者批准：
 ## 6. Phase 0 验收与进入 Phase 1 的条件
 
 - [ ] 3 条用户旅程已确认，第一步/下一步清晰可执行。
-- [ ] Local 4 项主导航 + Remote 4 项只读导航已确认；旧路由有重定向计划。
+- [ ] Local 4 项主导航 + Remote 5 项只读导航已确认；旧路由有重定向计划。
 - [ ] 低保真线框覆盖 Overview 5 态、Setup 4 步与终端 handoff、Evidence、Settings/Root、Remote 概览/证据。
 - [ ] 术语表与状态词典覆盖所有主界面状态，内部词只出现在高级区域。
 - [ ] 视觉方向以成熟 UI 基础（Tabler pilot）为准，并列出不用手写控件清单。
