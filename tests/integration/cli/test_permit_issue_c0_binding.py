@@ -125,6 +125,19 @@ class PermitIssueC0BindingTests(unittest.TestCase):
             root_approval.approval_payload_digest(self.document),
         )
 
+    def test_cosign_outside_PATH_is_accepted_when_explicit_path_is_passed(self) -> None:
+        fake_cosign = self.root / "tools" / "cosign"
+        fake_cosign.parent.mkdir(parents=True)
+        fake_cosign.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        fake_cosign.chmod(0o755)
+        # This directory is not on PATH; passing the explicit --cosign path must
+        # satisfy the root-approval verifier exactly as /tmp/cosign does in CI.
+        rc, stdout = self._run("--cosign", str(fake_cosign))
+        self.assertEqual(rc, 0, stdout)
+        permit = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertEqual(permit["risk_class"], "C0")
+        self.assertEqual(permit["root_key_id"], KEY_ID)
+
     def test_tampered_approval_is_rejected_before_permit_is_written(self) -> None:
         tampered = dict(self.document, nonce="f" * 32)
         self.approval_path.write_text(json.dumps(tampered), encoding="utf-8")
