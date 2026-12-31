@@ -784,3 +784,16 @@ supported state transition is rebase followed by a fresh root ceremony.
   temporary main-ruleset pause only to merge this quorum-routing fix, then
   restores the ruleset with `bypass_actors=[]`. Subsequent PRs use normal
   reviewer/verdict gates.
+## Exception record: verdict static phase bootstrap (2026-12-31)
+
+- **PR:** workflow-only fix reporting the `static` phase (`compileall`, already
+  produced by the required `ci / test` job) in the verdict verification report;
+  workflow pin updated.
+- **Observed governance state:** shipped profile requires `static` for R2/R3,
+  but verdict's verification_report invocation only passed trusted tests and
+  docs were externally satisfied; every R2/R3 PR therefore failed closed with
+  `verification report is missing phase result: static` despite required CI
+  green (observed on PR #1340).
+- **One-time bootstrap action:** repository owner `ralf003` authorizes a
+  temporary main-ruleset pause only to merge this workflow report wiring fix,
+  then restores the ruleset with `bypass_actors=[]`.
