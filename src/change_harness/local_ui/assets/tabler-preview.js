@@ -686,7 +686,10 @@
     const next = progress.next_step || {};
     const actions = el("div", "d-flex flex-wrap align-items-center gap-2");
     const nextLink = el("a", "btn btn-primary", `继续接入：${next.title || "下一步"}`);
-    nextLink.href = `${BASE_PATH}/setup`;
+    nextLink.href =
+      window.location.pathname === `${BASE_PATH}/setup`
+        ? `/#/r/${encodeURIComponent(repoId)}/setup`
+        : `${BASE_PATH}/setup`;
     actions.append(nextLink);
     if (isV2) {
       const checkButton = el("button", "btn btn-outline-secondary", "运行保护检查");
@@ -750,10 +753,11 @@
       const copy = el("div");
       copy.append(el("span", "d-block", appItem.title || appItem.role));
       const action = appItem.next_action;
-      if (action && action.url) {
+      const actionTarget = action ? safeActionUrl(action.url) : null;
+      if (actionTarget) {
         const link = el("a", "small", action.label || "查看身份接入说明");
-        link.href = action.url;
-        if (/^https?:/.test(action.url)) {
+        link.href = actionTarget.href;
+        if (actionTarget.external) {
           link.target = "_blank";
           link.rel = "noreferrer";
         }
@@ -884,11 +888,29 @@
     return "信任材料";
   }
 
+  function trustStatusText(status) {
+    if (status === "present" || status === "verified") return "已就绪";
+    if (status === "blocked" || status === "danger") return "受阻";
+    if (status === "attention") return "需注意";
+    if (status) return "未就绪";
+    return "未知";
+  }
+
   function trustBadge(status) {
     if (status === "present" || status === "verified") return badge("已就绪", "ok");
     if (status === "blocked" || status === "danger") return badge("受阻", "danger");
     if (status === "attention") return badge("需注意", "warn");
-    return badge("未就绪", "muted");
+    if (status) return badge("未就绪", "muted");
+    return badge("未知", "muted");
+  }
+
+  function safeActionUrl(value) {
+    const url = String(value || "").trim();
+    if (!url) return null;
+    if (/^https?:\/\//i.test(url)) return { href: url, external: true };
+    if (url.startsWith("//")) return null;
+    if (url.startsWith("/") || url.startsWith("#/")) return { href: url, external: false };
+    return null;
   }
 
   function showTrustItemDetail(item) {
@@ -897,7 +919,7 @@
       (body) => {
         body.append(
           el("p", "", "状态"),
-          el("p", "mb-2", trustBadge(item.status) ? (item.status === "present" || item.status === "verified" ? "已就绪" : "未就绪") : "未知"),
+          el("p", "mb-2", trustStatusText(item.status)),
           el("p", "", "来源"),
           el("p", "mb-2", item.source || "未提供"),
           el("p", "", "说明"),
@@ -1020,7 +1042,7 @@
     if (!items.length) {
       const emptyRow = el("tr");
       const td = el("td", "sp-muted", "尚未读取信任材料。");
-      td.colSpan = 3;
+      td.colSpan = 4;
       emptyRow.append(td);
       tbody.append(emptyRow);
     }
@@ -1150,7 +1172,7 @@
     if (!trustItems.length) {
       const emptyRow = el("tr");
       const td = el("td", "sp-muted", "尚未读取信任材料。");
-      td.colSpan = 3;
+      td.colSpan = 4;
       emptyRow.append(td);
       tbody.append(emptyRow);
     }
