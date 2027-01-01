@@ -111,7 +111,7 @@ REPO_SLUG_PLACEHOLDER = "<repo-name>"
 CONFIG_FILE = "change-harness.yaml"
 OWNERSHIP_FILE = "change-harness.ownership.yaml"
 PR_WORKFLOW = ".github/workflows/change-harness-pr.yml"
-WORKFLOW_TEMPLATE_VERSION = "2026-12-23.1"
+WORKFLOW_TEMPLATE_VERSION = "2027-01-01.1"
 VERDICT_WORKFLOW = ".github/workflows/change-harness-verdict.yml"
 CODEOWNERS_CANDIDATE = ".github/CODEOWNERS"
 DEPENDABOT_FILE = ".github/dependabot.yml"
@@ -1807,10 +1807,13 @@ def render_verdict_workflow(
         "        type: string",
         "",
         "concurrency:",
-        "  # The upload fallback keeps a dispatch out of the workflow_run groups, so a",
-        "  # fresh evidence run cannot cancel the upload mid-flight.",
-        "  group: change-harness-verdict-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id || format('upload-{0}', github.run_id) }}",
-        "  cancel-in-progress: true",
+        "  # A PR push fires both change-harness-pr and reviewer-evidence, so keying",
+        "  # only by PR let the two workflow_run events cancel each other (issue",
+        "  # #1358). Key by PR + head and never cancel: stale heads are rejected by",
+        "  # the merge live-head check instead. The upload fallback keeps a dispatch",
+        "  # in its own run-scoped group, so evidence runs cannot cancel it.",
+        "  group: change-harness-verdict-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id || format('upload-{0}', github.run_id) }}-${{ github.event.workflow_run.head_sha || github.run_id }}",
+        "  cancel-in-progress: false",
         "",
         "permissions:",
         "  contents: read",
