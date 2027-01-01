@@ -65,7 +65,7 @@ GRANT = r3_seats.build_standing_grant_candidate(
         }
     ],
     valid_from="2026-01-01T00:00:00Z",
-    valid_until="2027-01-01T00:00:00Z",
+    valid_until="2100-01-01T00:00:00Z",
     required_seats=SEATS,
     forbidden_paths=["root/**"],
 )
