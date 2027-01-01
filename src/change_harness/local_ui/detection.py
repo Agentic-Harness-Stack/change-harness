@@ -1846,7 +1846,7 @@ def _repository_full_name(
     return f"local/{_safe_name(entry.path)}"
 
 
-CURRENT_WORKFLOW_TEMPLATE_VERSION = "2026-12-23.1"
+CURRENT_WORKFLOW_TEMPLATE_VERSION = "2027-01-01.1"
 _WORKFLOW_MARKER_RE = re.compile(r"^# change-harness-template:\s*(\S+)\s*$", re.M)
 _WORKFLOW_USES_RE = re.compile(
     r"^\s*uses:\s*([^\s#]+)/\.github/workflows/(change-harness-(?:pr|verify|enforce))\.yml@([^\s#]+)\s*$",
